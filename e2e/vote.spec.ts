@@ -97,6 +97,27 @@ test.describe("the closed vote on air", () => {
     }
   });
 
+  test("while the panel is up the band carries no vote line, and the panel's one countdown is the controller's close (#515 C3)", async () => {
+    await stack.chat([{ author: "@cuenta_c3", text: "3" }]);
+    await expect(scene.locator("#vote")).toHaveClass(/\bon\b/);
+    const closesAt = (await stack.config()).block.closesAt as number;
+    for (let i = 0; i < 5; i++) {
+      const seen = await scene.evaluate(() => ({
+        now: Date.now(),
+        panel: document.getElementById("vote")!.classList.contains("on"),
+        head: document.querySelector("#vote .vote-head")!.textContent!,
+        band: document.getElementById("strip")!.classList.contains("on") ? document.getElementById("strip-text")!.textContent! : "",
+      }));
+      if (!seen.panel) break;
+      expect(seen.band).not.toMatch(/Votación|\d+:\d\d/);
+      const m = seen.head.match(/cierra en (\d+):(\d\d)/);
+      expect(m, seen.head).not.toBeNull();
+      expect(seen.head.match(/\d+:\d\d/g)).toHaveLength(1);
+      expect(Math.abs(Number(m![1]) * 60 + Number(m![2]) - (closesAt - seen.now) / 1000)).toBeLessThanOrEqual(1);
+      await scene.waitForTimeout(1000);
+    }
+  });
+
   test("a vote that moves the count brings the panel up for its moment, and it hides after (#515 C2)", async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     try {

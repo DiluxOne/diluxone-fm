@@ -23,9 +23,10 @@
       const s = Math.max(0, Math.round(ms / 1000));
       return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
     }
+    // One countdown (#515): to the vote's close while it is open, then to the music's change.
     function headline(now) {
-      if (now < closesAt) return `Votación · la música cambia en ${clock(endsAt - now)}`;
-      return `Votación cerrada · la música cambia en ${clock(endsAt - now)}`;
+      if (now < closesAt) return `Votación · cierra en ${clock(closesAt - now)}`;
+      return `Votación cerrada · cambia en ${clock(endsAt - now)}`;
     }
 
     return {

@@ -1,7 +1,7 @@
 // The bottom strip shows every message whole (#318), rendered: the scene's own index.html and styles.css in Chromium
 // at 1280×720 with the real Figtree font. The scene's scripts are left out (served empty) so nothing else writes in
-// the strip while each text is put in it the way scene/overlay.js does (textContent, with the block's countdown on
-// the right). For each text it checks that nothing is cut, how many lines it takes, and where the strip sits.
+// the strip while each text is put in it the way scene/overlay.js does (textContent; the vote's is the one countdown on
+// air, #515). For each text it checks that nothing is cut, how many lines it takes, and where the strip sits.
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
@@ -12,7 +12,6 @@ const ORIGIN = "http://scene.e2e";
 const stripMessages = require("../scene/strip-messages.js");
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".css": "text/css", ".woff2": "font/woff2" };
-const COUNTDOWN = "la música cambia en 29:59";
 
 async function openScene(page: Page) {
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -31,11 +30,10 @@ type Shown = { scrollW: number; clientW: number; scrollH: number; clientH: numbe
 
 async function show(page: Page, text: string, kind: string): Promise<Shown> {
   return page.evaluate(
-    async ([text, kind, countdown]) => {
+    async ([text, kind]) => {
       const strip = document.getElementById("strip")!;
       const t = document.getElementById("strip-text")!;
       t.textContent = text;
-      document.getElementById("strip-extra")!.textContent = countdown;
       strip.className = `strip on ${kind}`;
       await document.fonts.ready;
       const stage = document.getElementById("stage")!.getBoundingClientRect();
@@ -49,7 +47,7 @@ async function show(page: Page, text: string, kind: string): Promise<Shown> {
         font: document.fonts.check(`600 24px Figtree`),
       };
     },
-    [text, kind, COUNTDOWN] as const,
+    [text, kind] as const,
   );
 }
 

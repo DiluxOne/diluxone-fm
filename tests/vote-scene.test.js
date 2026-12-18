@@ -8,7 +8,7 @@ const { loadBrowser } = require("./helpers/browser-module.js");
 const { fakeDocument } = require("./helpers/fake-dom.js");
 const messages = require("../scene/messages.js");
 
-const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "strip-extra", "greetings", "vote"];
+const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "greetings", "vote"];
 const now = Date.now();
 const VOTE = {
   type: "vote",
@@ -39,7 +39,7 @@ test("vote panel: a row per voted parameter with what is on air and one bar per 
   const node = doc.nodes.vote;
   assert.ok(node.classList.contains("on"));
   const [head, ...rows] = node.children;
-  assert.match(head.textContent, /^Votación · la música cambia en (20:00|19:59)$/);
+  assert.match(head.textContent, /^Votación · cierra en (15:00|14:59)$/);
   assert.equal(rows.length, 2); // genre and waves; nobody voted the rest
   const [genre, waves] = rows;
   assert.deepEqual(texts(genre.children[0]), ["Música", "ahora: bossa nova"]);
@@ -55,7 +55,7 @@ test("vote panel: the headline counts down and says when the vote closed; no vot
   const { overlay, doc } = world();
   overlay.vote(messages.validate(VOTE), now);
   overlay.update(now + 16 * 60_000, []);
-  assert.match(doc.nodes.vote.children[0].textContent, /^Votación cerrada · la música cambia en 4:0\d$/);
+  assert.match(doc.nodes.vote.children[0].textContent, /^Votación cerrada · cambia en 4:0\d$/);
   overlay.vote(messages.validate({ ...VOTE, fields: VOTE.fields.map((f) => ({ ...f, values: [] })) }));
   assert.ok(!doc.nodes.vote.classList.contains("on"));
   assert.equal(doc.nodes.vote.children.length, 0);

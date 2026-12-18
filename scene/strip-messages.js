@@ -73,8 +73,8 @@
   };
   // "Votación: cumbia 4 · reggae 2 · cierra en 3:12" (or "Votación: 1 Cumbia 4 · 2 Rock 2 · 3 Pop 0 · cierra en 3:12"
   // in the closed vote) from the latest vote message (controller/block.ts): the top
-  // values of the most voted field, labels and counts only, and the time left until the vote closes ("la música
-  // cambia en" once it is closed). Null with no votes.
+  // values of the most voted field, labels and counts only, and the time left until the vote closes ("cambia en" once
+  // it is closed: the one countdown on air, #515). Null with no votes.
   // The closed vote's options as one line (#486): "1 Cumbia 4 · 2 Rock 2 · 3 Pop 0", labels and counts only.
   function optionsText(options) {
     return options.map((o) => `${o.n} ${o.label} ${o.votes}`).join(" · ");
@@ -82,7 +82,7 @@
 
   function voteText(vote, now) {
     if (!vote || !Array.isArray(vote.fields)) return null;
-    const left = now < vote.closesAt ? `cierra en ${clock(vote.closesAt - now)}` : `la música cambia en ${clock(vote.endsAt - now)}`;
+    const left = now < vote.closesAt ? `cierra en ${clock(vote.closesAt - now)}` : `cambia en ${clock(vote.endsAt - now)}`;
     // The closed vote: its options, numbered, with their counts (0 included), from the moment it opens.
     if (Array.isArray(vote.options) && vote.options.length) return `Votación: ${optionsText(vote.options)} · ${left}`.slice(0, LIMITS.textMax);
     let top = null;

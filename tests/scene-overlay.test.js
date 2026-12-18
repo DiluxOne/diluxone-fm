@@ -5,7 +5,7 @@ const { loadBrowser } = require("./helpers/browser-module.js");
 const { fakeDocument } = require("./helpers/fake-dom.js");
 
 const plain = (x) => JSON.parse(JSON.stringify(x)); // objects built inside the vm context have another prototype
-const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "strip-extra", "greetings", "panel"];
+const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "greetings", "panel"];
 
 function overlayWorld() {
   const timers = [];
@@ -18,14 +18,14 @@ function overlayWorld() {
   return { overlay: ctx.FM.overlay.create(doc), doc, timers, frames, FM: ctx.FM };
 }
 
-test("overlay: a pass line shows on the strip with the countdown to the music change, and goes away when cleared", () => {
+test("overlay: a pass line shows on the strip, with no countdown of its own (#515), and goes away when cleared", () => {
   const { overlay, doc } = overlayWorld();
   const now = Date.now();
   overlay.block(now + 125_000);
   overlay.round("Ronda 7 · ganaron las olas");
   overlay.update(now + 1, []);
   assert.equal(doc.nodes["strip-text"].textContent, "Ronda 7 · ganaron las olas");
-  assert.match(doc.nodes["strip-extra"].textContent, /^la música cambia en 2:0\d$/);
+  assert.ok(!/\d+:\d\d/.test(doc.nodes.strip.textContent), "the vote's is the one countdown on air");
   assert.ok(doc.nodes.strip.classList.contains("on"));
   assert.ok(doc.nodes.strip.classList.contains("round"));
   overlay.screen("");
@@ -48,7 +48,6 @@ test("overlay: the vote reaches the strip as labels, counts and the time left, w
   }
   assert.notEqual(seen, null);
   assert.match(doc.nodes["strip-text"].textContent, /^Votación: jazz 3 · cierra en \d:\d\d$/);
-  assert.equal(doc.nodes["strip-extra"].textContent, "");
   assert.ok(doc.nodes.strip.classList.contains("vote-line"));
   assert.ok(!doc.nodes.strip.classList.contains("vote"), "the vote panel's own class would move the strip");
   // Nobody voted: the line ends.

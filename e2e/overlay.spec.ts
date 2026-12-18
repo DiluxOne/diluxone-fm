@@ -20,7 +20,6 @@ const FLOORS: Record<string, number> = {
   ".vote-count": 24,
   "#strip-text": 24,
   ".weather-line": 18,
-  ".strip .extra": 18,
 };
 
 test.beforeAll(async ({ browser }) => {
@@ -53,7 +52,9 @@ test.beforeAll(async ({ browser }) => {
       ],
     });
     if (!vote) throw new Error("the vote message did not validate");
-    FM.vote.create(document, document.getElementById("vote")).render(vote);
+    const panel = FM.vote.create(document, document.getElementById("vote"));
+    panel.render(vote);
+    panel.show(true);
   });
   await expect(scene.locator(".vote-label").first()).toBeVisible();
 });

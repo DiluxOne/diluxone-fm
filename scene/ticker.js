@@ -39,6 +39,7 @@
     let playingText = null; // "Suena: …" for the music on air (#443), null before the first track
     let voteText = null; // (now) => the vote line, or null with no votes (#443)
     let idleIdx = 0;
+    let suppressed = new Set(); // rotation ids left out while something else shows them (the vote panel, #515)
     const on = { visits: true, reply: true }; // the kinds with no line of their own in the rotation
     // What rotates when nothing else is on: the tips and, once the control center sends its list (setMessages),
     // the AI disclosure and custom messages. Each one comes every `everyMs` and stays `showMs`.
@@ -64,7 +65,7 @@
     function idle(now) {
       for (let i = 0; i < IDLE.length; i++) {
         const id = IDLE[(idleIdx + i) % IDLE.length];
-        const r = rotation.find((x) => x.id === id && x.enabled && hasText(x, now));
+        const r = !suppressed.has(id) && rotation.find((x) => x.id === id && x.enabled && hasText(x, now));
         if (r) return r;
       }
       return null;
@@ -86,7 +87,7 @@
         nap.nextAt = now + nap.everyMs;
       } else {
         // The vote, then what plays, go first when due: the activity the strip is for (#443).
-        const due = rotation.filter((r) => r.enabled && now >= r.nextAt && hasText(r, now)).sort((a, b) => rank(a) - rank(b) || a.nextAt - b.nextAt)[0];
+        const due = rotation.filter((r) => r.enabled && !suppressed.has(r.id) && now >= r.nextAt && hasText(r, now)).sort((a, b) => rank(a) - rank(b) || a.nextAt - b.nextAt)[0];
         const next = due || idle(now);
         if (next) showRotation(next, now);
       }
@@ -123,6 +124,12 @@
       vote(fn, now) {
         voteText = fn || null;
         if (!voteText && current && current.kind === "tip" && current.id === "vote") current.until = Math.min(current.until, now);
+      },
+      // The rotation ids left out of the band while another element shows them: the vote line while the vote panel is
+      // up (#515). One on screen ends at once; it comes back in the rotation when it is no longer left out.
+      suppress(ids, now) {
+        suppressed = new Set(ids || []);
+        if (current && current.kind === "tip" && suppressed.has(current.id)) current.until = Math.min(current.until, now);
       },
       round(screen, now) {
         push("round", screen, now);

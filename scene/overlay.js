@@ -17,7 +17,7 @@
     const $ = (id) => doc.getElementById(id);
     const el = {
       overlay: $("overlay"), live: $("live"), clock: $("clock"), weatherLine: $("weather-line"),
-      strip: $("strip"), stripText: $("strip-text"), stripExtra: $("strip-extra"),
+      strip: $("strip"), stripText: $("strip-text"),
       greetings: $("greetings"), vote: $("vote"),
     };
     // The live vote panel (scene/vote.js), when the page has one.
@@ -31,7 +31,6 @@
     greetings.configure(FM.stripMessages.defaults().find((m) => m.kind === "greetings"));
     const bubbles = new Map(); // key → node on screen
     let music = null;
-    let blockEndsAt = null; // when the block's music changes (controller/block.ts)
     let shownKind = null;
     el.weatherLine.hidden = true; // until the first reading
 
@@ -62,10 +61,8 @@
     function renderStrip(now) {
       const current = strip.current(now);
       if (current) {
+        // One countdown on air (#515): the vote's, on its own line or in the panel; no other line carries one.
         setText(el.stripText, current.text);
-        // The vote line carries its own countdown.
-        const left = blockEndsAt && current.id !== "vote" ? Math.max(0, Math.round((blockEndsAt - now) / 1000)) : null;
-        if (el.stripExtra) setText(el.stripExtra, left === null ? "" : `la música cambia en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
         const kind = STRIP_CLASS[current.id] || current.kind;
         if (kind !== shownKind) {
           el.strip.classList.remove(...STRIP_KINDS);
@@ -157,9 +154,8 @@
         if (items.length) greetings.feed(items, Date.now());
         else greetings.clear();
       },
-      block(endsAt) {
-        blockEndsAt = endsAt;
-      },
+      // The block's end: the vote messages carry it (#515: the vote's countdown is the only one on air).
+      block() {},
       vote(m, now = Date.now()) {
         panel.feed(m, now);
         if (vote) {
@@ -190,6 +186,8 @@
       // About five times a second: what shows now, out of the way of the guarded boxes (Estelita and her neighbours),
       // and the pill and the weather line out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
       update(now, guards, sky = []) {
+        const up = Boolean(vote && vote.has() && panel.visible(now));
+        strip.suppress(up ? ["vote"] : [], now); // while the panel is up the band leaves the vote out (#515)
         renderStrip(now);
         renderGreetings(now);
         const covers = (node, boxes = guards) => boxes.some((g) => FM.ticker.overlaps(box(node), g));
@@ -200,7 +198,7 @@
         el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
         if (vote) {
-          vote.show(panel.visible(now));
+          vote.show(up);
           vote.tick(now);
           el.vote.classList.toggle("dodge", vote.visible() && covers(el.vote));
         }
