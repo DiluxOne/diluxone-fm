@@ -140,6 +140,51 @@ test("C2: Mensajes en pantalla switches a message off and edits a text, kept aft
   expect(errors).toEqual([]);
 });
 
+// #530 C3: each card of Mensajes en pantalla previews its line with the scene's own strip code and styles, as the admin
+// types and before saving: no settings request goes out, and a scene connected to the controller gets nothing.
+test("C3 (#530): the strip's preview shows an edited text before saving, without touching the live scene", async ({ page }) => {
+  const errors = consoleErrors(page);
+  // A scene's view of the controller: every message it sends after the hello.
+  const scene = new WebSocket(`ws://127.0.0.1:${stack.ports.ws}`);
+  const heard: string[] = [];
+  await new Promise((resolve, reject) => ((scene.onopen = resolve), (scene.onerror = reject)));
+  const section = await open(page, "al-aire");
+  await page.waitForLoadState("networkidle");
+  scene.onmessage = (e) => heard.push(JSON.parse(String(e.data)).type);
+  const changes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET") changes.push(`${r.method()} ${new URL(r.url()).pathname}`);
+  });
+  const before = await settings(stack);
+  const card = (id: string) => section.locator(`[data-msg-id="${id}"]`);
+  const preview = (id: string) => card(id).frameLocator("iframe.sm-preview");
+
+  // The stored text first, in the scene's strip.
+  const stored = before.screenMessages.items.find((m: any) => m.id === "ai").texts[0];
+  await expect(preview("ai").locator(".strip.on #strip-text")).toHaveText(stored);
+  // Edited: the preview follows each keystroke, unsaved.
+  await card("ai").locator('[data-field="text"]').fill("Probando la vista previa de la radio");
+  await expect(preview("ai").locator(".strip.on #strip-text")).toHaveText("Probando la vista previa de la radio");
+  await expect(section.locator("#sm-saved")).toHaveText("Hay cambios sin guardar.");
+  // The invitations show as the greeting bubble at the bottom right; the tips show their first line.
+  await card("invite").locator('[data-field="text"]').fill("Saludá a Estelita desde tu ciudad\nOtra invitación");
+  await expect(preview("invite").locator(".greetings .bubble.cta")).toHaveText("Saludá a Estelita desde tu ciudad");
+  await card("tips").locator('[data-field="text"]').fill("Un consejo nuevo para el chat");
+  await expect(preview("tips").locator(".strip.on #strip-text")).toHaveText("Un consejo nuevo para el chat");
+  // Built from live data: what plays reads like the strip's own line.
+  await expect(preview("playing").locator(".strip.on #strip-text")).toHaveText(/^Suena: /);
+  // Switched off, the preview says so.
+  await card("nap").locator('[data-field="enabled"]').uncheck();
+  await expect(card("nap").locator(".sm-preview-note")).toContainText("Apagado");
+
+  await page.waitForTimeout(1500);
+  expect(changes, "no request changed anything").toEqual([]);
+  expect(await settings(stack), "the stored settings did not change").toEqual(before);
+  expect(heard.filter((t) => ["messages", "beach"].includes(t)), "the scene got no new list").toEqual([]);
+  scene.close();
+  expect(errors).toEqual([]);
+});
+
 test("C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited", async ({ page }) => {
   test.setTimeout(120_000);
   const errors = consoleErrors(page);

@@ -618,3 +618,9 @@ details.tech { font-size: var(--fs-sm); color: var(--text-2); }
 details.tech > summary { cursor: pointer; width: fit-content; }
 details.tech > :not(summary) { margin-top: var(--s1); }
 details.tech code { font-size: inherit; }
+
+/* Mensajes en pantalla's preview (#530): the scene's bottom band, scaled to the card's width. */
+.sm-preview-wrap { margin: var(--s2) 0; }
+.sm-preview { display: block; width: 100%; max-width: 640px; height: 75px; border: 0; border-radius: 8px; background: #000; pointer-events: none; }
+.sm-preview.off { opacity: 0.4; }
+.sm-preview-note { margin: var(--s1) 0 0; font-size: 0.85em; }

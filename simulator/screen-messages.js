@@ -3,6 +3,8 @@
 // part, the greeting bubbles, the visits and the reply line. Each has an on/off, how often it comes and how long it
 // stays (seconds or minutes), and a text where it has one (what plays and the vote are built from live data; the
 // greetings, visits and reply have no line to edit). Saved with the rest of the settings (audited) and pushed live to the scene.
+// Since #530 the invitations to greet are one more kind, and each card previews its line as the scene draws it
+// (simulator/strip-preview.js), following every edit before saving, in this page only.
 // Text from the server goes in with textContent / .value, never innerHTML.
 (function () {
   const ui = window.FMUI;
@@ -46,6 +48,13 @@
   let dirty = false;
   let savedAt = null; // when the last save answered; its confirmation stays until the next edit (#410)
   const units = new Map(); // `${id}:${field}` → "s" | "min"
+  const previews = new Map(); // id → the card's preview block (simulator/strip-preview.js, #530)
+
+  // The card's preview follows the draft, before saving and in this page only.
+  function preview(item) {
+    const block = previews.get(item.id);
+    if (block && window.FMStripPreview) window.FMStripPreview.update(block, item);
+  }
 
   const unitOf = (id, field, sec) => units.get(`${id}:${field}`) || (sec % 60 === 0 ? "min" : "s");
   const toSeconds = (value, unit) => Math.round(Number(value) * (unit === "min" ? 60 : 1));
@@ -69,6 +78,7 @@
       item[field] = toSeconds(input.value, select.value);
       dirty = true;
       note();
+      preview(item);
     };
     input.addEventListener("input", sync);
     select.addEventListener("change", () => {
@@ -98,6 +108,7 @@
       item.enabled = box.checked;
       dirty = true;
       note();
+      preview(item);
     });
     check.append(box, el("span", "", NAMES[item.kind] || "Mensaje propio"));
     head.append(el("h2", "", NAMES[item.kind] || "Mensaje propio"));
@@ -116,6 +127,11 @@
     }
     c.append(head);
     if (HINTS[item.kind]) c.append(el("p", "muted", HINTS[item.kind]));
+    if (window.FMStripPreview) {
+      const block = window.FMStripPreview.create();
+      previews.set(item.id, block);
+      c.append(block);
+    }
 
     const row = el("div", "form-row");
     row.append(timeField(item, "everySec", "Cada cuánto aparece"), timeField(item, "showSec", "Cuánto se queda"));
@@ -136,6 +152,7 @@
       item.texts = multi ? text.value.split("\n").map((t) => t.trim()).filter(Boolean) : [text.value];
       dirty = true;
       note();
+      preview(item);
     });
     const field = el("div", "field");
     field.append(Object.assign(el("label"), { htmlFor: text.id, textContent: multi ? `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno; los de fábrica entran en una línea)` : `Texto (hasta ${LIMITS.textMax} caracteres, hasta dos líneas en pantalla)` }), text);
@@ -151,7 +168,9 @@
 
   function render() {
     const list = $("sm-list");
+    previews.clear();
     list.replaceChildren(...draft.map(card));
+    for (const item of draft) preview(item);
     $("sm-add").disabled = draft.length >= LIMITS.itemsMax;
     note();
   }

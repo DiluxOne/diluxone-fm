@@ -481,7 +481,8 @@
     ],
     "control:sm-${item.id}-text": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
-      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages"
+      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages",
+      "C3 (#530): the strip's preview shows an edited text before saving, without touching the live scene"
     ],
     "control:sm-add": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
