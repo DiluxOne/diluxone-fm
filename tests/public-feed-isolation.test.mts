@@ -7,9 +7,7 @@ import assert from "node:assert/strict";
 import { WebSocket } from "ws";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
 
-const [PORT] = await freePorts(1);
 const TOKEN = "feedtoken0123456789abcdef0123456789abcdef0123456789abcdef01234567";
 const MIN = 60_000;
 const NOON = Date.UTC(2026, 9, 20, 15, 0, 0);
@@ -73,13 +71,13 @@ test("the site down for 10 minutes: passes, the block change and the scene go on
   const reports: { at: number; report: any }[] = [];
   const blocks: { at: number; number: number }[] = [];
   const controller = await startController({
-    chat, sink: chat, brain, wsPort: PORT, blocks: { blockMinutes: 10, passMinutes: 2, closeMinutes: 2 }, weather: false, log: () => {}, clock,
+    chat, sink: chat, brain, wsPort: 0, blocks: { blockMinutes: 10, passMinutes: 2, closeMinutes: 2 }, weather: false, log: () => {}, clock,
     publicFeed: { url: "https://radio.example/ingest", token: TOKEN, fetch },
   });
   controller.on("report", (report) => reports.push({ at: clock.now(), report }));
   controller.on("block", (b) => !b.next && blocks.push({ at: clock.now(), number: b.number }));
   try {
-    const scene = await listen(PORT);
+    const scene = await listen(controller.wsPort());
     await new Promise((r) => setTimeout(r, 50));
     let maxQueued = 0;
     let maxRetry = 0;
@@ -137,8 +135,7 @@ test("the site down for 10 minutes: passes, the block change and the scene go on
 
 test("without the feed's settings the controller has no feed (C2)", async () => {
   const chat = new SimulatedChat();
-  const [port] = await freePorts(1);
-  const controller = await startController({ chat, sink: chat, brain, wsPort: port, weather: false, log: () => {} });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {} });
   try {
     assert.equal(controller.publicFeed(), null);
   } finally {

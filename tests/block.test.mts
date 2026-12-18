@@ -203,12 +203,10 @@ test("controller: a valid message reaches the scene as a `vote` within a second,
   const { WebSocket } = await import("ws");
   const { SimulatedChat } = await import("../controller/chat.ts");
   const { startController } = await import("../controller/controller.ts");
-  const { freePorts } = await import("./helpers/free-ports.mjs");
-  const [port] = await freePorts(1);
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: port, weather: false, log: () => {} });
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {} });
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   try {
     const messages: any[] = [];
     ws.on("message", (data) => messages.push(JSON.parse(String(data))));

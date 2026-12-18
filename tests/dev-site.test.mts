@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
+import { retryOnTakenPort } from "./helpers/free-ports.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const MIN = 60_000;
@@ -63,16 +63,17 @@ async function pushOnePass(t: test.TestContext) {
   const { startDevSite } = await load("scripts/dev-site.mjs");
   const { devFeedConfig } = await load("controller/dev-feed.ts");
   const dir = tempDir(t);
-  const [sitePort, wsPort] = await freePorts(2);
   const siteLog: string[] = [];
-  const site = await startDevSite({ dir, port: sitePort, log: (line: string) => siteLog.push(line) });
+  // Port 0: the site binds a port of its own and says which (#503).
+  const site = await startDevSite({ dir, port: 0, log: (line: string) => siteLog.push(line) });
   t.after(() => site.close());
+  const sitePort: number = site.port;
   const publicFeed = devFeedConfig({ FM_SITE_INGEST_URL: `http://127.0.0.1:${sitePort}/ingest` }, path.join(dir, "feed-token"));
   assert.ok(publicFeed, "the URL and the token file make a feed");
   assert.equal(publicFeed.token, site.token, "the token comes from the dev site's file");
   const clock = fakeClock(Date.now());
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort, blocks: { blockMinutes: 30, passMinutes: 1, closeMinutes: 5 }, weather: false, log: () => {}, clock, publicFeed });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, blocks: { blockMinutes: 30, passMinutes: 1, closeMinutes: 5 }, weather: false, log: () => {}, clock, publicFeed });
   t.after(() => controller.close());
   const reports: any[] = [];
   controller.on("report", (r) => r.kind === "pass" && reports.push(r));
@@ -115,26 +116,35 @@ test("npm run dev without the site's URL and token: no feed, nothing pushed, it 
   // A site listening, and the simulator started with neither variable: it says the feed is off and sends nothing.
   const requests: string[] = [];
   const site = http.createServer((req, res) => (requests.push(req.url || ""), res.end()));
-  const [sitePort, scenePort, wsPort, simPort] = await freePorts(4);
-  await new Promise<void>((resolve) => site.listen(sitePort, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve) => site.close(() => resolve())));
   const { FM_SITE_INGEST_URL: _u, FM_PUBLIC_FEED_TOKEN: _t, FM_MODE: _m, ...base } = process.env;
-  const sim = spawn(process.execPath, [path.join(ROOT, "controller/simulate.ts")], {
-    env: { ...base, FM_DATA_DIR: path.join(dir, "data"), FM_SCENE_PORT: String(scenePort), FM_WS_PORT: String(wsPort), FM_SIM_PORT: String(simPort) },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let out = "";
-  sim.stdout.on("data", (d) => (out += d));
-  sim.stderr.on("data", (d) => (out += d));
-  const exited = new Promise((resolve) => sim.on("exit", resolve));
-  t.after(() => sim.kill("SIGKILL"));
-  for (let i = 0; i < 300 && !/control center \(development\) on/.test(out) && sim.exitCode === null; i++) await sleep(50);
-  assert.match(out, /control center \(development\) on/, "it starts");
+  // The simulator needs its ports in its environment before it starts, so they are picked first: a port another
+  // file took in between (EADDRINUSE, and it never started) starts it again on fresh ones, at most 3 times (#503).
+  const started = await retryOnTakenPort(async ([scenePort, wsPort, simPort]: number[]) => {
+    const sim = spawn(process.execPath, [path.join(ROOT, "controller/simulate.ts")], {
+      env: { ...base, FM_DATA_DIR: path.join(dir, "data"), FM_SCENE_PORT: String(scenePort), FM_WS_PORT: String(wsPort), FM_SIM_PORT: String(simPort) },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const run = { sim, out: "", exited: new Promise((resolve) => sim.on("exit", resolve)) };
+    sim.stdout.on("data", (d) => (run.out += d));
+    sim.stderr.on("data", (d) => (run.out += d));
+    t.after(() => sim.kill("SIGKILL"));
+    for (let i = 0; i < 300 && !/control center \(development\) on/.test(run.out) && sim.exitCode === null; i++) await sleep(50);
+    if (!/control center \(development\) on/.test(run.out) && /EADDRINUSE/.test(run.out)) {
+      sim.kill("SIGKILL");
+      await run.exited;
+      throw Object.assign(new Error("a port was taken before the simulator bound it"), { code: "EADDRINUSE" });
+    }
+    return run;
+  }, 3, 3);
+  const { sim, exited } = started;
+  assert.match(started.out, /control center \(development\) on/, "it starts");
   await sleep(500);
   sim.kill("SIGTERM");
   await exited;
-  assert.match(out, /public feed: off/);
-  assert.doesNotMatch(out, /public feed: on/);
+  assert.match(started.out, /public feed: off/);
+  assert.doesNotMatch(started.out, /public feed: on/);
   assert.deepEqual(requests, [], "nothing reached the site");
 });
 

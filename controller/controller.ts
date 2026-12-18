@@ -91,6 +91,8 @@ export type Controller = EventEmitter & {
   runNow(): void; // a pass now
   brainStatus(): BrainStatus;
   sceneClients(): number;
+  // The port the scene's socket listens on: FM_WS_PORT, or the one the system gave when asked for 0 (tests).
+  wsPort(): number;
   // The kiosk's music for Inicio: playing or silent since when, and the last recovery.
   musicHealth(): MusicHealthStatus;
   // The public feed's counters for Inicio (counts only), or null when the feed is off.
@@ -829,6 +831,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     runNow: () => void tick(),
     brainStatus: () => ({ ...brain }),
     sceneClients: () => socket.clients(),
+    wsPort: () => socket.port(),
     musicHealth: () => musicHealth.status(),
     publicFeed: () => feed?.counters() ?? null,
     visits: () => runner.visits(),

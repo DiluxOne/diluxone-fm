@@ -16,12 +16,10 @@ import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { handleRecords } from "../controller/records-api.ts";
 import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
 
-const PORTS = await freePorts(3);
 const MIN = 60_000;
 const ar = (iso: string) => Date.parse(`${iso}-03:00`);
 const T0 = ar("2026-10-25T10:00:00");
@@ -165,7 +163,7 @@ test("C1: each track the controller puts on air is kept, with the block, the vot
   const clock = fakeClock(Date.now());
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({
-    chat, sink: chat, brain, wsPort: PORTS[0], weather: false, log: () => {}, clock, storage, composer: composer(),
+    chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, storage, composer: composer(),
     blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 }, musicSettings: () => ({ ...MUSIC_DEFAULTS, composer: "claude" }),
     engine: () => ({ engine: "api", billing: "api", composerEffort: "low", roundEffort: "low", thinking: false }) as any,
   });
@@ -201,7 +199,7 @@ test("C1: a track that cannot be kept still plays (the failure is logged by kind
   storage.recordTrack = () => {
     throw new Error("disk full @someone");
   };
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[1], weather: false, log: (l) => lines.push(l), storage, composer: composer(), musicSettings: () => MUSIC_DEFAULTS });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: (l) => lines.push(l), storage, composer: composer(), musicSettings: () => MUSIC_DEFAULTS });
   try {
     await new Promise((r) => setTimeout(r, 50));
     assert.ok(controller.runner.track.number >= 1, "the track went on air");
@@ -217,9 +215,9 @@ test("C1: a track that cannot be kept still plays (the failure is logged by kind
 async function control(storage: Storage) {
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], weather: false, log: () => {}, mode: "development", storage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development", storage });
   const guard = createAdminGuard({ mode: "development", storage });
-  const server = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort: PORTS[2], controller, usage: new UsageLog({}), storage, guard });
+  const server = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort: controller.wsPort(), controller, usage: new UsageLog({}), storage, guard });
   await new Promise((r) => server.server.once("listening", r));
   const base = `http://127.0.0.1:${(server.server.address() as any).port}`;
   const rate = async (body: unknown) => {
