@@ -134,30 +134,40 @@ const sat = ([r, g, b]: number[]) => {
   return max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
 };
 const lum = ([r, g, b]: number[]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
 
 test("Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real", async () => {
-  test.setTimeout(180_000); // each preset eases in and is sampled
+  test.setTimeout(300_000); // the full night fade, then each preset eases in and is sampled
   await page.getByRole("tab", { name: "Hora y clima" }).click();
   const presets = (await stack.config()).weatherPresets as Record<string, { label: string; description: string; hour?: number }>;
   const who = page.locator('[data-who="weather"]');
+  // The hour the scene's clock was moved to: the buttons move the clock (data-time-of-day stays "auto"), and the scene
+  // marks its palette unsettled in the same step that applies it.
+  const clockHour = () => page.frameLocator("#lab-scene").locator("html").evaluate(() => (window as unknown as { FM: { debug?: { state(): { clock: { hour: number | null } } } } }).FM.debug?.state().clock.hour);
   // Night first, painted, so the step to noon is always the night→day fade, whatever the real hour.
   const times = page.locator("#times");
   await times.getByRole("button", { name: "Noche", exact: true }).click();
   await page.locator("#lab-scene").scrollIntoViewIfNeeded();
-  await page.waitForTimeout(1_000);
+  // The scene says when its light has stopped changing (#454): a loaded runner paints fewer frames, so no fixed wait.
+  await expect.poll(clockHour, { timeout: 10_000 }).toBe(23);
+  await expect(stage()).toHaveAttribute("data-palette-settled", "true", { timeout: 60_000 });
   // Noon, so the sun is up where the presets can hide it (560, 96 in the scene).
   await times.getByRole("button", { name: "Día", exact: true }).click();
+  await expect.poll(clockHour, { timeout: 10_000 }).toBe(13);
   // #465: the scene reloads in the middle (its music watchdog does under load): the controller replays the forced
   // noon right after hello, so the sky still fades to day whatever the real hour.
   const frame = (await (await page.locator("#lab-scene").elementHandle())!.contentFrame())!;
   const forcedHour = () => frame.evaluate(() => (window as any).FM?.debug?.state().clock.hour ?? null);
-  await expect.poll(forcedHour, { timeout: 5_000 }).not.toBeNull();
   const noon = await forcedHour();
   await Promise.all([page.waitForEvent("framenavigated", (f) => f === frame), frame.evaluate(() => location.reload())]);
   await expect(stage()).toHaveAttribute("data-dev", "true", { timeout: 10_000 }); // its hello came back
   await expect.poll(forcedHour, { timeout: 2_000 }).toBe(noon);
   await page.locator("#lab-scene").scrollIntoViewIfNeeded();
-  await page.waitForTimeout(13_000); // the palette fades into the new hour over 12 s
+  await expect(stage()).toHaveAttribute("data-palette-settled", "true", { timeout: 60_000 }); // a 12 s fade
   const SUN: [number, number] = [560, 96];
   const SKY: [number, number] = [200, 60];
   for (const [id, preset] of Object.entries(presets)) {
@@ -167,10 +177,12 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
     await expect(stage()).toHaveAttribute("data-weather", preset.description, { timeout: 2_000 });
     await expect(stage()).toHaveAttribute("data-weather-forced", "true");
     if (typeof preset.hour === "number") continue; // a night preset: nothing to sample against the noon sun
-    // A simulation eases in over a second or two; the palette fade of the clock change is long done. The scene
-    // goes back into view first: clicking a preset can scroll it off, and Chromium stops painting an unseen frame.
+    // A simulation eases in over a second or two, more on a loaded runner; a preset with an hour may have moved the
+    // clock. The scene goes back into view first: clicking a preset can scroll it off, and Chromium stops painting an
+    // unseen frame.
     await page.locator("#lab-scene").scrollIntoViewIfNeeded();
-    await page.waitForTimeout(4_000);
+    await expect(stage()).toHaveAttribute("data-weather-settled", "true", { timeout: 30_000 });
+    await expect(stage()).toHaveAttribute("data-palette-settled", "true", { timeout: 30_000 });
     const [sun, sky] = await pixels([SUN, SKY]);
     if (id === "dia_soleado") {
       expect(lum(sun), "the sun shines on a clear day").toBeGreaterThan(0.9);
@@ -179,7 +191,11 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
       expect(Math.max(...open.map(sat)), "a blue sky").toBeGreaterThan(0.35);
     }
     if (id === "llovizna" || id === "tormenta" || id === "niebla" || id === "nublado") {
-      expect(Math.abs(lum(sun) - lum(sky)), `${id}: no sun, the spot where it was looks like the rest of the sky`).toBeLessThan(0.08);
+      // The sun's own row, spread across the frame away from the sun: a drifting band or cloud on one pixel cannot
+      // decide it, the row's median does (#454).
+      const row = await pixels([40, 160, 280, 400, 720, 840, 960, 1080, 1200].map((x) => [x, 96] as [number, number]));
+      const rowLum = median(row.map(lum));
+      expect(Math.abs(lum(sun) - rowLum), `${id}: no sun, the spot where it was looks like the rest of the sky`).toBeLessThan(0.08);
       expect(sat(sky), `${id}: a grey sky`).toBeLessThan(0.18);
     }
     if (id === "tormenta") expect(lum(sky), "a storm at noon is dark").toBeLessThan(0.45);

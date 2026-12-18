@@ -131,3 +131,19 @@ test("C2 (#430): the logo and \"Radio con IA\" never overlap the sun or the moon
     }
   }
 });
+
+test("the fade is settled before any period and exactly fadeMs after a change by the clock, however few frames", () => {
+  const palette = fader();
+  assert.equal(typeof palette.settled, "function", "the fader says when its fade is done");
+  assert.equal(palette.settled(0), true, "nothing asked yet: nothing to fade");
+  palette("day", 0);
+  assert.equal(palette.settled(0), true, "the first period starts already faded in");
+  palette("night", 100); // the change, then no frame painted at all for a while
+  assert.equal(palette.settled(100), false);
+  assert.equal(palette.settled(1099), false, "one ms short of fadeMs");
+  assert.equal(palette.settled(1100), true, "fadeMs after the change, with no frame in between");
+  palette("dusk", 1200);
+  assert.equal(palette.settled(1300), false, "a new period starts a new fade");
+  palette("dusk", 2200);
+  assert.equal(palette.settled(2200), true);
+});

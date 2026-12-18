@@ -145,6 +145,7 @@ function mainSandbox(options = {}) {
     set: record("skyWeather.set"),
     sun: () => sun,
     update: record("skyWeather.update"),
+    settled: () => true,
     adjust: (p) => p,
     drawBack: record("skyWeather.drawBack"),
     drawFront: record("skyWeather.drawFront"),
