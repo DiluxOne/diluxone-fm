@@ -3,7 +3,7 @@
 // reading it received, #stage and its music_state reports), never pixels.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { expectActivity, musicStates, openLab, openTool, sceneFrame, sceneReading, sceneState, stage } from "./helpers/lab";
+import { expectActivity, musicStates, openLab, openTool, reloadScene, sceneEval, sceneReading, sceneState, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -106,10 +106,10 @@ test("C3: the music's A mano, genre, style, vibe and bpm reach the scene's engin
   await expectActivity(page, new RegExp(`Música: a mano · cumbia de noche · ${bpm} BPM`));
   await expect(page.locator("#lab-badges")).toContainText("Música: a mano · cumbia villera de noche");
   expect(await held()).toEqual({ manual: true, genre: "cumbia", style: "villera", vibe: "night", bpm });
-  // The scene reloads: it gets the music a mano back (style included), and its music_state names it.
-  const frame = await sceneFrame(page);
-  await Promise.all([page.waitForEvent("framenavigated", (f) => f === frame), frame.evaluate(() => location.reload())]);
-  await expect(stage(page)).toHaveAttribute("data-dev", "true", { timeout: 10_000 });
+  // The scene reloads: it gets the music a mano back (style included), and its music_state names it. reloadScene
+  // returns once the new document said hello.
+  await reloadScene(page);
+  await expect(stage(page)).toHaveAttribute("data-dev", "true");
   const named = (r: any) => ({ genre: r.genre, style: r.style, vibe: r.vibe, bpm: r.bpm });
   await expect.poll(() => (reports().at(-1) ? named(reports().at(-1)) : null), { timeout: 15_000 }).toEqual({ genre: "cumbia", style: "villera", vibe: "night", bpm });
   expect(reports().at(-1).scene.embed).toBe("lab");
@@ -120,7 +120,7 @@ test("C3: the music's A mano, genre, style, vibe and bpm reach the scene's engin
   await expect.poll(async () => (await held())?.style ?? null, { timeout: 5_000 }).toBeNull();
   await expect.poll(() => { const r = reports().at(-1); return r && r.genre === "reggae" ? ("style" in r) : null; }, { timeout: 15_000 }).toBe(false);
   // Mute: the scene's output goes quiet, and back.
-  const muted = () => sceneFrame(page).then((f) => f.evaluate(() => Boolean((window as any).Tone?.getDestination().mute)));
+  const muted = () => sceneEval(page, () => Boolean((window as any).Tone?.getDestination().mute));
   await page.locator("#mute").click();
   await expect(page.locator("#mute")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#mute")).toHaveText("Activar sonido");

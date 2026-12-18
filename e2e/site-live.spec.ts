@@ -5,6 +5,7 @@
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 import { startPublicSite, type PublicSite } from "./public-site";
+import { sceneEval, watchScene } from "./helpers/lab";
 
 let stack: Stack;
 let site: PublicSite;
@@ -20,6 +21,7 @@ test.beforeAll(async ({ browser }) => {
   stack = await startStack("development", {}, undefined, () => site.env);
   // The scene, as the kiosk runs it: it tells the beach log to the controller.
   scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  watchScene(scene, "page"); // read through e2e/helpers/lab.ts, after its hello, reloads included
   await scene.goto(stack.sceneUrl);
   await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
   page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
@@ -94,6 +96,7 @@ test("C4: chat text and authors that go through the radio never reach the site's
   const passes = page.locator("#passes-body li.pass");
   const firstPass = async () => (await passes.count()) ? await passes.first().textContent() : "";
   const passBefore = await firstPass();
+  const ingestBefore = site.shown().passes[0]?.at ?? null;
   await stack.chat([
     { author: AUTHOR, text: `hola Estelita ${TEXT}` },
     { author: AUTHOR, text: `pongan cumbia ${TEXT}` },
@@ -101,12 +104,14 @@ test("C4: chat text and authors that go through the radio never reach the site's
     { author: AUTHOR, text: `mirá ${TEXT}.example.com` },
   ]);
   await stack.round();
-  await expect.poll(firstPass, { timeout: 5_000 }).not.toBe(passBefore);
+  // The pass reaches the site first (its ingest holds the pass's report; the feed is fire-and-forget), then the page.
+  await expect.poll(() => site.shown().passes[0]?.at ?? null).not.toBe(ingestBefore);
+  await expect.poll(firstPass).not.toBe(passBefore);
 
   // The beach log goes on through the same feed: a person from the scene is told in La playa, live, and the list is
   // the state's lines grouped (the scene's own life adds lines of its own, so which ones fold together varies).
   const beachBefore = site.shown().beach.length;
-  await scene.evaluate(() => (window as any).FM.activity.emit({ kind: "person", style: "mate", dir: 1, greets: false }));
+  await sceneEval(scene, () => (window as any).FM.activity.emit({ kind: "person", style: "mate", dir: 1, greets: false }));
   await expect.poll(() => site.shown().beach.slice(beachBefore).some((l: { kind: string }) => l.kind === "person"), { timeout: 5_000 }).toBe(true);
   await tab("La playa").click();
   await expect(page.locator("#beach-body li").first()).toContainText(/Pasa alguien con el mate →|Pasaron varias personas/, { timeout: 5_000 });
