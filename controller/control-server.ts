@@ -6,6 +6,7 @@
 // It listens on 127.0.0.1 only. Every request goes through the admin guard first (controller/admin-guard.ts):
 // in production the Cloudflare Access JWT, and in both modes security headers, size and rate limits, CSRF
 // protection, and the audit of every change with who made it.
+import { settingsChanges } from "./settings-change.ts";
 import type { EventEmitter } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
@@ -336,7 +337,7 @@ export function startControlServer(o: ControlServerOptions) {
           return json(400, { error: (err as Error).message });
         }
         o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: auditedPatch(patch, before, after) } });
-        o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
+        o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch), changes: settingsChanges(patch, before, after) } });
         for (const list of ["blockedAuthors", "blockedChannels", "blockedWords"] as const) {
           const { added, removed } = listChanges(before.moderation[list], after.moderation[list], listKey(list));
           // Handles and channels only as a count; words as they are.

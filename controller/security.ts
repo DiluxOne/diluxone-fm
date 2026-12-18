@@ -2,6 +2,7 @@
 // Each event has a time, a type, a severity, the author's handle when there is one, an excerpt of the offending
 // text (200 characters at most; only here, never in rounds) and details. The control center's backoffice
 // filters them by day, month, type, severity and text, and exports them as CSV.
+import { settingsChangeText, type SettingsChange } from "./settings-change.ts";
 import { voterKey } from "./chat.ts";
 import { argentinaTime, paging, parseRange, type Page, type PageQuery, type Range } from "./dates.ts";
 import type { SecurityFilter, SecurityRepo } from "./store/repos.ts";
@@ -199,7 +200,11 @@ export class SecurityLog {
   }
 
   #row(r: any): SecurityEvent {
-    return this.#event({ ...r, details: JSON.parse(r.details) });
+    const event = this.#event({ ...r, details: JSON.parse(r.details) });
+    // A settings change names each setting with its old and new value (#531); an older event without them keeps its label.
+    const changes = event.type === "admin_settings" ? event.details?.changes : undefined;
+    if (Array.isArray(changes) && changes.length) event.message = settingsChangeText(changes as SettingsChange[]);
+    return event;
   }
 
   // Newest first.
