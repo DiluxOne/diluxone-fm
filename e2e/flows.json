@@ -46,11 +46,20 @@
     "control:index.html#lab:\"Enviar\"": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
+    "control:index.html#tp-estelita:[data-mode=auto]": [
+      "C2: each state chip pins her at once with its held mark; A mano holds her 2 minutes, even against the chat, and Automático hands her back"
+    ],
+    "control:index.html#tp-estelita:[data-mode=manual]": [
+      "C2: each state chip pins her at once with its held mark; A mano holds her 2 minutes, even against the chat, and Automático hands her back"
+    ],
     "control:index.html#tp-time:[data-mode=auto]": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
     ],
     "control:index.html#tp-time:[data-mode=manual]": [
       "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
+    ],
+    "control:lab.js:setupEstelita:[data-value]": [
+      "C2: each state chip pins her at once with its held mark; A mano holds her 2 minutes, even against the chat, and Automático hands her back"
     ],
     "control:lab.js:setupTime:[data-preset]": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"

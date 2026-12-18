@@ -121,3 +121,7 @@ test("C1: the Laboratorio buttons with a busy state, and the other controls, are
   const problems = compareFlows(repoInventory(ROOT), flows(), missing(), repoTitles(ROOT)).filter((p) => lab.some((f) => p.includes(` ${f.key} `)));
   assert.deepEqual(problems, []);
 });
+
+test("C2: Estelita's states, A mano and Automático map to a C2 title in e2e/lab-estelita.spec.ts", () => {
+  assert.deepEqual(problemsFor(2), []);
+});

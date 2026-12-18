@@ -131,3 +131,57 @@ test("C1: each visit kind shows its busy label and an Actividad line, and its vi
     await expectActivity(page, line(name));
   }
 });
+
+// Her state as the controller holds it from the scene (scene_state), and as the scene mirrors it.
+const held = async () => (await stack.hello()).sceneState?.estelita;
+
+test("C2: each state chip pins her at once with its held mark; A mano holds her 2 minutes, even against the chat, and Automático hands her back", async () => {
+  test.setTimeout(240_000); // a real 2-minute hold, her autopilot, director and life timers all running
+  await openTool(page, "Estelita y visitas");
+  const who = page.locator('[data-who="estelita"]');
+  await expect.poll(async () => (await held())?.manual, { timeout: 5_000 }).toBe(false);
+  const before = await stage(page).getAttribute("data-estelita");
+  // "A mano" pins her where she is.
+  await who.locator('[data-mode="manual"]').click();
+  await expect(who.locator('[data-mode="manual"]')).toHaveAttribute("aria-checked", "true");
+  await expect.poll(async () => (await held())?.manual, { timeout: 5_000 }).toBe(true);
+  await expectActivity(page, /Estelita: a mano/);
+  // Each state chip: the scene takes it within 5 s, and the chip shows it is held (no busy state: it holds).
+  const chips = page.locator("#states button");
+  const states = await chips.evaluateAll((bs) => bs.map((b) => (b as HTMLElement).dataset.value!));
+  expect(states.length).toBeGreaterThan(4);
+  // Never the state the pass will ask for, so handing her back shows.
+  const pinned = states.find((s) => s !== before && s !== "playing_with_friend" && s !== "chasing_foam")!;
+  for (const state of [...states.filter((s) => s !== pinned), pinned]) {
+    const chip = page.locator(`#states button[data-value="${state}"]`);
+    await chip.click();
+    await expect(stage(page)).toHaveAttribute("data-estelita", state, { timeout: 5_000 });
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+    await expect(chip).toHaveClass(/held/);
+    await expect(chip).not.toHaveClass(/busy/);
+    await expect(page.locator("#states button.held")).toHaveCount(1);
+  }
+  await expect(page.locator("#lab-badges")).toContainText("Estelita: a mano");
+  // Two minutes, looked at every 5 s: she stays in it, and a pass asking for something else does not move her.
+  const start = Date.now();
+  let asked = false;
+  while (Date.now() - start < 120_000) {
+    if (!asked && Date.now() - start > 30_000) {
+      await stack.chat([{ author: "@espuma", text: "que estelita persiga la espuma" }]);
+      expect((await stack.round()).errors ?? []).toEqual([]);
+      asked = true;
+    }
+    await expect(stage(page)).toHaveAttribute("data-estelita", pinned, { timeout: 1_000 });
+    expect((await held())?.manual).toBe(true);
+    await page.waitForTimeout(5_000);
+  }
+  expect(asked).toBe(true);
+  await expect(stage(page)).toHaveAttribute("data-estelita", pinned);
+  // "Automático" hands her back: no longer held, and in the pass's state, her own behaviour again.
+  await who.locator('[data-mode="auto"]').click();
+  await expect.poll(async () => (await held())?.manual, { timeout: 5_000 }).toBe(false);
+  await expectActivity(page, /Estelita: automático/);
+  await expect(page.locator("#states button.held")).toHaveCount(0);
+  await expect(page.locator("#lab-badges")).toContainText("Estelita: automático");
+  await expect(stage(page)).toHaveAttribute("data-estelita", "chasing_foam", { timeout: 5_000 });
+});
