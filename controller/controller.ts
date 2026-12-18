@@ -337,6 +337,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
         if (sent && fresh === runner) lastBotAt = clock.now();
         return sent;
       },
+      replyRoom: () => replies.remaining(),
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
@@ -656,7 +657,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     vote: voteNow,
     post: (kind, text) => {
       const r = runner;
-      void r.announce(kind, text).catch(() => r.announcementSkipped(kind, "quota"));
+      void r.announce(kind, text).catch(() => r.announcementSkipped(kind, "post"));
     },
     skip: (kind, reason) => runner.announcementSkipped(kind, reason),
     active: () => runner.status === "normal",

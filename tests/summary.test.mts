@@ -151,7 +151,7 @@ test("#518: the written day keeps the vote announcements' counts by kind, never 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-summary-ann-"));
   try {
     const log = new UsageLog({ dir, now: () => AT });
-    const announcements = { sent: { opening: 1, reminder: 2, result: 1 }, skipped: { opening: 0, reminder: 1, result: 0 }, reasons: { quota: 0, spacing: 1, text: 0, off: 0 } };
+    const announcements = { sent: { opening: 1, reminder: 2, result: 1 }, skipped: { opening: 0, reminder: 1, result: 0 }, reasons: { quota: 0, post: 0, spacing: 1, text: 0, off: 0 } };
     log.record({ at: AT, accepted: [], dropped: [], greetings: [], announcements });
     const file = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
     const day = JSON.parse(file);

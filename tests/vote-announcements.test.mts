@@ -190,7 +190,7 @@ test("C3: a tie says the tie and what plays", async (t) => {
   assert.ok(tie, "a tie line");
   await clock.advance(5 * MIN); // the boundary: what the vote chose goes on air
   const playing = optionLabel(controller.runner.music.genre);
-  assert.equal(tie, `${BOT_PREFIX}Empate en 1 votos: sigue ${playing}, empieza a las 00:43`);
+  assert.equal(tie, `${BOT_PREFIX}Empate en 1 voto: sigue ${playing}, empieza a las 00:43`);
 });
 
 test("C3: the result counts a style for its genre, says a tie only when another genre has as many, and is nothing without votes", () => {
@@ -199,6 +199,15 @@ test("C3: the result counts a style for its genre, says a tie only when another 
   assert.equal(voteResult({}, "pop", "Pop", 0), null);
   const text = resultText(ANNOUNCEMENT_DEFAULTS, { label: "Pop", votes: 3, tie: false, startsAt: Date.UTC(2026, 11, 18, 3, 38) });
   assert.equal(text, "Ganó Pop con 3 votos: empieza a las 00:38");
+});
+
+test("C3: one vote reads \"1 voto\", in the result and in the tie, and a template's own wording is kept", () => {
+  const at = Date.UTC(2026, 11, 18, 3, 38);
+  assert.equal(resultText(ANNOUNCEMENT_DEFAULTS, { label: "Pop", votes: 1, tie: false, startsAt: at }), "Ganó Pop con 1 voto: empieza a las 00:38");
+  assert.equal(resultText(ANNOUNCEMENT_DEFAULTS, { label: "Pop", votes: 1, tie: true, startsAt: at }), "Empate en 1 voto: sigue Pop, empieza a las 00:38");
+  const custom = { ...ANNOUNCEMENT_DEFAULTS, result: { ...ANNOUNCEMENT_DEFAULTS.result, text: "Ganó {genero} ({votos} Votos), a las {hora}" } };
+  assert.equal(resultText(custom, { label: "Pop", votes: 1, tie: false, startsAt: at }), "Ganó Pop (1 Voto), a las 00:38");
+  assert.equal(resultText(custom, { label: "Pop", votes: 2, tie: false, startsAt: at }), "Ganó Pop (2 Votos), a las 00:38");
 });
 
 test("C3: the result turned off is not posted, and counted as skipped", () => {
@@ -237,7 +246,7 @@ test("C4: in the radio, a nearly used reply cap posts the opening and then the r
   chat.post("@beto", "3");
   await clock.advance(9 * MIN + 1_000); // the vote closes at 25 min and the pass at 30 reports
   assert.deepEqual(lines.map((l) => l.slice(BOT_PREFIX.length).split(":")[0]), ["Arrancó la votación", "Ganó Pop con 2 votos"]);
-  const total = { sent: { opening: 0, reminder: 0, result: 0 }, skipped: { opening: 0, reminder: 0, result: 0 }, reasons: { quota: 0, spacing: 0, text: 0, off: 0 } };
+  const total = { sent: { opening: 0, reminder: 0, result: 0 }, skipped: { opening: 0, reminder: 0, result: 0 }, reasons: { quota: 0, post: 0, spacing: 0, text: 0, off: 0 } };
   for (const r of reports) {
     if (!r.announcements) continue;
     for (const part of ["sent", "skipped", "reasons"] as const) for (const [k, n] of Object.entries(r.announcements[part])) (total[part] as any)[k] += n;
@@ -249,11 +258,25 @@ test("C4: in the radio, a nearly used reply cap posts the opening and then the r
   for (const r of reports) assert.ok(!JSON.stringify(r.announcements ?? {}).includes("Pop"));
 });
 
+test("C4: a post YouTube refuses or fails is counted as `post`, not as the day's quota", async (t) => {
+  const { chat, clock, controller } = await radio(t);
+  const reports: any[] = [];
+  controller.on("report", (r: any) => reports.push(r));
+  (chat as any).send = () => false; // the sink says it skipped or failed the post (controller/youtube.ts)
+  chat.post("@ana", "3");
+  await clock.advance(25 * MIN + 1_000); // the vote closes at 25 min: its result does not go out
+  await clock.advance(5 * MIN);
+  const reasons = { quota: 0, post: 0 };
+  for (const r of reports) for (const k of ["quota", "post"] as const) reasons[k] += r.announcements?.reasons?.[k] ?? 0;
+  assert.equal(reasons.quota, 0, "the day's cap was never reached");
+  assert.ok(reasons.post >= 1, "the failed posts are counted as post");
+});
+
 test("C4: the daily summary and the stored pass keep the announcements' counts by kind, never their text", async () => {
   const { UsageLog } = await import("../controller/usage.ts");
   const { Storage } = await import("../controller/storage.ts");
   const usage = new UsageLog({ now: () => START });
-  const counts = { sent: { opening: 1, reminder: 2, result: 1 }, skipped: { opening: 1, reminder: 1, result: 0 }, reasons: { quota: 1, spacing: 1, text: 0, off: 0 }, text: "Ganó Pop" };
+  const counts = { sent: { opening: 1, reminder: 2, result: 1 }, skipped: { opening: 1, reminder: 1, result: 0 }, reasons: { quota: 1, post: 0, spacing: 1, text: 0, off: 0 }, text: "Ganó Pop" };
   const report = { at: START, kind: "pass", accepted: [], dropped: [], greetings: [], mode: "normal", skipped: "no-requests", announcements: counts } as any;
   const day = usage.record(report);
   assert.deepEqual(day.announcementsSent, { opening: 1, reminder: 2, result: 1 });
@@ -268,7 +291,7 @@ test("C4: the daily summary and the stored pass keep the announcements' counts b
 
 test("C4: the pass's log line carries the announcements' counts, no text", async () => {
   const { logLine } = await import("../controller/controller.ts");
-  const announcements = { sent: { opening: 0, reminder: 1, result: 0 }, skipped: { opening: 0, reminder: 1, result: 0 }, reasons: { quota: 0, spacing: 1, text: 0, off: 0 } };
+  const announcements = { sent: { opening: 0, reminder: 1, result: 0 }, skipped: { opening: 0, reminder: 1, result: 0 }, reasons: { quota: 0, post: 0, spacing: 1, text: 0, off: 0 } };
   const line = JSON.parse(logLine({ at: START, kind: "pass", accepted: [], dropped: [], greetings: [], mode: "normal", announcements } as any));
   assert.deepEqual(line.announcements, announcements);
   assert.equal(JSON.parse(logLine({ at: START, accepted: [], dropped: [], greetings: [], mode: "normal" } as any)).announcements, undefined);

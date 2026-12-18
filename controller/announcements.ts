@@ -11,8 +11,9 @@ import type { Timers, VoteOptionCount } from "./block.ts";
 
 export type AnnouncementKind = "opening" | "reminder" | "result";
 export const ANNOUNCEMENT_KINDS: readonly AnnouncementKind[] = ["opening", "reminder", "result"];
-export type SkipReason = "quota" | "spacing" | "text" | "off";
-export const SKIP_REASONS: readonly SkipReason[] = ["quota", "spacing", "text", "off"];
+// quota: the day's room; post: the chat refused or failed the post; spacing, text, off: the announcer's own checks.
+export type SkipReason = "quota" | "post" | "spacing" | "text" | "off";
+export const SKIP_REASONS: readonly SkipReason[] = ["quota", "post", "spacing", "text", "off"];
 
 export type AnnouncementSettings = {
   opening: { enabled: boolean; text: string };
@@ -131,7 +132,10 @@ export function reminderText(s: AnnouncementSettings, v: VoteNow, closesAt: numb
   return fillAnnouncement(s.reminder.text, { opciones: optionsText(v), conteo: countText(v), faltan: minutesLeft(closesAt, now) });
 }
 export function resultText(s: AnnouncementSettings, r: VoteResult): string {
-  return fillAnnouncement(r.tie ? s.result.tieText : s.result.text, { genero: r.label, votos: r.votes, hora: argentinaClock(r.startsAt) });
+  const template = r.tie ? s.result.tieText : s.result.text;
+  // One vote is "1 voto": the word "votos" right after the placeholder loses its "s", in the template's own case.
+  const said = r.votes === 1 ? template.replace(/(\{votos\}\s+)(v)otos\b/giu, "$1$2oto") : template;
+  return fillAnnouncement(said, { genero: r.label, votos: r.votes, hora: argentinaClock(r.startsAt) });
 }
 
 // The result from the closed vote's counts per value ({ "cumbia/villera": 2, pop: 3 }) and the genre decided: a style
@@ -155,7 +159,7 @@ export function voteResult(genreVotes: Record<string, number>, decided: string, 
 
 export type AnnouncementCounts = { sent: Record<AnnouncementKind, number>; skipped: Record<AnnouncementKind, number>; reasons: Record<SkipReason, number> };
 export function emptyCounts(): AnnouncementCounts {
-  return { sent: { opening: 0, reminder: 0, result: 0 }, skipped: { opening: 0, reminder: 0, result: 0 }, reasons: { quota: 0, spacing: 0, text: 0, off: 0 } };
+  return { sent: { opening: 0, reminder: 0, result: 0 }, skipped: { opening: 0, reminder: 0, result: 0 }, reasons: { quota: 0, post: 0, spacing: 0, text: 0, off: 0 } };
 }
 // Only the known kinds and reasons, as whole counts: what the records keep of a report's announcements.
 export function announcementCounts(c: unknown): AnnouncementCounts {

@@ -152,6 +152,8 @@ export type RoundDeps = {
   // True when the reply really went out (controller/reply.ts); `announcement`: a vote announcement (#518), outside
   // the near-repeat check.
   reply: (text: string, options?: { announcement?: boolean }) => unknown;
+  // The bot's messages left today (the limiter's remaining()), to tell the day's quota from a failed post.
+  replyRoom?: () => number;
   now?: () => number;
   maxPerHour?: number;
   blocked?: ReadonlySet<string>;
@@ -876,11 +878,13 @@ export class RoundRunner extends EventEmitter {
       this.announcementSkipped(kind, "text");
       return false;
     }
+    // With room left today a refusal is the chat's (the sink skipped or failed the post), not the day's quota.
+    const room = this.#deps.replyRoom?.() ?? 0;
     const sent = (await this.#deps.reply(text, { announcement: true })) === true;
     if (sent) {
       this.#announcements.sent[kind]++;
       this.#deps.broadcast({ type: "chat_replied" });
-    } else this.announcementSkipped(kind, "quota");
+    } else this.announcementSkipped(kind, room > 0 ? "post" : "quota");
     return sent;
   }
 
