@@ -86,3 +86,19 @@ test("C2: the scene takes a valid table from the controller's socket and drops a
   assert.equal(messages.validate({ type: "autopilot", table: { ...TABLE, slots: [{ ...TABLE.slots[1], genres: ["tango"] }] } }), null);
   assert.equal(messages.validate({ type: "autopilot" }), null);
 });
+
+test("C2: a saved table that no longer fits the catalog loads as the default, never losing the whole file", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-autopilot-"));
+  const file = path.join(dir, "settings.json");
+  const lines: string[] = [];
+  fs.writeFileSync(file, JSON.stringify({ ...DEFAULTS, budget: { ...DEFAULTS.budget, dailyUsd: 3 }, autopilot: { ...TABLE, slots: TABLE.slots.map((s, i) => (i === 1 ? { ...s, genres: ["tango"] } : s)) } }));
+  const store = new SettingsStore({ file, log: (line) => lines.push(line) });
+  assert.deepEqual(store.get().autopilot, autopilot.DEFAULT_TABLE);
+  assert.equal(store.get().budget.dailyUsd, 3, "the rest of the file stays");
+  assert.ok(lines.some((l) => /autopilot table/.test(l)));
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).autopilot, autopilot.DEFAULT_TABLE);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

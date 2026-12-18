@@ -461,6 +461,10 @@ export class SettingsStore extends EventEmitter {
         // A how-to line still holding its old default gets the new one (#486); an admin's text stays.
         const howto = withHowto(built.value);
         merged.screenMessages = howto.value;
+        // A Piloto automático table that no longer fits the catalog (a genre taken out since) goes back to the
+        // default rather than losing the whole file (#529).
+        const pilotReset = sceneAutopilot.tableErrors(merged.autopilot, sceneGenres.ORDER).length > 0;
+        if (pilotReset) merged.autopilot = clone(AUTOPILOT_DEFAULTS);
         const check = validateSettings(stampBlocked(merged, this.#now()));
         if (check.ok) {
           this.#current = check.settings;
@@ -472,7 +476,8 @@ export class SettingsStore extends EventEmitter {
           if (retired.dropped.length) options.log?.(`settings: screen message(s) dropped: ${retired.dropped.join(", ")}`);
           if (built.added.length) options.log?.(`settings: screen message(s) added: ${built.added.join(", ")}`);
           if (howto.replaced) options.log?.(`settings: ${howto.replaced} how-to text(s) moved to the new default`);
-          if (reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || dated(check.settings) !== dated(merged)) this.#save();
+          if (pilotReset) options.log?.("settings: the autopilot table no longer fit the catalog, back to its default");
+          if (pilotReset || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || dated(check.settings) !== dated(merged)) this.#save();
         } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);
