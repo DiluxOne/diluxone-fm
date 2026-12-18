@@ -119,3 +119,21 @@ test("C1: every page of Administración has its section with its screenshots at 
     assert.ok(/^\| A\d+ \|/m.test(body) || body.includes("Sin hallazgos"), `"## ${title}" has neither findings nor "Sin hallazgos"`);
   }
 });
+
+test("C2: the proposed issues close the document, each naming its severity and page, by priority", () => {
+  const all = sections(doc());
+  assert.equal(all.at(-1).title, PROPOSED, `the last section is "${all.at(-1).title}", not "${PROPOSED}"`);
+  const pages = new Set([...sidebar().map((s) => s.title), "Every page"]);
+  const items = all.at(-1).body.split("\n").filter((l) => /^\d+\. /.test(l));
+  assert.ok(items.length >= 1, "no numbered proposal");
+  let last = Infinity;
+  items.forEach((item, i) => {
+    const m = item.match(/^(\d+)\. \*\*(high|medium|low)\*\* · ([^·]+?) · (.+)$/);
+    assert.ok(m, `"${item}" is not "N. **severity** · page · change"`);
+    assert.equal(Number(m[1]), i + 1, `item ${i + 1} is numbered ${m[1]}`);
+    assert.ok(pages.has(m[3]), `"${m[3]}" is not a sidebar page nor "Every page"`);
+    assert.ok(m[4].trim().length > 10, `item ${m[1]} has no change`);
+    assert.ok(SEVERITY[m[2]] <= last, `item ${m[1]} (${m[2]}) comes after a lower severity`);
+    last = SEVERITY[m[2]];
+  });
+});

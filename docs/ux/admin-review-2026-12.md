@@ -246,3 +246,28 @@ Sin hallazgos.
 | ID | Severity | Dimension | What happens | Proposal |
 | --- | --- | --- | --- | --- |
 | A25 | low | grouping | "General" shows the scene and WebSocket ports and the block length read-only; the block length is edited in Claude. "Configuración" holds retention and the "lo entendió mal" review, not the radio's configuration the name suggests. | Rename it "Datos y retención", drop the ports (or fold them in a details box), and link the block length to where it is edited. |
+
+## Proposed issues
+
+Sorted by severity, then by what it is worth to Dilo tuning the radio live. Each item is a candidate issue for Dilo to pick; none is opened by this review. The A-numbers point to the findings above, the constants to the first part.
+
+1. **high** · Every page · Regroup Administración's menu by what an admin tunes (al aire, música, chat, Claude, reportes) so every on-air knob is found where its effect is, as A1 proposes; the new settings below land in that structure.
+2. **medium** · Every page · One save model for every card (on change with a toast, or a "Guardar" per card enabled only with changes) and a warning before leaving with changes unsaved (A2, A16).
+3. **medium** · Moderación · A "Respuestas del bot" section that edits the template replies (`WHAT_TO_ASK`, `WHAT_ELSE`, win, held, tie, real time, rain, visits, the options line) and the crowd cut-off, each through the same text checks as the strip.
+4. **medium** · Claude · Expose the composer's settings that `MusicSettings` already validates but Administración does not show: track length, surprises, compositions per hour, the composer's wait, composing only with chat and its window.
+5. **medium** · Mensajes en pantalla · A new kind "Invitaciones a saludar" with the greeting bubbles' calls to action and their timing (`scene/ticker.js` `CTA`, `ctaEveryMs`, `ctaFirstMs`, `ctaQuietMs`, `ctaMs`), and a live preview of the strip for every kind (A15).
+6. **medium** · En pantalla · Settings for Estelita and the beach: how often Estelita changes activity, the beach's life density (today a Laboratorio override only), people at once and friends' visits, and the pause between visits; and the "Consejos" sentence built from the saved setting (A13).
+7. **medium** · Claude · A "Piloto automático" section with the autopilot's genre and vibe by hour and its waves by time of day (`scene/autopilot.js` `MUSIC`, `WAVES`), today fixed in the scene.
+8. **medium** · Costos · Move the budget next to Claude's on/off and leave a read-only bar with a link in Costos (A24).
+9. **medium** · Seguridad · Name the setting and its new value in "Qué pasó" for every settings change, and give the rows' "Ver detalle" a visible focus here and in Registros (A21, A22, A23).
+10. **medium** · Every page · Show each setting's default when it differs, a per-card "Valores de fábrica" and "Deshacer" in the save toast (A3, A17).
+11. **medium** · Inicio · Link every card to its page and say what to do when a card is in trouble (A6); add "Avisar si el chat calla (h)" (`silentWarnMs`) to the YouTube card.
+12. **medium** · Claude · Say when a block, vote or music change reaches the air ("Se aplica en 23 min") next to each such setting (A11).
+13. **low** · Moderación · Make the strikes before a channel block and the block's length settings (`STRIKES_TO_BLOCK`, `BLOCK_DAYS`, never above 30 days), and mark the name list as the older way (A19).
+14. **low** · Claude · Tuning knobs for rare cases: the classifier's confidence, Claude's wait per pass, failures before the autopilot, the hold of a new genre, and the music and effects volumes.
+15. **low** · Every page · Plain wording for a non-technical admin: no environment variables, commands or ports on screen, and "pasada" everywhere instead of "ronda" (A4, A5, A25).
+16. **low** · Claude · Shorter option labels in the "Votación de la música" and audio selects so they are never cut (A12).
+17. **low** · Monitor · Hide "Arrastrá la línea del medio" when there is no divider, and drop the bot's prefix next to its badge (A8, A9).
+18. **low** · Mensajes en pantalla · Convert the number when the unit of "Cada cuánto aparece" changes (A18).
+19. **low** · Sala de escucha · Show the chosen score of a demo or a track like filled stars (A20).
+20. **low** · Configuración · Rows per page, the toast's length and Inicio's refresh as per-browser preferences, and rename the page "Datos y retención" (A25).
