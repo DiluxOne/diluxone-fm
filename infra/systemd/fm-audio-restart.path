@@ -1,10 +1,10 @@
 # The on-air watchdog's second step (controller/music-health.ts, #414): when a browser restart left the air silent,
-# the controller (as diluxone) writes /var/lib/diluxone/audio-restart, and this starts fm-audio-restart.service.
+# the controller (as diluxone) writes /run/diluxone/audio-restart, and this starts fm-audio-restart.service.
 [Unit]
 Description=DiluxOne FM: watch for the music watchdog's audio restart request
 
 [Path]
-PathModified=/var/lib/diluxone/audio-restart
+PathModified=/run/diluxone/audio-restart
 Unit=fm-audio-restart.service
 
 [Install]

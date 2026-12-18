@@ -1,5 +1,5 @@
 // The control center's settings: what can change while the radio runs, without a restart. They live in a
-// JSON file (FM_DATA_DIR/settings.json; /var/lib/diluxone/settings.json on the VM), are validated on every
+// JSON file (FM_DATA_DIR/settings.json, on the data volume that controller/paths.ts names), are validated on every
 // change, and every change is announced so the controller and the control page apply it at once.
 import { VOTE_MODES, type VoteMode } from "./vote-options.ts";
 import { EventEmitter } from "node:events";
