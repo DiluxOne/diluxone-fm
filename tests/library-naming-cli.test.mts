@@ -149,3 +149,60 @@ test("C2: a name that fails the checks goes back once with its reason; Claude of
   assert.deepEqual(off.unnamed.map((u) => u.id), ["pop-tranqui-01"]);
   assert.match(off.unnamed[0].reason, /off/);
 });
+
+test("C3: library:name names only the unnamed tracks, keeps existing names byte for byte, and a second run makes no call", async (t) => {
+  const dir = tmp(t);
+  const libDir = path.join(dir, "data", "library");
+  writeLibrary(libDir, [
+    { ...libraryTrack("pop-tranqui-01"), name: "Brisa en la rambla" },
+    libraryTrack("pop-tranqui-02"),
+    { ...libraryTrack("rock-arriba-01"), name: "Médanos al sol" },
+    libraryTrack("cumbia-de-noche-01"),
+  ]);
+  const manifestFile = path.join(libDir, "library.json");
+  const before = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+
+  const first = await cli("library-name.mjs", [], dir);
+  assert.equal(first.code, 0, first.stderr);
+  const sent = calls(dir);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].input.tracks.map((x: { id: string }) => x.id), ["pop-tranqui-02", "cumbia-de-noche-01"]);
+  assert.deepEqual(sent[0].input.taken, ["Brisa en la rambla", "Médanos al sol"]);
+  assert.doesNotMatch(JSON.stringify(sent[0].input) + first.stdout, /instrumental test track/);
+
+  const after = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+  assert.equal(after.tracks[0].name, "Brisa en la rambla");
+  assert.equal(after.tracks[2].name, "Médanos al sol");
+  assert.equal(after.tracks[1].name, "Ola de Ajó 3");
+  assert.equal(after.tracks[3].name, "Ola de Ajó 4");
+  // Everything else of every track stays as it was.
+  for (const [i, track] of after.tracks.entries()) {
+    const { name: _n, ...rest } = track;
+    const { name: _o, ...was } = before.tracks[i];
+    assert.deepEqual(rest, was);
+  }
+  assert.equal(namingCalls(dir).length, 1);
+
+  const bytes = fs.readFileSync(manifestFile);
+  const second = await cli("library-name.mjs", [], dir);
+  assert.equal(second.code, 0, second.stderr);
+  assert.equal(calls(dir).length, 1, "no call when every track has a name");
+  assert.deepEqual(fs.readFileSync(manifestFile), bytes);
+  assert.equal(namingCalls(dir).length, 1);
+  assert.match(second.stdout, /named 0, unnamed 0, 0 Claude calls/);
+});
+
+test("C3: the package runs the naming as library:name, and a refused name is retried once by the CLI too", async (t) => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  assert.equal(pkg.scripts["library:name"], "node scripts/library-name.mjs");
+  const dir = tmp(t);
+  writeLibrary(path.join(dir, "data", "library"), [libraryTrack("pop-tranqui-01")]);
+  fs.mkdirSync(path.join(dir, "claude-config"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "claude-config", "bad"), "");
+  const r = await cli("library-name.mjs", [], dir);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(calls(dir).length, 2);
+  assert.match(calls(dir)[1].input.tracks[0].problem, /names/);
+  assert.equal(new Library({ dir: path.join(dir, "data", "library") }).get("pop-tranqui-01")?.name, "Ola de Ajó 1");
+  assert.doesNotMatch(r.stdout, /Soda/);
+});
