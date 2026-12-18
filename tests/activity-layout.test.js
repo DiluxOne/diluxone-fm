@@ -54,7 +54,7 @@ test("C6: the greeting bubbles sit at the bottom right, outside the middle colum
 
 test("C6: the strip and the bubbles fade out while they overlap Estelita, the same in every activity kind", () => {
   const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "strip-extra", "greetings", "panel"];
-  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "ticker.js", "overlay.js"], {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "overlay.js"], {
     requestAnimationFrame: () => {},
     setTimeout: () => {},
   });

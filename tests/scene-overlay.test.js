@@ -10,7 +10,7 @@ const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "strip-extr
 function overlayWorld() {
   const timers = [];
   const frames = [];
-  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "ticker.js", "overlay.js"], {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "overlay.js"], {
     requestAnimationFrame: (fn) => frames.push(fn),
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
   });
@@ -367,7 +367,7 @@ test("panel: close() removes the controls and hides it for good", () => {
 
 // #430: the pill fades out while it would cover the sun's or the moon's disc.
 test("overlay: the pill dodges a sky disc it would cover, and comes back when it moves", () => {
-  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "ticker.js", "overlay.js"], {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "vote-panel.js", "ticker.js", "overlay.js"], {
     requestAnimationFrame: () => {},
     setTimeout: () => {},
   });

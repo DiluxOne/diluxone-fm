@@ -24,7 +24,7 @@ const VOTE = {
 };
 
 function world() {
-  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "ticker.js", "vote.js", "overlay.js"], {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "vote.js", "overlay.js"], {
     requestAnimationFrame: () => {},
     setTimeout: () => {},
   });
@@ -35,7 +35,7 @@ const texts = (node) => [node.textContent, ...node.children.flatMap((c) => (c.ch
 
 test("vote panel: a row per voted parameter with what is on air and one bar per value, as text", () => {
   const { overlay, doc } = world();
-  overlay.vote(messages.validate(VOTE));
+  overlay.vote(messages.validate(VOTE), now);
   const node = doc.nodes.vote;
   assert.ok(node.classList.contains("on"));
   const [head, ...rows] = node.children;
@@ -53,7 +53,7 @@ test("vote panel: a row per voted parameter with what is on air and one bar per 
 
 test("vote panel: the headline counts down and says when the vote closed; no votes hides it", () => {
   const { overlay, doc } = world();
-  overlay.vote(messages.validate(VOTE));
+  overlay.vote(messages.validate(VOTE), now);
   overlay.update(now + 16 * 60_000, []);
   assert.match(doc.nodes.vote.children[0].textContent, /^Votación cerrada · la música cambia en 4:0\d$/);
   overlay.vote(messages.validate({ ...VOTE, fields: VOTE.fields.map((f) => ({ ...f, values: [] })) }));
@@ -63,7 +63,7 @@ test("vote panel: the headline counts down and says when the vote closed; no vot
 
 test("vote panel: it fades out while it would cover Estelita", () => {
   const { overlay, doc } = world();
-  overlay.vote(messages.validate(VOTE));
+  overlay.vote(messages.validate(VOTE), now);
   Object.assign(doc.nodes.vote, { offsetLeft: 40, offsetTop: 400, offsetWidth: 300, offsetHeight: 200 });
   overlay.update(now, [{ x: 100, y: 450, w: 80, h: 60 }]);
   assert.ok(doc.nodes.vote.classList.contains("dodge"));

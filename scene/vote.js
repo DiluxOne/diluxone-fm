@@ -11,6 +11,7 @@
     let closesAt = 0;
     let endsAt = 0;
     let head = null;
+    let has = false; // whether the latest vote has anything to show
 
     function el(tag, className, text) {
       const n = doc.createElement(tag);
@@ -37,11 +38,13 @@
         const options = m.options && m.options.length ? m.options : null;
         const rows = m.fields.filter((f) => f.values.length && !(options && f.field === "music.genre"));
         node.replaceChildren();
+        has = false;
         if (!rows.length && !options) {
           node.classList.remove("on");
           head = null;
           return;
         }
+        has = true;
         head = el("div", "vote-head", headline(Date.now()));
         node.append(head);
         if (options) {
@@ -67,7 +70,14 @@
           }
           node.append(row);
         }
-        node.classList.add("on");
+      },
+      // Whether the latest vote has anything to show; the overlay puts it on screen only at its moments (#515,
+      // scene/vote-panel.js).
+      has() {
+        return has;
+      },
+      show(on) {
+        node.classList.toggle("on", has && on);
       },
       tick(now) {
         if (head) {

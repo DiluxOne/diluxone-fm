@@ -22,6 +22,8 @@
     };
     // The live vote panel (scene/vote.js), when the page has one.
     const vote = el.vote && FM.vote ? FM.vote.create(doc, el.vote) : null;
+    // When the panel is up: only at its moments (#515); the rest of the time the vote is the band's line.
+    const panel = FM.votePanel.create();
     const start = Date.now();
     const strip = FM.ticker.createStrip({ start, tips: FM.help.tip });
     strip.setMessages(FM.stripMessages.defaults(), start); // until the controller sends its own list
@@ -63,7 +65,7 @@
         setText(el.stripText, current.text);
         // The vote line carries its own countdown.
         const left = blockEndsAt && current.id !== "vote" ? Math.max(0, Math.round((blockEndsAt - now) / 1000)) : null;
-        setText(el.stripExtra, left === null ? "" : `la música cambia en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
+        if (el.stripExtra) setText(el.stripExtra, left === null ? "" : `la música cambia en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
         const kind = STRIP_CLASS[current.id] || current.kind;
         if (kind !== shownKind) {
           el.strip.classList.remove(...STRIP_KINDS);
@@ -158,8 +160,12 @@
       block(endsAt) {
         blockEndsAt = endsAt;
       },
-      vote(m) {
-        if (vote) vote.render(m);
+      vote(m, now = Date.now()) {
+        panel.feed(m, now);
+        if (vote) {
+          vote.render(m);
+          vote.show(panel.visible(now));
+        }
         // The strip's vote line (#443): labels and counts only, with the time left; none while nobody voted.
         const any = m.fields.some((f) => f.values.length) || Boolean(m.options && m.options.length);
         strip.vote(any ? (now) => FM.stripMessages.voteText(m, now) : null, Date.now());
@@ -174,8 +180,8 @@
         strip.nap(on, Date.now());
       },
       // The rotating messages of the control center (Mensajes en pantalla).
-      messages(items) {
-        strip.setMessages(items, Date.now());
+      messages(items, now = Date.now()) {
+        strip.setMessages(items, now);
         greetings.configure(items.find((m) => m.kind === "greetings"));
       },
       tick() {
@@ -194,6 +200,7 @@
         el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
         if (vote) {
+          vote.show(panel.visible(now));
           vote.tick(now);
           el.vote.classList.toggle("dodge", vote.visible() && covers(el.vote));
         }

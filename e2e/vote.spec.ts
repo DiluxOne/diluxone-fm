@@ -61,6 +61,25 @@ test.describe("the closed vote on air", () => {
     if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
   });
 
+  // #515: the panel only shows at its moments; on a scene with a fake clock, two quiet minutes after the vote opened
+  // on it the panel is hidden and the vote is only the band's line.
+  test("two quiet minutes into the vote the panel is hidden and the vote is the band's line (#515 C1)", async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    try {
+      await page.clock.install();
+      await page.goto(stack.sceneUrl);
+      await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
+      // The vote opens on this scene: the panel is up for its moment.
+      await expect(page.locator("#vote")).toHaveClass(/\bon\b/, { timeout: 15_000 });
+      await page.clock.fastForward("02:00");
+      await expect(page.locator("#vote")).not.toHaveClass(/\bon\b/);
+      await expect(page.locator("#strip-text")).toHaveText(/^Votación: /, { timeout: 30_000 });
+      await expect(page.locator("#vote")).not.toHaveClass(/\bon\b/);
+    } finally {
+      await page.close();
+    }
+  });
+
   test("the vote panel and the strip show the numbered options with their live counts and no author (C3)", async () => {
     // From the moment the vote opens, before anyone votes: the three options at 0.
     await expect(scene.locator("#vote .vote-options")).toHaveText("1 Cumbia 0 · 2 Rock 0 · 3 Pop 0", { timeout: 15_000 });
