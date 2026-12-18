@@ -211,3 +211,45 @@ test("C7 (#443): the page's limits agree with the scene's, the greeting bubble's
   assert.equal(field(p, "greetings", "showSec").min, "8");
   assert.equal(field(p, "ai", "showSec").min, "3");
 });
+
+// #530 (A13): the Consejos sentence of Al aire comes from the saved tips item.
+test("the Consejos sentence follows the saved tips item: minutes, seconds below two minutes, or off", async () => {
+  const p = await open();
+  const sentence = () => p.$("tips-sentence").textContent;
+  assert.match(sentence(), /^Cada unos 90 segundos la franja de abajo muestra un consejo corto/);
+  const tips = p.app.state.settings.screenMessages.items.find((m) => m.id === "tips");
+  tips.everySec = 200;
+  p.handlers.settings();
+  assert.match(sentence(), /^Cada unos 3 minutos /);
+  tips.enabled = false;
+  p.handlers.settings();
+  assert.equal(sentence(), "Los consejos están apagados: la franja de abajo no muestra ninguno.");
+  assert.equal(p.window.FMScreenMessages.tipsSentence([]), "Los consejos están apagados: la franja de abajo no muestra ninguno.");
+});
+
+// #530: each card gets a preview block when the preview script is on the page, and the invite card its own timing.
+test("the invitations' card has its texts and its first-time and quiet fields; each card has a preview block", async () => {
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "strip-preview.js", "screen-messages.js"], routes: {} });
+  const items = require("../scene/strip-messages.js").defaults();
+  const app = { state: { settings: { screenMessages: { items } }, screenMessageDefaults: { items } }, on: () => {} };
+  p.window.FMScreenMessages.init(app);
+  const invite = p.document.querySelector('[data-msg-id="invite"]');
+  assert.match(invite.textContent, /Invitaciones a saludar/);
+  assert.equal(invite.querySelector('[data-field="text"]').tagName, "TEXTAREA");
+  assert.equal(invite.querySelector('[data-field="firstSec"]').value, "90");
+  assert.equal(invite.querySelector('[data-field="quietSec"]').value, "150");
+  assert.equal(p.document.querySelectorAll("#sm-list iframe.sm-preview").length, items.length);
+  // The preview's text for each kind, from the scene's own modules (here in Node).
+  const FM = { stripMessages: require("../scene/strip-messages.js"), ticker: require("../scene/ticker.js") };
+  const of = (kind, over = {}) => p.window.FMStripPreview.previewOf(FM, { ...items.find((m) => m.kind === kind), ...over }, 0);
+  assert.deepEqual({ ...of("invite") }, { place: "bubble", cls: "cta", text: items.find((m) => m.kind === "invite").texts[0] });
+  assert.equal(of("ai").place, "strip");
+  assert.match(of("playing").text, /^Suena: /);
+  assert.match(of("vote").text, /^Votación: 1 Cumbia 4/);
+  assert.equal(of("reply").text, "La radio le respondió al chat");
+  assert.equal(of("greetings").place, "bubble");
+  assert.equal(of("visits").cls, "visit");
+  assert.equal(of("nap").cls, "nap");
+  assert.equal(of("howto").cls, "howto");
+  assert.equal(of("ai", { texts: [""] }), null, "an empty text shows nothing");
+});

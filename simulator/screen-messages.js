@@ -175,7 +175,17 @@
     note();
   }
 
+  // The "Consejos" sentence of Al aire (#530, A13), from the saved tips item: how often one shows, or that they are off.
+  function tipsSentence(items) {
+    const tips = (items || []).find((m) => m.kind === "tips");
+    if (!tips || !tips.enabled) return "Los consejos están apagados: la franja de abajo no muestra ninguno.";
+    const every = tips.everySec >= 120 ? `${Math.round(tips.everySec / 60)} minutos` : `${tips.everySec} segundos`;
+    return `Cada unos ${every} la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita.`;
+  }
+
   function load() {
+    const sentence = $("tips-sentence");
+    if (sentence && app.state.settings.screenMessages) sentence.textContent = tipsSentence(app.state.settings.screenMessages.items);
     if (dirty) return;
     draft = JSON.parse(JSON.stringify(app.state.settings.screenMessages.items));
     render();
@@ -211,5 +221,5 @@
     load();
   }
 
-  window.FMScreenMessages = { init, load };
+  window.FMScreenMessages = { init, load, tipsSentence };
 })();

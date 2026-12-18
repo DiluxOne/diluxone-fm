@@ -1478,6 +1478,7 @@
     setupClaude();
     setupScreenAndModeration();
     window.FMScreenMessages.init(app);
+    if (window.FMBeachSettings) window.FMBeachSettings.init(app);
     if (window.FMListening) window.FMListening.init(app);
     setupPedidos();
     setupSecurity();

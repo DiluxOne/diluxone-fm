@@ -185,6 +185,64 @@ test("C3 (#530): the strip's preview shows an edited text before saving, without
   expect(errors).toEqual([]);
 });
 
+// #530: "Estelita y la playa" saves every value, keeps it after a reload, is audited and reaches a connected scene live;
+// a value out of its range is refused with the reason. The "Consejos" sentence follows the saved tips item.
+test("C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of-range values; Consejos follows the tips", async ({ page }) => {
+  const errors = consoleErrors(page);
+  const scene = new WebSocket(`ws://127.0.0.1:${stack.ports.ws}`);
+  const heard: any[] = [];
+  scene.onmessage = (e) => heard.push(JSON.parse(String(e.data)));
+  await new Promise((resolve, reject) => ((scene.onopen = resolve), (scene.onerror = reject)));
+  let section = await open(page, "al-aire");
+  await expect(section.locator("#beach-estelita")).toHaveValue("2.5");
+  await expect(section.locator("#beach-density")).toHaveValue("1");
+  await expect(section.locator("#beach-people")).toHaveValue("2");
+  await expect(section.locator("#beach-friends")).toBeChecked();
+  await expect(section.locator("#beach-pause")).toHaveValue("6");
+  await expect(section.locator("#tips-sentence")).toContainText("Cada unos 3 minutos");
+
+  await section.locator("#beach-estelita").fill("5");
+  await section.locator("#beach-density").selectOption("0.5");
+  await section.locator("#beach-people").fill("3");
+  await section.locator("#beach-pause").fill("20");
+  await expect(section.locator("#beach-saved")).toHaveText("Hay cambios sin guardar.");
+  await section.locator("#beach-friends").uncheck();
+  await expect(section.locator("#beach-pause")).toBeDisabled();
+  await section.locator("#beach-save").click();
+  await expect(section.locator("#beach-saved")).toContainText("Guardado");
+  const saved = { estelitaEverySec: 300, lifeDensity: 0.5, peopleMax: 3, friends: false, friendPauseMin: 20 };
+  expect((await settings(stack)).beach).toEqual(saved);
+  await expect.poll(() => heard.filter((m) => m.type === "beach").at(-1)).toEqual({ type: "beach", ...saved });
+
+  section = await reload(page, "al-aire");
+  await expect(section.locator("#beach-estelita")).toHaveValue("5");
+  await expect(section.locator("#beach-density")).toHaveValue("0.5");
+  await expect(section.locator("#beach-people")).toHaveValue("3");
+  await expect(section.locator("#beach-friends")).not.toBeChecked();
+  await expect(section.locator("#beach-pause")).toHaveValue("20");
+  await expectAudited(page, "beach");
+
+  section = await open(page, "al-aire");
+  await section.locator("#beach-people").fill("5");
+  await refused(page, () => section.locator("#beach-save").click(), /beach\.peopleMax/);
+  section = await reload(page, "al-aire");
+  await section.locator("#beach-estelita").fill("0.5");
+  await refused(page, () => section.locator("#beach-save").click(), /beach\.estelitaEverySec/);
+
+  // The Consejos sentence: from the saved tips item, in seconds below two minutes, and off when they are off.
+  section = await reload(page, "al-aire");
+  const tips = section.locator('[data-msg-id="tips"]');
+  await tips.locator('[data-field="everySec-unit"]').selectOption("s");
+  await tips.locator('[data-field="everySec"]').fill("90");
+  await section.locator("#sm-save").click();
+  await expect(section.locator("#tips-sentence")).toContainText("Cada unos 90 segundos");
+  await tips.locator('[data-field="enabled"]').uncheck();
+  await section.locator("#sm-save").click();
+  await expect(section.locator("#tips-sentence")).toContainText("Los consejos están apagados");
+  scene.close();
+  expect(errors.filter((e) => !/status of 400/.test(e))).toEqual([]);
+});
+
 test("C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited", async ({ page }) => {
   test.setTimeout(120_000);
   const errors = consoleErrors(page);
