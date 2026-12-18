@@ -159,14 +159,18 @@ test("Claude › Cuenta: the billing buttons confirm first, then apply; credenti
   await p.show("claude");
   assert.match(p.text("account-now"), /suscripción/);
   assert.match(p.text("account-engine"), /Claude Code/);
-  assert.match(p.document.querySelector('[data-cred="api"]').textContent, /Falta API_KEY/);
-  assert.match(p.document.querySelector('[data-cred="subscription"]').textContent, /TOKEN cargada/);
-  assert.match(p.text("usage-today"), /Rondas con Claude/);
+  assert.match(p.document.querySelector('[data-cred="api"]').textContent, /Falta la clave/);
+  assert.match(p.document.querySelector('[data-cred="subscription"]').textContent, /Clave cargada/);
+  // The variables' names only under "Detalles técnicos" (#526).
+  assert.doesNotMatch(p.document.querySelector(".choices").textContent, /TOKEN|API_KEY/);
+  assert.match(p.text("account-tech-list"), /Tu suscripción: TOKEN \(cargada\)/);
+  assert.match(p.text("account-tech-list"), /API \(pago por uso\): API_KEY \(falta\)/);
+  assert.match(p.text("usage-today"), /Pasadas con Claude/);
   p.click(p.document.querySelector('[data-billing="subscription"]')); // already in use: nothing to confirm
   assert.equal(p.$("account-confirm").hidden, true);
   p.click(p.document.querySelector('[data-billing="api"]'));
   assert.equal(p.$("account-confirm").hidden, false);
-  assert.match(p.text("account-confirm-text"), /Ojo: falta API_KEY/);
+  assert.match(p.text("account-confirm-text"), /Ojo: falta su clave/);
   p.click(p.$("account-cancel"));
   assert.equal(p.$("account-confirm").hidden, true);
   assert.equal(p.sent("POST", "/api/account").length, 0);
@@ -209,7 +213,7 @@ test("Moderación: each blocked user shows the days left, and \"Renovar 30 días
   s.moderation = { blockedAuthors: ["@Ana", "bob"], blockedSince: { "@ana": now - 28 * 86_400_000, bob: now }, blockedWords: [] };
   p.app.state.settings = s;
   p.handlers.settings();
-  await p.show("moderacion");
+  await p.show("chat");
   const rows = rowsOf(p, "blocked-expiry").map((r) => r.textContent);
   assert.equal(rows.length, 2);
   assert.match(rows[0], /@Ana.*2 días.*Renovar 30 días/);
@@ -235,14 +239,14 @@ test("Moderación: today's strikes by author, and a read failure", async () => {
     { actor: "mia", type: "sexual", at: 7 }, { type: "harm", at: 1 },
   ];
   const p = await open({ routes: { "GET /api/security": { items, total: 5, page: 1, pageSize: 500, from: today(), to: today(), types: {} } } });
-  await p.show("moderacion");
+  await p.show("chat");
   const rows = rowsOf(p, "strikes").map((r) => r.textContent);
   assert.equal(rows.length, 2);
   assert.match(rows[0], /luis.*2.*Bloqueado/);
   assert.match(rows[1], /mia.*1.*Advertido/);
   assert.match(p.sent("GET", "/api/security").at(-1).url, /type=harm%2Cabuse%2Csexual%2Cauto_block/);
   const bad = await open({ routes: { "GET /api/security": { status: 500, body: { error: "db" } } } });
-  await bad.show("moderacion");
+  await bad.show("chat");
   assert.match(bad.text("strikes"), /No se pudo cargar: db/);
 });
 
@@ -257,7 +261,7 @@ test("Moderación: strikes group by channel, \"Bloquear canal\" blocks it, and t
   s.moderation = { blockedAuthors: [], blockedSince: {}, blockedChannels: ["UCluis"], blockedChannelsSince: { UCluis: now - 10 * 86_400_000 }, blockedWords: [] };
   p.app.state.settings = s;
   p.handlers.settings();
-  await p.show("moderacion");
+  await p.show("chat");
   const rows = rowsOf(p, "strikes").map((r) => r.textContent);
   assert.equal(rows.length, 3, "one row per channel, whatever name it wrote with");
   assert.match(rows[0], /nuevo_nombre.*2.*Advertido.*Bloquear canal/);
@@ -337,7 +341,7 @@ test("Registros: filters, outcome text for every kind of round, paging and the r
   await p.show("registros");
   const rows = rowsOf(p, "rounds-table").map((r) => r.textContent);
   assert.match(rows[1], /Sin pedidos válidos/);
-  assert.match(rows[2], /Tope de rondas por hora/);
+  assert.match(rows[2], /Tope de pasadas por hora/);
   assert.match(rows[3], /Claude apagado: no se lo llamó/);
   assert.match(rows[4], /Descartada: mal formato/);
   assert.match(rows[5], /Resumen X/);
@@ -352,16 +356,16 @@ test("Registros: filters, outcome text for every kind of round, paging and the r
   assert.equal(p.text("rounds-count"), "80 resultados", "the server's total, not the rows on the page");
   p.click(rowsOf(p, "rounds-table")[0]);
   const d = drawer(p).textContent;
-  assert.match(d, /Ronda 7/);
+  assert.match(d, /Pasada 7/);
   assert.match(d, /✔ Cumbia/);
   assert.match(d, /2 votos/);
   assert.match(d, /1 voto(?!s)/);
   assert.match(d, /2 links · 1 other/);
   assert.match(d, /US\$ 0,0123/);
-  assert.match(d, /Solo para las rondas recientes/);
+  assert.match(d, /Solo para las pasadas recientes/);
   p.click(drawer(p).querySelector("button"));
   p.click(rowsOf(p, "rounds-table")[1]);
-  assert.match(drawer(p).textContent, /Ronda salteada/);
+  assert.match(drawer(p).textContent, /Pasada salteada/);
   p.click(drawer(p).querySelector("button"));
   const next = () => [...p.$("rounds-table").querySelectorAll(".pager button")].find((b) => b.textContent === "Siguiente");
   next().focus();
@@ -388,7 +392,7 @@ test("Registros: a failed read shows the error; a new round refreshes only page 
   q.handlers.report();
   await settle();
   assert.equal(q.sent("GET", "/api/rounds").length, before + 1);
-  assert.match(q.text("rounds-table"), /No hay rondas/);
+  assert.match(q.text("rounds-table"), /No hay pasadas/);
 });
 
 test("Registros: 'Lo entendió mal' on a live round saves the expected reading as a case", async () => {
@@ -421,7 +425,7 @@ test("'Lo entendió mal' asks to turn the review on when it is off, and a reject
   await p.show("registros");
   p.click(rowsOf(p, "rounds-table")[0]);
   p.click(p.document.querySelector(".readings button"));
-  assert.match(p.$("toasts").textContent, /Prendé «Guardar los casos que marque»/);
+  assert.match(p.$("toasts").textContent, /Prendé «Guardar los casos que marque» en Datos y retención → Lo entendió mal/);
   p.app.state.settings.review.enabled = true;
   p.click(p.document.querySelector(".readings button"));
   p.fire(drawer(p).querySelector("form"), "submit");
@@ -432,9 +436,12 @@ test("'Lo entendió mal' asks to turn the review on when it is off, and a reject
 test("Configuración: retention and review save, the export downloads, saved cases list and delete", async () => {
   let list = { items: [{ id: 5, at: 1_700_000_000_000, text: "pone cumbia", expected: { music: { genre: "cumbia", vibe: "chill", bpm: "up" }, scene: { waves: "up" } } }, { id: 6, at: 1, text: "nada", expected: {} }] };
   const p = await open({ routes: { "POST /api/settings": ok({ settings: { ...settings(), review: { enabled: false, days: 7 } } }), "GET /api/review": () => list, "POST /api/review/delete": () => { list = { items: [] }; return { ok: true }; } } });
-  await p.show("configuracion");
-  assert.match(p.text("config-general"), /Desarrollo \(npm run dev\)/);
-  assert.match(p.text("config-general"), /8081/);
+  await p.show("datos");
+  assert.match(p.text("config-general"), /Desarrollo/);
+  assert.doesNotMatch(p.text("config-general"), /npm run|Puerto/);
+  assert.match(p.text("config-tech"), /npm run dev/);
+  assert.match(p.text("config-tech"), /Puerto de la escena8081/);
+  assert.match(p.text("config-tech"), /8081/);
   assert.match(p.text("config-storage"), /Última copia/);
   const rows = rowsOf(p, "review-table").map((r) => r.textContent);
   assert.match(rows[0], /género: Cumbia · onda: tranqui · tempo: más rápido · olas: más olas/);
@@ -463,7 +470,7 @@ test("Configuración: retention and review save, the export downloads, saved cas
 test("Configuración: production, no storage info, and live state updates", async () => {
   const p = await open({ state: { storage: null }, routes: { "GET /api/review": { items: [] } } });
   p.app.state.config.mode = "production";
-  await p.show("configuracion");
+  await p.show("datos");
   assert.match(p.text("config-general"), /Producción/);
   assert.match(p.text("config-storage"), /Estado/);
   p.app.state.settings.blocks.blockMinutes = 90;
@@ -561,16 +568,13 @@ const cday = (date, over = {}) => ({ date, claude: { rounds_usd: 1, composer_usd
 const costs = (over = {}) => ({ from: `${today().slice(0, 7)}-01`, to: today(), billing: "subscription", month_to_date_usd: 9, projected_month_usd: 20, budgets: { daily_usd: 2, monthly_usd: 40, stop_brain_at_budget: true },
   days: [cday(today()), cday(`${today().slice(0, 7)}-01`, { infra_source: "estimated" })], ...over });
 
-test("Costos: cards, budget meters, the table by day and by month, and the budget form", async () => {
+test("Costos: cards, the table by day and by month; Claude: the budget meters and form (#526)", async () => {
   const p = await open({ routes: { "GET /api/costs": costs(), "POST /api/costs/budgets": { ok: true } } });
   await p.show("costos");
   assert.match(p.text("costs-cards"), /Total del período/);
   assert.match(p.text("costs-cards"), /Equivale por API/);
   assert.match(p.text("costs-cards"), /2 avisos de límite del plan/);
   assert.match(p.text("costs-note"), /estima/);
-  assert.match(p.text("costs-budgets"), /Claude hoy/);
-  assert.equal(p.$("budget-daily").value, "2");
-  assert.equal(p.$("budget-stop").checked, true);
   assert.equal(p.text("costs-table-title"), "Día por día");
   assert.match(p.text("costs-table"), /\(est\.\)/);
   p.$("costs-group").value = "month";
@@ -578,6 +582,15 @@ test("Costos: cards, budget meters, the table by day and by month, and the budge
   await settle();
   assert.equal(p.text("costs-table-title"), "Mes por mes");
   assert.equal(rowsOf(p, "costs-table").length, 1);
+  p.click(p.$("costs-csv"));
+  assert.match(p.downloads.at(-1), /^\/api\/costs\.csv\?from=/);
+  await p.show("costos");
+  // The budget is Claude's now: its meters and form load with that page.
+  await p.show("claude");
+  assert.match(p.text("costs-budgets"), /Claude hoy/);
+  assert.equal(p.$("budget-daily").value, "2");
+  assert.equal(p.$("budget-stop").checked, true);
+  const reads = p.sent("GET", "/api/costs").length;
   p.$("budget-daily").value = "";
   p.$("budget-monthly").value = "55";
   p.$("budget-stop").checked = false;
@@ -585,9 +598,7 @@ test("Costos: cards, budget meters, the table by day and by month, and the budge
   await settle();
   assert.deepEqual(lastBody(p, "/api/costs/budgets"), { daily_usd: null, monthly_usd: 55, stop_brain_at_budget: false });
   assert.match(p.$("toasts").textContent, /Presupuesto guardado/);
-  p.click(p.$("costs-csv"));
-  assert.match(p.downloads.at(-1), /^\/api\/costs\.csv\?from=/);
-  await p.show("costos");
+  assert.equal(p.sent("GET", "/api/costs").length, reads + 1, "saving reads the budgets again");
 });
 
 test("Costos: API billing, budget thresholds, no hours, and a failed read", async () => {
@@ -596,16 +607,19 @@ test("Costos: API billing, budget thresholds, no hours, and a failed read", asyn
   await p.show("costos");
   assert.match(p.text("costs-cards"), /Avisos de límite/);
   assert.match(p.text("costs-cards"), /Sin horas al aire/);
+  await p.show("claude");
   assert.match(p.text("costs-budgets"), /sin presupuesto/);
   const warn = await open({ routes: { "GET /api/costs": costs({ budgets: { daily_usd: 1.8, monthly_usd: 1.8 } }) } });
-  await warn.show("costos");
+  await warn.show("claude");
   assert.match(warn.text("costs-budgets"), /Pasó el 80%/);
   const full = await open({ routes: { "GET /api/costs": costs({ budgets: { daily_usd: 1, monthly_usd: 1 } }) } });
-  await full.show("costos");
+  await full.show("claude");
   assert.match(full.text("costs-budgets"), /Llegó al presupuesto/);
   const bad = await open({ routes: { "GET /api/costs": { status: 500, body: { error: "c" } } } });
   await bad.show("costos");
   assert.match(bad.text("costs-note"), /No se pudo cargar: c/);
+  await bad.show("claude");
+  assert.match(bad.text("costs-budgets"), /No se pudo cargar: c/);
 });
 
 test("Costos: under 1 hour on air the cost per hour is a dash with a note, never a US$ figure (C3)", async () => {
@@ -936,7 +950,7 @@ test("Monitor: chat lines append once, history replaces, reset clears, the scene
   p.handlers.chat({ id: 2, author: "DiloFM (IA)", text: "chau", bot: true });
   assert.equal(p.$("monitor-chat").children.length, 2);
   assert.ok(p.$("monitor-chat").lastChild.classList.contains("bot"));
-  assert.match(p.text("monitor-round"), /Ronda4/);
+  assert.match(p.text("monitor-round"), /Pasada4/);
   assert.match(p.text("monitor-round"), /3 \/ 2 \/ 1/);
   p.handlers.report();
   p.handlers.tick();
@@ -951,7 +965,7 @@ test("Monitor: chat lines append once, history replaces, reset clears, the scene
   assert.equal(p.$("monitor-scene").getAttribute("src"), null);
   p.app.state.lastReport = null;
   await p.show("monitor");
-  assert.match(p.text("monitor-round"), /Todavía no hubo rondas/);
+  assert.match(p.text("monitor-round"), /Todavía no hubo pasadas/);
   p.app.state.running = true;
   p.handlers.tick();
   assert.match(p.text("monitor-status"), /decidiendo/);
@@ -1208,7 +1222,7 @@ test("C2: without an on-air frame (development) Monitor says where it exists, an
   await p.show("monitor");
   for (const id of ["monitor-unconfigured", "monitor-frame", "monitor-local"]) assert.ok(p.$(id), `#${id}`);
   assert.equal(p.$("monitor-unconfigured").hidden, false);
-  assert.match(p.text("monitor-unconfigured"), /solo en la VM o en casa/);
+  assert.match(p.text("monitor-unconfigured"), /solo donde corre la transmisión, en la VM o en casa/);
   assert.equal(p.$("monitor-frame").hidden, true);
   assert.equal(p.$("monitor-frame-pill").hidden, true);
   assert.equal(p.$("monitor-no-signal").hidden, true);

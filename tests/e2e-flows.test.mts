@@ -46,14 +46,14 @@ test("C2: a new button with no entry on an Administración page fails and names 
   const page = INDEX().replace('<button id="moderation-save"', '<button class="btn danger" type="button">Borrar todo</button>\n          <button id="moderation-save"');
   const problems = withPage(page);
   assert.equal(problems.length, 1, problems.join("\n"));
-  assert.match(problems[0], /no E2E: control:index\.html#moderacion:"Borrar todo" \(in index\.html#moderacion\)/);
+  assert.match(problems[0], /no E2E: control:index\.html#chat:"Borrar todo" \(in index\.html#chat\)/);
 });
 
 test("C2: a new button with an id or a data hook is named by it", () => {
   const page = INDEX().replace('<button id="moderation-save"', '<button id="moderation-purge" type="button">Vaciar</button><button data-purge="all" type="button">Vaciar todo</button><button id="moderation-save"');
   const problems = withPage(page);
-  assert.ok(problems.some((p) => p.startsWith("no E2E: control:moderation-purge (in index.html#moderacion)")), problems.join("\n"));
-  assert.ok(problems.some((p) => p.startsWith("no E2E: control:index.html#moderacion:[data-purge=all]")), problems.join("\n"));
+  assert.ok(problems.some((p) => p.startsWith("no E2E: control:moderation-purge (in index.html#chat)")), problems.join("\n"));
+  assert.ok(problems.some((p) => p.startsWith("no E2E: control:index.html#chat:[data-purge=all]")), problems.join("\n"));
 });
 
 test("C2: a button a script builds with no entry fails and names it, with its file and function", () => {
