@@ -20,6 +20,12 @@ process.stdin.on("end", () => {
   if (dir) fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args, input }) + "\n");
   const mode = dir && fs.existsSync(path.join(dir, "mode")) ? fs.readFileSync(path.join(dir, "mode"), "utf8").trim() : "ok";
 
+  // The library's track names (#501, schema/track-names.schema.json): "Ola de Ajó N", past the names already taken.
+  if (Array.isArray(input.tracks) && Array.isArray(input.taken)) {
+    if (mode === "fail") return out({ is_error: true, subtype: "error_during_execution", result: "fake brain failure" });
+    const names = input.tracks.map((t, i) => ({ id: t.id, name: `Ola de Ajó ${input.taken.length + i + 1}` }));
+    return out({ is_error: false, subtype: "success", structured_output: { names }, usage: { input_tokens: 400, output_tokens: 60 }, total_cost_usd: 0 });
+  }
   // The composer asks for track sheets: not emulated, so it falls back to its own generator.
   if (!Array.isArray(input.messages)) return out({ is_error: true, subtype: "error_during_execution", result: "fake brain: only rounds are emulated" });
   if (mode === "fail") return out({ is_error: true, subtype: "error_during_execution", result: "fake brain failure" });

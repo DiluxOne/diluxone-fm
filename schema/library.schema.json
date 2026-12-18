@@ -21,6 +21,7 @@
       "required": ["id", "genre", "vibe", "file", "durationSeconds", "bpm", "key", "loudnessLufs", "gainDb", "sha256", "status", "rating", "importedAt", "provenance"],
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 80 },
+        "name": { "description": "The track's own title (#501): original, in Rioplatense Spanish, unique in the library, never regenerated once set.", "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[^\\p{Cc}\\s](?:[^\\p{Cc}]*[^\\p{Cc}\\s])?$" },
         "genre": { "type": "string", "pattern": "^[a-z_]+(/[a-z_]+)?$", "maxLength": 60 },
         "vibe": { "enum": ["tranqui", "arriba", "de noche"] },
         "file": { "type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9-]+\\.mp3$", "maxLength": 200 },

@@ -46,14 +46,14 @@ test("C2: a new button with no entry on an Administración page fails and names 
   const page = INDEX().replace('<button id="moderation-save"', '<button class="btn danger" type="button">Borrar todo</button>\n          <button id="moderation-save"');
   const problems = withPage(page);
   assert.equal(problems.length, 1, problems.join("\n"));
-  assert.match(problems[0], /no E2E: control:index\.html#moderacion:"Borrar todo" \(in index\.html#moderacion\)/);
+  assert.match(problems[0], /no E2E: control:index\.html#chat:"Borrar todo" \(in index\.html#chat\)/);
 });
 
 test("C2: a new button with an id or a data hook is named by it", () => {
   const page = INDEX().replace('<button id="moderation-save"', '<button id="moderation-purge" type="button">Vaciar</button><button data-purge="all" type="button">Vaciar todo</button><button id="moderation-save"');
   const problems = withPage(page);
-  assert.ok(problems.some((p) => p.startsWith("no E2E: control:moderation-purge (in index.html#moderacion)")), problems.join("\n"));
-  assert.ok(problems.some((p) => p.startsWith("no E2E: control:index.html#moderacion:[data-purge=all]")), problems.join("\n"));
+  assert.ok(problems.some((p) => p.startsWith("no E2E: control:moderation-purge (in index.html#chat)")), problems.join("\n"));
+  assert.ok(problems.some((p) => p.startsWith("no E2E: control:index.html#chat:[data-purge=all]")), problems.join("\n"));
 });
 
 test("C2: a button a script builds with no entry fails and names it, with its file and function", () => {
@@ -87,12 +87,12 @@ test("C3: a template title matches its concrete expansions, and nothing else", (
 
 test("C4: a baseline flow an E2E now covers fails until it is removed from flows-missing.json", () => {
   const changed = flows();
-  changed.flows["control:moderation-save"] = ["Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"];
+  changed.flows["control:bench-max"] = ["Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"];
   const baseline = missing();
-  assert.ok(baseline.missing.includes("control:moderation-save"), "the fixture starts in the baseline");
+  assert.ok(baseline.missing.includes("control:bench-max"), "the fixture starts in the baseline");
   const problems = compareFlows(repoInventory(ROOT), changed, baseline, repoTitles(ROOT));
-  assert.deepEqual(problems, ["flows-missing.json: control:moderation-save is covered in e2e/flows.json: remove it from the baseline"]);
-  baseline.missing = baseline.missing.filter((k) => k !== "control:moderation-save");
+  assert.deepEqual(problems, ["flows-missing.json: control:bench-max is covered in e2e/flows.json: remove it from the baseline"]);
+  baseline.missing = baseline.missing.filter((k) => k !== "control:bench-max");
   assert.deepEqual(compareFlows(repoInventory(ROOT), changed, baseline, repoTitles(ROOT)), []);
 });
 

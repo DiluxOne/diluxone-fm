@@ -312,7 +312,6 @@ test("C7: through Administración's settings route, switching a kind off is audi
   const { startController } = await import("../controller/controller.ts");
   const { Storage } = await import("../controller/storage.ts");
   const { UsageLog } = await import("../controller/usage.ts");
-  const { freePorts } = await import("./helpers/free-ports.mjs");
   const TEAM = "diluxone.cloudflareaccess.com";
   const AUD = "a1b2c3d4e5f6";
   const NOW = Date.parse("2026-12-14T21:00:00-03:00");
@@ -323,14 +322,13 @@ test("C7: through Administración's settings route, switching a kind off is audi
   const p = b64({ aud: [AUD], iss: `https://${TEAM}`, email: "dilo@example.com", sub: "u1", iat: NOW / 1000 - 10, nbf: NOW / 1000 - 10, exp: NOW / 1000 + 3600 });
   const jwt = `${h}.${p}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${p}`), privateKey).toString("base64url")}`;
 
-  const [wsPort] = await freePorts(1);
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort, weather: false, log: () => {}, mode: "production", storage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
   const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch: async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }), now: () => NOW });
   const guard = createAdminGuard({ mode: "production", verifier, storage, publicOrigin: "https://fm.example.com", rateLimit: { perMinute: 600, changesPerMinute: 60 }, now: () => NOW });
-  const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort, controller, usage: new UsageLog({}), storage, guard });
+  const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort: controller.wsPort(), controller, usage: new UsageLog({}), storage, guard });
   await new Promise((r) => control.server.once("listening", r));
   const port = (control.server.address() as { port: number }).port;
   const headers = { "cf-access-jwt-assertion": jwt, "cf-connecting-ip": "203.0.113.5", "cf-ray": "abc", "content-type": "application/json", origin: "https://fm.example.com" };
@@ -343,7 +341,7 @@ test("C7: through Administración's settings route, switching a kind off is audi
       });
       req.end(JSON.stringify(body));
     });
-  const ws = new WebSocket(`ws://127.0.0.1:${wsPort}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   try {
     const got: any[] = [];
     ws.on("message", (data) => got.push(JSON.parse(String(data))));

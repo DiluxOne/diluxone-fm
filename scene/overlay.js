@@ -130,9 +130,10 @@
           strip.track(label ? `♪ ${label} · ${title}` : `♪ ${title}`, Date.now());
         }, TRACK_DELAY_MS);
       },
-      playing(next) {
+      // What plays, and a library track's own name (#501) while it is the one playing.
+      playing(next, name) {
         music = { genre: next.genre, style: next.style, vibe: next.vibe };
-        strip.playing(FM.stripMessages.playingText(music));
+        strip.playing(FM.stripMessages.playingText(music, name));
       },
       round(screen) {
         strip.round(screen, Date.now());

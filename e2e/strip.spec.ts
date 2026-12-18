@@ -103,3 +103,18 @@ test("C3: whatever it shows, the strip stays in the bottom-left corner, within t
     expect(shown.bottom, `${text}: on screen`).toBeLessThanOrEqual(720);
   }
 });
+
+// #501: a library track's "Suena:" line carries its name after the template; the longest template with a name at its
+// 40-character maximum still shows whole, in at most two lines, inside the strip's corner.
+test("C4: the playing line with a library track's name shows whole", async ({ page }) => {
+  await openScene(page);
+  const named = stripMessages.playingText({ genre: "pop", vibe: "chill" }, "Brisa en la rambla");
+  expect(named).toMatch(/^Suena: \S+ tranqui · Brisa en la rambla$/i);
+  const longest = stripMessages.playingText({ genre: "cumbia", style: "santafesina", vibe: "night" }, "Médanos de la medianoche al sur del muelle".slice(0, 40));
+  for (const text of [named, longest]) {
+    const shown = await show(page, text, "playing");
+    wholeIn(shown, text, 2);
+    expect(shown.right, `${text}: right edge`).toBeLessThanOrEqual(853);
+    expect(await page.locator("#strip-text").textContent()).toBe(text);
+  }
+});

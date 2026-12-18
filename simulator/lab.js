@@ -134,8 +134,7 @@
       const e = sc.estelita;
       badges.append(el("span", e.manual ? "badge hand" : "badge", e.manual ? `Estelita: a mano · ${(STATES[e.state] || e.state).toLowerCase()}` : "Estelita: automático"));
       const m = sc.music;
-      const cat = s.config.catalog;
-      const tune = `${cat.genreLabels[m.genre]} ${cat.vibeLabels[m.vibe]}`;
+      const tune = tuneLabel(m);
       badges.append(el("span", m.manual ? "badge hand" : "badge", m.manual ? `Música: a mano · ${tune}` : `Música: automática · ${tune}`));
       if (sc.clock.forced) badges.append(el("span", "badge hand", `Reloj: a mano${sc.clock.hour !== null ? ` · ${hourLabel(sc.clock.hour)}` : ""}`));
     }
@@ -339,13 +338,14 @@
     for (const span of $("actions").querySelectorAll("button .note")) span.textContent = actionNote(span.closest("button").dataset.action);
     const m = s.music;
     const cat = app.state.config.catalog;
-    const playing = `${cat.genreLabels[m.genre]} ${cat.vibeLabels[m.vibe]} · ${bpmText(m.genre, m.bpm)}`;
+    const playing = `${tuneLabel(m)} · ${bpmText(m.genre, m.bpm)}`;
     renderWho(
       "music",
       m.manual,
       m.manual ? `A mano: suena ${playing} hasta que toques Automático.` : `Automático: suena ${playing}, como lo deciden el chat y el autopiloto. Si tocás un género o una onda, pasa a mano.`,
     );
     markChips($("genres"), m.genre, m.manual);
+    markStyles(m);
     $("genre-mood").textContent = cat.genreMoods[m.genre];
     markChips($("vibes"), m.vibe, m.manual);
     if (document.activeElement !== $("bpm")) {
@@ -362,6 +362,26 @@
         : "Automático: la radio usa la hora real de Argentina.",
     );
     renderStatus();
+  }
+  // The style chips of the genre that plays, the one that plays marked (held when chosen by hand).
+  function markStyles(m) {
+    let shown = 0;
+    for (const b of $("styles").querySelectorAll("button")) {
+      const [genre, style] = b.dataset.style.split("/");
+      b.hidden = genre !== m.genre;
+      if (!b.hidden) shown++;
+      const on = !b.hidden && style === m.style;
+      b.classList.toggle("now", on && !m.manual);
+      b.classList.toggle("held", on && m.manual);
+      b.setAttribute("aria-pressed", String(on));
+    }
+    $("styles").hidden = shown === 0;
+  }
+  // "cumbia villera tranqui", or "cumbia tranqui" for a genre's first style or a genre without styles.
+  function tuneLabel(m) {
+    const cat = app.state.config.catalog;
+    const styled = m.style && cat.styleLabels && cat.styleLabels[m.genre] ? cat.styleLabels[m.genre][m.style] : null;
+    return `${styled || cat.genreLabels[m.genre]} ${cat.vibeLabels[m.vibe]}`;
   }
   function renderWeather() {
     const w = app.state.weather;
@@ -601,6 +621,18 @@
       b.title = c.catalog.genreMoods[g];
       $("genres").append(b);
     }
+    // A genre's styles (#461), shown under it while it plays: "cumbia" (clásica), "cumbia villera", …
+    for (const [g, list] of Object.entries(c.catalog.styles || {})) {
+      for (const st of list) {
+        const label = c.catalog.styleLabels[g][st];
+        const b = ui.button(label, () => {
+          dev({ command: "music", genre: g, style: st });
+          handPick(label);
+        });
+        b.dataset.style = `${g}/${st}`;
+        $("styles").append(b);
+      }
+    }
     for (const v of c.catalog.vibes) {
       const b = ui.button(c.catalog.vibeLabels[v], () => {
         dev({ command: "music", vibe: v });
@@ -617,7 +649,7 @@
     onWho("music", (toManual) => {
       if (toManual) {
         const m = app.state.sceneState ? app.state.sceneState.music : { genre: c.catalog.genres[0], vibe: c.catalog.vibes[0], bpm: 84 };
-        dev({ command: "music", genre: m.genre, vibe: m.vibe, bpm: m.bpm });
+        dev({ command: "music", genre: m.genre, ...(m.style && { style: m.style }), vibe: m.vibe, bpm: m.bpm });
         ui.toast(`A mano: sigue ${c.catalog.genreLabels[m.genre]} ${c.catalog.vibeLabels[m.vibe]}. Elegí otro abajo`);
       } else {
         dev({ command: "music", auto: true });

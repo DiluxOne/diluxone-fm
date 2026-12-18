@@ -10,9 +10,19 @@ const audio = require("node-web-audio-api");
 
 for (const [name, value] of Object.entries(audio)) if (name !== "default" && name !== "__esModule" && !(name in globalThis)) globalThis[name] = value;
 // No sound card on a CI runner: a realtime context renders to nothing.
+// node-web-audio-api 2.3.0 throws "cannot be borrowed mutably" when `listener` is first read while a decodeAudioData
+// is pending, which Tone's context does as it is built (#495). Read once at construction, the facade keeps it, and
+// every later read is that same object: nothing the render tests measure changes.
 globalThis.AudioContext = class extends audio.AudioContext {
   constructor(options = {}) {
     super({ ...options, sinkId: { type: "none" } });
+    void this.listener;
+  }
+};
+globalThis.OfflineAudioContext = class extends audio.OfflineAudioContext {
+  constructor(...args) {
+    super(...args);
+    void this.listener;
   }
 };
 globalThis.window = globalThis.window || globalThis;

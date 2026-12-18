@@ -7,8 +7,11 @@
 // malformed, is dropped. In both modes too, `track_ended` (#485): the library track it played ended, by its id alone.
 // `track`: the number of the track a "track_started" or "track_skipped" line is about. A "watchdog" line says
 // which scene went quiet (`scene`: its id and where it is embedded), the music level it measured (`db`, null for
-// −∞) and whether its audio was running.
+// −∞) and whether its audio was running. `music_state` also names the music that plays (#461): its catalog genre,
+// style (a style of that genre, only for a genre with styles) and vibe, and its bpm; a value outside the catalog drops
+// the report.
 import activity from "../scene/activity.js";
+import catalog from "../scene/catalog.js";
 
 export const SCENE_EMBEDS = ["monitor", "preview", "lab", "standalone"] as const;
 export type SceneSource = { id: string; embed: (typeof SCENE_EMBEDS)[number] };
@@ -16,7 +19,7 @@ export type SceneActivity = { type: "activity"; kind: string; text: string; trac
 export type SceneState = {
   type: "scene_state";
   estelita: { manual: boolean; state: string; pose?: string }; // pose: "asleep", or the still pose name
-  music: { manual: boolean; genre: string; vibe: string; bpm: number };
+  music: { manual: boolean; genre: string; style?: string; vibe: string; bpm: number };
   clock: { forced: boolean; hour: number | null; speed: number };
   mode: string;
 };
@@ -46,6 +49,11 @@ export type MusicState = {
   // The render load (#428): the share of real time the music's graph takes to render at the page's Audio quality
   // (scene/load-probe.js, a short offline render of what plays), 0 to LOAD_MAX; absent until measured.
   load?: number;
+  // The music that plays (#461), catalog values only; absent from an older page.
+  genre?: string;
+  style?: string;
+  vibe?: string;
+  bpm?: number;
 };
 export type SceneBeachLog = { type: "beach_log"; kind: string; text: string };
 // The library track the scene played ended, or could not play (#485): its manifest id and, from a current scene, the
@@ -62,6 +70,17 @@ const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof 
 const isWord = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= WORD_MAX;
 const isNum = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 const isBool = (v: unknown) => typeof v === "boolean";
+const STYLES = catalog.STYLES as Record<string, string[]>;
+const isGenre = (v: unknown): v is string => (catalog.GENRES as unknown[]).includes(v);
+const isStyleOf = (genre: unknown, v: unknown) => typeof genre === "string" && Object.hasOwn(STYLES, genre) && STYLES[genre].includes(v as string);
+const isVibe = (v: unknown) => (catalog.VIBES as unknown[]).includes(v);
+const isBpm = (v: unknown) => isNum(v) && (v as number) >= catalog.BPM_MIN && (v as number) <= catalog.BPM_MAX;
+// The music a music_state names: each field optional, but a style only with its genre, and every one a catalog value.
+const namesMusic = (m: Record<string, any>) =>
+  (m.genre === undefined || isGenre(m.genre)) &&
+  (m.style === undefined || isStyleOf(m.genre, m.style)) &&
+  (m.vibe === undefined || isVibe(m.vibe)) &&
+  (m.bpm === undefined || isBpm(m.bpm));
 const isFreed = (v: unknown): v is Freed =>
   isObject(v) &&
   Object.keys(v).length === 2 &&
@@ -112,6 +131,7 @@ export function validateSceneReport(m: unknown): SceneReport | null {
     if (m.behind !== undefined && !isBool(m.behind)) return null;
     if (m.clockRatio !== undefined && !(isNum(m.clockRatio) && m.clockRatio >= 0 && m.clockRatio <= CLOCK_RATIO_MAX)) return null;
     if (m.load !== undefined && !(isNum(m.load) && m.load >= 0 && m.load <= LOAD_MAX)) return null;
+    if (!namesMusic(m)) return null;
     return {
       type: "music_state",
       scene: { id: m.scene.id, embed: m.scene.embed },
@@ -126,18 +146,23 @@ export function validateSceneReport(m: unknown): SceneReport | null {
       ...(m.behind !== undefined && { behind: m.behind }),
       ...(m.clockRatio !== undefined && { clockRatio: m.clockRatio }),
       ...(m.load !== undefined && { load: m.load }),
+      ...(m.genre !== undefined && { genre: m.genre }),
+      ...(m.style !== undefined && { style: m.style }),
+      ...(m.vibe !== undefined && { vibe: m.vibe }),
+      ...(m.bpm !== undefined && { bpm: m.bpm }),
     };
   }
   if (m.type === "scene_state") {
     const { estelita: e, music: mu, clock: c } = m;
     if (!isObject(e) || !isBool(e.manual) || !isWord(e.state) || (e.pose !== undefined && !isWord(e.pose))) return null;
     if (!isObject(mu) || !isBool(mu.manual) || !isWord(mu.genre) || !isWord(mu.vibe) || !isNum(mu.bpm)) return null;
+    if (mu.style !== undefined && !isStyleOf(mu.genre, mu.style)) return null;
     if (!isObject(c) || !isBool(c.forced) || !(c.hour === null || isNum(c.hour)) || !isNum(c.speed)) return null;
     if (!isWord(m.mode)) return null;
     return {
       type: "scene_state",
       estelita: { manual: e.manual, state: e.state, ...(e.pose !== undefined && { pose: e.pose }) },
-      music: { manual: mu.manual, genre: mu.genre, vibe: mu.vibe, bpm: mu.bpm },
+      music: { manual: mu.manual, genre: mu.genre, ...(mu.style !== undefined && { style: mu.style }), vibe: mu.vibe, bpm: mu.bpm },
       clock: { forced: c.forced, hour: c.hour, speed: c.speed },
       mode: m.mode,
     };

@@ -8,7 +8,6 @@ import { SimulatedChat } from "../../controller/chat.ts";
 import { startController } from "../../controller/controller.ts";
 import { Library } from "../../controller/library.ts";
 import { SettingsStore } from "../../controller/settings.ts";
-import { freePorts } from "./free-ports.mjs";
 import { libraryTrack, writeLibrary } from "./library-fixtures.mjs";
 function fakeClock(start: number) {
   let now = start;
@@ -47,12 +46,11 @@ function libraryOf(t: { after: (fn: () => void) => void }, genres: string[]) {
 }
 
 export async function radioWith(t: { after: (fn: () => void) => void }, genres: string[], settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } })) {
-  const [port] = await freePorts(1);
   const chat = new SimulatedChat();
   const clock = fakeClock(Date.now());
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: port, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres) });
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres) });
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   const messages: any[] = [];
   ws.on("message", (data) => messages.push(JSON.parse(String(data))));
   await new Promise((r) => ws.on("open", r));
