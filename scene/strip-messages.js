@@ -17,18 +17,25 @@
     // A saved text over it is shortened on load (controller/settings.ts).
     textMax: 90,
     textsMax: 60, // lines of the tips item
-    itemsMax: 36, // the 9 built-in items and the 27 custom ones the old limit of 30 left room for (#443)
+    itemsMax: 37, // the 10 built-in items (#530's invite included) and the 27 custom ones the old limit of 30 left room for (#443)
     everySec: [10, 86_400],
     showSec: [3, 120],
     // A greeting bubble stays at least 8 seconds at any setting (#443 C3).
     showSecOf: { greetings: [8, 120] },
+    // The invitations to greet (#530, the invite kind): when the first one comes after the scene starts, and how long
+    // the bubbles stay quiet before one shows. Only this kind carries them.
+    firstSec: [10, 3600],
+    quietSec: [0, 3600],
   };
-  const KINDS = ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply", "custom"];
-  const BUILT_IN = ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"];
+  const KINDS = ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply", "custom"];
+  const BUILT_IN = ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"];
   // The kinds whose text the scene builds (playing, vote) or that have no line of their own: none is stored.
   const NO_TEXT = ["playing", "vote", "greetings", "visits", "reply"];
   // The kinds with several texts that rotate.
-  const MANY_TEXTS = ["tips", "howto"];
+  const MANY_TEXTS = ["tips", "howto", "invite"];
+  // The invitations to greet (#530): a greeting bubble at the bottom right when the greetings have been quiet a while
+  // (scene/ticker.js createGreetings), not a strip line.
+  const INVITE = ["Mandá tus saludos y salen en pantalla", "Decinos algo lindo en el chat y lo publicamos", "¿Desde dónde nos mirás? Contanos en el chat"];
   const REPLY_TEXT = "La radio le respondió al chat";
   // The closed vote (#486): the music is chosen by number. LEGACY_HOWTO: the first line before it, which a saved list
   // still holding it gets replaced (controller/screen-messages.ts withHowto).
@@ -52,6 +59,7 @@
       { id: "vote", kind: "vote", enabled: true, texts: [], everySec: 30, showSec: 8 },
       { id: "howto", kind: "howto", enabled: true, texts: HOWTO.slice(), everySec: 45, showSec: 8 },
       { id: "greetings", kind: "greetings", enabled: true, texts: [], everySec: 60, showSec: 10 },
+      { id: "invite", kind: "invite", enabled: true, texts: INVITE.slice(), everySec: 300, showSec: 8, firstSec: 90, quietSec: 150 },
       { id: "visits", kind: "visits", enabled: true, texts: [], everySec: 60, showSec: 8 },
       { id: "reply", kind: "reply", enabled: true, texts: [], everySec: 60, showSec: 8 },
     ];
@@ -97,5 +105,5 @@
     return `Votación: ${values.join(" · ")} · ${left}`.slice(0, LIMITS.textMax);
   }
 
-  return { LIMITS, KINDS, BUILT_IN, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, optionsText, voteText };
+  return { LIMITS, KINDS, BUILT_IN, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, INVITE, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, optionsText, voteText };
 });

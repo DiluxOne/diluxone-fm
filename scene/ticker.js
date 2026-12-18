@@ -160,7 +160,7 @@
             queue = queue.filter((q) => on[q.kind === "visit" ? "visits" : q.kind] !== false);
             continue;
           }
-          if (m.kind === "greetings") continue; // the bubbles (createGreetings)
+          if (m.kind === "greetings" || m.kind === "invite") continue; // the bubbles and the call to greet (createGreetings)
           const old = before.get(m.id);
           const first = now - o.start < o.firstTipMs ? o.start + o.firstTipMs + fresh++ * 15_000 : now + 5000 + fresh++ * 15_000;
           rotation.push({
@@ -214,12 +214,14 @@
     let queue = [];
     let bubbles = [];
     let lastAddedAt = -Infinity;
-    let lastShownAt = o.start - o.ctaQuietMs;
+    let lastShownAt = -Infinity; // when a greeting bubble was last on screen
     let nextCtaAt = o.start + o.ctaFirstMs;
+    let lastCtaAt = null; // when the last call to greet showed, null before the first
     let ctaUntil = 0;
     let cta = null;
     let ctaIndex = 0;
     let enabled = true;
+    let ctaOn = true;
     let summaries = 0;
 
     // Whether every greeting in `waiting` would show within the deadline of its arrival: the bubbles on screen leave
@@ -249,6 +251,21 @@
         if (!enabled) {
           queue = [];
           bubbles = [];
+        }
+      },
+      // The invitations to greet (#530, the invite kind of Mensajes en pantalla): their texts and timing, or none
+      // while it is off. Without the item (a scene before the controller's list) today's phrases and timing hold.
+      invite(item, now) {
+        if (!item) return;
+        ctaOn = item.enabled !== false && Array.isArray(item.texts) && item.texts.length > 0;
+        if (ctaOn) {
+          Object.assign(o, { phrases: item.texts.slice(), ctaEveryMs: item.everySec * 1000, ctaMs: item.showSec * 1000, ctaFirstMs: item.firstSec * 1000, ctaQuietMs: item.quietSec * 1000 });
+          nextCtaAt = lastCtaAt === null ? o.start + o.ctaFirstMs : lastCtaAt + o.ctaEveryMs;
+          if (cta) ctaUntil = Math.min(ctaUntil, lastCtaAt + o.ctaMs);
+        }
+        if (cta && (!ctaOn || !o.phrases.includes(cta))) {
+          cta = null;
+          ctaUntil = Math.min(ctaUntil, now);
         }
       },
       feed(items, now) {
@@ -290,9 +307,10 @@
           cta = null;
         } else if (cta && now >= ctaUntil) {
           cta = null;
-        } else if (!cta && !queue.length && now >= nextCtaAt && now - lastShownAt >= o.ctaQuietMs) {
+        } else if (ctaOn && !cta && !queue.length && now >= nextCtaAt && now - lastShownAt >= o.ctaQuietMs) {
           cta = o.phrases[ctaIndex++ % o.phrases.length];
           ctaUntil = now + o.ctaMs;
+          lastCtaAt = now;
           nextCtaAt = now + o.ctaEveryMs;
         }
         return { bubbles: bubbles.map((b) => ({ ...b })), cta };

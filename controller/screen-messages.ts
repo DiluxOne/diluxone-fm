@@ -9,11 +9,13 @@ import { screenTextProblem } from "./validation.ts";
 
 export type ScreenMessage = {
   id: string;
-  kind: "ai" | "tips" | "nap" | "playing" | "vote" | "howto" | "greetings" | "visits" | "reply" | "custom";
+  kind: "ai" | "tips" | "nap" | "playing" | "vote" | "howto" | "greetings" | "invite" | "visits" | "reply" | "custom";
   enabled: boolean;
   texts: string[]; // one, except the tips item, which rotates through all of them
   everySec: number;
   showSec: number;
+  firstSec?: number; // the invite kind only (#530): the first invitation after the scene starts
+  quietSec?: number; // the invite kind only: how long the greeting bubbles stay quiet before one shows
 };
 export type ScreenMessages = { items: ScreenMessage[] };
 
@@ -24,6 +26,8 @@ export const SCREEN_LIMITS = stripMessages.LIMITS as {
   everySec: [number, number];
   showSec: [number, number];
   showSecOf: Record<string, [number, number]>;
+  firstSec: [number, number];
+  quietSec: [number, number];
 };
 const ID = /^[a-z0-9-]{1,40}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;

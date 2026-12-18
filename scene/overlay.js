@@ -27,6 +27,7 @@
     strip.setMessages(FM.stripMessages.defaults(), start); // until the controller sends its own list
     const greetings = FM.ticker.createGreetings({ start });
     greetings.configure(FM.stripMessages.defaults().find((m) => m.kind === "greetings"));
+    greetings.invite(FM.stripMessages.defaults().find((m) => m.kind === "invite"), start);
     const bubbles = new Map(); // key → node on screen
     let music = null;
     let blockEndsAt = null; // when the block's music changes (controller/block.ts)
@@ -177,6 +178,7 @@
       messages(items) {
         strip.setMessages(items, Date.now());
         greetings.configure(items.find((m) => m.kind === "greetings"));
+        greetings.invite(items.find((m) => m.kind === "invite"), Date.now());
       },
       tick() {
         setText(el.clock, FM.clock.hhmm12());

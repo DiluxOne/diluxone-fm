@@ -94,7 +94,9 @@
         const show = stripMessages.showRange(i.kind);
         if (!isInt(i.everySec, L.everySec[0], L.everySec[1]) || !isInt(i.showSec, show[0], show[1])) return null;
         if (!Array.isArray(i.texts) || i.texts.length > max || !i.texts.every((t) => isText(t, L.textMax) && t.length)) return null;
-        items.push({ id: i.id, kind: i.kind, enabled: i.enabled, texts: i.texts.slice(), everySec: i.everySec, showSec: i.showSec });
+        // The invitations to greet carry their own timing (#530).
+        if (i.kind === "invite" && (!isInt(i.firstSec, L.firstSec[0], L.firstSec[1]) || !isInt(i.quietSec, L.quietSec[0], L.quietSec[1]))) return null;
+        items.push({ id: i.id, kind: i.kind, enabled: i.enabled, texts: i.texts.slice(), everySec: i.everySec, showSec: i.showSec, ...(i.kind === "invite" && { firstSec: i.firstSec, quietSec: i.quietSec }) });
       }
       return { type: "messages", items };
     },

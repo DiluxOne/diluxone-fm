@@ -251,3 +251,55 @@ test("the nap note follows its own on/off, text and timing", () => {
   strip.setMessages([item("nap", { kind: "nap", enabled: false })], T0 + 600_000);
   assert.ok(starts(strip, T0 + 601_000, 600).length === 0, "off: no more nap notes");
 });
+
+// #530 C1: the invitations to greet ("Invitaciones a saludar", the invite item of Mensajes en pantalla) give the call
+// to greet its texts and its timing: the first one at `firstSec`, then one every `everySec`, each for `showSec`.
+test("the invite item sets the call to greet's texts and timing; disabled, none shows", () => {
+  const invite = { id: "invite", kind: "invite", enabled: true, texts: ["Saludá a Estelita", "Contanos desde dónde mirás"], everySec: 120, showSec: 10, firstSec: 30, quietSec: 60 };
+  const g = ticker.createGreetings({ start: T0 });
+  g.invite(invite, T0);
+  const shown = [];
+  for (let s = 0; s < 10 * 60; s++) {
+    const v = g.visible(T0 + s * 1000);
+    if (v.cta && (!shown.length || shown.at(-1).until !== s - 1)) shown.push({ text: v.cta, from: s, until: s });
+    else if (v.cta) shown.at(-1).until = s;
+  }
+  assert.deepEqual(shown.map((c) => c.from), [30, 150, 270, 390, 510]);
+  for (const c of shown) assert.equal(c.until - c.from + 1, 10, `shows ${invite.showSec} s`);
+  assert.deepEqual(shown.map((c) => c.text), ["Saludá a Estelita", "Contanos desde dónde mirás", "Saludá a Estelita", "Contanos desde dónde mirás", "Saludá a Estelita"]);
+  for (const c of shown) assert.ok(!ticker.CTA.includes(c.text));
+
+  // Not within `quietSec` of a greeting bubble.
+  const quiet = ticker.createGreetings({ start: T0 });
+  quiet.invite(invite, T0);
+  let first = null;
+  for (let s = 0; s < 5 * 60 && first === null; s++) {
+    if (s === 20) quiet.feed([{ author: "@a", text: "hola desde Salta" }], T0 + s * 1000);
+    if (quiet.visible(T0 + s * 1000).cta) first = s;
+  }
+  assert.equal(first, 29 + 60, "the bubble's last second at 29 s, then 60 s of quiet");
+
+  // Off: no call to greet at all.
+  const off = ticker.createGreetings({ start: T0 });
+  off.invite({ ...invite, enabled: false }, T0);
+  for (let s = 0; s < 30 * 60; s++) assert.equal(off.visible(T0 + s * 1000).cta, null, `second ${s}`);
+
+  // Switched off live: the one on screen goes.
+  const live = ticker.createGreetings({ start: T0 });
+  live.invite(invite, T0);
+  assert.ok(live.visible(T0 + 31_000).cta);
+  live.invite({ ...invite, enabled: false }, T0 + 32_000);
+  assert.equal(live.visible(T0 + 32_000).cta, null);
+
+  // No item (a scene before the controller's list): today's phrases and timing.
+  const none = ticker.createGreetings({ start: T0 });
+  none.invite(undefined, T0);
+  assert.equal(none.visible(T0 + 89_000).cta, null);
+  assert.equal(none.visible(T0 + 90_000).cta, ticker.CTA[0]);
+});
+
+test("the invite item's defaults are today's call to greet", () => {
+  const stripMessages = require("../scene/strip-messages.js");
+  const invite = stripMessages.defaults().find((m) => m.kind === "invite");
+  assert.deepEqual(invite, { id: "invite", kind: "invite", enabled: true, texts: ticker.CTA, everySec: 300, showSec: 8, firstSec: 90, quietSec: 150 });
+});

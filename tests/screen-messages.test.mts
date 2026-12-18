@@ -13,7 +13,7 @@ const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-sm-")), "s
 test("defaults: the AI disclosure is on, every 5 minutes, and does not name the vendor", () => {
   const d = screenMessageDefaults();
   assert.deepEqual(validateScreenMessages(d), []);
-  assert.deepEqual(d.items.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
+  assert.deepEqual(d.items.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"]);
   const ai = d.items[0];
   assert.equal(ai.texts[0], "Esta música es creada con inteligencia artificial en tiempo real");
   assert.equal(ai.enabled, true);
@@ -106,12 +106,12 @@ test("the store: edits, adds and deletes persist, announce the change and surviv
   store.update({ screenMessages: { items: [...edited, custom()] } });
   assert.equal(changes, 1);
   let again = new SettingsStore({ file }).get().screenMessages.items;
-  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply", "c1"]);
+  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply", "c1"]);
   assert.equal(again[0].texts[0], "Música hecha con IA, al instante");
   assert.equal(again[0].enabled, false);
   store.update({ screenMessages: { items: edited } }); // deleting the custom one
   again = new SettingsStore({ file }).get().screenMessages.items;
-  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
+  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"]);
   // Reset to the defaults.
   store.update({ screenMessages: screenMessageDefaults() });
   assert.deepEqual(store.get().screenMessages, screenMessageDefaults());
@@ -132,7 +132,7 @@ test("the store refuses a bad list and keeps the old one", () => {
 test("the scene accepts the controller's list and drops a malformed one whole", async () => {
   const { default: messages } = await import("../scene/messages.js");
   const items = screenMessageDefaults().items;
-  assert.deepEqual(messages.validate({ type: "messages", items })?.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
+  assert.deepEqual(messages.validate({ type: "messages", items })?.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"]);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], everySec: 1 }] }), null);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], texts: ["a".repeat(SCREEN_LIMITS.textMax + 1)] }] }), null);
   assert.equal(messages.validate({ type: "messages", items: "no" }), null);
@@ -213,7 +213,7 @@ test("withBuiltIns: a list missing a built-in item gets it from the defaults, af
   const d = screenMessageDefaults().items;
   const older = { items: [d[0], d[1], custom()] };
   const out = withBuiltIns(older);
-  const rest = ["nap", "playing", "vote", "howto", "greetings", "visits", "reply"];
+  const rest = ["nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"];
   assert.deepEqual(out.added, rest);
   assert.deepEqual(out.value.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "c1", ...rest]);
   assert.deepEqual(withBuiltIns({ items: d }), { value: { items: d }, added: [] });
@@ -225,7 +225,7 @@ test("withBuiltIns: a list full before #443's six activity kinds still loads wit
   // The old limit was 30 items with three built-in ones: 27 custom messages fit.
   const older = { items: [...d.slice(0, 3), ...Array.from({ length: 27 }, (_, i) => custom({ id: `c${i}` }))] };
   const out = withBuiltIns(older);
-  assert.equal(out.added.length, 6);
+  assert.equal(out.added.length, 7, "#443's six activity kinds and #530's invitations");
   assert.deepEqual(validateScreenMessages(out.value), []);
   assert.ok(SCREEN_LIMITS.itemsMax >= d.length + 27, "the room for custom messages did not shrink");
 });

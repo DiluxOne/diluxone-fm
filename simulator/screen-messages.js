@@ -16,6 +16,7 @@
     vote: "Votación en curso",
     howto: "Cómo participar",
     greetings: "Saludos del chat",
+    invite: "Invitaciones a saludar",
     visits: "Visitas de Estelita",
     reply: "Respuesta al chat",
   };
@@ -27,16 +28,17 @@
     vote: "Lo que pide el chat para el próximo bloque, con los votos y cuánto falta para que cierre. Solo sale si hay votos.",
     howto: "Ejemplos de qué escribir en el chat, rotando; uno por línea.",
     greetings: "Los saludos del chat en burbujas abajo a la derecha, y \"12 personas saludaron a Estelita\" cuando son muchos. \"Cuánto se queda\" es lo que dura cada burbuja (8 segundos como mínimo).",
+    invite: "Una burbuja abajo a la derecha que invita a saludar cuando hace rato que nadie saluda; una por línea, rotando. \"Primera vez\" es cuánto después de arrancar sale la primera, y \"Silencio antes\" cuánto tiempo sin burbujas de saludos espera.",
     visits: "La línea que avisa cuando Estelita saluda al chat.",
     reply: "\"La radio le respondió al chat\" cuando el bot contesta después de una pasada. Nunca muestra el texto de la respuesta.",
   };
   // The kinds with no text to edit, the ones with several texts, and the shortest stay of each kind (seconds), the same
   // as scene/strip-messages.js (tests/simulator-screen-messages.test.js checks they agree).
   const NO_TEXT = ["playing", "vote", "greetings", "visits", "reply"];
-  const MANY_TEXTS = ["tips", "howto"];
+  const MANY_TEXTS = ["tips", "howto", "invite"];
   const SHOW_MIN = { greetings: 8 };
   // The same limits as scene/strip-messages.js (tests/simulator-screen-messages.test.js checks they agree).
-  const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 36, everySec: [10, 86_400], showSec: [3, 120] };
+  const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 37, everySec: [10, 86_400], showSec: [3, 120], firstSec: [10, 3600], quietSec: [0, 3600] };
   const NEW_CUSTOM = { kind: "custom", enabled: true, texts: [""], everySec: 600, showSec: 8 };
 
   let app = null;
@@ -53,7 +55,7 @@
     const unit = unitOf(item.id, field, item[field]);
     const input = el("input");
     // The shortest value the server takes, in the unit shown (a greeting bubble stays at least 8 seconds).
-    const floor = field === "showSec" ? SHOW_MIN[item.kind] || LIMITS.showSec[0] : LIMITS.everySec[0];
+    const floor = field === "showSec" ? SHOW_MIN[item.kind] || LIMITS.showSec[0] : LIMITS[field][0];
     const minIn = (u) => String(u === "min" ? floor / 60 : floor);
     Object.assign(input, { type: "number", min: minIn(unit), step: "any", value: String(shown(item[field], unit)) });
     input.dataset.field = field;
@@ -117,6 +119,8 @@
 
     const row = el("div", "form-row");
     row.append(timeField(item, "everySec", "Cada cuánto aparece"), timeField(item, "showSec", "Cuánto se queda"));
+    // The invitations' own timing (#530): the first one after the scene starts, and the quiet it waits for.
+    if (item.kind === "invite") row.append(timeField(item, "firstSec", "Primera vez"), timeField(item, "quietSec", "Silencio antes"));
     if (NO_TEXT.includes(item.kind)) {
       c.append(row);
       return c;
