@@ -57,6 +57,9 @@ export type Settings = {
   // The block's music vote (#486): "closed" offers three numbered options among the genres the library plays (open
   // with fewer than 3), "open" takes any genre of the catalog; applied from the next vote that opens.
   vote: { mode: VoteMode };
+  // "Estelita y la playa" (#530): how often Estelita changes activity, the beach's life density, the most people at
+  // once, and whether friends come on their own with the least minutes between them; sent live to the scene.
+  beach: BeachSettings;
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
@@ -66,6 +69,7 @@ export type Settings = {
   // Production never reads it: its engine is fixed by FM_BRAIN_ENGINE (controller/control.ts).
   engine: EngineSettings | null;
 };
+export type BeachSettings = { estelitaEverySec: number; lifeDensity: number; peopleMax: number; friends: boolean; friendPauseMin: number };
 export type SettingsPatch = {
   brain?: Partial<Omit<Settings["brain"], "schedule">> & { schedule?: Partial<Settings["brain"]["schedule"]> };
   rounds?: Partial<Settings["rounds"]>;
@@ -82,6 +86,7 @@ export type SettingsPatch = {
   audio?: Partial<AudioQuality>;
   library?: Partial<Settings["library"]>;
   vote?: Partial<Settings["vote"]>;
+  beach?: Partial<BeachSettings>;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
 
@@ -93,6 +98,10 @@ export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], 
 export const REVIEW_DAYS = [1, 30] as const;
 // A backup keeps the last 30 − backupsKept days of security events (controller/storage.ts), so at most 29 copies.
 export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], crossfadeSeconds: [0, 15] } as const;
+// "Estelita y la playa" (#530): seconds between Estelita's activities, the life density (0 nobody, 1 normal, 2 busy),
+// people at once, and minutes between friends' visits. scene/messages.js and scene/life.js keep the same ranges.
+export const BEACH_RANGES = { estelitaEverySec: [60, 900], lifeDensity: [0, 2], peopleMax: [1, 4], friendPauseMin: [3, 60] } as const;
+export const BEACH_KEYS = ["estelitaEverySec", "lifeDensity", "peopleMax", "friends", "friendPauseMin"] as const;
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
@@ -121,6 +130,8 @@ export const DEFAULTS: Settings = Object.freeze({
   audio: { ...AUDIO_DEFAULTS },
   library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4 },
   vote: { mode: "closed" },
+  // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
+  beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,
@@ -164,6 +175,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
   if (p.library) Object.assign(out.library, pick(p.library, Object.keys(LIBRARY_RANGES)));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
+  if (p.beach) Object.assign(out.beach, pick(p.beach, [...BEACH_KEYS]));
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;
@@ -192,6 +204,24 @@ function musicErrors(music: unknown): string[] {
   for (const key of ADMIN_MUSIC_KEYS) if ((music as Record<string, unknown>)[key] === undefined) errors.push(`music.${key}: missing`);
   const check = validateMusicSettings(music);
   if (!check.ok) errors.push(...check.errors.map((e) => `music.${e}`));
+  return errors;
+}
+
+// "Estelita y la playa" (#530): every value within its range, the density in steps of 0.25 like Laboratorio's.
+export function beachErrors(beach: any): string[] {
+  if (!beach || typeof beach !== "object" || Array.isArray(beach)) return ["beach: an object"];
+  const errors: string[] = [];
+  const [s0, s1] = BEACH_RANGES.estelitaEverySec;
+  if (!isInt(beach.estelitaEverySec, BEACH_RANGES.estelitaEverySec)) errors.push(`beach.estelitaEverySec: whole seconds from ${s0} to ${s1}`);
+  const [d0, d1] = BEACH_RANGES.lifeDensity;
+  const d = beach.lifeDensity;
+  if (typeof d !== "number" || !Number.isFinite(d) || d < d0 || d > d1 || !Number.isInteger(d * 4)) errors.push(`beach.lifeDensity: from ${d0} to ${d1}, in steps of 0.25`);
+  const [p0, p1] = BEACH_RANGES.peopleMax;
+  if (!isInt(beach.peopleMax, BEACH_RANGES.peopleMax)) errors.push(`beach.peopleMax: an integer from ${p0} to ${p1}`);
+  if (!isBool(beach.friends)) errors.push("beach.friends: true or false");
+  const [f0, f1] = BEACH_RANGES.friendPauseMin;
+  if (!isInt(beach.friendPauseMin, BEACH_RANGES.friendPauseMin)) errors.push(`beach.friendPauseMin: whole minutes from ${f0} to ${f1}`);
+  for (const key of Object.keys(beach)) if (!(BEACH_KEYS as readonly string[]).includes(key)) errors.push(`beach.${key}: not a setting`);
   return errors;
 }
 
@@ -257,6 +287,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
     if (!isInt(library[key], LIBRARY_RANGES[key])) errors.push(`library.${key}: an integer from ${LIBRARY_RANGES[key][0]} to ${LIBRARY_RANGES[key][1]}`);
   }
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
+  errors.push(...beachErrors(s.beach));
   const infra = s.infra || {};
   if (!Array.isArray(infra.monthly) || infra.monthly.length > 120) errors.push("infra.monthly: up to 120 months");
   else

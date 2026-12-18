@@ -221,7 +221,7 @@
 
   function runAutopilot() {
     if (!autopilotActive()) return;
-    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now()));
+    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now(), state.estelitaEverySec));
     const key = JSON.stringify(proposal);
     if (key === state.lastAutopilot) return;
     state.lastAutopilot = key;
@@ -262,6 +262,10 @@
       reportControl();
     } else if (m.type === "messages") {
       overlay.messages(m.items);
+    } else if (m.type === "beach") {
+      // "Estelita y la playa" (#530): the beach's life, and how often Estelita changes activity on autopilot.
+      state.estelitaEverySec = m.estelitaEverySec;
+      FM.life.setBeach({ density: m.lifeDensity, peopleMax: m.peopleMax, friends: m.friends, friendPauseMin: m.friendPauseMin });
     } else if (m.type === "status") {
       state.mode = m.mode;
       state.lastAutopilot = "";
@@ -396,7 +400,7 @@
   function freshStream() {
     clock.setFake(null);
     FM.life.clear();
-    FM.life.setDensity(1);
+    FM.life.setDensity(null); // back to the saved density (#530)
     overlay.greetings([]);
     overlay.screen("");
     overlay.nap(false);
@@ -406,7 +410,7 @@
     state.manual = { estelita: null, music: null };
     state.roundSeen = false;
     state.clock = { hour: null, speed: 1 };
-    applyExternal(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now())));
+    applyExternal(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now(), state.estelitaEverySec)));
     state.track = { number: 0, title: "" };
     nextLocalTrack();
     overlay.tick(Date.now());

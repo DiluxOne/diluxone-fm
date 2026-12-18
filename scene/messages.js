@@ -204,6 +204,13 @@
     music_rebuild() {
       return { type: "music_rebuild" };
     },
+    // "Estelita y la playa" (#530, controller/settings.ts BEACH_RANGES): every value in its range, or nothing.
+    beach(m) {
+      const d = m.lifeDensity;
+      if (!isInt(m.estelitaEverySec, 60, 900) || !isInt(m.peopleMax, 1, 4) || !isInt(m.friendPauseMin, 3, 60) || typeof m.friends !== "boolean") return null;
+      if (typeof d !== "number" || !Number.isFinite(d) || d < 0 || d > 2) return null;
+      return { type: "beach", estelitaEverySec: m.estelitaEverySec, lifeDensity: d, peopleMax: m.peopleMax, friends: m.friends, friendPauseMin: m.friendPauseMin };
+    },
     // The Audio quality setting (#428, scene/music-timing.js): a whole valid quality, or nothing.
     audio(m) {
       const timing = musicTiming();

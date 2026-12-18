@@ -31,8 +31,9 @@ export class BrainHealth {
   }
 }
 
-// What the scene is showing while on autopilot, so the next round starts from there.
-export function autopilotState(now: number): { scene: Scene; music: Music } {
+// What the scene is showing while on autopilot, so the next round starts from there. `everySec`: how often Estelita
+// changes activity ("Estelita y la playa", #530), the scene's own step by default.
+export function autopilotState(now: number, everySec: number = sceneAutopilot.BLOCK_SECONDS): { scene: Scene; music: Music } {
   const date = new Date(now);
-  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date));
+  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date, everySec));
 }

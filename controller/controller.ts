@@ -275,6 +275,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // already has the forced clock and weather, and the music "a mano" arrives before the sheet for it.
       if (mode === "development") for (const message of overrides.replay()) send(message as unknown as SceneMessage);
       send({ type: "messages", items: current.screenMessages.items });
+      send({ type: "beach", ...current.beach });
       send({ type: "audio", quality: current.audio });
       for (const message of runner.snapshot()) send(message);
       if (sheetMessage) send(sheetMessage);
@@ -348,6 +349,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
         blockedAuthors: current.moderation.blockedAuthors,
         blockedChannels: current.moderation.blockedChannels,
         blockedWords: current.moderation.blockedWords,
+        estelitaEverySec: current.beach.estelitaEverySec,
       }),
       // A round that changes the music gets a new track, unless the dev center holds the music "a mano".
       // The style an artist request asked for holds for every track until the music changes without one.
@@ -773,6 +775,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
+    // "Estelita y la playa" (#530) applies live too.
+    if (JSON.stringify(next.beach) !== JSON.stringify(before.beach)) socket.broadcast({ type: "beach", ...next.beach });
     events.emit("settings", next);
   });
 

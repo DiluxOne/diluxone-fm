@@ -2,6 +2,7 @@
 // validate, apply to the scene and reply once.
 import type { AudioQuality } from "./audio-quality.ts";
 import type { ScreenMessage } from "./screen-messages.ts";
+import type { BeachSettings } from "./settings.ts";
 import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
 import genres from "../scene/genres.js";
@@ -96,7 +97,8 @@ export type SceneMessage =
   | { type: "hello"; mode: "development" | "production" }
   | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
-  | { type: "audio"; quality: AudioQuality }; // the Audio quality setting, to every scene (#428)
+  | { type: "audio"; quality: AudioQuality } // the Audio quality setting, to every scene (#428)
+  | ({ type: "beach" } & BeachSettings); // "Estelita y la playa" (#530), to every scene
 
 export type RoundReport = {
   at: number;
@@ -140,6 +142,7 @@ export type RoundPolicy = {
   blockedAuthors: string[]; // by display name: the older entries, kept until removed
   blockedChannels?: string[]; // by the viewer's stable id, whatever name they write with
   blockedWords: string[];
+  estelitaEverySec?: number; // how often Estelita changes activity on autopilot ("Estelita y la playa", #530)
 };
 const OPEN_POLICY: RoundPolicy = { brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedChannels: [], blockedWords: [] };
 
@@ -355,7 +358,7 @@ export class RoundRunner extends EventEmitter {
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
     if (this.#overCap(now)) return this.#report({ ...base, skipped: "hourly-cap" });
 
-    if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now));
+    if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now, policy.estelitaEverySec));
     const round = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
 
@@ -622,7 +625,7 @@ export class RoundRunner extends EventEmitter {
     // Claude off (by hand or by schedule): no call at all, and the scene runs on its own (AGENTS.md).
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
 
-    if (this.mode === "autopilot") this.scene = autopilotState(now).scene;
+    if (this.mode === "autopilot") this.scene = autopilotState(now, policy.estelitaEverySec).scene;
     const pass = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
     const started = performance.now();

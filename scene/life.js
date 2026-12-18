@@ -20,7 +20,11 @@
 // - FM.life.trigger(kind): kind is one of FM.life.TRIGGERS: "seagulls", "shorebirds", "dog", "person",
 //   "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend". Returns false for an unknown kind.
 // - FM.life.trigger("interaction", { kind, name }): a viewer's visit, kind one of FM.life.VISITS.
-// - FM.life.setDensity(d): 0 (nobody comes) .. 1 (normal) .. 2 (twice as often, one more of each at a time).
+// - FM.life.setDensity(d): Laboratorio's override, 0 (nobody comes) .. 1 (normal) .. 2 (twice as often, one more dog
+//   and bird group at a time); null hands the beach back to the saved density.
+// - FM.life.setBeach({ density, peopleMax, friends, friendPauseMin }): "Estelita y la playa" (#530): the saved density,
+//   the most people at once (1 to 4, a hard cap whatever the density), whether friends come on their own, and the
+//   least minutes between them (3 to 60; 6 is today's, and the other periods scale with it). Values are clamped.
 // - FM.life.clear(): everyone leaves the beach at once.
 (function (root) {
   const FM = (root.FM = root.FM || {});
@@ -54,8 +58,12 @@
   const CAPS = { person: 2, dog: 1, gulls: 1, sanderlings: 1 };
   const LEASH_M = 1.8; // a leash, in meters
   const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
-  // Minutes between friends who come to play on their own; never at night.
+  // Minutes between friends who come to play on their own; never at night. The saved pause (#530) scales them: at
+  // BEACH.friendPauseMin they are these, at twice it twice these.
   const FRIEND_MINUTES = { dawn: [12, 25], day: [6, 14], dusk: [10, 20], night: null };
+  // "Estelita y la playa" (#530): the defaults are today's beach, and the ranges Administración allows.
+  const BEACH = { density: 1, peopleMax: CAPS.person, friends: true, friendPauseMin: 6 };
+  const BEACH_RANGES = { density: [0, 2], peopleMax: [1, 4], friendPauseMin: [3, 60] };
   const VISITS = ["greet", "play", "treat", "pet"];
   const GROUP_MAX = 4;
   // Where each member of a group stands: meters along the beach from her, on the side they came from, and in
@@ -218,7 +226,9 @@
     let lastGreet = -120000;
     let nextId = 1;
     let fishermanSince = 0;
-    let density = 1;
+    let density = 1; // what the beach runs at: Laboratorio's override while held, else the saved one
+    let override = null; // Laboratorio's density (dev only), null when released
+    const beach = { ...BEACH }; // the saved "Estelita y la playa" (#530)
     const pending = [];
     const visits = []; // viewers waiting for their visit
     let ball = null; // the ball of a game of fetch (scene/ball.js), when it is not in a hand
@@ -971,12 +981,13 @@
         friend.byState = true;
       }
       if (friend) friend.holding = env.estelita === "playing_with_friend";
-      // A friend now and then, by day, while she is awake and the beach is free.
-      const minutes = FRIEND_MINUTES[env.period];
+      // A friend now and then, by day, while she is awake and the beach is free, and the friends' visits are on.
+      const base = beach.friends ? FRIEND_MINUTES[env.period] : null;
+      const minutes = base && base.map((m) => (m * beach.friendPauseMin) / BEACH.friendPauseMin);
       if (next.friend === undefined || (!minutes && !friend)) next.friend = t + (minutes ? (minutes[0] + rnd() * (minutes[1] - minutes[0])) * 60000 : 600000);
       if (t > next.friend && !friend) {
         next.friend = undefined;
-        const free = !visits.length && !entities.some((e) => e.visit) && !crowd && density > 0 && env.estelita !== "sleeping" && !dogInfo.asleep && count("person") < CAPS.person && count("dog") < CAPS.dog;
+        const free = !visits.length && !entities.some((e) => e.visit) && !crowd && density > 0 && env.estelita !== "sleeping" && !dogInfo.asleep && count("person") < beach.peopleMax && count("dog") < CAPS.dog;
         if (minutes && free && !wet) spawnFriend(null, t, env, dogInfo);
       }
       if (group) updateGroup(t, dogInfo);
@@ -991,7 +1002,9 @@
         }
         if (t < next[kind]) continue;
         schedule(kind, t, env);
-        if (!RATES[env.period][kind] || density <= 0 || count(kind) >= CAPS[kind] + (density > 1.5 ? 1 : 0)) continue;
+        // People at once are the saved cap whatever the density (#530); the busiest density adds a dog and a flock.
+        const cap = kind === "person" ? beach.peopleMax : CAPS[kind] + (density > 1.5 ? 1 : 0);
+        if (!RATES[env.period][kind] || density <= 0 || count(kind) >= cap) continue;
         if (kind === "dog" && friend) continue; // no other loose dog comes while a friend's dog is here (#368)
         if (kind === "person") spawnPerson(t, env, dogInfo);
         else if (kind === "dog") entities.push(makeDog(t, env));
@@ -2427,9 +2440,24 @@
       get density() {
         return density;
       },
+      // Laboratorio's override (dev only); null releases it, back to the saved density.
       setDensity(d) {
-        density = clamp(Number(d) || 0, 0, 2);
-        for (const kind of Object.keys(next)) delete next[kind];
+        override = d === null || d === undefined ? null : clamp(Number(d) || 0, 0, 2);
+        applyDensity();
+      },
+      get beach() {
+        return { ...beach };
+      },
+      // The saved "Estelita y la playa" (#530), each value clamped to its range; a bad one keeps the current value.
+      setBeach(b) {
+        if (!b || typeof b !== "object") return;
+        for (const key of ["density", "peopleMax", "friendPauseMin"]) {
+          const v = Number(b[key]);
+          if (typeof b[key] === "number" && Number.isFinite(v)) beach[key] = clamp(key === "density" ? v : Math.round(v), ...BEACH_RANGES[key]);
+        }
+        if (typeof b.friends === "boolean") beach.friends = b.friends;
+        delete next.friend; // the next friend comes on the new pause
+        applyDensity();
       },
       clear() {
         entities.length = 0;
@@ -2443,12 +2471,18 @@
         report({ kind: "clear" });
       },
     };
+    function applyDensity() {
+      const d = override === null ? beach.density : override;
+      if (d === density) return;
+      density = d;
+      for (const kind of Object.keys(next)) if (kind !== "friend") delete next[kind];
+    }
     live = api;
     return api;
   }
 
   FM.life = {
-    create, RATES, CAPS, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M, dryLine, throwBounds, nameTag,
+    create, RATES, CAPS, BEACH, BEACH_RANGES, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M, dryLine, throwBounds, nameTag,
     trigger: (kind, options) => Boolean(live && live.trigger(kind, options)),
     interaction: (m) => Boolean(live && live.interaction(m)),
     // Who is visiting Estelita right now ({ kind, name, state, throws }), for the dev center.
@@ -2472,6 +2506,10 @@
       return live ? live.density : null;
     },
     setDensity: (d) => live && live.setDensity(d),
+    get beach() {
+      return live ? live.beach : null;
+    },
+    setBeach: (b) => live && live.setBeach(b),
     clear: () => live && live.clear(),
   };
 })(typeof self !== "undefined" ? self : this);

@@ -16,7 +16,8 @@
   ];
   const WAVES = { dawn: 0.35, day: 0.55, dusk: 0.45, night: 0.3 };
 
-  // So the scene never stands still, Estelita changes state every few minutes.
+  // So the scene never stands still, Estelita changes state every few minutes: every BLOCK_SECONDS unless
+  // "Estelita y la playa" (#530) saves another step (estelitaEverySec, passed to currentBlock).
   const ROUTINE = {
     dawn: ["watching_sea", "trotting", "sitting", "watching_sea"],
     day: ["watching_sea", "trotting", "chasing_foam", "sitting", "trotting", "chasing_foam"],
@@ -45,9 +46,10 @@
     };
   }
 
-  function currentBlock(date) {
-    return Math.floor((date || new Date()).getTime() / 1000 / BLOCK_SECONDS);
+  function currentBlock(date, seconds) {
+    const step = Number.isFinite(seconds) && seconds > 0 ? seconds : BLOCK_SECONDS;
+    return Math.floor((date || new Date()).getTime() / 1000 / step);
   }
 
-  return { musicAt, estelitaAt, proposal, currentBlock };
+  return { musicAt, estelitaAt, proposal, currentBlock, BLOCK_SECONDS };
 });
