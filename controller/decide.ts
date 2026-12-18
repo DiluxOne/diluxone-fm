@@ -261,9 +261,10 @@ export function visitsOf(asks: Ask[], rnd: () => number = Math.random): Interact
 }
 
 // Items the brain should look at: what the classifier couldn't read clearly (it may be a request, a question,
-// a kind message for the screen).
-export function unclear(items: Request[]): Request[] {
-  return items.filter((m) => (m.confidence ?? 0) < CLEAR_CONFIDENCE || (m.reading || []).some((r) => r === "chatter" || r === "question"));
+// a kind message for the screen). `clear`: the confidence from which a reading stands (settings.json's
+// tuning.clearConfidence, #529).
+export function unclear(items: Request[], clear: number = CLEAR_CONFIDENCE): Request[] {
+  return items.filter((m) => (m.confidence ?? 0) < clear || (m.reading || []).some((r) => r === "chatter" || r === "question"));
 }
 
 // ---- what the brain adds (schema/brain.schema.json) ----------------------------------------------------

@@ -620,3 +620,7 @@ details.tech { font-size: var(--fs-sm); color: var(--text-2); }
 details.tech > summary { cursor: pointer; width: fit-content; }
 details.tech > :not(summary) { margin-top: var(--s1); }
 details.tech code { font-size: inherit; }
+/* Claude › Ajustes finos (#529): collapsed, its title as the summary. */
+#admin-tuning > summary { cursor: pointer; list-style-position: inside; }
+#admin-tuning > summary h2 { display: inline; }
+#admin-tuning > :not(summary) { margin-top: var(--s3); }

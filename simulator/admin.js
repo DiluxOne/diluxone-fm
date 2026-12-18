@@ -404,6 +404,52 @@
     renderMusic(s.music, first);
     renderAudio(s.audio, first);
     renderAutopilot(s.autopilot, first);
+    renderMix(s.mix, first);
+    renderTuning(s.tuning, first);
+  }
+  // Volumen (#529, settings.json's `mix`): the music and effects volumes in dB, sent to the scene live.
+  const MIX_DEFAULTS = { musicDb: 0, effectsDb: 0 };
+  const mixFields = () => [...document.querySelectorAll("[data-mix]")];
+  const mixDbText = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)} dB`;
+  const showMix = (f) => ($(`${f.id}-value`).textContent = mixDbText(Number(f.value)));
+  function renderMix(mix, first) {
+    if (!mix || (!first && $("admin-mix-card").contains(document.activeElement))) return;
+    for (const f of mixFields()) {
+      f.value = String(mix[f.dataset.mix]);
+      showMix(f);
+    }
+  }
+  // Claude › Ajustes finos (#529, settings.json's `tuning`): the rare-case knobs, read on each pass.
+  const TUNING_DEFAULTS = { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 };
+  const tuningFields = () => [...document.querySelectorAll("[data-tuning]")];
+  function renderTuning(tuning, first) {
+    if (!tuning || (!first && $("admin-tuning-card").contains(document.activeElement))) return;
+    for (const f of tuningFields()) f.value = String(tuning[f.dataset.tuning]);
+  }
+  function setupKnobs() {
+    for (const f of mixFields()) f.addEventListener("input", () => showMix(f));
+    $("admin-mix-save").addEventListener("click", async () => {
+      const res = await api.settings({ mix: Object.fromEntries(mixFields().map((f) => [f.dataset.mix, Number(f.value)])) });
+      if (res && res.settings) ui.toast("Volumen guardado: se aplica al instante");
+    });
+    $("admin-mix-defaults").addEventListener("click", async () => {
+      const res = await api.settings({ mix: { ...MIX_DEFAULTS } });
+      if (res && res.settings) {
+        renderMix(res.settings.mix, true);
+        ui.toast("Volumen de fábrica");
+      }
+    });
+    $("admin-tuning-save").addEventListener("click", async () => {
+      const res = await api.settings({ tuning: Object.fromEntries(tuningFields().map((f) => [f.dataset.tuning, Number(f.value)])) });
+      if (res && res.settings) ui.toast("Ajustes finos guardados: se aplican desde la próxima pasada");
+    });
+    $("admin-tuning-defaults").addEventListener("click", async () => {
+      const res = await api.settings({ tuning: { ...TUNING_DEFAULTS } });
+      if (res && res.settings) {
+        renderTuning(res.settings.tuning, true);
+        ui.toast("Ajustes finos de fábrica");
+      }
+    });
   }
   // Piloto automático (#529, settings.json's `autopilot`, scene/autopilot.js): what the scene plays on its own, the
   // genres and vibe per hour range and the waves per time of day. Only the catalog's genres, never a style.
@@ -707,6 +753,7 @@
       if (res && res.settings) ui.toast("Música guardada: se aplica desde el próximo tema");
     });
     setupAutopilot();
+    setupKnobs();
     setupAccount();
   }
 

@@ -11,12 +11,18 @@ export type Mode = "normal" | "autopilot";
 export class BrainHealth {
   mode: Mode = "normal";
   failures = 0;
+  // The failures in a row before the autopilot (#529, settings.json's tuning.failuresToAutopilot), read on each failure.
+  #limit: () => number;
+
+  constructor(limit: () => number = () => FAILURES_TO_AUTOPILOT) {
+    this.#limit = limit;
+  }
 
   // Returns the new mode when it changed, or null.
   failure(usageLimit: boolean): Mode | null {
     this.failures++;
     if (this.mode === "autopilot") return null;
-    if (usageLimit || this.failures >= FAILURES_TO_AUTOPILOT) {
+    if (usageLimit || this.failures >= this.#limit()) {
       this.mode = "autopilot";
       return this.mode;
     }

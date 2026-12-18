@@ -286,6 +286,10 @@
       onRebuildRequest();
     } else if (m.type === "audio") {
       onAudioQuality(m.quality);
+    } else if (m.type === "mix") {
+      // The volumes an admin set (#529): each ramps over a second, never a jump.
+      if (typeof music.setVolume === "function") music.setVolume(m.musicDb);
+      if (typeof sfx.setVolume === "function") sfx.setVolume(m.effectsDb);
     } else if (m.type === "autopilot") {
       // A table that is not one keeps the last good one (or today's): a bad message never stops the music.
       if (autopilot.validTable(m.table)) {

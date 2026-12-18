@@ -66,6 +66,12 @@ export type Settings = {
   vote: { mode: VoteMode };
   // What the scene plays on its own while Claude is off or failing (#529, scene/autopilot.js): applied live, sent to the scene.
   autopilot: AutopilotTable;
+  // Claude's "Ajustes finos" (#529): the classifier's confidence under which a message goes to Claude, Claude's wait
+  // per pass, the failures in a row before the autopilot and the least a new genre or vibe holds. Read on each pass.
+  tuning: { clearConfidence: number; brainTimeoutSeconds: number; failuresToAutopilot: number; holdMinutes: number };
+  // The volumes (#529), in dB over the mix as it always was: the music (composed and library tracks) and the
+  // effects (barks, thunder). Sent to the scene, ramped; applied live.
+  mix: { musicDb: number; effectsDb: number };
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
@@ -92,6 +98,8 @@ export type SettingsPatch = {
   library?: Partial<Settings["library"]>;
   vote?: Partial<Settings["vote"]>;
   autopilot?: AutopilotTable;
+  tuning?: Partial<Settings["tuning"]>;
+  mix?: Partial<Settings["mix"]>;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
 
@@ -103,6 +111,11 @@ export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], 
 export const REVIEW_DAYS = [1, 30] as const;
 // A backup keeps the last 30 − backupsKept days of security events (controller/storage.ts), so at most 29 copies.
 export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], crossfadeSeconds: [0, 15] } as const;
+// Ajustes finos (#529): [min, max, whole]; their defaults are the constants they replace (decide.ts CLEAR_CONFIDENCE and
+// HOLD_MINUTES, round.ts BRAIN_TIMEOUT_MS, autopilot.ts FAILURES_TO_AUTOPILOT).
+export const TUNING_RANGES = { clearConfidence: [0.5, 0.95, false], brainTimeoutSeconds: [5, 60, true], failuresToAutopilot: [1, 10, true], holdMinutes: [0, 30, true] } as const;
+// The volumes (#529): at most +6 dB, so the limiter and the soft clipper keep the peaks under −1 dBFS.
+export const MIX_RANGES = { musicDb: [-24, 6], effectsDb: [-24, 6] } as const;
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
@@ -132,6 +145,8 @@ export const DEFAULTS: Settings = Object.freeze({
   library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4 },
   vote: { mode: "closed" },
   autopilot: AUTOPILOT_DEFAULTS,
+  tuning: { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 },
+  mix: { musicDb: 0, effectsDb: 0 },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,
@@ -176,6 +191,8 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.library) Object.assign(out.library, pick(p.library, Object.keys(LIBRARY_RANGES)));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
   if (p.autopilot !== undefined) out.autopilot = p.autopilot; // replaced whole, and checked whole
+  if (p.tuning) Object.assign(out.tuning, p.tuning); // an unknown key stays, for validateSettings to refuse
+  if (p.mix) Object.assign(out.mix, p.mix);
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;
@@ -204,6 +221,19 @@ function musicErrors(music: unknown): string[] {
   for (const key of ADMIN_MUSIC_KEYS) if ((music as Record<string, unknown>)[key] === undefined) errors.push(`music.${key}: missing`);
   const check = validateMusicSettings(music);
   if (!check.ok) errors.push(...check.errors.map((e) => `music.${e}`));
+  return errors;
+}
+
+// A section of numbers, each in its range ([min, max] or [min, max, whole]); nothing coerced, no other key.
+function rangeErrors(section: string, value: unknown, ranges: Record<string, readonly [number, number] | readonly [number, number, boolean]>): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [`${section}: an object`];
+  const v = value as Record<string, unknown>;
+  const errors = Object.keys(v).filter((k) => !Object.hasOwn(ranges, k)).map((k) => `${section}.${k}: not a setting`);
+  for (const [key, [min, max, whole]] of Object.entries(ranges)) {
+    const n = v[key];
+    const ok = typeof n === "number" && Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n));
+    if (!ok) errors.push(`${section}.${key}: ${whole ? "an integer" : "a number"} from ${min} to ${max}`);
+  }
   return errors;
 }
 
@@ -271,6 +301,8 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
   // The autopilot plays a genre's own preset: only the enabled genres, never a style.
   errors.push(...sceneAutopilot.tableErrors(s.autopilot, sceneGenres.ORDER));
+  errors.push(...rangeErrors("tuning", s.tuning, TUNING_RANGES));
+  errors.push(...rangeErrors("mix", s.mix, MIX_RANGES));
   const infra = s.infra || {};
   if (!Array.isArray(infra.monthly) || infra.monthly.length > 120) errors.push("infra.monthly: up to 120 months");
   else

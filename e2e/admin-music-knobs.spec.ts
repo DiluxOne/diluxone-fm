@@ -127,3 +127,45 @@ test("C3: Música says when a block, vote or composer setting reaches the air, f
   expect(first).toBeLessThanOrEqual(120 * 60);
   await expect.poll(left, { timeout: 5000 }).toBeLessThan(first);
 });
+
+test("C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory", async ({ page }) => {
+  let section = await open(page, "musica");
+  await section.locator("#admin-mix-musicDb").fill("-6");
+  await expect(section.locator("#admin-mix-musicDb-value")).toHaveText("−6 dB");
+  await section.locator("#admin-mix-effectsDb").fill("3");
+  await section.locator("#admin-mix-save").click();
+  await expect(toast(page)).toContainText("Volumen guardado");
+  section = await reload(page, "musica");
+  await expect(section.locator("#admin-mix-musicDb")).toHaveValue("-6");
+  await expect(section.locator("#admin-mix-effectsDb")).toHaveValue("3");
+  expect((await settings(stack)).mix).toEqual({ musicDb: -6, effectsDb: 3 });
+  await section.locator("#admin-mix-defaults").click();
+  await expect(page.locator("#toasts .toast", { hasText: "Volumen de fábrica" })).toBeVisible();
+  expect((await settings(stack)).mix).toEqual({ musicDb: 0, effectsDb: 0 });
+
+  section = await open(page, "claude");
+  await expect(section.locator("#admin-tuning-clearConfidence")).toBeHidden();
+  await section.locator("#admin-tuning > summary").click();
+  await section.locator("#admin-tuning-clearConfidence").fill("0.7");
+  await section.locator("#admin-tuning-brainTimeoutSeconds").fill("30");
+  await section.locator("#admin-tuning-failuresToAutopilot").fill("5");
+  await section.locator("#admin-tuning-holdMinutes").fill("10");
+  await section.locator("#admin-tuning-save").click();
+  await expect(toast(page)).toContainText("Ajustes finos guardados");
+  const saved = { clearConfidence: 0.7, brainTimeoutSeconds: 30, failuresToAutopilot: 5, holdMinutes: 10 };
+  expect((await settings(stack)).tuning).toEqual(saved);
+  section = await reload(page, "claude");
+  await section.locator("#admin-tuning > summary").click();
+  await expect(section.locator("#admin-tuning-brainTimeoutSeconds")).toHaveValue("30");
+
+  // Out of range: refused with its range, and nothing changes.
+  await section.locator("#admin-tuning-brainTimeoutSeconds").fill("61");
+  await section.locator("#admin-tuning-save").click();
+  await expect(refusal(page)).toContainText("tuning.brainTimeoutSeconds: an integer from 5 to 60");
+  expect((await settings(stack)).tuning).toEqual(saved);
+  await section.locator("#admin-tuning-defaults").click();
+  await expect(page.locator("#toasts .toast", { hasText: "Ajustes finos de fábrica" })).toBeVisible();
+  expect((await settings(stack)).tuning).toEqual({ clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 });
+  const entries = await audited(stack, "settings.update");
+  for (const sectionName of ["mix", "tuning"]) expect(entries.find((e) => (e.target || "").split(",").includes(sectionName))).toMatchObject({ actor: ADMIN });
+});

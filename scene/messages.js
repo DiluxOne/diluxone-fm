@@ -209,6 +209,12 @@
       if (!timing || timing.qualityErrors(m.quality).length) return null;
       return { type: "audio", quality: timing.quality(m.quality) };
     },
+    // The volumes (#529, settings.json's `mix`): two dB numbers from −24 to +6, or nothing.
+    mix(m) {
+      const ok = (v) => typeof v === "number" && Number.isFinite(v) && v >= -24 && v <= 6;
+      if (!ok(m.musicDb) || !ok(m.effectsDb)) return null;
+      return { type: "mix", musicDb: m.musicDb, effectsDb: m.effectsDb };
+    },
     // The Piloto automático table (#529, scene/autopilot.js): a whole valid table of the catalog's genres, or nothing.
     autopilot(m) {
       const pilot = autopilot();

@@ -474,6 +474,9 @@
 
   // ---- the room ------------------------------------------------------------------------------------------
 
+  // The volumes an admin sets (#529, controller/settings.ts MIX_RANGES), and how long a change ramps.
+  const MIX_RANGE = [-24, 6];
+  const MIX_RAMP_SECONDS = 1;
   // The level (RMS dBFS of the music before the master) the radio steers toward: about -14 LUFS on air.
   const LOUDNESS_TARGET = -25;
   // A library track (#485) comes normalized to −16 LUFS (its gainDb); this brings it to the composed music's level at
@@ -926,8 +929,12 @@
     const ceiling = n(new Tone.WaveShaper((x) => 0.89 * Math.tanh(x / 0.89), cost.shaperPoints)).toDestination();
     const limiter = n(new Tone.Limiter(-2)).connect(ceiling);
     const master = n(new Tone.Gain(2)).connect(limiter); // about +6 dB, the limiter catches the peaks
+    // The music's volume (#529, settings.json's mix.musicDb, −24 to +6 dB): a trim after the tone shaping and before
+    // the master, so the shelf, the low-pass and the loudness steering are untouched and the limiter still holds.
+    // Library tracks reach the master through it too; the meter hears the music before it.
+    const trim = n(new Tone.Gain(1)).connect(master);
     // Tone shaping on the music: nothing bright can pierce (a radio for hours, often on headphones).
-    const air = n(new Tone.Filter({ type: "lowpass", frequency: 10000, rolloff: -24 })).connect(master);
+    const air = n(new Tone.Filter({ type: "lowpass", frequency: 10000, rolloff: -24 })).connect(trim);
     const soften = n(new Tone.Filter({ type: "highshelf", frequency: 4500, gain: -6 })).connect(air);
     // Warmth: a touch of body under 110 Hz and a little tape-like saturation in parallel.
     const warm = n(new Tone.Filter({ type: "lowshelf", frequency: 110, gain: 1.5 })).connect(soften);
@@ -957,7 +964,7 @@
     const foamFilter = n(new Tone.Filter(1800, "bandpass")).connect(foamGain);
     n(new Tone.Noise("pink")).connect(foamFilter).start();
     return {
-      bus, reverbIn, delay, seaGain, seaFilter, foamGain, meter, autoGain, soften, air, master,
+      bus, reverbIn, delay, seaGain, seaFilter, foamGain, meter, autoGain, soften, air, trim, master,
       dispose() {
         for (const node of nodes.splice(0)) node.dispose();
       },
@@ -1011,6 +1018,8 @@
     // controller sends it (`audio`); until then, and without scene/music-timing.js, the defaults.
     let quality = FM.musicTiming ? FM.musicTiming.quality(options && options.quality) : null;
     const cost = () => (quality ? FM.musicTiming.graphCost(quality) : COST);
+    // The music's volume in dB (#529, the controller's `mix`): kept across rebuilds, ramped over MIX_RAMP_SECONDS.
+    let musicDb = 0;
 
     // The music's own audio context, the room on it and the transport at the audience's tempo. The sample bank is
     // made once: its decoded buffers belong to no context, so a rebuilt one plays them as they are.
@@ -1027,6 +1036,7 @@
       const transport = Tone.getTransport();
       transport.bpm.value = music.bpm;
       transport.start();
+      room.trim.gain.value = Tone.dbToGain(musicDb);
       graph = { ...room, Tone, transport, bank, player: FM.multisample.create(Tone) };
       if (lag) lag.reset();
       // The late notes were timed on the old context's clock; the new one starts near 0.
@@ -1068,7 +1078,7 @@
       const source = raw.createMediaElementSource(el);
       const gain = new Tone.Gain(0);
       source.connect(gain.input);
-      gain.connect(graph.master);
+      gain.connect(graph.trim); // the music's volume, then the master: no tone shaping
       gain.connect(graph.meter);
       gain.gain.linearRampTo(Tone.dbToGain(msg.gainDb + LIBRARY_TRIM_DB), Math.max(0.05, fade), Tone.now());
       const voice = { msg, el, source, gain, onStart, onEnd, done: false };
@@ -1291,6 +1301,13 @@
       },
       // failed: sample files that did not load; their instruments keep their synths (#389).
       samples: () => (graph ? { ready: graph.bank.ready(), total: graph.bank.total(), failed: graph.bank.failed() } : { ready: 0, total: 0, failed: 0 }),
+      // The music's volume (#529): a dB in MIX_RANGE, ramped over MIX_RAMP_SECONDS (parameters never jump).
+      setVolume(db) {
+        if (typeof db !== "number" || !Number.isFinite(db)) return;
+        musicDb = Math.max(MIX_RANGE[0], Math.min(MIX_RANGE[1], db));
+        if (graph) graph.trim.gain.rampTo(graph.Tone.dbToGain(musicDb), MIX_RAMP_SECONDS);
+      },
+      volume: () => musicDb,
       sea(level, waves) {
         if (!graph) return;
         graph.seaGain.gain.rampTo(0.006 + 0.035 * level * (0.45 + waves), 0.15);
@@ -1300,5 +1317,5 @@
     };
   }
 
-  FM.music = { create, buildGraph, sheetEngine, COST, LIBRARY_TRIM_DB, VIBES, phraseLine, fillsOf, PERCUSSION, PERCUSSION_LANES };
+  FM.music = { create, buildGraph, MIX_RANGE, MIX_RAMP_SECONDS, sheetEngine, COST, LIBRARY_TRIM_DB, VIBES, phraseLine, fillsOf, PERCUSSION, PERCUSSION_LANES };
 })(typeof self !== "undefined" ? self : this);

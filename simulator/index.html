@@ -249,6 +249,22 @@
               <button id="admin-autopilot-defaults" class="btn sm" type="button">Valores de fábrica</button>
             </div>
           </div>
+          <div class="card" id="admin-mix-card">
+            <h2>Volumen</h2>
+            <p class="muted">Cuánto suena la música (los temas compuestos y los de la biblioteca) y cuánto los efectos (ladridos, truenos), sobre la mezcla de siempre. El sonido sigue protegido contra la saturación. Se aplica al instante, con una transición de un segundo.</p>
+            <div class="field">
+              <label for="admin-mix-musicDb">Volumen de la música (−24 a +6 dB) <span id="admin-mix-musicDb-value" class="muted"></span></label>
+              <input id="admin-mix-musicDb" type="range" min="-24" max="6" step="1" data-mix="musicDb">
+            </div>
+            <div class="field">
+              <label for="admin-mix-effectsDb">Volumen de los efectos (−24 a +6 dB) <span id="admin-mix-effectsDb-value" class="muted"></span></label>
+              <input id="admin-mix-effectsDb" type="range" min="-24" max="6" step="1" data-mix="effectsDb">
+            </div>
+            <div class="btn-row">
+              <button id="admin-mix-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-mix-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
           <div class="card" id="admin-audio-card">
             <h2>Calidad de audio</h2>
             <p class="muted">Cuánto le cuesta la música al navegador que transmite. Si la máquina está cargada y el audio no llega a tiempo, sale silencio al aire: bajar la calidad le da aire. Se aplica en vivo: la escena rehace su audio con lo nuevo. Los valores de fábrica son el sonido de siempre.</p>
@@ -352,6 +368,34 @@
             <label class="check"><input id="budget-stop" type="checkbox"> <span><b>Apagar Claude al llegar al presupuesto</b><br><span class="muted">La radio sigue sola en autopiloto hasta el día (o el mes) siguiente.</span></span></label>
             <div class="btn-row"><button id="budget-save" class="btn primary" type="button">Guardar presupuesto</button></div>
           </div>
+        </div>
+        <div class="card" id="admin-tuning-card">
+          <details id="admin-tuning">
+            <summary><h2>Ajustes finos</h2></summary>
+            <p class="muted">Valores para casos raros: los de fábrica andan bien casi siempre. Se aplican al instante, desde la próxima pasada.</p>
+            <div class="form-row">
+              <div class="field">
+                <label for="admin-tuning-clearConfidence">Seguridad mínima para entender un mensaje sin Claude (0,5 a 0,95)</label>
+                <input id="admin-tuning-clearConfidence" class="input" type="number" min="0.5" max="0.95" step="0.05" data-tuning="clearConfidence">
+              </div>
+              <div class="field">
+                <label for="admin-tuning-brainTimeoutSeconds">Espera máxima de Claude por pasada, en segundos (5 a 60)</label>
+                <input id="admin-tuning-brainTimeoutSeconds" class="input" type="number" min="5" max="60" step="1" inputmode="numeric" data-tuning="brainTimeoutSeconds">
+              </div>
+              <div class="field">
+                <label for="admin-tuning-failuresToAutopilot">Fallas seguidas antes del piloto automático (1 a 10)</label>
+                <input id="admin-tuning-failuresToAutopilot" class="input" type="number" min="1" max="10" step="1" inputmode="numeric" data-tuning="failuresToAutopilot">
+              </div>
+              <div class="field">
+                <label for="admin-tuning-holdMinutes">Minutos que se sostiene un género nuevo (0 a 30)</label>
+                <input id="admin-tuning-holdMinutes" class="input" type="number" min="0" max="30" step="1" inputmode="numeric" data-tuning="holdMinutes">
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="admin-tuning-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-tuning-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </details>
         </div>
         <div class="card" id="account">
           <div class="card-head">
