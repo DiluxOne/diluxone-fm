@@ -47,7 +47,7 @@ test("C1: every Administración route is opened by e2e/admin-pages.spec.ts, with
   assert.equal(ADMIN_ROUTES.length, 13);
   const baseline = missing().missing;
   assert.deepEqual(baseline.filter((k) => k.startsWith("route:") && k !== "route:#/laboratorio"), [], "no Administración route in the baseline");
-  const keys = [...ADMIN_ROUTES, "control:admin.js:renderPreview:button", "control:listening.js:rateGroup:[data-rating]"];
+  const keys = [...ADMIN_ROUTES, "control:admin.js:renderPreview:button", "control:ui.js:stars:button"];
   assert.deepEqual(problems(keys, "admin-pages.spec.ts"), []);
 });
 
