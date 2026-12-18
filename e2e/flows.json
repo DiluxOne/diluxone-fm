@@ -177,6 +177,9 @@
     "control:random-author": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
+    "control:reset": [
+      "C7: Empezar transmisión nueva restarts the scene and the chat, clears the rounds, and keeps every setting"
+    ],
     "control:round-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
     ],

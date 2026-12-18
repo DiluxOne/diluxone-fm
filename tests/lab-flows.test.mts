@@ -141,3 +141,7 @@ test("C5: the language sliders map to a C5 title in e2e/lab-audience.spec.ts", (
 test("C6: the visit kinds and the visitor's name map to a C6 title in e2e/lab-estelita.spec.ts", () => {
   assert.deepEqual(problemsFor(6), []);
 });
+
+test("C7: Empezar transmisión nueva maps to a C7 title in e2e/development.spec.ts and has left flows-missing.json", () => {
+  assert.deepEqual(problemsFor(7), []);
+});
