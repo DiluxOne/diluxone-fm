@@ -133,3 +133,7 @@ test("C3: the music controls, the style chips included, map to a C3 title in e2e
 test("C4: the audience controls and the spam wave map to a C4 title in e2e/lab-audience.spec.ts", () => {
   assert.deepEqual(problemsFor(4), []);
 });
+
+test("C5: the language sliders map to a C5 title in e2e/lab-audience.spec.ts", () => {
+  assert.deepEqual(problemsFor(5), []);
+});

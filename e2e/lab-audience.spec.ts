@@ -176,3 +176,27 @@ test("C4: a spam wave is filtered: nothing of it reaches the screen, and the fil
   const since = [...sceneReceived(page, "greetings").slice(greetingsFrom), ...sceneReceived(page, "round").slice(roundsFrom)];
   expect(since.filter((m) => LINK.test(JSON.stringify(m)))).toEqual([]);
 });
+
+// What the emulator writes in Portuguese (simulator/traffic.js), to tell the language of what the brain got.
+const PT_QUESTIONS = ["que música tem?", "como funciona isso?", "qual o nome da cachorra?"];
+
+test("C5: with the language sliders on Portuguese for most viewers, their messages reach the brain as data, and the reply follows them", async () => {
+  await fresh();
+  const calls = stack.brain.calls().length;
+  await audience({ viewers: 10, mode: "once", mix: { questions: 100 }, langs: { es: 20, en: 0, pt: 80 }, opinion: "split" });
+  await expect(slider("langs", "Portugués").locator("xpath=following-sibling::output")).toHaveText("80%");
+  await expect(slider("langs", "Español").locator("xpath=following-sibling::output")).toHaveText("20%");
+  await sendOnce(10);
+  const report = await stack.round();
+  expect(report.errors ?? []).toEqual([]);
+  // The brain's input carries the viewers' messages as data in `messages`, most of them in Portuguese.
+  await expect.poll(() => stack.brain.calls().length, { timeout: 5_000 }).toBeGreaterThan(calls);
+  const input = stack.brain.calls().at(-1);
+  const weight = (m: any) => (typeof m.authors === "number" ? m.authors : 1);
+  const all = input.messages.reduce((n: number, m: any) => n + weight(m), 0);
+  const pt = input.messages.filter((m: any) => PT_QUESTIONS.includes(m.text)).reduce((n: number, m: any) => n + weight(m), 0);
+  expect(pt, JSON.stringify(input.messages)).toBeGreaterThan(all / 2);
+  expect(report.decision.chat_reply).toBeTruthy();
+  // The reply's language is Claude's to write: asserted with the real brain only (the fake one answers in Spanish).
+  if (REAL_BRAIN) expect(report.decision.chat_reply.toLowerCase()).toMatch(/(você|vocês|não|olá|obrigad|cachorra|pode pedir)/);
+});
