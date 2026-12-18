@@ -198,7 +198,7 @@ test("with the bigger text, the vote and the band over it showing, no overlay el
       ["ai-note", ".ai-note", "left"],
       ["live", ".live", "right"],
       ["weather-line", "#weather-line", "right"],
-      ["vote", "#vote", "left"],
+      ["vote", "#vote", null], // #515: within the left two thirds, like the band
       ["mute", "#mute", "left"],
       ["strip", "#strip.on", null],
     ];
@@ -224,6 +224,7 @@ test("with the bigger text, the vote and the band over it showing, no overlay el
   for (const b of boxes.out) {
     if (b.side === "left") expect(b.x + b.w, `${b.name} stays left of the middle`).toBeLessThanOrEqual(640);
     if (b.side === "right") expect(b.x, `${b.name} stays right of the middle`).toBeGreaterThanOrEqual(640);
+    if (b.side === null) expect(b.x + b.w, `${b.name} stays within the left two thirds`).toBeLessThanOrEqual(853);
     expect(b.x, `${b.name} inside the screen`).toBeGreaterThanOrEqual(0);
     expect(b.y + b.h, `${b.name} inside the screen`).toBeLessThanOrEqual(720);
   }

@@ -10,7 +10,7 @@ import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain, BrainResult } from "./brain.ts";
 import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
-import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
+import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
@@ -223,6 +223,8 @@ export class RoundRunner extends EventEmitter {
   #next: { music: Music; style?: string } | null = null; // what the closed vote chose for the next block
   // The closed vote (#486): the block's three numbered options, or null for the open vote; and the sets offered.
   #options: VoteOption[] | null = null;
+  // The closed vote's result (#515), kept for the scene from closeBlock() until startBlock().
+  #closed: { result: VoteResult; decidedAt: number } | null = null;
   #offered: string[][] = [];
 
   constructor(deps: RoundDeps) {
@@ -321,7 +323,7 @@ export class RoundRunner extends EventEmitter {
 
   // The count per parameter next to what is on air, for the scene (counts and labels only).
   vote(block: { endsAt: number; closesAt: number }): VoteMessage {
-    return voteMessage(this.tally, { music: this.music, scene: this.scene }, block, this.#options);
+    return voteMessage(this.tally, { music: this.music, scene: this.scene }, block, this.#options, this.#closed);
   }
 
   // What a scene that just connected needs to show the current state.
@@ -765,6 +767,8 @@ export class RoundRunner extends EventEmitter {
     const style = check.ok ? outcome.style : undefined;
     this.#next = { music, ...(style && { style }) };
     const votes = musicVotes(this.tally);
+    // The scene keeps the final counts and the winner until the next block (#515): a copy, the tally starts over.
+    this.#closed = { result: voteResult(this.tally, music, { music: this.music, scene: this.scene }, this.#options), decidedAt: now };
     this.tally.reset("music");
     this.emit("vote");
     return { music, previous: this.music, ...(style && { style }), changes: check.ok ? outcome.changes : [], votes };
@@ -774,7 +778,12 @@ export class RoundRunner extends EventEmitter {
   startBlock(): { music: Music; previous: Music; style?: string } | null {
     const next = this.#next;
     this.#next = null;
-    if (!next || JSON.stringify(next.music) === JSON.stringify(this.music)) return null;
+    const hadResult = this.#closed !== null;
+    this.#closed = null; // the new block's vote: the closed one's result is gone (#515)
+    if (!next || JSON.stringify(next.music) === JSON.stringify(this.music)) {
+      if (hadResult) this.emit("vote");
+      return null;
+    }
     const previous = this.music;
     this.music = next.music;
     if (previous.genre !== next.music.genre || previous.style !== next.music.style || previous.vibe !== next.music.vibe) this.#musicChangedAt = this.#now();

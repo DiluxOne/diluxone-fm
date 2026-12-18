@@ -65,6 +65,32 @@
     return { genre: m.genre, ...(style && { style }), vibe: m.vibe, bpm: m.bpm };
   }
 
+  // The vote's pieces (controller/block.ts), labels and counts only: null (or false for the options) when one is bad.
+  const voteLabel = (v) => typeof v === "string" && v.length > 0 && v.length <= VOTE_LABEL_MAX;
+  function voteFields(list) {
+    if (!Array.isArray(list) || list.length > VOTE_FIELDS.length) return null;
+    const fields = [];
+    for (const f of list) {
+      if (!isObject(f) || !VOTE_FIELDS.includes(f.field) || !isObject(f.onAir) || !voteLabel(f.onAir.label) || !Array.isArray(f.values) || f.values.length > VOTE_VALUES_MAX) return null;
+      const values = [];
+      for (const v of f.values) {
+        if (!isObject(v) || !voteLabel(v.label) || !isInt(v.votes, 1, 1_000_000) || !(typeof v.share === "number" && v.share >= 0 && v.share <= 1)) return null;
+        values.push({ value: String(v.value), label: v.label, votes: v.votes, share: v.share });
+      }
+      fields.push({ field: f.field, onAir: { value: String(f.onAir.value), label: f.onAir.label }, values });
+    }
+    return fields;
+  }
+  function voteOptions(list) {
+    if (!Array.isArray(list) || list.length !== 3) return false;
+    const options = [];
+    for (const [i, o] of list.entries()) {
+      if (!isObject(o) || o.n !== i + 1 || typeof o.value !== "string" || !voteLabel(o.label) || !isInt(o.votes, 0, 1_000_000)) return false;
+      options.push({ n: o.n, value: o.value, label: o.label, votes: o.votes });
+    }
+    return options;
+  }
+
   const validators = {
     round(m) {
       if (!isInt(m.round, 1, Number.MAX_SAFE_INTEGER)) return null;
@@ -158,32 +184,30 @@
       }
       return null;
     },
-    // The chat's live count (controller/block.ts): counts and labels only.
+    // The chat's live count (controller/block.ts): counts and labels only. After the close it also carries the
+    // result (#515): the decided genre and the final counts, kept until the next block, and when it was decided.
     vote(m) {
-      if (!Array.isArray(m.fields) || m.fields.length > VOTE_FIELDS.length) return null;
       if (!Number.isFinite(m.endsAt) || !Number.isFinite(m.closesAt)) return null;
-      const label = (v) => typeof v === "string" && v.length > 0 && v.length <= VOTE_LABEL_MAX;
-      const fields = [];
-      for (const f of m.fields) {
-        if (!isObject(f) || !VOTE_FIELDS.includes(f.field) || !isObject(f.onAir) || !label(f.onAir.label) || !Array.isArray(f.values) || f.values.length > VOTE_VALUES_MAX) return null;
-        const values = [];
-        for (const v of f.values) {
-          if (!isObject(v) || !label(v.label) || !isInt(v.votes, 1, 1_000_000) || !(typeof v.share === "number" && v.share >= 0 && v.share <= 1)) return null;
-          values.push({ value: String(v.value), label: v.label, votes: v.votes, share: v.share });
-        }
-        fields.push({ field: f.field, onAir: { value: String(f.onAir.value), label: f.onAir.label }, values });
-      }
+      const fields = voteFields(m.fields);
+      if (!fields) return null;
       // The closed vote's options (#486): exactly three, numbered 1 to 3, a label and a count each; null: the open vote.
-      let options = null;
-      if (m.options !== undefined && m.options !== null) {
-        if (!Array.isArray(m.options) || m.options.length !== 3) return null;
-        options = [];
-        for (const [i, o] of m.options.entries()) {
-          if (!isObject(o) || o.n !== i + 1 || typeof o.value !== "string" || !label(o.label) || !isInt(o.votes, 0, 1_000_000)) return null;
-          options.push({ n: o.n, value: o.value, label: o.label, votes: o.votes });
-        }
+      const options = m.options === undefined || m.options === null ? null : voteOptions(m.options);
+      if (options === false) return null;
+      let result = null;
+      if (m.result !== undefined && m.result !== null) {
+        const r = m.result;
+        if (!isObject(r) || !voteLabel(r.value) || !voteLabel(r.label) || !(r.n === null || isInt(r.n, 1, 3))) return null;
+        const rFields = voteFields(r.fields);
+        const rOptions = r.options === null ? null : voteOptions(r.options);
+        if (!rFields || rOptions === false) return null;
+        result = { value: r.value, label: r.label, n: r.n, options: rOptions, fields: rFields };
       }
-      return { type: "vote", fields, endsAt: m.endsAt, closesAt: m.closesAt, options };
+      let decidedAt = null;
+      if (m.decidedAt !== undefined && m.decidedAt !== null) {
+        if (!Number.isFinite(m.decidedAt)) return null;
+        decidedAt = m.decidedAt;
+      }
+      return { type: "vote", fields, endsAt: m.endsAt, closesAt: m.closesAt, options, result, decidedAt };
     },
     // When Claude speaks next (a pass), and when the block's music changes.
     next_pass(m) {

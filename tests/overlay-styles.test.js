@@ -69,13 +69,14 @@ test("C2: \"Radio con IA\" sits under the bigger logo and the mute button under 
 });
 
 // #515: the vote panel takes the bottom slot and the band lifts over it while it is up (tests/strip-layout.test.js
-// measures both); the panel stays left of the middle.
-test("C2: the lifted band clears the vote panel at its tallest, and the panel stays left of the screen's middle", () => {
+// measures both); the panel stays within the left two thirds, like the band, so its options fit one line.
+test("C2: the lifted band clears the vote panel at its tallest, and the panel stays within the left two thirds", () => {
   const safe = px(":root", "--safe");
   const voteTop = px(".vote", "bottom") + px(".vote", "max-height");
   assert.ok(px(".strip.lifted", "bottom") >= voteTop, `the lifted band's bottom ${px(".strip.lifted", "bottom")} is under the panel's top ${voteTop}`);
   assert.equal(declarations(".vote").left, "var(--safe)");
-  assert.ok(safe + px(".vote", "width") <= 640, ".vote crosses the middle");
+  assert.equal(declarations(".vote")["max-width"], "calc(853px - var(--safe))", ".vote's right edge at most x 853");
+  assert.ok(safe >= 0);
 });
 
 // #430: the pill covered the moon, so it is smaller and against the top edge. #435: the top left keeps only the logo,

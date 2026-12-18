@@ -198,7 +198,9 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   box-sizing: border-box;
   max-height: 97px;
   overflow: hidden;
-  width: 440px;
+  width: max-content;
+  min-width: 360px;
+  max-width: calc(853px - var(--safe)); /* within the left two thirds, like the band */
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -207,20 +209,31 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   background: rgba(10, 20, 24, 0.5);
   font-size: var(--type-body);
   font-weight: 500;
+  white-space: nowrap;
   opacity: 0;
   transition: opacity 0.6s ease;
 }
 .vote.on { opacity: 0.92; }
-.vote-head { font-size: var(--type-vote-head); opacity: 0.8; font-variant-numeric: tabular-nums; }
-.vote-title { display: flex; justify-content: space-between; gap: 8px; }
+/* The head: the one countdown (or the winner) and the music on air. */
+.vote-head { display: flex; justify-content: space-between; gap: 16px; font-size: var(--type-vote-head); line-height: 24px; font-variant-numeric: tabular-nums; }
+.vote-when { opacity: 0.85; }
 .vote-field { font-weight: 700; }
 .vote-now { opacity: 0.75; }
-.vote-bar { position: relative; display: flex; justify-content: space-between; margin-top: 5px; padding: 2px 10px; border-radius: 6px; overflow: hidden; }
+/* The closed vote's options (#486, #515): "[1] Cumbia 4 votos", the number in a badge and the count apart. */
+.vote-options { display: flex; align-items: baseline; gap: 18px; line-height: 28px; }
+.vote-option { display: inline-flex; align-items: baseline; gap: 7px; }
+.vote-badge { display: inline-block; min-width: 26px; box-sizing: border-box; padding: 0 6px; border-radius: 6px; background: rgba(255, 200, 90, 0.85); color: #10181c; font-size: var(--type-vote-head); font-weight: 800; line-height: 26px; text-align: center; }
+.vote-option .vote-label { font-weight: 700; }
+.vote-option .vote-count { font-weight: 500; opacity: 0.8; }
+.vote-option.win .vote-badge { background: var(--sun); }
+.vote-option.win .vote-label { text-decoration: underline; text-decoration-color: var(--sun); text-underline-offset: 4px; }
+.vote-hint { font-size: var(--type-small); line-height: 22px; opacity: 0.85; }
+/* The open vote: a line per parameter, its values as small bars with their counts. */
+.vote-row { display: flex; align-items: baseline; gap: 10px; line-height: 28px; overflow: hidden; }
+.vote-bar { position: relative; display: inline-flex; gap: 8px; padding: 0 10px; border-radius: 6px; overflow: hidden; }
 .vote-fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255, 200, 90, 0.35); transition: width 0.6s ease; }
 .vote-label, .vote-count { position: relative; font-size: var(--type-body); }
 .vote-count { font-variant-numeric: tabular-nums; }
-/* The closed vote's options (#486): one line, "1 Cumbia 4 · 2 Rock 2 · 3 Pop 0". */
-.vote-options { margin-top: 5px; font-size: var(--type-body); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* Out of Estelita's way: anything that would cover her (or someone next to her) fades out meanwhile. */
 .strip.dodge, .greetings.dodge, .vote.dodge { opacity: 0; }

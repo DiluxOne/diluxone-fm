@@ -312,7 +312,7 @@ test("C3: while the panel is up no band line carries the vote or a countdown, an
       assert.ok(!band.startsWith("Votación"), band);
       assert.ok(!/\d+:\d\d/.test(band), `no countdown in the band: ${band}`);
     }
-    const head = doc.nodes.vote.children[0].textContent;
+    const head = doc.nodes.vote.children[0].children.map((c) => c.textContent).join(" "); // the countdown and the "ahora"
     const m = head.match(/cierra en (\d+):(\d\d)/);
     assert.ok(m, head);
     assert.equal((head.match(/\d+:\d\d/g) || []).length, 1, `one countdown: ${head}`);

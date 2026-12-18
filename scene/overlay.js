@@ -73,6 +73,16 @@
       el.strip.classList.toggle("on", Boolean(current));
     }
 
+    // The bottom left at `now` (#515): the panel up only at its moments, and then the band leaves the vote out and moves
+    // right above it (option A). One step for both, so the panel never shows beside a band still carrying the vote.
+    function renderBottom(now) {
+      const up = Boolean(vote && vote.has() && panel.visible(now));
+      strip.suppress(up ? ["vote"] : [], now);
+      renderStrip(now);
+      el.strip.classList.toggle("lifted", up);
+      if (vote) vote.show(up);
+    }
+
     function bubble(key, build) {
       let node = bubbles.get(key);
       if (!node) {
@@ -160,12 +170,13 @@
       vote(m, now = Date.now()) {
         panel.feed(m, now);
         if (vote) {
-          vote.render(m);
-          vote.show(panel.visible(now));
+          vote.render(m, now);
         }
-        // The strip's vote line (#443): labels and counts only, with the time left; none while nobody voted.
-        const any = m.fields.some((f) => f.values.length) || Boolean(m.options && m.options.length);
-        strip.vote(any ? (now) => FM.stripMessages.voteText(m, now) : null, Date.now());
+        // The strip's vote line (#443): labels and counts only, with the time left; none while nobody voted. After the
+        // close it carries the result (#515).
+        const any = m.fields.some((f) => f.values.length) || Boolean(m.options && m.options.length) || Boolean(m.result);
+        strip.vote(any ? (t) => FM.stripMessages.voteText(m, t) : null, now);
+        renderBottom(now);
       },
       // The weather is one fixed line under the pill (#437), with the current reading; hidden with none.
       weather(w) {
@@ -187,21 +198,16 @@
       // About five times a second: what shows now, out of the way of the guarded boxes (Estelita and her neighbours),
       // and the pill and the weather line out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
       update(now, guards, sky = []) {
-        const up = Boolean(vote && vote.has() && panel.visible(now));
-        strip.suppress(up ? ["vote"] : [], now); // while the panel is up the band leaves the vote out (#515)
-        renderStrip(now);
+        renderBottom(now);
         renderGreetings(now);
         const covers = (node, boxes = guards) => boxes.some((g) => FM.ticker.overlaps(box(node), g));
         // The pill and the weather line under it fade out and back in together (#437).
         const onDisc = (el.live && covers(el.live, sky)) || (!el.weatherLine.hidden && covers(el.weatherLine, sky));
         if (el.live) el.live.classList.toggle("dodge", onDisc);
         el.weatherLine.classList.toggle("dodge", onDisc);
-        // The panel takes the bottom slot while it is up, and the band moves right above it (#515, option A).
-        el.strip.classList.toggle("lifted", up);
         el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
         if (vote) {
-          vote.show(up);
           vote.tick(now);
           el.vote.classList.toggle("dodge", vote.visible() && covers(el.vote));
         }
