@@ -1,0 +1,20 @@
+# The image's build context is an allow-list (#505): everything is left out, then only what the radio runs is
+# brought back. data/, .env*, secrets.env, .git, node_modules, tests and docs never reach the image
+# (tests/container-image.test.mts checks it).
+*
+!package.json
+!package-lock.json
+!controller/
+!scene/
+!schema/
+!presets/
+!prompts/
+!scripts/
+!simulator/
+!infra/stream.sh
+!infra/container/
+# Never, even inside a folder brought back above.
+**/data
+**/.env*
+**/secrets.env
+**/node_modules
