@@ -49,6 +49,27 @@
   const toSeconds = (value, unit) => Math.round(Number(value) * (unit === "min" ? 60 : 1));
   const shown = (sec, unit) => (unit === "min" ? sec / 60 : sec);
 
+  // #527: a built-in message saved differently from its factory version shows the factory value next to each field
+  // that differs ("de fábrica: 5 minutos"); custom messages have none. Painted with textContent.
+  const byId = (items) => new Map((items || []).map((m) => [m.id, m]));
+  const savedItem = (id) => app.state.settings && byId(app.state.settings.screenMessages.items).get(id);
+  const factoryItem = (id) => app.state.screenMessageDefaults && byId(app.state.screenMessageDefaults.items).get(id);
+  const duration = (sec) => (sec % 60 === 0 ? `${sec / 60} ${sec === 60 ? "minuto" : "minutos"}` : `${sec} ${sec === 1 ? "segundo" : "segundos"}`);
+  const FACTORY_TEXT = {
+    enabled: (v) => (v ? "prendido" : "apagado"),
+    everySec: duration,
+    showSec: duration,
+    texts: (v) => (v.length ? v.join(" / ") : "sin texto"),
+  };
+  function factoryHint(item, field) {
+    const saved = savedItem(item.id);
+    const factory = factoryItem(item.id);
+    if (item.kind === "custom" || !saved || !factory || JSON.stringify(saved[field]) === JSON.stringify(factory[field])) return null;
+    const hint = el("span", "factory-hint", `de fábrica: ${FACTORY_TEXT[field](factory[field])}`);
+    hint.dataset.factoryFor = `sm-${item.id}-${field}`;
+    return hint;
+  }
+
   function timeField(item, field, label) {
     const unit = unitOf(item.id, field, item[field]);
     const input = el("input");
@@ -78,6 +99,8 @@
     input.id = id;
     wrap.append(Object.assign(el("label"), { htmlFor: id, textContent: label }), el("div", "form-row"));
     wrap.lastChild.append(input, select);
+    const hint = factoryHint(item, field);
+    if (hint) wrap.append(hint);
     return wrap;
   }
 
@@ -97,6 +120,8 @@
     head.append(el("h2", "", NAMES[item.kind] || "Mensaje propio"));
     head.firstChild.hidden = true; // the toggle's label is the visible title
     head.append(check);
+    const enabledHint = factoryHint(item, "enabled");
+    if (enabledHint) head.append(enabledHint);
     if (item.kind === "custom") {
       const del = el("button", "btn sm", "Borrar");
       del.type = "button";
@@ -129,6 +154,8 @@
     });
     const field = el("div", "field");
     field.append(Object.assign(el("label"), { htmlFor: text.id, textContent: multi ? `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno; los de fábrica entran en una línea)` : `Texto (hasta ${LIMITS.textMax} caracteres, hasta dos líneas en pantalla)` }), text);
+    const textHint = factoryHint(item, "texts");
+    if (textHint) field.append(textHint);
     c.append(field, row);
     return c;
   }
@@ -145,11 +172,13 @@
 
   async function post(items) {
     const res = await api.settings({ screenMessages: { items } });
-    return res && res.settings ? res.settings.screenMessages.items : null;
+    return Boolean(res && res.settings);
   }
 
   function init(appRef) {
     app = appRef;
+    // Before the save model's own listener: the factory times come in the unit that fits them.
+    $("sm-reset").addEventListener("click", () => units.clear());
     form.register({
       id: CARD, root: $("screen-messages"), save: $("sm-save"), status: $("sm-saved"),
       read: () => ({ items: draft }),
@@ -158,6 +187,9 @@
         render();
       },
       saved: () => (app.state.settings ? { items: app.state.settings.screenMessages.items } : null),
+      // "Valores de fábrica": the factory messages, texts and times, own messages gone; nothing saved until Guardar.
+      defaults: () => (app.state.screenMessageDefaults ? { items: app.state.screenMessageDefaults.items } : null),
+      factory: $("sm-reset"),
       post: (v) => post(v.items),
       done: "Mensajes en pantalla guardados",
     });
@@ -167,14 +199,6 @@
       form.changed(CARD);
       const last = $("sm-list").lastChild.querySelector('[data-field="text"]');
       if (last) last.focus();
-    });
-    $("sm-reset").addEventListener("click", async () => {
-      if (!window.confirm("Se vuelven a los mensajes, textos y tiempos de fábrica, y se borran los propios. ¿Seguimos?")) return;
-      units.clear();
-      const items = await post(app.state.screenMessageDefaults.items);
-      if (!items) return;
-      form.accept(CARD, { items });
-      ui.toast("Mensajes en pantalla guardados");
     });
     app.on("settings", load);
   }

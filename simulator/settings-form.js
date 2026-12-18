@@ -2,7 +2,10 @@
 // them, what is saved and how it saves. Its "Guardar" is enabled only while the card differs from what is saved;
 // saving posts the card's own section through its route (guard, CSRF, validation and audit as always) and shows a
 // toast. A redraw from the server never overwrites a card with unsaved changes, and leaving the page asks first
-// (simulator/app.js reads `unsaved()`). Text goes in with textContent, never innerHTML.
+// (simulator/app.js reads `unsaved()`). Each saved setting that differs from its factory value shows it next to it
+// ("de fábrica: 30"), and the card's "Valores de fábrica" fills them for review, without saving; the defaults come
+// from the controller's state (controller/settings.ts factoryDefaults), their one source. Text goes in with
+// textContent, never innerHTML.
 (function () {
   const ui = window.FMUI;
   const cards = new Map(); // id → the card's registration and its state
@@ -35,6 +38,38 @@
     }
   }
 
+  // How a factory value reads next to its field: a select's option label, on/off, an empty list as "vacía".
+  function factoryText(f, value) {
+    if (f.label) return f.label(value);
+    const kind = kindOf(f);
+    if (kind === "bool") return value ? "prendido" : "apagado";
+    if (kind === "list") return value && value.length ? value.join(", ") : "vacía";
+    if (f.node.tagName === "SELECT") {
+      const option = [...f.node.options].find((o) => o.value === String(value));
+      if (option) return option.textContent;
+    }
+    return value === null || value === undefined || value === "" ? "vacío" : String(value);
+  }
+  // The hint's place: right after the field (after its whole label for a checkbox), made once.
+  function hintFor(c, f) {
+    if (f.hint) return f.hint;
+    f.hint = document.createElement("span");
+    f.hint.className = "factory-hint";
+    f.hint.hidden = true;
+    f.hint.dataset.factoryFor = (f.node && f.node.id) || `${c.id}-${f.key}`;
+    (f.anchor || f.node.closest("label.check") || f.node).after(f.hint);
+    return f.hint;
+  }
+  function hints(c) {
+    const defaults = c.defaults ? c.defaults() : null;
+    for (const f of c.fields.concat(c.hints || [])) {
+      const node = hintFor(c, f);
+      const differs = Boolean(defaults && c.baseline && f.key in defaults && !same(c.baseline[f.key], defaults[f.key]));
+      node.hidden = !differs;
+      node.textContent = differs ? `de fábrica: ${factoryText(f, defaults[f.key])}` : "";
+    }
+  }
+
   const read = (c) => ({ ...Object.fromEntries(c.fields.map((f) => [f.key, readField(f)])), ...(c.read ? c.read() : {}) });
   function fill(c, values) {
     for (const f of c.fields) if (f.key in values) fillField(f, values[f.key]);
@@ -50,7 +85,16 @@
   function update(c) {
     c.dirty = c.baseline !== null && !same(read(c), c.baseline);
     c.save.disabled = !c.dirty || c.busy;
+    if (c.factory) c.factory.disabled = !(c.defaults && c.defaults()) || c.baseline === null;
     status(c);
+    hints(c);
+  }
+  // "Valores de fábrica": the card holds its defaults, to review and save (or leave) like any change.
+  function factory(c) {
+    const defaults = c.defaults && c.defaults();
+    if (!defaults || c.baseline === null) return;
+    fill(c, { ...c.baseline, ...defaults });
+    update(c);
   }
 
   async function save(c) {
@@ -73,9 +117,11 @@
     if (ok) ui.toast(typeof c.done === "function" ? c.done(values) : c.done);
   }
 
-  // spec: { id, root (a node or a list of them), save (its "Guardar"), status?, fields: [{ key, node, type? }],
-  // read?/fill? (what the fields do not hold), saved() → the saved values or null, post(values) → truthy when saved,
-  // done (the toast's text, or a function of the values), onFill?(values) }.
+  // spec: { id, root (a node or a list of them), save (its "Guardar"), factory? (its "Valores de fábrica"), status?,
+  // fields: [{ key, node, type?, label?(value) for its hint, anchor? where the hint goes }], read?/fill? (what the
+  // fields do not hold), hints? ([{ key, anchor, label }] for those), saved() → the saved values or null,
+  // defaults?() → the factory values or null, post(values) → truthy when saved, done (the toast's text, or a
+  // function of the values), onFill?(values) }.
   function register(spec) {
     const c = { fields: [], ...spec, baseline: null, dirty: false, busy: false, savedAt: null };
     cards.set(c.id, c);
@@ -85,6 +131,7 @@
       root.addEventListener("change", () => update(c));
     }
     c.save.addEventListener("click", () => save(c));
+    if (c.factory) c.factory.addEventListener("click", () => factory(c));
     refresh(c.id);
     return c;
   }
@@ -105,15 +152,6 @@
     const c = cards.get(id);
     if (c) update(c);
   }
-  // Saved another way (a button that saves at once): the card shows it as what is saved.
-  function accept(id, values) {
-    const c = cards.get(id);
-    if (!c) return;
-    c.baseline = clone(values);
-    c.savedAt = Date.now();
-    fill(c, values);
-    update(c);
-  }
   const unsaved = () => [...cards.values()].filter((c) => c.dirty).map((c) => c.id);
   // Leaving after confirming: the drafts go, every card shows what is saved again.
   function discard() {
@@ -125,5 +163,5 @@
   }
   const isDirty = (id) => Boolean(cards.get(id) && cards.get(id).dirty);
 
-  window.FMSettingsForm = { register, refresh, changed, accept, unsaved, discard, isDirty };
+  window.FMSettingsForm = { register, refresh, changed, unsaved, discard, isDirty };
 })();

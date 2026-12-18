@@ -87,3 +87,48 @@ test("C2: leaving a page with unsaved changes asks first, by the menu and by rel
   expect((await settings(stack)).retention.roundsDays).not.toBe(92);
   expect(errors).toEqual([]);
 });
+
+test("C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving", async ({ page }) => {
+  const errors = consoleErrors(page);
+  page.on("dialog", (dialog) => dialog.accept()); // leaving pages the defaults filled
+  let section = await open(page, "musica");
+  const hint = section.locator('[data-factory-for="block-minutes"]');
+  await section.locator("#block-minutes").selectOption("45");
+  await section.locator("#blocks-save").click();
+  await expect(toast(page)).toContainText("Bloques guardados");
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText("de fábrica: 30 minutos (al aire)");
+  // Only where the saved value differs: the pass shows one exactly when it is not the factory 5 minutes.
+  const pass = section.locator('[data-factory-for="pass-minutes"]');
+  if ((await settings(stack)).blocks.passMinutes === 5) await expect(pass).toBeHidden();
+  else await expect(pass).toHaveText("de fábrica: 5 minutos (al aire)");
+  await page.reload();
+  section = page.locator('section.page[data-page="musica"]');
+  await expect(section.locator('[data-factory-for="block-minutes"]')).toHaveText("de fábrica: 30 minutos (al aire)");
+
+  // Valores de fábrica: the card holds 30 again, to save or leave; nothing is stored yet.
+  await section.locator("#blocks-defaults").click();
+  await expect(section.locator("#block-minutes")).toHaveValue("30");
+  await expect(section.locator("#blocks-save")).toBeEnabled();
+  const stored = await settings(stack);
+  expect(stored.blocks.blockMinutes).toBe(45);
+
+  // Every other card's button fills, and saves nothing either.
+  const buttons: Record<string, string[]> = {
+    musica: ["#admin-music-defaults", "#admin-audio-defaults"],
+    claude: ["#schedule-defaults", "#budget-defaults"],
+    "al-aire": ["#screen-defaults", "#sm-reset"],
+    chat: ["#replies-defaults", "#moderation-defaults"],
+    datos: ["#retention-defaults", "#review-defaults"],
+  };
+  for (const [route, ids] of Object.entries(buttons)) {
+    section = await open(page, route);
+    for (const id of ids) {
+      await expect(section.locator(id)).toHaveText("Valores de fábrica");
+      await section.locator(id).click();
+    }
+  }
+  await page.waitForLoadState("networkidle");
+  expect(await settings(stack), "Valores de fábrica saves nothing").toEqual(stored);
+  expect(errors).toEqual([]);
+});

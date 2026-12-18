@@ -181,10 +181,11 @@ test("Mensajes en pantalla: an admin edits a message and the scene shows it, the
       .toContain("Música hecha con IA, en vivo");
     await expect(scene.locator("#strip")).toHaveClass(/\bon\b/);
 
-    // "Restaurar valores por defecto" brings the factory text and timing back.
-    admin.on("dialog", (dialog) => dialog.accept());
+    // "Valores de fábrica" brings the factory text and timing back to the card, and its Guardar saves them (#527).
     await admin.locator("#sm-reset").click();
     await expect(ai.locator('[data-field="text"]')).toHaveValue(/inteligencia artificial en tiempo real/);
+    await admin.locator("#sm-save").click();
+    await expect(admin.locator("#sm-saved")).toContainText("Guardado", { timeout: 15_000 });
     const saved = await stack.hello();
     expect(saved.settings.screenMessages.items[0]).toMatchObject({ id: "ai", enabled: true, everySec: 300, showSec: 8 });
   } finally {

@@ -93,3 +93,67 @@ test("C1: a redraw from the server never overwrites a card with unsaved changes;
   assert.equal(p.$("retention-save").disabled, false, "not saved: still to save");
   assert.deepEqual([...p.window.FMSettingsForm.unsaved()], ["retention"]);
 });
+
+// The defaults as the controller sends them (controller/settings.ts factoryDefaults): here the fixture's own values.
+const defaults = () => ({ ...settings(), budget: { dailyUsd: 2, monthlyUsd: 30, stopAtMonthly: true } });
+const hint = (p, id) => p.document.querySelector(`[data-factory-for="${id}"]`);
+
+test("C3: the default shows next to each saved setting that differs from it, and only there", async () => {
+  const s = settings();
+  s.blocks.blockMinutes = 45;
+  s.onScreen.dedications = true;
+  s.moderation.blockedWords = ["feo"];
+  s.retention.roundsDays = 90;
+  const p = await open({ state: { settings: s, settingsDefaults: defaults() } });
+  assert.equal(hint(p, "block-minutes").hidden, false);
+  assert.equal(hint(p, "block-minutes").textContent, "de fábrica: 30 minutos (al aire)", "a select shows its option's label");
+  assert.equal(hint(p, "pass-minutes").hidden, true, "the same as the default: no hint");
+  assert.equal(hint(p, "vote-mode").hidden, true);
+  assert.equal(p.document.querySelector('[data-factory-for="screen-dedications"]').textContent, "de fábrica: apagado");
+  assert.equal(hint(p, "blocked-words").textContent, "de fábrica: vacía", "an empty list reads vacía");
+  assert.equal(hint(p, "blocked-authors").hidden, true);
+  assert.equal(hint(p, "ret-rounds").textContent, "de fábrica: 365");
+  assert.equal(hint(p, "ret-security").hidden, true);
+  // Saved back to the default: the hint goes.
+  p.app.state.settings = { ...s, blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } };
+  p.app.emit("settings");
+  assert.equal(hint(p, "block-minutes").hidden, true);
+});
+
+test("C3: Valores de fábrica fills every default of its card for review, without saving", async () => {
+  const s = settings();
+  s.blocks = { blockMinutes: 60, passMinutes: 10, closeMinutes: 3 };
+  s.vote = { mode: "open" };
+  s.retention = { roundsDays: 90, securityDays: 10, auditDays: 100 };
+  s.screenMessages.items[0].everySec = 120;
+  const p = await open({ state: { settings: s, settingsDefaults: defaults() } });
+  p.click(p.$("blocks-defaults"));
+  await settle();
+  assert.deepEqual([p.$("block-minutes").value, p.$("pass-minutes").value, p.$("close-minutes").value, p.$("vote-mode").value], ["30", "5", "5", "closed"]);
+  assert.equal(p.$("blocks-save").disabled, false, "filled: the card has changes to save");
+  p.click(p.$("retention-defaults"));
+  assert.deepEqual([p.$("ret-rounds").value, p.$("ret-security").value, p.$("ret-audit").value], ["365", "30", "365"]);
+  // Mensajes en pantalla's own: no question, nothing saved, the factory messages on the card.
+  let asked = 0;
+  p.window.confirm = () => { asked += 1; return true; };
+  p.click(p.$("sm-reset"));
+  await settle();
+  assert.equal(asked, 0);
+  assert.equal(p.document.querySelector('[data-msg-id="ai"] [data-field="everySec"]').value, "5");
+  assert.equal(p.$("sm-save").disabled, false);
+  assert.equal(posts(p).length, 0, "nothing is saved until Guardar");
+  assert.deepEqual([...p.window.FMSettingsForm.unsaved()].sort(), ["blocks", "retention", "screen-messages"]);
+  p.click(p.$("blocks-save"));
+  await settle();
+  assert.deepEqual(posts(p).at(-1).body, { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 }, vote: { mode: "closed" } });
+});
+
+test("C3: every settings card has its Valores de fábrica, and the client keeps no defaults of its own", async () => {
+  const p = await open({ state: { settingsDefaults: defaults() } });
+  for (const id of ["schedule-defaults", "blocks-defaults", "admin-music-defaults", "admin-audio-defaults", "budget-defaults", "screen-defaults", "sm-reset", "replies-defaults", "moderation-defaults", "retention-defaults", "review-defaults"]) {
+    assert.ok(p.$(id), id);
+    assert.equal(p.$(id).textContent, "Valores de fábrica", id);
+  }
+  const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "simulator", "admin.js"), "utf8");
+  assert.doesNotMatch(source, /AUDIO_DEFAULTS|REPERTOIRE_DEFAULTS/);
+});

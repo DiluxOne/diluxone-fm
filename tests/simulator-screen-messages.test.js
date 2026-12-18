@@ -117,17 +117,32 @@ test("without edits, a settings event from the server redraws the cards", async 
   assert.equal(field(p, "ai", "text").value, "del servidor");
 });
 
-test("Restaurar asks first; confirmed, it saves the factory messages and clears the remembered units", async () => {
+test("Valores de fábrica fills the factory messages without asking or saving, and clears the remembered units (#527)", async () => {
   const p = await open();
-  p.window.confirm = () => false;
-  p.click(p.$("sm-reset"));
-  assert.equal(saved(p).length, 0);
-  p.window.confirm = () => true;
+  p.window.confirm = () => { throw new Error("it never asks"); };
+  p.type(field(p, "ai", "everySec-unit"), "s", "change"); // a unit chosen by hand
   p.click(p.$("sm-reset"));
   await settle();
-  assert.deepEqual(saved(p)[0].body, { screenMessages: { items: DEFAULTS } });
+  assert.equal(saved(p).length, 0, "nothing saved until Guardar");
   assert.equal(p.$("sm-list").children.length, 1);
   assert.equal(field(p, "ai", "text").value, "Aviso de fábrica");
+  assert.equal(field(p, "ai", "everySec-unit").value, "min", "the factory time in the unit that fits it");
+  assert.equal(field(p, "ai", "everySec").value, "10");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  p.click(p.$("sm-save"));
+  await settle();
+  assert.deepEqual(saved(p)[0].body, { screenMessages: { items: DEFAULTS } });
+});
+
+test("#527: a built-in message saved differently from its factory version shows the factory value next to each field that differs", async () => {
+  const p = await open();
+  const hint = (id, f) => p.document.querySelector(`[data-factory-for="sm-${id}-${f}"]`);
+  assert.equal(hint("ai", "everySec").textContent, "de fábrica: 10 minutos");
+  assert.equal(hint("ai", "texts").textContent, "de fábrica: Aviso de fábrica");
+  assert.equal(hint("ai", "showSec"), null, "the same as the factory: no hint");
+  assert.equal(hint("ai", "enabled"), null);
+  assert.equal(hint("custom-1", "everySec"), null, "your own messages have no factory value");
+  assert.equal(hint("tips", "everySec"), null, "a message with no factory version in the list has none");
 });
 
 test("C2: the form limits a text to what the strip shows in two lines, and says so", async () => {

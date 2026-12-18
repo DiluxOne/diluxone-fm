@@ -96,7 +96,8 @@ test("Claude: the block, pass and close controls save through the settings route
 test("Calidad de audio: shows the saved quality and the kiosk's render load, saves the choices and the defaults", async () => {
   const audio = { sampleRate: 24000, reverb: "short", oversample: "2x", shaperPoints: 1024, plucked: "synth", maxPolyphony: 8 };
   const render = { load: 0.82, clockRatio: 0.74, behind: true, at: NOW };
-  const p = await open({ routes: { "POST /api/settings": ok() }, state: { settings: { ...settings(), audio }, health: { sceneConnected: true, chat: { source: "simulated", connected: true }, music: { state: "playing", render } } } });
+  const factory = { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 };
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { settingsDefaults: { audio: factory }, settings: { ...settings(), audio }, health: { sceneConnected: true, chat: { source: "simulated", connected: true }, music: { state: "playing", render } } } });
   assert.equal(p.$("admin-audio-sampleRate").value, "24000");
   assert.equal(p.$("admin-audio-reverb").value, "short");
   assert.equal(p.$("admin-audio-maxPolyphony").value, "8");
@@ -114,7 +115,7 @@ test("Calidad de audio: shows the saved quality and the kiosk's render load, sav
   assert.equal(p.sent("POST", "/api/settings").length, before, "filled, not saved");
   p.click(p.$("admin-audio-save"));
   await settle();
-  assert.deepEqual(lastBody(p, "/api/settings"), { audio: { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 } });
+  assert.deepEqual(lastBody(p, "/api/settings"), { audio: factory });
   // Measuring, and a kiosk that never reported.
   p.app.state.health.music.render = { load: null, clockRatio: 1, behind: false, at: NOW };
   p.handlers.state();
@@ -712,7 +713,8 @@ test("C3: Inicio shows the composer model and the average cost per track today, 
 
 test("Claude: the Música card saves the creative controls and the composer model through /api/settings", async () => {
   const music = { creativity: 0.55, repetition: 0.5, complexity: 0.5, model: "haiku" };
-  const p = await open({ state: { settings: { ...settings(), music } }, routes: { "POST /api/settings": ok() } });
+  const settingsDefaults = { music: { ...music, repertoire: { mode: "off", share: 0, minRating: 4, windowHours: 6 } } };
+  const p = await open({ state: { settings: { ...settings(), music }, settingsDefaults }, routes: { "POST /api/settings": ok() } });
   await p.show("claude");
   assert.equal(p.$("admin-music-creativity").value, "0.55");
   assert.equal(p.$("admin-music-model").value, "haiku");

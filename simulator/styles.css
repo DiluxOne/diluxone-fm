@@ -84,6 +84,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 .muted { color: var(--text-3); }
 .lead { color: var(--text-2); max-width: 80ch; }
+/* A saved setting that differs from its factory value shows that value under it (#527, settings-form.js). */
+.factory-hint { display: block; color: var(--text-2); font-size: var(--fs-sm); margin-top: var(--s1); }
 .num { font-variant-numeric: tabular-nums; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 

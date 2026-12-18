@@ -394,7 +394,6 @@
   }
   // Calidad de audio (#428, settings.json's `audio`): what the music costs the stream browser's audio thread, and the
   // render load the kiosk measured with it (controller/music-health.ts `render`), next to it.
-  const AUDIO_DEFAULTS = { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 };
   const audioFields = () => [...document.querySelectorAll("[data-audio]")].map((node) => ({ key: node.dataset.audio, node, type: node.dataset.number !== undefined ? "number" : undefined }));
   const share = (x) => `${Math.round(x * 100)} %`;
   // The line next to the setting: the load the kiosk measured, and its clock when it falls behind.
@@ -412,17 +411,17 @@
   const MUSIC_SLIDERS = ["creativity", "repetition", "complexity"];
   const showMusicValue = (key) => ($(`admin-music-${key}-value`).textContent = `${Math.round(Number($(`admin-music-${key}`).value) * 100)}%`);
   // The repertoire (#333): replays of well-rated stored tracks; the share only matters in "share" mode.
-  const REPERTOIRE_DEFAULTS = { mode: "off", share: 0, minRating: 4, windowHours: 6 };
   const REPERTOIRE_FIELDS = [["admin-music-repertoire-share", "share"], ["admin-music-repertoire-min-rating", "minRating"], ["admin-music-repertoire-window", "windowHours"]];
   const showRepertoireShare = () => ($("admin-music-repertoire-share").disabled = $("admin-music-repertoire-mode").value !== "share");
   // The card's values, flat: the creative controls, the model and the repertoire's (`repertoireMode` for its mode).
   function musicValues(music) {
-    const rep = music.repertoire || REPERTOIRE_DEFAULTS;
+    // An older section without the repertoire: its factory values (the controller's defaults, their one source).
+    const rep = music.repertoire || (app.state.settingsDefaults && app.state.settingsDefaults.music.repertoire) || {};
     return { ...Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, music[key]])), model: music.model, repertoireMode: rep.mode, ...Object.fromEntries(REPERTOIRE_FIELDS.map(([, key]) => [key, rep[key]])) };
   }
   const musicPatch = (v) => ({ ...Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, v[key]])), model: v.model, repertoire: { mode: v.repertoireMode, ...Object.fromEntries(REPERTOIRE_FIELDS.map(([, key]) => [key, v[key]])) } });
   const musicFields = () => [
-    ...MUSIC_SLIDERS.map((key) => ({ key, node: $(`admin-music-${key}`) })),
+    ...MUSIC_SLIDERS.map((key) => ({ key, node: $(`admin-music-${key}`), label: (v) => `${Math.round(v * 100)}%` })),
     { key: "model", node: $("admin-music-model") },
     { key: "repertoireMode", node: $("admin-music-repertoire-mode") },
     ...REPERTOIRE_FIELDS.map(([id, key]) => ({ key, node: $(id) })),
@@ -560,10 +559,6 @@
     $("block-minutes").addEventListener("change", syncBlockOptions);
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
     $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);
-    $("admin-audio-defaults").addEventListener("click", () => {
-      for (const f of audioFields()) f.node.value = String(AUDIO_DEFAULTS[f.key]);
-      form.changed("audio");
-    });
     setupAccount();
   }
   // Saves a settings patch: true when the server took it (an error is already a toast from FMAPI).
@@ -572,6 +567,13 @@
     return Boolean(res && res.settings);
   };
   const settingsOf = (pick) => () => (app.state.settings ? pick(app.state.settings) : null);
+  // The card's factory values, from the controller's defaults (controller/settings.ts factoryDefaults).
+  const defaultsOf = (section, pick) => () => {
+    const d = app.state.settingsDefaults;
+    return d && d[section] ? pick(d) : null;
+  };
+  // A window as it reads in the hint: "todos los días de 18:00 a 24:00".
+  const windowText = (w) => `${w.days.length === 7 ? "todos los días" : w.days.map((d) => ui.DAY_NAMES[d]).join(", ")} de ${w.from} a ${w.to}`;
   // Every settings card of Administración joins the one save model (#527). The immediate actions stay immediate:
   // Claude's switch and its exceptions, the billing account and the blocked channels' table.
   function setupForms() {
@@ -584,6 +586,9 @@
         renderWindows();
       },
       saved: settingsOf((s) => ({ enabled: s.brain.schedule.enabled, windows: s.brain.schedule.windows })),
+      defaults: defaultsOf("brain", (d) => ({ enabled: d.brain.schedule.enabled, windows: d.brain.schedule.windows })),
+      factory: $("schedule-defaults"),
+      hints: [{ key: "windows", anchor: $("windows"), label: (list) => (list.length ? list.map(windowText).join(" · ") : "sin franjas") }],
       post: (v) => saveSettings({ brain: { schedule: { enabled: v.enabled, windows: v.windows } } }),
       done: "Horario guardado",
     });
@@ -591,6 +596,8 @@
       id: "blocks", root: $("blocks-card"), save: $("blocks-save"),
       fields: [["blockMinutes", "block-minutes"], ["passMinutes", "pass-minutes"], ["closeMinutes", "close-minutes"]].map(([key, id]) => ({ key, node: $(id), type: "number" })).concat({ key: "mode", node: $("vote-mode") }),
       saved: settingsOf((s) => ({ ...s.blocks, mode: (s.vote || { mode: "closed" }).mode })),
+      defaults: defaultsOf("blocks", (d) => ({ ...d.blocks, mode: (d.vote || { mode: "closed" }).mode })),
+      factory: $("blocks-defaults"),
       post: (v) => saveSettings({ blocks: { blockMinutes: v.blockMinutes, passMinutes: v.passMinutes, closeMinutes: v.closeMinutes }, vote: { mode: v.mode } }),
       onFill: syncBlockOptions,
       done: (v) => `Bloques guardados: rigen desde el próximo bloque. Votación ${v.mode === "closed" ? "cerrada" : "abierta"} desde la próxima.`,
@@ -599,6 +606,8 @@
       id: "replies", root: $("replies-card"), save: $("replies-save"),
       fields: [{ key: "repliesPerDay", node: $("replies-per-day") }],
       saved: settingsOf((s) => ({ repliesPerDay: s.rounds.repliesPerDay })),
+      defaults: defaultsOf("rounds", (d) => ({ repliesPerDay: d.rounds.repliesPerDay })),
+      factory: $("replies-defaults"),
       post: (v) => saveSettings({ rounds: v }),
       done: "Respuestas del bot guardadas",
     });
@@ -606,6 +615,8 @@
       id: "screen", root: $("screen-categories"), save: $("screen-save"), status: $("screen-saved"),
       fields: [...document.querySelectorAll("[data-screen]")].map((node) => ({ key: node.dataset.screen, node })),
       saved: settingsOf((s) => ({ ...s.onScreen })),
+      defaults: defaultsOf("onScreen", (d) => ({ ...d.onScreen })),
+      factory: $("screen-defaults"),
       post: (v) => saveSettings({ onScreen: v }),
       done: "Qué sale en pantalla: guardado",
     });
@@ -613,6 +624,8 @@
       id: "moderation", root: [$("moderation"), $("moderation-lists")], save: $("moderation-save"), status: $("moderation-saved"),
       fields: [{ key: "blockedAuthors", node: $("blocked-authors"), type: "list" }, { key: "blockedWords", node: $("blocked-words"), type: "list" }],
       saved: settingsOf((s) => ({ blockedAuthors: s.moderation.blockedAuthors, blockedWords: s.moderation.blockedWords })),
+      defaults: defaultsOf("moderation", (d) => ({ blockedAuthors: d.moderation.blockedAuthors, blockedWords: d.moderation.blockedWords })),
+      factory: $("moderation-defaults"),
       post: (v) => saveSettings({ moderation: v }),
       done: "Moderación guardada",
     });
@@ -620,6 +633,8 @@
       id: "music", root: $("admin-music-card"), save: $("admin-music-save"),
       fields: musicFields(),
       saved: settingsOf((s) => (s.music ? musicValues(s.music) : null)),
+      defaults: defaultsOf("music", (d) => musicValues(d.music)),
+      factory: $("admin-music-defaults"),
       post: (v) => saveSettings({ music: musicPatch(v) }),
       onFill: () => {
         for (const key of MUSIC_SLIDERS) showMusicValue(key);
@@ -631,6 +646,8 @@
       id: "audio", root: $("admin-audio-card"), save: $("admin-audio-save"),
       fields: audioFields(),
       saved: settingsOf((s) => s.audio || null),
+      defaults: defaultsOf("audio", (d) => ({ ...d.audio })),
+      factory: $("admin-audio-defaults"),
       post: (v) => saveSettings({ audio: v }),
       done: "Calidad de audio guardada: la escena rehace su audio con ella",
     });
@@ -638,6 +655,8 @@
       id: "budget", root: $("budget-card"), save: $("budget-save"),
       fields: [{ key: "daily", node: $("budget-daily") }, { key: "monthly", node: $("budget-monthly") }, { key: "stop", node: $("budget-stop") }],
       saved: () => budgetSaved,
+      defaults: defaultsOf("budget", (d) => ({ daily: d.budget.dailyUsd, monthly: d.budget.monthlyUsd, stop: d.budget.stopAtMonthly })),
+      factory: $("budget-defaults"),
       post: async (v) => {
         const res = await api.setBudgets({ daily_usd: v.daily, monthly_usd: v.monthly, stop_brain_at_budget: v.stop });
         if (res.error) return false;
@@ -650,6 +669,8 @@
       id: "retention", root: $("retention-card"), save: $("retention-save"),
       fields: [["roundsDays", "ret-rounds"], ["securityDays", "ret-security"], ["auditDays", "ret-audit"]].map(([key, id]) => ({ key, node: $(id) })),
       saved: settingsOf((s) => ({ ...s.retention })),
+      defaults: defaultsOf("retention", (d) => ({ ...d.retention })),
+      factory: $("retention-defaults"),
       post: (v) => saveSettings({ retention: v }),
       done: "Retención guardada: se aplica en la limpieza diaria",
     });
@@ -657,6 +678,8 @@
       id: "review", root: $("review-card"), save: $("review-save"),
       fields: [{ key: "enabled", node: $("review-enabled") }, { key: "days", node: $("review-days") }],
       saved: settingsOf((s) => ({ ...s.review })),
+      defaults: defaultsOf("review", (d) => ({ ...d.review })),
+      factory: $("review-defaults"),
       post: (v) => saveSettings({ review: v }),
       done: (v) => (v.enabled ? "Los casos que marques se guardan" : "No se guardan casos"),
     });

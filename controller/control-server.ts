@@ -24,7 +24,7 @@ import { LIBRARY_ACTIONS, LIBRARY_BATCH, handleLibrary } from "./library-api.ts"
 import type { Library } from "./library.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
-import { RANGES, type Settings, type SettingsPatch } from "./settings.ts";
+import { RANGES, factoryDefaults, type Settings, type SettingsPatch } from "./settings.ts";
 import { screenMessageDefaults } from "./screen-messages.ts";
 import type { Storage } from "./storage.ts";
 import type { UsageLog } from "./usage.ts";
@@ -194,6 +194,8 @@ export function startControlServer(o: ControlServerOptions) {
   const state = () => ({
     settings: controller.store.get(),
     screenMessageDefaults: screenMessageDefaults(),
+    // What each setting's factory value is (#527): shown next to a changed setting, filled by "Valores de fábrica".
+    settingsDefaults: factoryDefaults(controller.store.target),
     storage: storageState(),
     brain: controller.brainStatus(),
     block: controller.block(),
