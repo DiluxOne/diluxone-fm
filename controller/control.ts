@@ -17,6 +17,7 @@ import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat, youTubeOptionsFromEnv } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
 import { openLibrary } from "./library.ts";
+import { dataDir as dataFolder } from "./paths.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
@@ -68,8 +69,8 @@ const env = process.env;
 const scenePort = Number(env.FM_SCENE_PORT || 8080);
 const wsPort = Number(env.FM_WS_PORT || 8081);
 const controlPort = Number(env.FM_CONTROL_PORT || 8083);
-// On the VM: FM_DATA_DIR=/var/lib/diluxone, and the scene runs as its own service (FM_SPAWN_SCENE=0).
-const dataDir = env.FM_DATA_DIR || path.join(ROOT, "data");
+// The data volume (controller/paths.ts): FM_DATA_DIR on the VM, and the scene runs as its own service (FM_SPAWN_SCENE=0).
+const dataDir = dataFolder(env, path.join(ROOT, "data"));
 
 const scene =
   env.FM_SPAWN_SCENE === "0"
