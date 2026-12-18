@@ -188,16 +188,16 @@ test("C2: a chain of block changes through every genre and back, and one through
   expect((await silenceSince(at)).ms, "the longest silence across the block's end (ms)").toBeLessThanOrEqual(1_000);
 });
 
-// Parked with C2: a rebuild leaves about 5 s of silence (no graph for about 2.75 s, then a fade-in from silence).
-test.fixme("C3: an Audio quality change rebuilds the music on a new context without the bus silent over 2 s", async () => {
+// A rebuild builds the new context while the old one keeps playing, then switches over (scene/music.js rebuild).
+test("C3: an Audio quality change rebuilds the music on a new context without the bus silent over 2 s", async () => {
   test.setTimeout(180_000);
   await byHand();
   await lab.locator('#genres button[data-value="jazz"]').click();
   await untilSounds(await pageNow(scene.mainFrame()), "jazz");
   const contextOf = () => scene.mainFrame().evaluate(() => { const w = window as any; w.__fmContexts = w.__fmContexts || new WeakMap(); const c = w.Tone.getContext().rawContext; if (!w.__fmContexts.has(c)) w.__fmContexts.set(c, ++w.__fmContextCount || (w.__fmContextCount = 1)); return { id: w.__fmContexts.get(c), rate: c.sampleRate }; });
-  // Administración › Claude › Calidad de audio, on the same control page.
+  // Administración › Música › Calidad de audio (#526 moved it there from Claude), on the same control page.
   const admin = lab;
-  await admin.goto(`${stack.controlUrl}/#/claude`);
+  await admin.goto(`${stack.controlUrl}/#/musica`);
   for (const rate of [24000, 44100]) {
     const before = await contextOf();
     const at = await pageNow(scene.mainFrame());

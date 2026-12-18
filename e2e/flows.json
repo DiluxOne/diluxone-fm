@@ -18,11 +18,13 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:admin-audio-sampleRate": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: an Audio quality change rebuilds the music on a new context without the bus silent over 2 s"
     ],
     "control:admin-audio-save": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
-      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values",
+      "C3: an Audio quality change rebuilds the music on a new context without the bus silent over 2 s"
     ],
     "control:admin-audio-shaperPoints": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"

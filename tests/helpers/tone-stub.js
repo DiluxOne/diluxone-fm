@@ -158,6 +158,7 @@ function createTone(options = {}) {
         return new Proxy(this, {
           get(target, key) {
             if (key in target) return target[key];
+            if (key === "context") return context; // the one context, like Tone's node.context
             if (typeof key !== "string") return undefined;
             if (PARAMS.has(key)) return (target.params[key] ||= new Param(typeof target.options[key] === "number" ? target.options[key] : type === "Gain" && typeof args[0] === "number" ? args[0] : 1));
             return (...callArgs) => {
