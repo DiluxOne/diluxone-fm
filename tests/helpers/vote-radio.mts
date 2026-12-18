@@ -45,10 +45,13 @@ function libraryOf(t: { after: (fn: () => void) => void }, genres: string[]) {
   return new Library({ dir });
 }
 
-export async function radioWith(t: { after: (fn: () => void) => void }, genres: string[], settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } })) {
+// `brain`: the Claude stand-in (one that is never needed by default); `start`: the fake clock's first time.
+export async function radioWith(t: { after: (fn: () => void) => void }, genres: string[], settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } }), extra: { brain?: (...args: any[]) => Promise<any>; start?: number; onReply?: (text: string) => void } = {}) {
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
-  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  // `onReply`: every line the bot posts (with its prefix), from the first one.
+  if (extra.onReply) chat.on("reply", (m: { text: string }) => extra.onReply!(m.text));
+  const clock = fakeClock(extra.start ?? Date.now());
+  const brain = extra.brain || (async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }));
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres) });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   const messages: any[] = [];
