@@ -97,14 +97,15 @@
     }
   }
 
-  // The preview's band in its shadow root: the scene's bottom band, scaled to the card's width.
+  // The preview's band in its shadow root: the scene's bottom band, scaled to the card's width with `zoom` (a transform
+  // would leave its 1280 px in the card's layout).
   function stage(host) {
     const shadow = host.shadowRoot;
     let band = shadow.getElementById("band");
     if (band) return band;
     band = document.createElement("div");
     band.id = "band";
-    Object.assign(band.style, { position: "relative", width: `${WIDTH}px`, height: `${HEIGHT}px`, transformOrigin: "0 0", background: "linear-gradient(#2f6f86, #d9c49a)" });
+    Object.assign(band.style, { position: "relative", width: `${WIDTH}px`, height: `${HEIGHT}px`, background: "linear-gradient(#2f6f86, #d9c49a)" });
     for (const [name, value] of host.rootStyle || []) band.style.setProperty(name, value);
     const strip = document.createElement("div");
     strip.className = "strip";
@@ -123,7 +124,7 @@
   function paint(host, shown) {
     const band = stage(host);
     const scale = (host.clientWidth || WIDTH / 2) / WIDTH;
-    band.style.transform = `scale(${scale})`;
+    band.style.zoom = String(scale);
     host.style.height = `${Math.round(HEIGHT * scale)}px`;
     const strip = band.querySelector(".strip");
     const greetings = band.querySelector(".greetings");
