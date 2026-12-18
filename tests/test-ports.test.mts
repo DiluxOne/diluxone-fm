@@ -61,6 +61,8 @@ function files(dir: string, match: (name: string) => boolean): string[] {
   });
 }
 
+// C2: the merge queue's unit job runs these files in parallel; it holds once no file binds a port it chose earlier
+// and released, which this scan keeps true for every file added later.
 test("C1, C2: no test file or helper picks ports with freePorts before binding them", () => {
   const own = fileURLToPath(import.meta.url);
   const scanned = [
