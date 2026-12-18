@@ -148,6 +148,22 @@ test("C1: the calibration builds the inventory preset's kinds of node, in its sh
   assert.ok(Math.max(density, 1 / density) <= AUTOMATION_FACTOR, `the calibration automates ${pct(density)} of what ${name}'s graph does per node: ${REGENERATE}`);
 });
 
+// The runner's CPU and every try's CPU seconds (#475, #524): the diagnostics a failing run is read from.
+function report(t, { top, result }) {
+  const cpus = os.cpus();
+  t.diagnostic(`runner: ${cpus.length ? cpus[0].model.trim() : "unknown CPU"}, ${os.availableParallelism()} cores`);
+  result.tries.forEach((tried, i) => {
+    const seconds = (s) => (typeof s === "number" ? `${s.toFixed(3)} s` : "none");
+    const relative = (s) => (typeof s === "number" ? pct(s / tried.reference) : "none");
+    t.diagnostic(`try ${i + 1}: real ${seconds(tried.real)}, doubled ${seconds(tried.doubled)}, calibration ${seconds(tried.reference)}; relative real ${relative(tried.real)}, doubled ${relative(tried.doubled)}`);
+  });
+  t.diagnostic(`${label(top.preset)} under load: ${pct(result.candidates.real.ratio)} of real time, calibration ${pct(result.reference.ratio)}, relative ${pct(result.candidates.real.relative)}`);
+}
+// The loaded check's verdict on one candidate of the session (tests/helpers/render-gate.js), against the same
+// session's real graph and calibration, the least of each.
+const verdictOf = (result, name) =>
+  load.loadedVerdict({ candidate: result.candidates[name].renderSeconds, real: result.candidates.real.renderSeconds, reference: result.reference.renderSeconds, seconds: result.reference.seconds });
+
 // The maintainer's measure (#453): CPU time still moves with a shared runner's contention (31.0% against a fixed 30%),
 // so the gate is relative. Under one load, in this process, the real graph and the fixed calibration are rendered
 // interleaved, the least of TRIES each; the real one must take under RELATIVE_BOUND of the calibration's time.
@@ -156,32 +172,37 @@ test("C1: under load the heaviest genre at the lightest Audio quality costs well
   assert.equal(typeof load.compare, "function", "tests/helpers/render-load.js compares the graph with the calibration under load");
   assert.equal(load.RELATIVE_BOUND, 0.7, "the real graph takes under 70% of the calibration's CPU time");
   assert.equal(load.SANITY_BUDGET, 0.5, "the loose absolute bound is 50% of real time");
-  const { top, result } = await loaded();
+  const session = await loaded();
+  report(t, session);
+  const { top, result } = session;
   const real = result.candidates.real;
-  const cpus = os.cpus();
-  t.diagnostic(`runner: ${cpus.length ? cpus[0].model.trim() : "unknown CPU"}, ${os.availableParallelism()} cores`);
-  result.tries.forEach((tried, i) => {
-    const seconds = (s) => (typeof s === "number" ? `${s.toFixed(3)} s` : "none");
-    const relative = (s) => (typeof s === "number" ? pct(s / tried.reference) : "none");
-    t.diagnostic(`try ${i + 1}: real ${seconds(tried.real)}, doubled ${seconds(tried.doubled)}, calibration ${seconds(tried.reference)}; relative real ${relative(tried.real)}, doubled ${relative(tried.doubled)}`);
-  });
-  t.diagnostic(`${label(top.preset)} under load: ${pct(real.ratio)} of real time, calibration ${pct(result.reference.ratio)}, relative ${pct(real.relative)}`);
   assert.ok(real.relative < load.RELATIVE_BOUND, `${label(top.preset)} takes ${pct(real.relative)} of the calibration's time under load`);
   assert.ok(real.ratio < load.SANITY_BUDGET, `${label(top.preset)} under load takes ${pct(real.ratio)} of real time`);
+  assert.equal(typeof load.loadedVerdict, "function", "tests/helpers/render-load.js decides the loaded check");
+  const verdict = verdictOf(result, "real");
+  assert.ok(verdict.pass, `${label(top.preset)} fails the loaded check: ${verdict.reason}`);
 });
 
-// C3 (#453): the loaded check tells a costlier graph apart. The heaviest sheet rendered through a stand-in twice as
-// costly (the real render run twice back to back, for the test only), against the same fixed calibration in the same
-// loaded session, is reported over the relative bound.
+// C3 (#453, #524): the loaded check tells a costlier graph apart. The heaviest sheet rendered through a stand-in twice
+// as costly (the real render run twice back to back, for the test only), in the same loaded session as the real graph
+// and the calibration, fails the loaded check: against the real graph's own CPU time in that session (at least
+// COSTLIER_FACTOR times it), which holds on every CPU family, where a fixed share of the calibration did not (the
+// doubled graph at 35% to 56% of it on two runners). It still costs more of the calibration than the real one.
 test("C3: a music graph twice as costly fails the loaded check", LONG, async (t) => {
   assert.equal(typeof load.doubledRender, "function", "tests/helpers/render-load.js has a doubled-cost stand-in");
   assert.equal(typeof load.compare, "function", "tests/helpers/render-load.js compares the graph with the calibration under load");
   // Against the calibration made of the graph's own kinds of node (#475), not #453's oscillator voices, whose share
   // of the graph moved 2.4 times from one CPU family to another.
   assert.equal(typeof load.NODE_INVENTORY, "object", "the calibration is built from the graph's frozen node inventory");
-  assert.equal(load.RELATIVE_BOUND, 0.7, "a doubled graph takes at least 70% of the calibration's CPU time");
-  const { top, result } = await loaded();
+  assert.equal(typeof load.loadedVerdict, "function", "tests/helpers/render-load.js decides the loaded check");
+  assert.equal(load.COSTLIER_FACTOR, 1.6, "a graph costing 1.6 times the real one fails");
+  const session = await loaded();
+  const { top, result } = session;
   const doubled = result.candidates.doubled;
-  t.diagnostic(`${label(top.preset)} at twice the cost under load: ${pct(doubled.ratio)} of real time, relative ${pct(doubled.relative)}`);
-  assert.ok(doubled.relative >= load.RELATIVE_BOUND, `a doubled graph passes the loaded check at ${pct(doubled.relative)} of the calibration`);
+  const verdict = verdictOf(result, "doubled");
+  t.diagnostic(`${label(top.preset)} at twice the cost under load: ${pct(doubled.ratio)} of real time, relative ${pct(doubled.relative)}, ${verdict.costlier.toFixed(2)} times the real graph`);
+  if (verdict.pass) report(t, session);
+  assert.equal(verdict.pass, false, `a doubled graph passes the loaded check at ${verdict.costlier.toFixed(2)} times the real graph and ${pct(doubled.relative)} of the calibration`);
+  assert.ok(verdict.costlier >= load.COSTLIER_FACTOR, `a doubled graph costs ${verdict.costlier.toFixed(2)} times the real graph`);
+  assert.ok(doubled.relative > result.candidates.real.relative, `a doubled graph takes ${pct(doubled.relative)} of the calibration, the real one ${pct(result.candidates.real.relative)}`);
 });
