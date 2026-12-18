@@ -278,3 +278,48 @@ test("C4: the CLIs read a relative archive path from where npm was run (INIT_CWD
   const back = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-import.mjs"), "fm.tar.gz"], { cwd: ROOT, env: { PATH: process.env.PATH, FM_DATA_DIR: target, INIT_CWD: base }, encoding: "utf8" });
   assert.equal(back.status, 0, back.stderr);
 });
+
+test("C4: a freshly formatted volume holding only lost+found counts as empty, and keeps its lost+found", async (t) => {
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  volume(source).storage.close();
+  const archive = path.join(base, "fm.tar.gz");
+  await exportData(source, archive, {});
+  const target = path.join(base, "mounted");
+  fs.mkdirSync(path.join(target, "lost+found"), { recursive: true });
+  await importData(archive, target);
+  assert.deepEqual(readable(target), readable(source));
+  assert.deepEqual(fs.readdirSync(path.join(target, "lost+found")), []);
+  // any other name, even next to lost+found, still makes it not empty
+  const busy = path.join(base, "busy");
+  fs.mkdirSync(path.join(busy, "lost+found"), { recursive: true });
+  fs.writeFileSync(path.join(busy, "notes.txt"), "x");
+  await assert.rejects(importData(archive, busy), /not empty/);
+});
+
+test("C4: the export leaves out the volume's lost+found and the transient files of a write in progress", async (t) => {
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  volume(source).storage.close();
+  fs.mkdirSync(path.join(source, "lost+found"));
+  fs.writeFileSync(path.join(source, "lost+found", "#123"), "orphan");
+  fs.writeFileSync(path.join(source, "library", "library.json.lock"), "");
+  fs.writeFileSync(path.join(source, "library", "library.json.4242.tmp"), "{}");
+  fs.writeFileSync(path.join(source, "settings.json.tmp"), "{}");
+  const archive = path.join(base, "fm.tar.gz");
+  await exportData(source, archive, {});
+  const names = (await readArchive(archive)).map((e) => e.name);
+  assert.ok(!names.some((n) => n.startsWith("lost+found")), "never lost+found");
+  assert.ok(!names.some((n) => /\.(tmp|lock)$/.test(n)), "never a .tmp or .lock file");
+  assert.ok(names.includes("library/library.json"));
+});
+
+test("C4: a missing archive is refused with its reason, never an uncaught stream error", async (t) => {
+  const base = tmp(t);
+  const target = path.join(base, "restored");
+  await assert.rejects(importData(path.join(base, "nope.tar.gz"), target), /nope\.tar\.gz: no such archive/);
+  const cli = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-import.mjs"), path.join(base, "nope.tar.gz")], { env: { PATH: process.env.PATH, FM_DATA_DIR: target }, encoding: "utf8" });
+  assert.equal(cli.status, 1, cli.stderr);
+  assert.match(cli.stderr, /^data:import: .*no such archive/m);
+  assert.ok(!fs.existsSync(target) || fs.readdirSync(target).length === 0, "nothing written");
+});

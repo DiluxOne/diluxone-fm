@@ -112,7 +112,10 @@ type RawEntry = { name: string; typeflag: string; size: number };
 
 // Reads the archive entry by entry; `onEntry` gets each header and an async iterator over its bytes.
 async function walkTar(archive: string, onEntry: (entry: RawEntry, body: AsyncGenerator<Buffer>) => Promise<void>): Promise<void> {
-  const source = fs.createReadStream(archive).pipe(zlib.createGunzip());
+  const file = fs.createReadStream(archive);
+  const source = file.pipe(zlib.createGunzip());
+  // a read error (a file removed or unreadable) ends the walk with its reason instead of an uncaught stream error
+  file.on("error", (err) => source.destroy(err));
   const iterator = source[Symbol.asyncIterator]();
   let pending: Buffer[] = [];
   let have = 0;
@@ -176,6 +179,7 @@ async function walkTar(archive: string, onEntry: (entry: RawEntry, body: AsyncGe
     }
   } finally {
     source.destroy();
+    file.destroy();
   }
 }
 
@@ -194,10 +198,14 @@ export async function readArchive(archive: string): Promise<{ name: string; type
 // ---- export ----
 
 // What never goes in the archive: the live database and its journals (a consistent copy goes instead), the start-up
-// probe's files, the watchdog's trigger files left from before FM_RUN_DIR, secret files and the dev site's token folder.
+// probe's files, the watchdog's trigger files left from before FM_RUN_DIR, the transient files of a write in progress
+// (`*.tmp`, `*.lock`: a restored lock would hold the library's writes), secret files, the dev site's token folder and
+// the filesystem's own `lost+found` at the volume's root.
 export function skipped(rel: string): boolean {
   const base = path.posix.basename(rel);
   const top = rel.split("/")[0];
+  if (rel === LOST_FOUND) return true;
+  if (/\.(tmp|lock)$/.test(base)) return true;
   if (rel === DATABASE || /^diluxone\.db-(wal|shm|journal)$/.test(rel)) return true;
   if (base.startsWith(PROBE_PREFIX)) return true;
   if (/-restart$/.test(base)) return true;
@@ -338,12 +346,20 @@ function safeName(name: string): string {
   return clean;
 }
 
-// Restores `archive` into `target`, which must be empty or missing (then it is created). Throws with the reason.
+// A freshly formatted volume (ext4 and the like) holds this folder at its root: it belongs to the filesystem, is never
+// archived and does not make the target "not empty".
+const LOST_FOUND = "lost+found";
+
+// Restores `archive` into `target`, which must be empty (but for `lost+found`) or missing (then it is created). Throws
+// with the reason.
 export async function importData(archive: string, target: string): Promise<{ files: number }> {
   const root = path.resolve(target);
+  const source = path.resolve(archive);
+  if (!fs.existsSync(source)) throw new Error(`${source}: no such archive`);
+  if (!fs.statSync(source).isFile()) throw new Error(`${source}: not an archive file`);
   if (fs.existsSync(root)) {
     if (!fs.statSync(root).isDirectory()) throw new Error(`${root}: not a folder`);
-    if (fs.readdirSync(root).length) throw new Error(`${root}: not empty, the import writes only into an empty folder`);
+    if (fs.readdirSync(root).some((name) => name !== LOST_FOUND)) throw new Error(`${root}: not empty, the import writes only into an empty folder`);
   } else fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   try {
     fs.chmodSync(root, 0o700);
