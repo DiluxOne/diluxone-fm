@@ -96,7 +96,7 @@
           </div>
         </div>
         <div class="grid-2">
-          <div class="card">
+          <div class="card" id="blocks-card">
             <h2>Bloques y pasadas</h2>
             <p id="pace-now" class="pace" aria-live="polite"></p>
             <div class="form-row">
@@ -146,6 +146,9 @@
             </div>
             <p id="blocks-note" class="muted"></p>
             <p id="vote-note" class="muted"></p>
+            <div class="btn-row">
+              <button id="blocks-save" class="btn sm primary" type="button" disabled>Guardar</button>
+            </div>
           </div>
           <div class="card" id="admin-music-card">
             <h2>Música</h2>
@@ -274,7 +277,7 @@
               <button id="override-clear" class="btn sm ghost" type="button">Quitar excepción</button>
             </div>
           </div>
-          <div class="card">
+          <div class="card" id="schedule-card">
             <div class="card-head"><h2>Horario <span class="muted">(hora de Argentina)</span></h2></div>
             <label class="check"><input id="schedule-enabled" type="checkbox"> <span>Usar horario: Claude prendido solo en estas franjas</span></label>
             <ol id="windows" class="windows"></ol>
@@ -346,6 +349,7 @@
           <label class="check"><input type="checkbox" data-screen="greetings"> <span><b>Saludos</b><br><span class="muted">"Saludos desde Córdoba". Se detectan solos, sin gastar Claude.</span></span></label>
           <label class="check"><input type="checkbox" data-screen="kind"> <span><b>Mensajes lindos para Estelita</b><br><span class="muted">"Estelita sos la más linda". Los elige Claude, con las palabras exactas de quien lo escribió.</span></span></label>
           <label class="check"><input type="checkbox" data-screen="dedications"> <span><b>Dedicatorias</b><br><span class="muted">"Feliz cumple, ma". También las elige Claude.</span></span></label>
+          <div class="btn-row"><button id="screen-save" class="btn primary" type="button" disabled>Guardar</button></div>
           <p id="screen-saved" class="muted" aria-live="polite"></p>
         </div>
         <div class="card">
@@ -384,6 +388,7 @@
             <input id="replies-per-day" class="input" type="number" min="0" max="2000" step="10">
           </div>
           <p class="muted">Como mucho una por pasada, y solo después de una pasada con pedidos.</p>
+          <div class="btn-row"><button id="replies-save" class="btn primary" type="button" disabled>Guardar</button></div>
         </div>
         <div class="card-head" id="moderation">
           <div>
@@ -392,7 +397,7 @@
           </div>
           <button id="moderation-save" class="btn primary" type="button">Guardar</button>
         </div>
-        <div class="grid-2">
+        <div class="grid-2" id="moderation-lists">
           <div class="card">
             <div class="field">
               <label for="blocked-authors">Usuarios bloqueados <span class="muted">(uno por línea)</span></label>
@@ -616,7 +621,7 @@
         </div>
         <div class="grid-2">
           <div class="card"><h2>General</h2><dl id="config-general" class="kv"></dl><details class="tech" id="config-general-tech"><summary>Detalles técnicos</summary><dl id="config-tech" class="kv"></dl></details></div>
-          <div class="card">
+          <div class="card" id="retention-card">
             <h2>Retención de datos</h2>
             <p class="muted">El resumen diario guarda solo cuentas y pedidos resumidos: nunca textos del chat ni nombres. El registro de seguridad tiene nombres y textos del chat de YouTube, así que se guarda 30 días como máximo.</p>
             <div class="form-row">
@@ -629,7 +634,7 @@
             <dl id="config-storage" class="kv"></dl>
           </div>
         </div>
-        <div class="card">
+        <div class="card" id="review-card">
           <h2>Lo entendió mal</h2>
           <p class="muted">En Registros, cada pasada reciente muestra qué entendió la radio de cada mensaje. Con esto prendido, el botón «Lo entendió mal» guarda el texto del mensaje (sin el @usuario), lo que entendió y lo que debía entender, para sumarlo a las pruebas. Guarda texto del chat: se borra solo a los días que elijas, 30 como máximo.</p>
           <label class="check"><input id="review-enabled" type="checkbox"> <span><b>Guardar los casos que marque</b></span></label>
@@ -896,6 +901,7 @@
   <script src="traffic.js"></script>
   <script src="ui.js"></script>
   <script src="api.js"></script>
+  <script src="settings-form.js"></script>
   <script src="admin.js"></script>
   <script src="screen-messages.js"></script>
   <script src="listening.js"></script>

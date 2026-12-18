@@ -23,7 +23,7 @@ const report = (over = {}) => ({ at: 1000, round: 4, skipped: null, mode: "norma
 const option = (p, id, value) => p.$(id).append(Object.assign(p.document.createElement("option"), { value, textContent: value }));
 
 async function open({ routes = {}, state = {}, stored = {} } = {}) {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
   for (const [key, value] of Object.entries(stored)) p.window.localStorage.setItem(key, value);
   const handlers = {};
   const app = {
@@ -69,16 +69,26 @@ test("Claude: the switch, the exceptions and the schedule each save through /api
   assert.equal(p.$("windows").children.length, 1);
 });
 
-test("Claude: the block, pass and close controls save through the settings route (C6)", async () => {
+test("Claude: the block, pass and close controls save through the settings route with their Guardar (C6, #527)", async () => {
   const p = await open({ routes: { "POST /api/settings": ok() } });
-  const change = (id, value) => { p.$(id).value = value; p.fire(p.$(id), "change"); return lastBody(p, "/api/settings"); };
-  assert.deepEqual(change("block-minutes", "45"), { blocks: { blockMinutes: 45 } });
-  assert.deepEqual(change("pass-minutes", "2"), { blocks: { passMinutes: 2 } });
-  assert.deepEqual(change("close-minutes", "10"), { blocks: { closeMinutes: 10 } });
+  const change = (id, value) => { p.$(id).value = value; p.fire(p.$(id), "change"); };
+  change("block-minutes", "45");
+  change("pass-minutes", "2");
+  change("close-minutes", "10");
+  assert.equal(p.sent("POST", "/api/settings").length, 0, "a change alone saves nothing");
+  p.click(p.$("blocks-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { blocks: { blockMinutes: 45, passMinutes: 2, closeMinutes: 10 }, vote: { mode: "closed" } });
+  // The draft's block decides which passes and closes it allows.
+  change("block-minutes", "10");
+  assert.equal(p.$("pass-minutes").querySelector('option[value="15"]').disabled, true);
+  assert.equal(p.$("close-minutes").querySelector('option[value="10"]').disabled, true);
   // The old round controls are gone.
   for (const id of ["round-seconds", "min-seconds", "rounds-adaptive", "rounds-early", "max-per-hour"]) assert.equal(p.$(id), null, id);
-  option(p, "replies-per-day", "9");
-  assert.deepEqual(change("replies-per-day", "9"), { rounds: { repliesPerDay: 9 } });
+  change("replies-per-day", "9");
+  p.click(p.$("replies-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { rounds: { repliesPerDay: 9 } });
 });
 
 // Calidad de audio (#428): the setting shows what is saved, saves the whole quality, puts the defaults back, and shows
@@ -97,7 +107,12 @@ test("Calidad de audio: shows the saved quality and the kiosk's render load, sav
   await settle();
   assert.deepEqual(lastBody(p, "/api/settings"), { audio: { ...audio, oversample: "none" } });
   assert.match(p.$("toasts").textContent, /Calidad de audio guardada/);
+  // "Valores de fábrica" fills the card; its Guardar saves it.
+  const before = p.sent("POST", "/api/settings").length;
   p.click(p.$("admin-audio-defaults"));
+  await settle();
+  assert.equal(p.sent("POST", "/api/settings").length, before, "filled, not saved");
+  p.click(p.$("admin-audio-save"));
   await settle();
   assert.deepEqual(lastBody(p, "/api/settings"), { audio: { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 } });
   // Measuring, and a kiosk that never reported.
@@ -195,8 +210,9 @@ test("En pantalla and Moderación save what was toggled and typed", async () => 
   const box = p.document.querySelector('[data-screen="greetings"]');
   box.checked = true;
   p.fire(box, "change");
+  p.click(p.$("screen-save"));
   await settle();
-  assert.deepEqual(lastBody(p, "/api/settings"), { onScreen: { greetings: true } });
+  assert.deepEqual(lastBody(p, "/api/settings"), { onScreen: { dedications: true, greetings: true, kind: true } });
   assert.match(p.text("screen-saved"), /Guardado a las/);
   p.$("blocked-authors").value = " ana \n\n bob ";
   p.$("blocked-words").value = "feo\nmalo";
@@ -976,7 +992,7 @@ test("Monitor: the read-aloud choice is remembered in this browser, off on the f
 });
 
 test("Monitor: the read-aloud toggle still works with storage blocked", async () => {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "admin.js"], now: NOW });
   Object.defineProperty(p.window, "localStorage", { get() { throw new Error("blocked"); } });
   const app = { state: { config: { mode: "production", catalog }, settings: settings(), health: { chat: { source: "youtube" } }, reports: [] }, on: () => {}, sceneUrl: () => null, blockLine: () => "", brainLine: () => "" };
   p.window.FMAdmin.init(app);
@@ -1000,7 +1016,7 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
   const tracks = { items: [{ id: 1, at: NOW, time: "", number: 1, title: "Mate en la orilla", genre: "cumbia", vibe: "chill", bpm: 90, style: null, profile: null, source: "procedural", engine: null, model: null, brief: {}, round: null, block: 1, votes: {}, costUsd: 0, rating: null, ratedAt: null }], total: 1, page: 1, pageSize: 25 };
   const config = { mode: "production", scenePort: 8081, wsPort: 8082, catalog, usage: { today: {}, days: [], top: [] }, settings: settings(), brain: { on: true, reason: "schedule" }, block: { number: 1, passMinutes: 5 }, health: { sceneConnected: false, chat: { source: "youtube", connected: true } }, storage: null, screenMessageDefaults: { items: [] }, visits: null };
   const p = openSimulator({
-    scripts: ["ui.js", "api.js", "screen-messages.js", "listening.js", "admin.js", "live-events.js"],
+    scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "listening.js", "admin.js", "live-events.js"],
     hash: "#/escucha",
     now: NOW,
     routes: { "GET /api/config": config, "GET /api/tracks": tracks, "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} } },

@@ -7,6 +7,8 @@
 (function () {
   const ui = window.FMUI;
   const api = window.FMAPI;
+  const form = window.FMSettingsForm;
+  const CARD = "screen-messages"; // its one card in the save model (#527)
   const { $, el } = ui;
   const NAMES = {
     ai: "Aviso de inteligencia artificial",
@@ -41,8 +43,6 @@
 
   let app = null;
   let draft = [];
-  let dirty = false;
-  let savedAt = null; // when the last save answered; its confirmation stays until the next edit (#410)
   const units = new Map(); // `${id}:${field}` → "s" | "min"
 
   const unitOf = (id, field, sec) => units.get(`${id}:${field}`) || (sec % 60 === 0 ? "min" : "s");
@@ -65,8 +65,6 @@
     const sync = () => {
       units.set(`${item.id}:${field}`, select.value);
       item[field] = toSeconds(input.value, select.value);
-      dirty = true;
-      note();
     };
     input.addEventListener("input", sync);
     select.addEventListener("change", () => {
@@ -94,8 +92,6 @@
     box.dataset.field = "enabled";
     box.addEventListener("change", () => {
       item.enabled = box.checked;
-      dirty = true;
-      note();
     });
     check.append(box, el("span", "", NAMES[item.kind] || "Mensaje propio"));
     head.append(el("h2", "", NAMES[item.kind] || "Mensaje propio"));
@@ -107,8 +103,8 @@
       del.dataset.action = "delete";
       del.addEventListener("click", () => {
         draft = draft.filter((m) => m.id !== item.id);
-        dirty = true;
         render();
+        form.changed(CARD);
       });
       head.append(del);
     }
@@ -130,8 +126,6 @@
     text.id = `sm-${item.id}-text`;
     text.addEventListener("input", () => {
       item.texts = multi ? text.value.split("\n").map((t) => t.trim()).filter(Boolean) : [text.value];
-      dirty = true;
-      note();
     });
     const field = el("div", "field");
     field.append(Object.assign(el("label"), { htmlFor: text.id, textContent: multi ? `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno; los de fábrica entran en una línea)` : `Texto (hasta ${LIMITS.textMax} caracteres, hasta dos líneas en pantalla)` }), text);
@@ -139,53 +133,50 @@
     return c;
   }
 
-  // The status line: unsaved edits, else the last save's confirmation (which a redraw from the server's settings
-  // event keeps), else nothing.
-  function note() {
-    $("sm-saved").textContent = dirty ? "Hay cambios sin guardar." : savedAt === null ? "" : `Guardado a las ${ui.clockTime(savedAt)}.`;
-  }
-
   function render() {
     const list = $("sm-list");
     list.replaceChildren(...draft.map(card));
     $("sm-add").disabled = draft.length >= LIMITS.itemsMax;
-    note();
   }
 
-  function load() {
-    if (dirty) return;
-    draft = JSON.parse(JSON.stringify(app.state.settings.screenMessages.items));
-    render();
-  }
+  // The server's settings came: the card shows them unless it has changes of its own (the status line, "Hay cambios
+  // sin guardar." or the last save's time, is the save model's).
+  const load = () => form.refresh(CARD);
 
-  async function save(items) {
+  async function post(items) {
     const res = await api.settings({ screenMessages: { items } });
-    if (res && res.settings) {
-      dirty = false;
-      savedAt = Date.now();
-      draft = JSON.parse(JSON.stringify(res.settings.screenMessages.items));
-      render();
-      ui.toast("Mensajes en pantalla guardados");
-    }
+    return res && res.settings ? res.settings.screenMessages.items : null;
   }
 
   function init(appRef) {
     app = appRef;
-    $("sm-save").addEventListener("click", () => save(draft));
+    form.register({
+      id: CARD, root: $("screen-messages"), save: $("sm-save"), status: $("sm-saved"),
+      read: () => ({ items: draft }),
+      fill: (v) => {
+        draft = v.items;
+        render();
+      },
+      saved: () => (app.state.settings ? { items: app.state.settings.screenMessages.items } : null),
+      post: (v) => post(v.items),
+      done: "Mensajes en pantalla guardados",
+    });
     $("sm-add").addEventListener("click", () => {
       draft.push({ ...NEW_CUSTOM, texts: [""], id: `custom-${Date.now().toString(36)}` });
-      dirty = true;
       render();
+      form.changed(CARD);
       const last = $("sm-list").lastChild.querySelector('[data-field="text"]');
       if (last) last.focus();
     });
-    $("sm-reset").addEventListener("click", () => {
+    $("sm-reset").addEventListener("click", async () => {
       if (!window.confirm("Se vuelven a los mensajes, textos y tiempos de fábrica, y se borran los propios. ¿Seguimos?")) return;
       units.clear();
-      save(app.state.screenMessageDefaults.items);
+      const items = await post(app.state.screenMessageDefaults.items);
+      if (!items) return;
+      form.accept(CARD, { items });
+      ui.toast("Mensajes en pantalla guardados");
     });
     app.on("settings", load);
-    load();
   }
 
   window.FMScreenMessages = { init, load };

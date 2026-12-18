@@ -118,6 +118,10 @@
     "control:blocked-words": [
       "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
     ],
+    "control:blocks-save": [
+      "C1: Bloques y pasadas (Música) and Retención (Datos y retención) save with their Guardar, enabled only while changed",
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+    ],
     "control:bpm": [
       "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
     ],
@@ -176,13 +180,13 @@
       "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
     ],
     "control:index.html#al-aire:[data-screen=dedications]": [
-      "C2: En pantalla's three categories save at once, keep after a reload and are audited"
+      "C2: En pantalla's three categories save with their Guardar, keep after a reload and are audited"
     ],
     "control:index.html#al-aire:[data-screen=greetings]": [
-      "C2: En pantalla's three categories save at once, keep after a reload and are audited"
+      "C2: En pantalla's three categories save with their Guardar, keep after a reload and are audited"
     ],
     "control:index.html#al-aire:[data-screen=kind]": [
-      "C2: En pantalla's three categories save at once, keep after a reload and are audited"
+      "C2: En pantalla's three categories save with their Guardar, keep after a reload and are audited"
     ],
     "control:index.html#claude:[data-billing=api]": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -388,6 +392,10 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
+    "control:replies-save": [
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
+    ],
     "control:reset": [
       "C7: Empezar transmisión nueva restarts the scene and the chat, clears the rounds, and keeps every setting"
     ],
@@ -404,6 +412,7 @@
       "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
     ],
     "control:retention-save": [
+      "C1: Bloques y pasadas (Música) and Retención (Datos y retención) save with their Guardar, enabled only while changed",
       "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
       "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
     ],
@@ -454,6 +463,9 @@
     "control:screen-messages.js:timeField:[data-field]": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
       "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages"
+    ],
+    "control:screen-save": [
+      "C2: En pantalla's three categories save with their Guardar, keep after a reload and are audited"
     ],
     "control:sec-apply": [
       "C6: Seguridad filters by date, type, severity and text, pages, and exports the filtered rows as CSV"

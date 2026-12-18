@@ -10,7 +10,7 @@ const ITEMS = [
 const DEFAULTS = [{ id: "ai", kind: "ai", enabled: true, texts: ["Aviso de fábrica"], everySec: 600, showSec: 8 }];
 
 async function open(post = (body) => ({ settings: { screenMessages: { items: body.screenMessages.items } } })) {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js"], routes: { "POST /api/settings": (u, i, body) => post(body) } });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js"], routes: { "POST /api/settings": (u, i, body) => post(body) } });
   const handlers = {};
   const app = {
     state: { settings: { screenMessages: { items: structuredClone(ITEMS) } }, screenMessageDefaults: { items: DEFAULTS } },
