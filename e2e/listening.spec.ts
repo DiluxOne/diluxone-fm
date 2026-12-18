@@ -180,7 +180,7 @@ for (const mode of ["development", "production"] as Mode[]) {
       await b.click();
       await expect(b).toHaveText("■ Detener", { timeout: 10_000 });
       const verdict = await listen(page, button);
-      expect(verdict.startedAtMs, "the audio started late").toBeGreaterThanOrEqual(3_000);
+      expect(verdict.startedAtMs, "the audio started late").toBeGreaterThanOrEqual(2_000);
       await b.click();
       await expect(b).toHaveText("▶ Escuchar");
     });

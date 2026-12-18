@@ -71,3 +71,9 @@ test("a start late in the deadline still gets its whole window", () => {
   assert.equal(verdict(samples).state, "waiting");
   assert.equal(verdict([...samples, ...series(24_000, 24_100, -50, true)]).state, "sounding");
 });
+
+test("a reading with no number is no sound and never stops the listening", () => {
+  const samples = series(0, 8_100, NaN, true);
+  assert.equal(verdict(samples.slice(0, 10)).state, "waiting");
+  assert.equal(verdict(samples).state, "silent");
+});

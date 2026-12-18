@@ -20,7 +20,8 @@ export function soundVerdict(samples: SoundSample[], opts: SoundOptions = {}): S
   const thresholdDb = opts.thresholdDb ?? THRESHOLD_DB;
   const windowMs = opts.windowMs ?? WINDOW_MS;
   const deadlineMs = opts.deadlineMs ?? DEADLINE_MS;
-  const valid = samples.filter((s) => Number.isFinite(s.atMs) && !Number.isNaN(s.db));
+  // A reading with no number is no sound, never a reason to stop listening.
+  const valid = samples.filter((s) => Number.isFinite(s.atMs)).map((s) => (Number.isNaN(s.db) ? { ...s, db: -Infinity } : s));
   const lastAt = valid.reduce((max, s) => Math.max(max, s.atMs), 0);
   const first = valid.find((s) => s.started);
   const after = first ? valid.filter((s) => s.started && s.atMs >= first.atMs) : [];
