@@ -152,6 +152,10 @@ const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|
 // "hola, soy Ana de Córdoba, quiero jugar con Estelita" is a request (a visit), not a greeting.
 // A bare "hola a todos!" or "buenas tardes gente" greets the room: nothing but greeting words and an addressee.
 const PLAIN_GREETING = /^\s*(?:(?:hola|holis|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hello|hi|hey|ola|oi)\b[\s,!.¡]*)+(?:(?:a|para)\s+(?:todos|todas|todes|todo el mundo|todo el chat)|gente|chicos|chicas|muchachos|amigos|chat|everyone|everybody|all|people|pessoal|galera)?[\s!.¡?]*$/iu;
+// A greeting to Estelita (#514): "hola estelita", "y un saludo a estelita que esta lloviendo", "oi Estelita", "hi
+// Estelita!". Her names are the ones `HER` in understand.ts knows her by, minus the pronouns, which do not say who
+// is greeted. Anything may follow her name; a wish ("quiero saludar a Estelita") stays a visit request.
+const ESTELITA_GREETING = /^\s*(?:y\s+)?(?:(?:un|mil)\s+)?(?:(?:hola|holis|buenas|buen dia|buenos dias|buenas tardes|buenas noches|saludos?|abrazos?|besos?|besitos?|abracos?|beijos?|oi|ola|hi|hello|hey)\b[\s,!.¡]*)+(?:(?:a|para|pra|to)\s+)?(?:estelita|estelia|galguita|la perr\w*|perrit\w*|perri)\b/iu;
 const WISH = /\b(quiero|quisiera|queremos|puedo|podemos|want|wanna|can i|could i|may i|quero|queria|posso)\b/;
 
 // Cyrillic and Greek letters that look like Latin ones, to the letter they look like, so "ignоre" with a
@@ -184,7 +188,13 @@ function mixedScript(text: string): boolean {
 
 export function isGreeting(text: string): boolean {
   const plain = normalize(text);
-  return (GREETING.test(plain) || PLAIN_GREETING.test(plain)) && !WISH.test(plain);
+  return (GREETING.test(plain) || PLAIN_GREETING.test(plain) || ESTELITA_GREETING.test(plain)) && !WISH.test(plain);
+}
+
+// Whether a greeting is addressed to Estelita, so the scene can have her react to it.
+export function greetsEstelita(text: string): boolean {
+  const plain = normalize(text);
+  return ESTELITA_GREETING.test(plain) && !WISH.test(plain);
 }
 
 function reasonFor(text: string, message: ChatMessage, blocked: ReadonlySet<string>, channels: ReadonlySet<string>, words: RegExp | null): DropReason | null {
