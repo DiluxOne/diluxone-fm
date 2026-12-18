@@ -3,7 +3,7 @@
 // reading it received, #stage and its music_state reports), never pixels.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { expectActivity, openLab, openTool, sceneReading, sceneState, stage } from "./helpers/lab";
+import { expectActivity, musicStates, openLab, openTool, sceneFrame, sceneReading, sceneState, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -73,4 +73,65 @@ test("C1: each weather field simulates at once and reaches the scene within 5 s,
   await expect.poll(forced, { timeout: 5_000 }).toBe(false);
   await expect(stage(page)).toHaveAttribute("data-weather-forced", "false");
   await expect(page.locator("#lab-badges")).not.toContainText("Clima: simulado");
+});
+
+test("C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back", async () => {
+  const reports = musicStates(page);
+  await openTool(page, "Música");
+  const who = page.locator('[data-who="music"]');
+  const held = async () => (await stack.hello()).sceneState?.music;
+  await who.locator('[data-mode="manual"]').click();
+  await expect(who.locator('[data-mode="manual"]')).toHaveAttribute("aria-checked", "true");
+  await expect.poll(async () => (await held())?.manual, { timeout: 5_000 }).toBe(true);
+  // A genre with styles shows its style chips, the first one named as the genre alone.
+  await page.locator('#genres button[data-value="cumbia"]').click();
+  await expect(stage(page)).toHaveAttribute("data-genre", "cumbia", { timeout: 5_000 });
+  const styles = page.locator("#styles button:not([hidden])");
+  await expect(page.locator("#styles")).toBeVisible();
+  await expect(styles.first()).toHaveText("cumbia");
+  await expect(styles).toHaveCount((await stack.config()).catalog.styles.cumbia.length);
+  await page.locator('#styles button[data-style="cumbia/villera"]').click();
+  await expect.poll(async () => (await held())?.style, { timeout: 5_000 }).toBe("villera");
+  await expect(page.locator('#styles button[data-style="cumbia/villera"]')).toHaveClass(/held/);
+  await expect(page.locator('#styles button[data-style="cumbia/villera"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator('#vibes button[data-value="night"]').click();
+  await expect(stage(page)).toHaveAttribute("data-vibe", "night", { timeout: 5_000 });
+  await expect(page.locator('#vibes button[data-value="night"]')).toHaveClass(/held/);
+  // The bpm moves, inside the range of cumbia villera de noche; the engine takes what it lands on.
+  const before = (await held()).bpm;
+  await page.locator("#bpm").fill(String(before - 3));
+  await expect.poll(async () => (await held()).bpm, { timeout: 5_000 }).not.toBe(before);
+  const bpm = (await held()).bpm;
+  await expect(stage(page)).toHaveAttribute("data-bpm", String(bpm), { timeout: 5_000 });
+  await expectActivity(page, new RegExp(`Música: a mano · cumbia de noche · ${bpm} BPM`));
+  await expect(page.locator("#lab-badges")).toContainText("Música: a mano · cumbia villera de noche");
+  expect(await held()).toEqual({ manual: true, genre: "cumbia", style: "villera", vibe: "night", bpm });
+  // The scene reloads: it gets the music a mano back (style included), and its music_state names it.
+  const frame = await sceneFrame(page);
+  await Promise.all([page.waitForEvent("framenavigated", (f) => f === frame), frame.evaluate(() => location.reload())]);
+  await expect(stage(page)).toHaveAttribute("data-dev", "true", { timeout: 10_000 });
+  const named = (r: any) => ({ genre: r.genre, style: r.style, vibe: r.vibe, bpm: r.bpm });
+  await expect.poll(() => (reports.at(-1) ? named(reports.at(-1)) : null), { timeout: 15_000 }).toEqual({ genre: "cumbia", style: "villera", vibe: "night", bpm });
+  expect(reports.at(-1).scene.embed).toBe("lab");
+  // Another genre leaves the style behind: reggae has none.
+  await page.locator('#genres button[data-value="reggae"]').click();
+  await expect(stage(page)).toHaveAttribute("data-genre", "reggae", { timeout: 5_000 });
+  await expect(page.locator("#styles")).toBeHidden();
+  await expect.poll(async () => (await held())?.style ?? null, { timeout: 5_000 }).toBeNull();
+  await expect.poll(() => { const r = reports.at(-1); return r && r.genre === "reggae" ? ("style" in r) : null; }, { timeout: 15_000 }).toBe(false);
+  // Mute: the scene's output goes quiet, and back.
+  const muted = () => sceneFrame(page).then((f) => f.evaluate(() => Boolean((window as any).Tone?.getDestination().mute)));
+  await page.locator("#mute").click();
+  await expect(page.locator("#mute")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#mute")).toHaveText("Activar sonido");
+  await expect.poll(muted, { timeout: 5_000 }).toBe(true);
+  await page.locator("#mute").click();
+  await expect(page.locator("#mute")).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(muted, { timeout: 5_000 }).toBe(false);
+  // "Automático" hands the music back to the rounds and the autopilot.
+  await who.locator('[data-mode="auto"]').click();
+  await expect.poll(async () => (await held())?.manual, { timeout: 5_000 }).toBe(false);
+  await expectActivity(page, /Música: automática/);
+  await expect(page.locator("#lab-badges")).toContainText("Música: automática");
+  await expect(page.locator("#genres button.held")).toHaveCount(0);
 });

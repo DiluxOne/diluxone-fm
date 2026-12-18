@@ -109,10 +109,11 @@ export type Controller = EventEmitter & {
   // A new track now (dev center), optionally with a title hint.
   composeNow(titleHint?: string): void;
   // The music the next track is composed for: "a mano" from the dev center, or the rounds and the autopilot.
-  music(): { manual: boolean; genre: string; vibe: string; bpm: number };
+  music(): { manual: boolean; genre: string; style?: string; vibe: string; bpm: number };
   // Development only: the dev center holds the music "a mano" (or gives it back with auto). The controller
-  // keeps it, composes for it and tells the scene, so the sheet and the scene always agree.
-  setManualMusic(change: { auto: true } | { genre?: string; vibe?: string; bpm?: number }): void;
+  // keeps it, composes for it and tells the scene, so the sheet and the scene always agree. `style`: one of the
+  // genre's styles (#461), dropped when the genre changes; a style the genre does not have throws.
+  setManualMusic(change: { auto: true } | { genre?: string; style?: string; vibe?: string; bpm?: number }): void;
   configure(settings: Partial<BlockSettings>): void;
   settings(): BlockSettings;
   // A fresh stream: new round runner (round 1, no history, normal mode), new daily reply counter, real
@@ -410,7 +411,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let produced: { round: number | null; votes: Votes } | null = null;
 
   // Dev center only: the music held "a mano"; null means the rounds and the autopilot decide.
-  let manualMusic: { genre: string; vibe: string; bpm: number } | null = null;
+  let manualMusic: { genre: string; style?: string; vibe: string; bpm: number } | null = null;
   // The artist profile (id) the rounds' current music was asked as; only for that genre and vibe.
   let style: { id: string; genre: string; vibe: string } | null = null;
   // The music the scene is playing: "a mano" in the dev center; else the latest round's, or the autopilot's choice
@@ -861,15 +862,21 @@ export async function startController(options: ControllerOptions): Promise<Contr
         overrides.forget("music");
         socket.broadcast({ type: "dev", command: "music", auto: true } as unknown as SceneMessage);
       } else {
-        const { genre = before.genre, vibe = before.vibe, bpm } = change as { genre?: string; vibe?: string; bpm?: number };
-        // A new genre or vibe starts at its typical bpm; a bpm asked for moves inside the genre's range.
-        manualMusic = bpm === undefined ? genres.settle({ genre, vibe, bpm: before.bpm }, before) : { genre, vibe, bpm: genres.clampBpm(genre, bpm, undefined, vibe) };
+        const { genre = before.genre, vibe = before.vibe, bpm, style: asked } = change as { genre?: string; style?: string; vibe?: string; bpm?: number };
+        // The style asked for must be the genre's; without one, the held style stays while the genre does.
+        if (asked !== undefined && !genres.styleOf(genre, asked)) throw new RangeError(`style ${String(asked)} is not a style of ${genre}`);
+        const kept = (before as { style?: string }).style;
+        const style = asked ?? (genre === before.genre ? kept : undefined);
+        const tune = { genre, ...(style && { style }), vibe };
+        // A new genre, style or vibe starts at its typical bpm; a bpm asked for moves inside the genre's range.
+        manualMusic = bpm === undefined ? genres.settle({ ...tune, bpm: before.bpm }, before) : { ...tune, bpm: genres.clampBpm(genre, bpm, style, vibe) };
         const command = { type: "dev", command: "music", ...manualMusic };
         overrides.remember(command);
         socket.broadcast(command as unknown as SceneMessage);
       }
       const after = currentMusic();
-      if (after.genre !== before.genre || after.vibe !== before.vibe) void newTrack();
+      const styleOf = (m: { style?: string }) => m.style ?? null;
+      if (after.genre !== before.genre || after.vibe !== before.vibe || styleOf(after) !== styleOf(before)) void newTrack();
     },
     setWeather(next) {
       devOnly("setWeather");

@@ -125,3 +125,7 @@ test("C1: the Laboratorio buttons with a busy state, and the other controls, are
 test("C2: Estelita's states, A mano and Automático map to a C2 title in e2e/lab-estelita.spec.ts", () => {
   assert.deepEqual(problemsFor(2), []);
 });
+
+test("C3: the music controls, the style chips included, map to a C3 title in e2e/lab-time-music.spec.ts", () => {
+  assert.deepEqual(problemsFor(3), []);
+});

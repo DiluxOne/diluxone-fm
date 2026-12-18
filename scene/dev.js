@@ -60,6 +60,13 @@
         if (!catalog.GENRES.includes(m.genre)) return null;
         out.genre = m.genre;
       }
+      // A style (#461): one of the given genre's, or of some genre when only the style comes (the controller checks
+      // it against the genre that plays).
+      if (has(m, "style")) {
+        const of = has(m, "genre") ? [m.genre] : Object.keys(catalog.STYLES);
+        if (typeof m.style !== "string" || !of.some((g) => (catalog.STYLES[g] || []).includes(m.style))) return null;
+        out.style = m.style;
+      }
       if (has(m, "vibe")) {
         if (!catalog.VIBES.includes(m.vibe)) return null;
         out.vibe = m.vibe;
