@@ -213,3 +213,44 @@ test("C3: an Audio quality change rebuilds the music on a new context without th
   await lab.goto(`${stack.controlUrl}/#/laboratorio`);
   await openTool(lab, "Música");
 });
+
+// The scene loaded again with every sample request held (scene/instruments.js loads them in the background): the
+// music must sound on its synths, and once the requests go through, the sampled instruments take over with the bus
+// never silent over 1 s. The new page replaces the measured one (one scene at a time on the machine).
+test("C4: with the samples held the music sounds on synths, and once they arrive the sampled instruments take over without a gap over 1 s", async ({ browser }) => {
+  test.setTimeout(240_000);
+  await scene.close();
+  scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  reports = watchMusicStates(scene);
+  const held: { continue: () => Promise<void> }[] = [];
+  let released = false;
+  // The sample files themselves (scene/samples/**/*.ogg), never the map the page loads as a script.
+  await scene.route(`${new URL(stack.sceneUrl).origin}/samples/**/*.ogg`, (route) => (released ? route.continue() : void held.push(route)));
+  await scene.goto(stack.sceneUrl);
+  await expect(scene.locator("#stage")).toHaveAttribute("data-dev", "true");
+  await startSampler(scene.mainFrame());
+  scene.on("load", () => void startSampler(scene.mainFrame()).catch(() => {}));
+  // The page's first render-load probe (30 s after it loads) is done before anything is measured.
+  await expect.poll(() => reports.some((r) => typeof r.load === "number"), { timeout: 60_000 }).toBe(true);
+  expect(held.length, "the scene asked for its samples").toBeGreaterThan(0);
+
+  // Held: the music sounds, every instrument on its synth.
+  const frame = scene.mainFrame();
+  await expect.poll(async () => { const last = (await readSamples(frame)).at(-1); return Boolean(last && last.played > 0 && last.db > (await probe(frame)).silentDb); }, { message: "sounds with the samples held", timeout: 20_000 }).toBe(true);
+  const onSynths = reports.filter((r) => Array.isArray(r.instruments) && r.instruments.length > 0);
+  expect(onSynths.length, "a music_state named what played").toBeGreaterThan(0);
+  expect(onSynths.flatMap((r) => r.instruments).filter((i: any) => i.source !== "synth"), "nothing from samples while they are held").toEqual([]);
+  const synths = new Set(onSynths.flatMap((r) => r.instruments.map((i: any) => `${i.part}:${i.instrument}`)));
+
+  // Released: the same instruments come from their samples, the bus never silent over 1 s meanwhile.
+  const from = reports.length;
+  const at = await pageNow(frame);
+  released = true;
+  await Promise.all(held.splice(0).map((r) => r.continue().catch(() => {})));
+  await expect
+    .poll(() => reports.slice(from).some((r) => (r.instruments || []).some((i: any) => i.source === "samples" && synths.has(`${i.part}:${i.instrument}`))), { message: `one of ${[...synths].join(", ")} from its samples`, timeout: 90_000 })
+    .toBe(true);
+  const silence = await silenceSince(at);
+  expect(silence.readings, "the sampler read the take-over").toBeGreaterThan(0);
+  expect(silence.ms, `the longest silence from the release to the samples (ms): ${silence.where}`).toBeLessThanOrEqual(1_000);
+});
