@@ -104,3 +104,20 @@ export const CLAUDE_OFF_CONTROLS = [
 test("C5: switching Claude off by hand, by schedule and by an exception, and on again, is driven by e2e/admin-claude.spec.ts", () => {
   assert.deepEqual(problems(["route:#/claude", ...CLAUDE_OFF_CONTROLS], "admin-claude.spec.ts", /^C5: /), []);
 });
+
+// The tables (C6, as narrowed on the issue): the date filter of Registros, Seguridad, Resumen, Pedidos sin cubrir and
+// Costos, the next and previous page where the table pages, the CSV export where the page has one, and the other
+// filters, the drawer, the backlog and "Lo entendió mal", in e2e/admin-tables.spec.ts.
+export const TABLE_CONTROLS = [
+  ...["rnd-from", "rnd-to", 'index.html#registros:"Filtrar"', "rnd-q", "rnd-outcome", 'ui.js:table:"Anterior"', 'ui.js:drawer:"Cerrar"'],
+  ...["sec-from", "sec-to", "sec-apply", "sec-q", "sec-type", "sec-severity", "security-csv"],
+  ...["stats-from", "stats-to", "stats-csv"],
+  ...["ped-from", "ped-to", 'index.html#pedidos:"Filtrar"', "pedidos-csv", "admin.js:renderPedidos:button", "admin.js:renderPedidos:select"],
+  ...["costs-from", "costs-to", "costs-group", "costs-csv"],
+  ...["admin.js:readingsList:button", "admin.js:reviewForm:button", "admin.js:reviewForm:input", "admin.js:reviewForm:select", "admin.js:loadReviews:button"],
+].map((k) => `control:${k}`);
+
+test("C6: every table's date filter, pager and CSV export is driven by e2e/admin-tables.spec.ts", () => {
+  const routes = ["registros", "seguridad", "resumen", "pedidos", "costos"].map((r) => `route:#/${r}`);
+  assert.deepEqual(problems([...routes, ...TABLE_CONTROLS], "admin-tables.spec.ts", /^C6: /), []);
+});
