@@ -106,12 +106,12 @@ test("C1: each life kind shows its busy label and its Actividad line within 5 s;
 });
 
 // The visit buttons, in the dev center's order, and what each one's arrival says in Actividad.
-const VISITS: [string, string, string, (name: string) => RegExp][] = [
-  ["greet", "Saludar", "Ana", (n) => new RegExp(`${n} entra a la playa para saludarla`)],
-  ["play", "Jugar", "Beto", (n) => new RegExp(`${n} entra a la playa para jugar con ella`)],
-  ["treat", "Darle un premio", "Caro", (n) => new RegExp(`${n} entra a la playa para darle un premio`)],
-  ["pet", "Acariciar", "Dani", (n) => new RegExp(`${n} entra a la playa para acariciarla`)],
-  ["play_friend", "Traer un perro amigo", "Eli", () => /Llega .+ a jugar con Estelita/],
+const VISITS: [string, string, string, RegExp][] = [
+  ["greet", "Saludar", "Ana", /Ana entra a la playa para saludarla/],
+  ["play", "Jugar", "Beto", /Beto entra a la playa para jugar con ella/],
+  ["treat", "Darle un premio", "Caro", /Caro entra a la playa para darle un premio/],
+  ["pet", "Acariciar", "Dani", /Dani entra a la playa para acariciarla/],
+  ["play_friend", "Traer un perro amigo", "Eli", /Llega .+ a jugar con Estelita/],
 ];
 
 test("C1: each visit kind shows its busy label and an Actividad line, and its visitor reaches the scene within 5 s", async () => {
@@ -128,7 +128,7 @@ test("C1: each visit kind shows its busy label and an Actividad line, and its vi
     await button.click();
     await expect(button).toHaveClass(/busy/);
     await expect(stage(page)).toHaveAttribute("data-visit", `${kind}:${name}`, { timeout: 5_000 });
-    await expectActivity(page, line(name));
+    await expectActivity(page, line);
   }
 });
 
