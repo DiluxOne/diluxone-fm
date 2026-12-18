@@ -135,17 +135,20 @@ export function resultText(s: AnnouncementSettings, r: VoteResult): string {
 }
 
 // The result from the closed vote's counts per value ({ "cumbia/villera": 2, pop: 3 }) and the genre decided: a style
-// counts for its genre. Null when nobody voted for the genre that plays (no vote, no winner to tell).
+// counts for its genre. A tie at the top says the tie, its votes and what plays (a tied genre, or the one on air that
+// stays). Null when nobody voted, or when what plays is not what the count says (nothing true to tell).
 export function voteResult(genreVotes: Record<string, number>, decided: string, label: string, startsAt: number): VoteResult | null {
   const sums = new Map<string, number>();
   for (const [value, n] of Object.entries(genreVotes || {})) {
     const genre = value.split("/")[0];
     sums.set(genre, (sums.get(genre) || 0) + n);
   }
-  const votes = sums.get(decided) || 0;
-  if (!votes) return null;
-  const tie = [...sums].some(([g, n]) => g !== decided && n >= votes);
-  return { label, votes, tie, startsAt };
+  const top = Math.max(0, ...sums.values());
+  if (!top) return null;
+  const leaders = [...sums].filter(([, n]) => n === top).map(([g]) => g);
+  if (leaders.length > 1) return { label, votes: top, tie: true, startsAt };
+  if (leaders[0] !== decided) return null;
+  return { label, votes: top, tie: false, startsAt };
 }
 
 // ---- counts, for the pass log and the daily summary (no text) --------------------------------------------------

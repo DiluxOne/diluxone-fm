@@ -3,8 +3,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BOT_PREFIX } from "../controller/chat.ts";
-import { ANNOUNCEMENT_DEFAULTS, Announcer } from "../controller/announcements.ts";
+import { ANNOUNCEMENT_DEFAULTS, Announcer, resultText, voteResult } from "../controller/announcements.ts";
 import { SettingsStore } from "../controller/settings.ts";
+import { optionLabel } from "../controller/vote-options.ts";
 import { radioWith } from "./helpers/vote-radio.mts";
 
 const MIN = 60_000;
@@ -163,4 +164,47 @@ test("C2: a new reminder cadence applies to the vote open now; a reminder turned
   a.timers.run(60 * MIN);
   // The vote opened at 30 min closes at 60: one reminder due (45 min), turned off.
   assert.deepEqual(a.skipped, [{ kind: "reminder", reason: "off" }]);
+});
+
+// ---- the result (C3) ----------------------------------------------------------------------------------------
+
+test("C3: when the vote closes with Pop ahead the bot posts the winner, its votes and when it starts, then the next vote's opening", async (t) => {
+  const { lines, chat, clock, brainCalls } = await radio(t, { announcements: { reminder: { everyMinutes: 0, lastCallMinutes: 0 } } });
+  chat.post("@ana", "3");
+  chat.post("@beto", "pop");
+  chat.post("@caro", "3");
+  chat.post("@dani", "1");
+  await clock.advance(25 * MIN + 1_000); // the vote closes at 00:38; the block ends at 00:43
+  const after = lines.slice(lines.findIndex((l) => l.includes("Ganó")));
+  assert.equal(after[0], `${BOT_PREFIX}Ganó Pop con 3 votos: empieza a las 00:43`);
+  assert.match(after[1], /^🤖 .*Arrancó la votación: escribí 1 Cumbia, 2 Rock o 3 Pop\. Cierra en 30 min$/);
+  assert.equal(brainCalls(), 0);
+});
+
+test("C3: a tie says the tie and what plays", async (t) => {
+  const { lines, chat, clock, controller } = await radio(t, { announcements: { reminder: { everyMinutes: 0, lastCallMinutes: 0 } } });
+  chat.post("@ana", "2");
+  chat.post("@beto", "3");
+  await clock.advance(25 * MIN + 1_000);
+  const tie = lines.find((l) => l.includes("Empate"));
+  assert.ok(tie, "a tie line");
+  await clock.advance(5 * MIN); // the boundary: what the vote chose goes on air
+  const playing = optionLabel(controller.runner.music.genre);
+  assert.equal(tie, `${BOT_PREFIX}Empate en 1 votos: sigue ${playing}, empieza a las 00:43`);
+});
+
+test("C3: the result counts a style for its genre, says a tie only when another genre has as many, and is nothing without votes", () => {
+  assert.deepEqual(voteResult({ "cumbia/villera": 2, cumbia: 1, pop: 2 }, "cumbia", "Cumbia", 0), { label: "Cumbia", votes: 3, tie: false, startsAt: 0 });
+  assert.equal(voteResult({ rock: 2, pop: 2 }, "pop", "Pop", 0)?.tie, true);
+  assert.equal(voteResult({}, "pop", "Pop", 0), null);
+  const text = resultText(ANNOUNCEMENT_DEFAULTS, { label: "Pop", votes: 3, tie: false, startsAt: Date.UTC(2026, 11, 18, 3, 38) });
+  assert.equal(text, "Ganó Pop con 3 votos: empieza a las 00:38");
+});
+
+test("C3: the result turned off is not posted, and counted as skipped", () => {
+  const a = announcerWith({ everyMinutes: 0 });
+  a.settings.result.enabled = false;
+  a.announcer.closed({ label: "Pop", votes: 3, tie: false, startsAt: 0 });
+  assert.deepEqual(a.sent, []);
+  assert.deepEqual(a.skipped, [{ kind: "result", reason: "off" }]);
 });
