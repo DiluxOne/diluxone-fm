@@ -145,3 +145,25 @@ jobs:
             coverage/
             !coverage/raw/
           retention-days: 14
+
+  # The container image (#505): build it, inspect it and run its smoke test (health, music playing, a fresh on-air
+  # frame, and settings, records and library kept across a restart on the same volume). Its own check: the required
+  # "test" does not wait for it.
+  container:
+    runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          check-latest: false
+
+      - name: Build the image
+        run: docker build -t diluxone-fm:test .
+
+      - name: Image and smoke tests
+        run: node --test tests/container-image.test.mts tests/container-smoke.test.mts
+        env:
+          FM_CONTAINER_SMOKE: "1"
