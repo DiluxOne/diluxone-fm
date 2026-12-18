@@ -1,4 +1,4 @@
-// The bot's vote announcements (#518) from Administración > Claude > Avisos en el chat, in production on the fake
+// The bot's vote announcements (#518) from Administración > Música > Avisos en el chat, in production on the fake
 // YouTube: a template with a link is refused with its reason, a kind turned off, the reminder's minutes and an edited
 // template are saved, audited and kept after a reload, and the next announcement the fake YouTube receives follows
 // them. The block is short (its vote closes 2 minutes after the start), so the close comes within the test.
@@ -25,7 +25,7 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 async function open(page: Page) {
-  await page.goto(`${stack.controlUrl}/#/claude`);
+  await page.goto(`${stack.controlUrl}/#/musica`);
   const card = page.locator("#announcements-card");
   await expect(card).toBeVisible();
   await page.waitForLoadState("networkidle");
