@@ -373,3 +373,12 @@ test("C5 (#486): with vote.mode open the next vote that opens is today's open vo
   await clock.advance(30 * 60_000 + 2_000); // the next close
   assert.equal(lastVote().options.length, 3);
 });
+
+test("#518: announcements merge kind by kind and a refused template keeps the stored settings", () => {
+  const store = new SettingsStore();
+  store.update({ announcements: { reminder: { everyMinutes: 20 } } });
+  assert.equal(store.get().announcements.reminder.everyMinutes, 20);
+  assert.equal(store.get().announcements.reminder.text, DEFAULTS.announcements.reminder.text, "the rest of the kind stays");
+  assert.throws(() => store.update({ announcements: { result: { text: "Ganó {genero}, seguinos en www.x.com" } } }), /announcements\.result\.text: contains a link/);
+  assert.equal(store.get().announcements.result.text, DEFAULTS.announcements.result.text);
+});

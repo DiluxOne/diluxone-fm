@@ -103,6 +103,36 @@
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values",
       "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
+    "control:ann-opening-enabled": [
+      "C5: Avisos en el chat refuses a link, saves a kind off, the reminder's minutes and a new text with the audit, and the fake YouTube gets the next announcement"
+    ],
+    "control:ann-opening-text": [
+      "C5: Avisos en el chat refuses a link, saves a kind off, the reminder's minutes and a new text with the audit, and the fake YouTube gets the next announcement"
+    ],
+    "control:ann-reminder-enabled": [
+      "C5: Avisos en el chat refuses a link, saves a kind off, the reminder's minutes and a new text with the audit, and the fake YouTube gets the next announcement"
+    ],
+    "control:ann-reminder-every": [
+      "C5: Avisos en el chat refuses a link, saves a kind off, the reminder's minutes and a new text with the audit, and the fake YouTube gets the next announcement"
+    ],
+    "control:ann-reminder-last": [
+      "C5: Avisos en el chat refuses a link, saves a kind off, the reminder's minutes and a new text with the audit, and the fake YouTube gets the next announcement"
+    ],
+    "control:ann-reminder-text": [
+      "C5: Avisos en el chat refuses a link, saves a kind off, the reminder's minutes and a new text with the audit, and the fake YouTube gets the next announcement"
+    ],
+    "control:ann-result-enabled": [
+      "C5: Avisos en el chat refuses a link, saves a kind off, the reminder's minutes and a new text with the audit, and the fake YouTube gets the next announcement"
+    ],
+    "control:ann-result-text": [
+      "C5: Avisos en el chat refuses a link, saves a kind off, the reminder's minutes and a new text with the audit, and the fake YouTube gets the next announcement"
+    ],
+    "control:ann-result-tie": [
+      "C5: Avisos en el chat refuses a link, saves a kind off, the reminder's minutes and a new text with the audit, and the fake YouTube gets the next announcement"
+    ],
+    "control:ann-save": [
+      "C5: Avisos en el chat refuses a link, saves a kind off, the reminder's minutes and a new text with the audit, and the fake YouTube gets the next announcement"
+    ],
     "control:block-minutes": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],

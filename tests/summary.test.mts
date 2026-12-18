@@ -146,3 +146,23 @@ test("the written day keeps overflow as a count, never the overflowed messages' 
   fs.writeFileSync(path.join(dir, "2026-10-23.json"), JSON.stringify({ date: "2026-10-23", filteredBy: { link: 2 } }));
   assert.equal(new UsageLog({ dir }).day("2026-10-23").filteredBy.overflow, 0);
 });
+
+test("#518: the written day keeps the vote announcements' counts by kind, never their text, and an older day reads with zeros", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-summary-ann-"));
+  try {
+    const log = new UsageLog({ dir, now: () => AT });
+    const announcements = { sent: { opening: 1, reminder: 2, result: 1 }, skipped: { opening: 0, reminder: 1, result: 0 }, reasons: { quota: 0, spacing: 1, text: 0, off: 0 } };
+    log.record({ at: AT, accepted: [], dropped: [], greetings: [], announcements });
+    const file = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
+    const day = JSON.parse(file);
+    assert.deepEqual(day.announcementsSent, { opening: 1, reminder: 2, result: 1 });
+    assert.deepEqual(day.announcementsSkipped, { opening: 0, reminder: 1, result: 0 });
+    assert.doesNotMatch(file, /Arrancó|Faltan|Ganó/);
+    const older = path.join(dir, fs.readdirSync(dir)[0]);
+    const { announcementsSent: _, announcementsSkipped: __, ...rest } = day;
+    fs.writeFileSync(older, JSON.stringify(rest));
+    assert.deepEqual(new UsageLog({ dir, now: () => AT }).today().announcementsSent, { opening: 0, reminder: 0, result: 0 });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
