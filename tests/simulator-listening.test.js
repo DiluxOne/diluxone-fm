@@ -63,7 +63,7 @@ test("C1: the Listening room lists the tracks with their metadata, newest first,
   assert.match(first, /US\$ 0,0042/);
   const second = row(p, 1).textContent;
   assert.ok(second.includes("Generador (sin Claude)"));
-  assert.ok(second.includes("ronda 4"));
+  assert.ok(second.includes("pasada 4"));
   assert.ok(second.includes("Sin votación"));
   // Replays from the repertoire (#333): how many times and the last one, only on a replayed track.
   assert.match(first, /Repertorio: 2 veces · última \d\d:\d\d/);

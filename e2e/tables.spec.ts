@@ -17,7 +17,7 @@ const PAGES = [
   { name: "Registros", hash: "#/registros" },
   { name: "Resumen", hash: "#/resumen" },
   { name: "Costos", hash: "#/costos" },
-  { name: "Configuración", hash: "#/configuracion" },
+  { name: "Datos y retención", hash: "#/datos" },
 ];
 
 // Thirty rounds and security events today and one a day for four weeks, with their daily summaries; requests

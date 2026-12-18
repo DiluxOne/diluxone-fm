@@ -1,6 +1,6 @@
 // Administración's December review (docs/ux/admin-review-2026-12.md): what is still hard-coded that an admin would
-// want as a setting, and each page's usability with its screenshots at 1366 and 390 px. A page added to the
-// "Secciones" menu later without its section and screenshots fails here. The file:line references are a snapshot
+// want as a setting, and each page's usability with its screenshots at 1366 and 390 px. Every page the review read
+// (frozen below; the menu was regrouped later, #526) has its section and screenshots. The file:line references are a snapshot
 // of the commit the document names: this checks they point inside a real file, never that the line still holds the
 // value, so later edits to those files never break the suite.
 const test = require("node:test");
@@ -11,7 +11,6 @@ const path = require("node:path");
 const ROOT = path.join(__dirname, "..");
 const DOC = path.join(ROOT, "docs", "ux", "admin-review-2026-12.md");
 const SHOTS = path.join(ROOT, "docs", "ux", "admin-review-2026-12");
-const html = fs.readFileSync(path.join(ROOT, "simulator", "index.html"), "utf8");
 const doc = () => fs.readFileSync(DOC, "utf8");
 
 const PART1 = "Hard-coded values that could be settings";
@@ -20,11 +19,16 @@ const NOT_CONFIGURABLE = "Not configurable";
 const PROPOSED = "Proposed issues";
 const SEVERITY = { high: 3, medium: 2, low: 1 };
 
-// The sidebar's links: [data-page, the link's own text without its badge].
-function sidebar() {
-  const nav = html.match(/<nav id="sidebar"[^>]*>([\s\S]*?)<\/nav>/)[1];
-  return [...nav.matchAll(/<a href="#\/[^"]+" data-page="([^"]+)"[^>]*>([^<]+)/g)].map((m) => ({ page: m[1], title: m[2].trim() }));
-}
+// The sidebar's pages the review read (index.html at its commit), frozen: Administración's menu was regrouped after it
+// (#526), and the review stays a snapshot of those 13 pages, each with its section and screenshots.
+const REVIEWED = [
+  { page: "inicio", title: "Inicio" }, { page: "monitor", title: "Monitor" }, { page: "claude", title: "Claude" },
+  { page: "pantalla", title: "En pantalla" }, { page: "mensajes", title: "Mensajes en pantalla" }, { page: "moderacion", title: "Moderación" },
+  { page: "pedidos", title: "Pedidos sin cubrir" }, { page: "escucha", title: "Sala de escucha" }, { page: "seguridad", title: "Seguridad" },
+  { page: "registros", title: "Registros" }, { page: "resumen", title: "Resumen" }, { page: "costos", title: "Costos" },
+  { page: "configuracion", title: "Configuración" },
+];
+const sidebar = () => REVIEWED;
 
 // "## Title" → its body, up to the next "## ", in order.
 function sections(text) {
@@ -64,7 +68,7 @@ function pngWidth(file) {
   return buf.readUInt32BE(16);
 }
 
-test("the page list comes from the control center itself", () => {
+test("the page list is the 13 pages the review read", () => {
   assert.equal(sidebar().length, 13);
   assert.deepEqual(sidebar()[0], { page: "inicio", title: "Inicio" });
 });

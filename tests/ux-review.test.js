@@ -1,6 +1,7 @@
 // The control center's UX review (docs/ux/review-2026-10.md) covers every page there is: each Administración link
 // of the "Secciones" menu in both modes and each Laboratorio tab of simulator/index.html, at the three sizes, with
-// the keyboard and the screen reader results. A page added later without its review fails here.
+// the keyboard and the screen reader results. The pages are the ones the review read, frozen: a later menu (#526)
+// has its own review.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -11,10 +12,10 @@ const html = fs.readFileSync(path.join(ROOT, "simulator", "index.html"), "utf8")
 const doc = fs.readFileSync(path.join(ROOT, "docs", "ux", "review-2026-10.md"), "utf8");
 const SIZES = ["1366×768", "1920×1080", "390×844"];
 
-// The link's own text, without the badge inside it ("Seguridad <span …>").
+// The Administración pages the review read (the "Secciones" menu at its commit), frozen: the menu was regrouped after
+// it (#526), and the review stays a snapshot of those pages.
 function adminPages() {
-  const nav = html.match(/<nav id="sidebar"[^>]*>([\s\S]*?)<\/nav>/)[1];
-  return [...nav.matchAll(/<a href="#\/[^"]+"[^>]*>([^<]+)/g)].map((m) => m[1].trim());
+  return ["Inicio", "Monitor", "Claude", "En pantalla", "Mensajes en pantalla", "Moderación", "Pedidos sin cubrir", "Sala de escucha", "Seguridad", "Registros", "Resumen", "Costos", "Configuración"];
 }
 function labTabs() {
   return [...html.matchAll(/<button[^>]*role="tab"[^>]*>([^<]+)<\/button>/g)].map((m) => m[1].trim());
