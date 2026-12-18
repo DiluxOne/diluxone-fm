@@ -130,7 +130,8 @@
     ],
     "control:budget-daily": [
       "C2: Claude's budget saves the daily and monthly budget and the stop switch, kept after a reload and audited",
-      "C3: Claude's budget refuses a negative or too-large budget with a visible message and keeps the stored budget"
+      "C3: Claude's budget refuses a negative or too-large budget with a visible message and keeps the stored budget",
+      "#531 C1: the daily budget saves on Claude's page and Costos shows it read-only with a link to Claude"
     ],
     "control:budget-monthly": [
       "C2: Claude's budget saves the daily and monthly budget and the stop switch, kept after a reload and audited",

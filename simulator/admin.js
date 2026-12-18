@@ -1253,19 +1253,25 @@
     );
     ui.table($("costs-table"), { caption: "Costos", columns: COST_COLUMNS, rows: [...rows].sort((a, b2) => (a.date < b2.date ? 1 : -1)), empty: "Sin datos en este período." });
   }
-  // Presupuesto, on the Claude page (#526): over the billable Claude cost of today and of this month.
-  async function loadBudgets() {
+  // Presupuesto: edited on the Claude page (#526), shown read-only on Costos (#531). Both draw the same bars over the
+  // billable Claude cost of today and of this month into the container they give; the budgets read come back.
+  async function fillBudgets(box) {
     let month;
     try {
       month = await api.costs({ from: `${ui.today().slice(0, 7)}-01`, to: ui.today() });
     } catch (err) {
-      $("costs-budgets").replaceChildren(el("p", "muted", errorText(err)));
-      return;
+      box.replaceChildren(el("p", "muted", errorText(err)));
+      return null;
     }
     const b = month.budgets || {};
     const billable = (d) => (d ? d.claude.rounds_usd + d.claude.composer_usd : 0);
     const monthClaude = month.days.reduce((t, d) => t + billable(d), 0);
-    $("costs-budgets").replaceChildren(meter("Claude hoy", billable(month.days.find((d) => d.date === ui.today())), b.daily_usd), meter("Claude este mes", monthClaude, b.monthly_usd));
+    box.replaceChildren(meter("Claude hoy", billable(month.days.find((d) => d.date === ui.today())), b.daily_usd), meter("Claude este mes", monthClaude, b.monthly_usd));
+    return b;
+  }
+  async function loadBudgets() {
+    const b = await fillBudgets($("costs-budgets"));
+    if (!b) return;
     if (document.activeElement !== $("budget-daily")) $("budget-daily").value = b.daily_usd ?? "";
     if (document.activeElement !== $("budget-monthly")) $("budget-monthly").value = b.monthly_usd ?? "";
     $("budget-stop").checked = Boolean(b.stop_brain_at_budget);
@@ -1431,6 +1437,7 @@
     registros: () => loadRounds(roundsPage),
     resumen: () => (setupStats.started ? loadStats(setupStats.picker.get()) : ((setupStats.started = true), setupStats.picker.init())),
     costos: () => {
+      fillBudgets($("costs-budget-view"));
       if (setupCosts.started) loadCosts();
       else {
         setupCosts.started = true;

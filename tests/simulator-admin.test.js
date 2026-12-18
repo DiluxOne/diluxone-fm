@@ -585,6 +585,15 @@ test("Costos: cards, the table by day and by month; Claude: the budget meters an
   p.click(p.$("costs-csv"));
   assert.match(p.downloads.at(-1), /^\/api\/costs\.csv\?from=/);
   await p.show("costos");
+  // Costos shows the budget read-only (#531): the same bars, no input, and a link to Claude's page where it is edited.
+  const view = p.$("costs-budget-card");
+  assert.match(view.textContent, /Claude hoy/);
+  assert.match(view.textContent, /Claude este mes/);
+  assert.match(view.textContent, /US\$ 1,50 de US\$ 2,00/);
+  assert.equal(view.querySelectorAll("input, select, textarea, button").length, 0, "no control to change it");
+  const link = view.querySelector("a");
+  assert.equal(link.getAttribute("href"), "#/claude");
+  assert.match(link.textContent, /Cambiar el presupuesto en Claude/);
   // The budget is Claude's now: its meters and form load with that page.
   await p.show("claude");
   assert.match(p.text("costs-budgets"), /Claude hoy/);
