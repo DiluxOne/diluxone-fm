@@ -9,7 +9,9 @@ const ONCE_MAX_MS = 10_000;
 
 type Post = (author: string, text: string) => void;
 type Message = { author: string; text: string };
-export type CrowdStats = { running: boolean; sent: number; authors: number; perMinute: number; startedAt: number | null; config: unknown };
+// seq rises on every start, send, stop and clear (#543): the page draws only stats newer than what it shows, so a
+// slow response cannot put back an older count.
+export type CrowdStats = { running: boolean; sent: number; authors: number; perMinute: number; startedAt: number | null; config: unknown; seq: number };
 
 export class CrowdEmulator {
   #post: Post;
@@ -24,11 +26,14 @@ export class CrowdEmulator {
   #authors = new Set<string>();
   #recent: number[] = [];
   #running = false;
+  #seq: number;
 
   constructor(post: Post, options: { now?: () => number; manual?: boolean } = {}) {
     this.#post = post;
     this.#now = options.now || Date.now;
     this.#manual = Boolean(options.manual);
+    // From the clock, so an emulator started again (the dev server restarted) still counts above what a page drew.
+    this.#seq = this.#now();
   }
 
   start(config: unknown, seed?: number): CrowdStats {
@@ -42,11 +47,13 @@ export class CrowdEmulator {
     this.#authors.clear();
     this.#recent = [];
     this.#running = true;
+    this.#seq++;
     if (!this.#manual) this.#timer = setInterval(() => this.tick(), TICK_MS);
     return this.stats();
   }
 
   stop(): void {
+    this.#seq++;
     clearInterval(this.#timer);
     this.#timer = undefined;
     this.#running = false;
@@ -62,6 +69,7 @@ export class CrowdEmulator {
     this.#sent = 0;
     this.#authors.clear();
     this.#recent = [];
+    this.#seq++;
   }
 
   tick(): void {
@@ -93,11 +101,13 @@ export class CrowdEmulator {
       perMinute: this.#recent.length,
       startedAt: this.#startedAt,
       config: this.#config,
+      seq: this.#seq,
     };
   }
 
   #send(m: Message): void {
     this.#sent++;
+    this.#seq++;
     this.#authors.add(m.author);
     this.#recent.push(this.#now());
     this.#post(m.author, m.text);

@@ -54,5 +54,36 @@ test("clear stops it and zeroes the counters, for a new stream", () => {
   for (let i = 0; i < 20; i++) advance(250);
   assert.equal(crowd.stats().sent, 20);
   crowd.clear();
-  assert.deepEqual(crowd.stats(), { running: false, sent: 0, authors: 0, perMinute: 0, startedAt: null, config: null });
+  const { seq, ...cleared } = crowd.stats();
+  assert.equal(typeof seq, "number");
+  assert.deepEqual(cleared, { running: false, sent: 0, authors: 0, perMinute: 0, startedAt: null, config: null });
+});
+
+// #543: the page draws the newest stats only, so a start's response that arrives after the finished run's push
+// cannot put the counter back to 0.
+test("C3: stats().seq rises on start, each send, stop and clear, and never on a read", () => {
+  const { crowd, advance } = setup();
+  const seq = () => crowd.stats().seq;
+  assert.equal(typeof seq(), "number");
+  const first = seq();
+  assert.equal(seq(), first, "reading the stats does not raise it");
+  crowd.start({ ...traffic.DEFAULT, viewers: 3, mode: "once" });
+  const started = seq();
+  assert.ok(started > first, "start");
+  advance(250);
+  const afterSend = seq();
+  assert.ok(crowd.stats().sent > 0 && afterSend > started, "a send");
+  for (let i = 0; i < 8; i++) advance(250);
+  assert.equal(crowd.stats().sent, 3);
+  assert.equal(crowd.stats().running, false);
+  const finished = seq();
+  assert.ok(finished >= afterSend + 2, "every send and the stop at the end");
+  crowd.start({ ...traffic.DEFAULT, mode: "stream", perMinute: 600, minutes: 0 });
+  const restarted = seq();
+  assert.ok(restarted > finished);
+  crowd.stop();
+  const stopped = seq();
+  assert.ok(stopped > restarted, "stop");
+  crowd.clear();
+  assert.ok(seq() > stopped, "clear");
 });
