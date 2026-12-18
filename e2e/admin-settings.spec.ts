@@ -442,7 +442,7 @@ test("C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequ
     await expect.poll(() => frames.length).toBeGreaterThan(0);
     expect(frames.at(-1).panel.moved).toEqual({ enabled: true, sec: 20 });
 
-    let section = await open(page, "mensajes");
+    let section = await open(page, "al-aire");
     const moved = section.locator('#sm-panel [data-moment="moved"] [data-field="moment-sec"]');
     await expect(moved).toHaveValue("20");
     await moved.fill("45");
@@ -473,13 +473,13 @@ test("C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequ
     expect(kept.panel.moved.sec).toBe(45);
     expect(kept.order).toEqual(["playing", "howto", "vote"]);
 
-    section = await reload(page, "mensajes");
+    section = await reload(page, "al-aire");
     await expect(section.locator('#sm-panel [data-moment="moved"] [data-field="moment-sec"]')).toHaveValue("45");
     await expectAudited(page, "screenMessages");
     expect(errors).toEqual([]);
 
     // Out of range: refused with its reason (the page's 400), nothing stored, nothing sent.
-    section = await open(page, "mensajes");
+    section = await open(page, "al-aire");
     const sent = frames.length;
     await section.locator('#sm-panel [data-moment="moved"] [data-field="moment-sec"]').fill("4");
     await refused(page, () => section.locator("#sm-save").click(), /screenMessages\.panel\.moved\.sec: whole seconds from 5 to 300/);

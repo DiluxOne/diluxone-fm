@@ -110,10 +110,15 @@ test.describe("the closed vote on air", () => {
       const seen = await scene.evaluate(() => ({
         now: Date.now(),
         panel: document.getElementById("vote")!.classList.contains("on"),
-        head: document.querySelector("#vote .vote-head")!.textContent!,
+        head: document.querySelector("#vote .vote-head")?.textContent ?? null,
         band: document.getElementById("strip")!.classList.contains("on") ? document.getElementById("strip-text")!.textContent! : "",
       }));
       if (!seen.panel) break;
+      // A read once found the panel on with no head yet (a flake in pre-pr); look again rather than read null.
+      if (seen.head === null) {
+        await scene.waitForTimeout(200);
+        continue;
+      }
       expect(seen.band).not.toMatch(/Votación|\d+:\d\d/);
       const m = seen.head.match(/cierra en (\d+):(\d\d)/);
       expect(m, seen.head).not.toBeNull();
