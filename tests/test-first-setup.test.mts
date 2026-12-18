@@ -44,10 +44,29 @@ function aptInstalls(command: string): Install[] {
   return installs;
 }
 
+// The `run:` commands of ci.yml that install apt packages.
+function ciInstalls(): Install[] {
+  return read(".github/workflows/ci.yml")
+    .split("\n")
+    .map((l) => /^\s*(?:- )?run:\s*(.+)$/.exec(l)?.[1] ?? "")
+    .flatMap(aptInstalls);
+}
+
 const setupInstalls = () => testFirstSetup().flatMap(aptInstalls);
 
 test("C1: test-first.setup installs libpipewire-0.3-0t64 non-interactively, for node-web-audio-api", () => {
   const installs = setupInstalls().filter((i) => i.packages.includes("libpipewire-0.3-0t64"));
   assert.ok(installs.length > 0, `test-first.setup does not install libpipewire-0.3-0t64: ${JSON.stringify(testFirstSetup())}`);
   assert.ok(installs.every((i) => i.yes), "test-first.setup installs libpipewire-0.3-0t64 without -y");
+});
+
+test("C2: every apt package ci.yml installs, test-first.setup installs too, with -y", () => {
+  const ci = ciInstalls().flatMap((i) => i.packages);
+  assert.ok(ci.includes("libpipewire-0.3-0t64"), `ci.yml no longer installs libpipewire-0.3-0t64: ${JSON.stringify(ci)}`);
+  const setup = setupInstalls();
+  for (const pkg of ci) {
+    const installs = setup.filter((i) => i.packages.includes(pkg));
+    assert.ok(installs.length > 0, `ci.yml installs ${pkg} and test-first.setup does not: ${JSON.stringify(testFirstSetup())}`);
+    assert.ok(installs.every((i) => i.yes), `test-first.setup installs ${pkg} without -y`);
+  }
 });
