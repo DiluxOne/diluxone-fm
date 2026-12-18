@@ -72,3 +72,34 @@ export function writeLibrary(dir, tracks) {
 export function libraryTracks(count, { buckets = ["cumbia-tranqui", "rock-arriba", "reggae-de-noche"], status = "pending" } = {}) {
   return Array.from({ length: count }, (_, i) => libraryTrack(`${buckets[i % buckets.length]}-${String(Math.floor(i / buckets.length) + 1).padStart(2, "0")}`, { status }));
 }
+
+// A directory holding a `claude` that answers the track names' schema (#501, schema/track-names.schema.json) the way
+// `claude -p` does: one line per call in $CLAUDE_CONFIG_DIR/calls.jsonl (the arguments and the input), each new track
+// named "Ola de Ajó N" (N past the names already taken), and the usage of a paid call. With a `bad` file in
+// $CLAUDE_CONFIG_DIR, the first call names every track after an artist, so the retry is what names them.
+export function fakeClaude(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "claude");
+  fs.writeFileSync(
+    file,
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const dir = process.env.CLAUDE_CONFIG_DIR || "";
+let raw = "";
+process.stdin.on("data", (d) => (raw += d));
+process.stdin.on("end", () => {
+  const input = JSON.parse(raw || "{}");
+  const log = path.join(dir, "calls.jsonl");
+  const first = !fs.existsSync(log);
+  if (dir) fs.appendFileSync(log, JSON.stringify({ args: process.argv.slice(2), input }) + "\\n");
+  const bad = first && dir && fs.existsSync(path.join(dir, "bad"));
+  const start = (input.taken || []).length;
+  const names = (input.tracks || []).map((t, i) => ({ id: t.id, name: bad ? "Una de Soda Stereo" : "Ola de Ajó " + (start + i + 1) }));
+  process.stdout.write(JSON.stringify({ type: "result", is_error: false, subtype: "success", structured_output: { names }, usage: { input_tokens: 700, output_tokens: 90 }, total_cost_usd: 0.0123 }));
+});
+`,
+  );
+  fs.chmodSync(file, 0o755);
+  return dir;
+}

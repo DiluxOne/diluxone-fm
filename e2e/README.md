@@ -51,6 +51,14 @@
   - At 1366×768, with Registros' and Costos' tables scrolled past the top bar, their header stays stuck right under it.
   - In development, Laboratorio · Música at 390×844 after "Medir costos" (run through the fake `claude` only): the result does not make the page scroll sideways.
   - It attaches the screenshots for the pull request's "📸 Screenshots": Registros and Costos (production) and Laboratorio · Música with a "Medir costos" result (development), at 390×844 and 1366×768, with no sideways page scroll in any of them.
+- **Administración** (`admin-*.spec.ts`, #460): every Administración page in production, through the emergency door, so the audit's author is `local` (`helpers/admin.ts`). A spec whose tests reload pages again and again boots a stack per test: the admin guard allows one admin 600 requests a minute per control server, and the tests never loosen it.
+  - `admin-pages.spec.ts`: each of the 13 routes opens, by URL and from the sidebar, with its main content and no console error; Inicio's preview shows and hides; Sala de escucha rates a played track, kept after a reload and audited.
+  - `admin-settings.spec.ts`: every setting of Configuración, En pantalla, Mensajes en pantalla, Claude and Costos changed with the page's controls survives a reload, is stored and is audited with its author (C2); a bad value typed in each typed field is refused with "No se pudo: …" and nothing stored changes (C3).
+  - `admin-moderation.spec.ts`: a viewer's strike in the fake YouTube chat, "Bloquear canal", "Renovar 30 días" and "Desbloquear"; a blocked channel's greeting never reaches the scene, and reaches it once unblocked; the blocked names and words save and drop what they match.
+  - `admin-claude.spec.ts`: Claude off by hand, by a schedule window and by "Apagar 1 hora": a pass gets no fake-brain call; back on, the next pass calls it once.
+  - `admin-tables.spec.ts`: over seeded records (`helpers/records.mts`, with `uncovered` for requests on other days), the date filter of Registros, Seguridad, Resumen, Pedidos sin cubrir and Costos, the pager of Registros and Seguridad, the CSV export of Seguridad, Resumen, Costos and Pedidos sin cubrir (exactly the filtered rows), the other filters, the drawer, the backlog and "Lo entendió mal".
+
+  `tests/admin-flows.test.mts` (in `npm test`) checks that every Administración route and each control these specs drive is listed in `flows.json` with one of their titles and is out of the baseline.
 
 ## Every flow has its E2E
 
