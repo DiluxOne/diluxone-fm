@@ -48,16 +48,18 @@ test("Pacific day and the time until YouTube's quota reset", () => {
 test("the quota budget paces polling so the day's list calls fit after the replies", () => {
   let now = Date.parse("2026-10-24T07:00:00Z"); // midnight in Los Angeles: a full day ahead
   const budget = new QuotaBudget(10_000, () => now);
-  // 400 replies × 20 = 8,000 reserved; 2,000 left = 400 list calls in 24 h = one every 216 s.
-  assert.equal(Math.round(budget.pollDelay(1000, 400) / 1000), 216);
+  // A 1-minute pass leaves 1,440 passes, more than the cap (issue #513): 400 replies × 20 = 8,000 reserved;
+  // 2,000 left = 400 list calls in 24 h = one every 216 s.
+  const pass = 60_000;
+  assert.equal(Math.round(budget.pollDelay(1000, 400, pass) / 1000), 216);
   // With a bigger quota from Google, YouTube's own interval rules.
-  assert.equal(new QuotaBudget(1_000_000, () => now).pollDelay(1000, 400), 1000);
+  assert.equal(new QuotaBudget(1_000_000, () => now).pollDelay(1000, 400, pass), 1000);
   budget.spend(1990);
   // 10 units left after the reserve: two calls for the rest of the day.
-  assert.equal(Math.round(budget.pollDelay(1000, 400) / 3600_000), 12);
+  assert.equal(Math.round(budget.pollDelay(1000, 400, pass) / 3600_000), 12);
   budget.spend(10);
   // Nothing left but the reserve: wait for the reset.
-  assert.equal(budget.pollDelay(1000, 400), msUntilPacificMidnight(now));
+  assert.equal(budget.pollDelay(1000, 400, pass), msUntilPacificMidnight(now));
   now += 24 * 3600_000;
   assert.equal(budget.remaining(), 10_000);
 });

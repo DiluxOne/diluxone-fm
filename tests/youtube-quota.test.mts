@@ -111,7 +111,8 @@ test("C1: a stream whose spend would eat the reply reserve gives way to paced li
   // The client closes the stream and polls with list instead.
   const fake = await startFakeYouTube({ pollingIntervalMillis: 20, quotaPerDay: 10_000 });
   const got: ChatMessage[] = [];
-  const chat = chatFor(fake, { quotaPerDay: 10_000, replyReserve: 499 }); // 9,980 reserved: 20 left to read
+  // 9,980 reserved (a pass a millisecond long: the whole cap is still possible before the reset): 20 left to read.
+  const chat = chatFor(fake, { quotaPerDay: 10_000, replyReserve: 499, passMs: 1 });
   t.after(async () => {
     chat.stop();
     await fake.close();
@@ -121,6 +122,38 @@ test("C1: a stream whose spend would eat the reply reserve gives way to paced li
   assert.equal(chat.status().transport, "list");
   await settle(() => fake.stats().streams === 0); // the cancel reaches the server
   assert.equal(fake.stats().streams, 0);
+});
+
+// Issue #513: 4.5 h before midnight in Los Angeles (PST, UTC−8) on 2026-12-18, the day Dilo's vote took minutes.
+const FOUR_AND_A_HALF_HOURS_LEFT = "2026-12-19T03:30:00.000Z";
+const PASS_MS = 5 * 60_000;
+
+test("C1 (#513): the reply reserve counts only the replies still possible before the reset", () => {
+  const now = Date.parse(FOUR_AND_A_HALF_HOURS_LEFT);
+  const budget = new QuotaBudget(10_000, () => now);
+  budget.spend(3_294); // 6,706 units left, no reply sent
+  assert.equal(budget.remaining(), 6_706);
+  // 4.5 h / 5 min = 54 passes, one reply each at most: 54 × 20 = 1,080 reserved (not 300 × 20 = 6,000), so the
+  // other 5,626 units read: 1,125 list calls over the 16,200 s left, one every 14.4 s.
+  assert.equal(budget.pollDelay(0, 300, PASS_MS), 14_400);
+  assert.equal(budget.replyReserveUnits(300, PASS_MS), 54 * COSTS.insert);
+  assert.equal(budget.replyReserveUnits(300, PASS_MS), 1_080);
+  assert.equal(budget.streamFits(300, PASS_MS), true);
+
+  // A cap lower than the passes left wins: 10 replies × 20.
+  assert.equal(budget.replyReserveUnits(10, PASS_MS), 10 * COSTS.insert);
+  // The replies already sent today are subtracted, from the cap and from nothing else.
+  budget.spend(COSTS.insert, true);
+  budget.spend(COSTS.insert, true);
+  budget.spend(COSTS.insert, true);
+  assert.equal(budget.replyReserveUnits(10, PASS_MS), 7 * COSTS.insert);
+  assert.equal(budget.replyReserveUnits(300, PASS_MS), 54 * COSTS.insert);
+  assert.equal(budget.replyReserveUnits(2, PASS_MS), 0, "never below zero");
+  // The pass length comes from the settings: a 10-minute pass leaves 27 replies possible.
+  assert.equal(budget.replyReserveUnits(300, 10 * 60_000), 27 * COSTS.insert);
+  // A partial pass still counts: 4.5 h + 1 s is 55 passes.
+  const later = new QuotaBudget(10_000, () => now - 1000);
+  assert.equal(later.replyReserveUnits(300, PASS_MS), 55 * COSTS.insert);
 });
 
 function tempCache(t: { after: (fn: () => void) => void }) {

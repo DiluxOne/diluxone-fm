@@ -46,6 +46,9 @@ export const COSTS = { broadcasts: 1, videos: 1, list: 5, insert: 20, stream: 5,
 // The stream's spend rate is measured over at least this long, so its first page does not look like a flood.
 const STREAM_RATE_MIN_MS = 10 * 60_000;
 export const QUOTA_PER_DAY = 10_000;
+// A pass's length when the controller gives none (the settings' blocks.passMinutes, 5 by default): the bot replies
+// at most once a pass, so the reply reserve counts the passes left until the reset (issue #513).
+export const PASS_MS = 5 * 60_000;
 const API_BASE = "https://www.googleapis.com/youtube/v3";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GRPC_TARGET = "youtube.googleapis.com:443";
@@ -92,6 +95,7 @@ export type YouTubeOptions = {
   cacheFile?: string; // where the liveChatId is kept across restarts (FM_DATA_DIR/youtube-chat.json)
   quotaPerDay?: number; // YT_QUOTA_PER_DAY, when Google grants more
   replyReserve?: number | (() => number); // replies a day to keep quota for (the control center's repliesPerDay)
+  passMs?: number | (() => number); // a pass's length (the settings' passMinutes): at most one reply each (#513)
   backoffMs?: number;
   maxBackoffMs?: number;
   idlePollMs?: number; // the first wait before looking for a broadcast again when none is live; it doubles
@@ -185,14 +189,20 @@ export class QuotaBudget {
     }
   }
 
-  #reserve(replyReserve: number): number {
-    return Math.max(0, replyReserve - this.#replies) * COSTS.insert;
+  // The units kept for the replies that can still happen before Google's reset (issue #513): at most one a pass,
+  // so the passes left until the reset (a partial one counts), never more than the cap less the replies sent today.
+  replyReserveUnits(replyReserve: number, passMs: number = PASS_MS): number {
+    this.#roll();
+    const capLeft = Math.max(0, replyReserve - this.#replies);
+    const pass = Number.isFinite(passMs) && passMs > 0 ? passMs : PASS_MS;
+    const passesLeft = Math.ceil(msUntilPacificMidnight(this.#now()) / pass);
+    return Math.min(capLeft, passesLeft) * COSTS.insert;
   }
 
   // Whether the stream, at the rate it spent today, still fits until the reset after the replies still to come.
-  streamFits(replyReserve: number): boolean {
+  streamFits(replyReserve: number, passMs: number = PASS_MS): boolean {
     this.#roll();
-    const free = this.remaining() - this.#reserve(replyReserve);
+    const free = this.remaining() - this.replyReserveUnits(replyReserve, passMs);
     if (free < COSTS.stream + COSTS.streamResponse) return false;
     if (!this.#streamSince) return true;
     const elapsed = Math.max(STREAM_RATE_MIN_MS, this.#now() - this.#streamSince);
@@ -229,8 +239,8 @@ export class QuotaBudget {
 
   // How long to wait before the next list call: never faster than YouTube asks, and slow enough that the
   // day's remaining list calls fit after the replies still to come.
-  pollDelay(pollingIntervalMs: number, replyReserve: number): number {
-    const reserve = this.#reserve(replyReserve);
+  pollDelay(pollingIntervalMs: number, replyReserve: number, passMs: number = PASS_MS): number {
+    const reserve = this.replyReserveUnits(replyReserve, passMs);
     const forLists = this.remaining() - reserve;
     const untilReset = msUntilPacificMidnight(this.#now());
     const calls = Math.floor(forLists / COSTS.list);
@@ -241,7 +251,7 @@ export class QuotaBudget {
 
 // ---- the chat --------------------------------------------------------------------------------------------
 
-export type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "cacheFile">> & { replyReserve: () => number; cacheFile: string | null };
+export type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "passMs" | "cacheFile">> & { replyReserve: () => number; passMs: () => number; cacheFile: string | null };
 
 class ApiError extends Error {
   status: number;
@@ -268,6 +278,7 @@ function streamClient(target: string, insecure: boolean): any {
 export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions {
   const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as YouTubeOptions;
   const reserve = given.replyReserve ?? REPLIES_PER_DAY;
+  const pass = given.passMs ?? PASS_MS;
   return {
     apiBase: API_BASE,
     tokenUrl: TOKEN_URL,
@@ -299,6 +310,7 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
     ...given,
     cacheFile: given.cacheFile ?? null,
     replyReserve: typeof reserve === "function" ? reserve : () => reserve,
+    passMs: typeof pass === "function" ? pass : () => pass,
   } as ResolvedOptions;
 }
 
@@ -460,7 +472,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   // Reads with the stream when it can, with list polling when it cannot (or when told to).
   #useStream(): boolean {
     if (this.#o.transport !== "stream" || this.#o.now() < this.#listUntil) return false;
-    if (this.#quota.streamFits(this.#o.replyReserve())) return true;
+    if (this.#quota.streamFits(this.#o.replyReserve(), this.#o.passMs())) return true;
     this.#streamTooCostly();
     return false;
   }
@@ -886,7 +898,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       if (this.#primed) for (const item of out.items || []) this.#deliver(item, chat);
       this.#primed = true;
       this.#set("live", { lastError: null, transport: "stream" });
-      if (!this.#quota.streamFits(this.#o.replyReserve())) {
+      if (!this.#quota.streamFits(this.#o.replyReserve(), this.#o.passMs())) {
         this.#streamTooCostly();
         this.#schedule(0);
       }
@@ -961,7 +973,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       this.#primed = true;
       this.#set("live", { lastError: null, transport: "list" });
       const pageFull = items.length >= this.#o.pageSize && this.#quota.remaining() >= COSTS.list;
-      if (!pageFull) return this.#quota.pollDelay(Number(out.pollingIntervalMillis) || 0, this.#o.replyReserve());
+      if (!pageFull) return this.#quota.pollDelay(Number(out.pollingIntervalMillis) || 0, this.#o.replyReserve(), this.#o.passMs());
     }
   }
 

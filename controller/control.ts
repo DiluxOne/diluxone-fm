@@ -100,6 +100,8 @@ const chat = youTubeOptions
       ...youTubeOptions,
       cacheFile: path.join(dataDir, "youtube-chat.json"),
       replyReserve: () => settings.get().rounds.repliesPerDay,
+      // At most one reply a pass: the reserve counts the passes left until Google's reset (issue #513).
+      passMs: () => settings.get().blocks.passMinutes * 60_000,
       // The broadcast recovery (issue #412): an ended broadcast with the stream still pushing is recreated, and when
       // auto-start does not fire the stream reconnects through the music watchdog's trigger file
       // (fm-browser-restart.path); the controller never signals fm-stream. Its events are `high`, ids only.
