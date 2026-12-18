@@ -299,6 +299,8 @@
       names.splice(at, 0, extra);
       bars.splice(at, 0, 8);
     }
+    // A long track (#529: the admin's track length) at the most sections: its A and B sections double, up to 16 bars.
+    for (let i = 1; sum() < target * 0.9 && i < bars.length - 1; i++) if (bars[i] === 8 && (names[i] === "A" || names[i] === "B")) bars[i] = Math.min(16, 8 + Math.ceil(target - sum()));
     for (let i = bars.length - 1; sum() > target * 1.12 && i >= 0; i--) if (bars[i] === 8) bars[i] = 4;
     while (sum() > target * 1.12 && names.length > 3) {
       const i = names.lastIndexOf("A") > 0 ? names.lastIndexOf("A") : names.length - 2;

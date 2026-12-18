@@ -107,15 +107,34 @@ export function validateMusicSettings(raw: unknown, base: MusicSettings = MUSIC_
   return errors.length ? { ok: false, errors } : { ok: true, settings: settings as MusicSettings };
 }
 
-// What an admin tunes in Administración (settings.json's `music` section, controller/settings.ts): the three
-// creative controls, the composer model and the repertoire. The rest stays at its default in production.
-export const ADMIN_MUSIC_KEYS = ["creativity", "repetition", "complexity", "model", "repertoire"] as const;
+// What an admin tunes in Administración (settings.json's `music` section, controller/settings.ts): the creative
+// controls, the composer model, the track length, the composer's wait and caps, composing only with chat (#529) and
+// the repertoire. Who writes the sheets (`composer`) stays at its default in production.
+export const ADMIN_MUSIC_KEYS = [
+  "creativity",
+  "repetition",
+  "complexity",
+  "surprises",
+  "trackMinutes",
+  "model",
+  "composerTimeoutSeconds",
+  "maxCompositionsPerHour",
+  "claudeOnlyWithChat",
+  "chatWindowMinutes",
+  "repertoire",
+] as const;
 export type AdminMusicSettings = Pick<MusicSettings, (typeof ADMIN_MUSIC_KEYS)[number]>;
 export const ADMIN_MUSIC_DEFAULTS: AdminMusicSettings = Object.freeze({
   creativity: MUSIC_DEFAULTS.creativity,
   repetition: MUSIC_DEFAULTS.repetition,
   complexity: MUSIC_DEFAULTS.complexity,
+  surprises: MUSIC_DEFAULTS.surprises,
+  trackMinutes: MUSIC_DEFAULTS.trackMinutes,
   model: MUSIC_DEFAULTS.model,
+  composerTimeoutSeconds: MUSIC_DEFAULTS.composerTimeoutSeconds,
+  maxCompositionsPerHour: MUSIC_DEFAULTS.maxCompositionsPerHour,
+  claudeOnlyWithChat: MUSIC_DEFAULTS.claudeOnlyWithChat,
+  chatWindowMinutes: MUSIC_DEFAULTS.chatWindowMinutes,
   repertoire: { ...REPERTOIRE_DEFAULTS },
 });
 

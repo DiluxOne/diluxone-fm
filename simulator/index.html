@@ -163,6 +163,28 @@
               <input id="admin-music-complexity" type="range" min="0" max="1" step="0.05">
             </div>
             <div class="field">
+              <label for="admin-music-surprises">Sorpresas (cambios de tono, cortes, quiebres) <span id="admin-music-surprises-value" class="muted"></span></label>
+              <input id="admin-music-surprises" type="range" min="0" max="1" step="0.05">
+            </div>
+            <div class="field">
+              <label for="admin-music-trackMinutes">Duración de cada tema, en minutos (2 a 12)</label>
+              <input id="admin-music-trackMinutes" class="input" type="number" min="2" max="12" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <div class="field">
+              <label for="admin-music-composerTimeoutSeconds">Espera máxima por un tema, en segundos (10 a 180)</label>
+              <input id="admin-music-composerTimeoutSeconds" class="input" type="number" min="10" max="180" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <div class="field">
+              <label for="admin-music-maxCompositionsPerHour">Temas compuestos por Claude por hora, como máximo (0 a 60)</label>
+              <input id="admin-music-maxCompositionsPerHour" class="input" type="number" min="0" max="60" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <label class="check"><input id="admin-music-claudeOnlyWithChat" type="checkbox"> <span>Componer con Claude solo si hubo chat</span></label>
+            <div class="field">
+              <label for="admin-music-chatWindowMinutes">Chat en los últimos minutos (1 a 120)</label>
+              <input id="admin-music-chatWindowMinutes" class="input" type="number" min="1" max="120" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <p class="muted">Sin chat reciente, el tema lo escribe el generador de la radio, sin gastar en Claude.</p>
+            <div class="field">
               <label for="admin-music-model">Modelo que compone</label>
               <select id="admin-music-model" class="select">
                 <option value="haiku">Haiku (más barato)</option>

@@ -27,11 +27,23 @@
     "control:admin-audio-shaperPoints": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
+    "control:admin-music-chatWindowMinutes": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
+    "control:admin-music-claudeOnlyWithChat": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
     "control:admin-music-complexity": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
+    "control:admin-music-composerTimeoutSeconds": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
     "control:admin-music-creativity": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+    ],
+    "control:admin-music-maxCompositionsPerHour": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
     ],
     "control:admin-music-model": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -57,6 +69,12 @@
     "control:admin-music-save": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
+    ],
+    "control:admin-music-surprises": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
+    "control:admin-music-trackMinutes": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
     ],
     "control:admin.js:loadReviews:button": [
       "C6: Registros' Lo entendió mal saves a case from a recent round, listed in Configuración and deleted there"

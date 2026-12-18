@@ -709,7 +709,7 @@ test("Claude: the Música card saves the creative controls and the composer mode
   // An older section without the repertoire shows its defaults, the share off unless the mode is "share".
   assert.equal(p.$("admin-music-repertoire-mode").value, "off");
   assert.equal(p.$("admin-music-repertoire-share").disabled, true);
-  assert.deepEqual(lastBody(p, "/api/settings"), { music: { creativity: 0.8, repetition: 0.3, complexity: 0.9, model: "sonnet", repertoire: { mode: "off", share: 0, minRating: 4, windowHours: 6 } } });
+  assert.deepEqual(lastBody(p, "/api/settings"), { music: { creativity: 0.8, repetition: 0.3, complexity: 0.9, surprises: 0.35, trackMinutes: 5, composerTimeoutSeconds: 60, maxCompositionsPerHour: 20, chatWindowMinutes: 15, claudeOnlyWithChat: true, model: "sonnet", repertoire: { mode: "off", share: 0, minRating: 4, windowHours: 6 } } });
 });
 
 test("Claude › Música: the repertoire's mode, share, rating and window are shown and saved (#333)", async () => {

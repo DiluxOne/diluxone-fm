@@ -426,7 +426,12 @@
     $("admin-audio-load").textContent = audioLoadText(app.state.health && app.state.health.music);
   }
   // Claude › Música: the creative controls, the composer model and the repertoire (settings.json's `music`).
-  const MUSIC_SLIDERS = ["creativity", "repetition", "complexity"];
+  const MUSIC_SLIDERS = ["creativity", "repetition", "complexity", "surprises"];
+  // The composer's numbers (#529): track length, its wait, the hourly cap and the chat window.
+  const MUSIC_NUMBERS = ["trackMinutes", "composerTimeoutSeconds", "maxCompositionsPerHour", "chatWindowMinutes"];
+  // Their factory values (controller/music-settings.ts MUSIC_DEFAULTS), shown when an older section lacks them.
+  const MUSIC_KNOB_DEFAULTS = { surprises: 0.35, trackMinutes: 5, composerTimeoutSeconds: 60, maxCompositionsPerHour: 20, claudeOnlyWithChat: true, chatWindowMinutes: 15 };
+  const showChatWindow = () => ($("admin-music-chatWindowMinutes").disabled = !$("admin-music-claudeOnlyWithChat").checked);
   const showMusicValue = (key) => ($(`admin-music-${key}-value`).textContent = `${Math.round(Number($(`admin-music-${key}`).value) * 100)}%`);
   // The repertoire (#333): replays of well-rated stored tracks; the share only matters in "share" mode.
   const REPERTOIRE_DEFAULTS = { mode: "off", share: 0, minRating: 4, windowHours: 6 };
@@ -436,9 +441,12 @@
   function renderMusic(music, first) {
     if (!music || (!first && $("admin-music-card").contains(document.activeElement))) return;
     for (const key of MUSIC_SLIDERS) {
-      $(`admin-music-${key}`).value = String(music[key]);
+      $(`admin-music-${key}`).value = String(music[key] ?? MUSIC_KNOB_DEFAULTS[key]);
       showMusicValue(key);
     }
+    for (const key of MUSIC_NUMBERS) $(`admin-music-${key}`).value = String(music[key] ?? MUSIC_KNOB_DEFAULTS[key]);
+    $("admin-music-claudeOnlyWithChat").checked = music.claudeOnlyWithChat ?? MUSIC_KNOB_DEFAULTS.claudeOnlyWithChat;
+    showChatWindow();
     $("admin-music-model").value = music.model;
     const rep = music.repertoire || REPERTOIRE_DEFAULTS;
     $("admin-music-repertoire-mode").value = rep.mode;
@@ -588,6 +596,7 @@
     });
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
     $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);
+    $("admin-music-claudeOnlyWithChat").addEventListener("change", showChatWindow);
     $("admin-audio-save").addEventListener("click", async () => {
       const res = await api.settings({ audio: audioDraft() });
       if (res && res.settings) ui.toast("Calidad de audio guardada: la escena rehace su audio con ella");
@@ -600,7 +609,8 @@
       }
     });
     $("admin-music-save").addEventListener("click", async () => {
-      const music = Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, Number($(`admin-music-${key}`).value)]));
+      const music = Object.fromEntries([...MUSIC_SLIDERS, ...MUSIC_NUMBERS].map((key) => [key, Number($(`admin-music-${key}`).value)]));
+      music.claudeOnlyWithChat = $("admin-music-claudeOnlyWithChat").checked;
       const res = await api.settings({ music: { ...music, model: $("admin-music-model").value, repertoire: repertoireDraft() } });
       if (res && res.settings) ui.toast("Música guardada: se aplica desde el próximo tema");
     });
