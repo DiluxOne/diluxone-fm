@@ -157,3 +157,61 @@ test("C3: every settings card has its Valores de fábrica, and the client keeps 
   const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "simulator", "admin.js"), "utf8");
   assert.doesNotMatch(source, /AUDIO_DEFAULTS|REPERTOIRE_DEFAULTS/);
 });
+
+const undoButton = (p) => [...p.$("toasts").querySelectorAll("button")].find((b) => b.textContent === "Deshacer");
+
+test("C4: the save toast's Deshacer, within 10 s, saves the previous values back through the same route", async () => {
+  const p = await open();
+  choose(p, "ret-rounds", "90", "input");
+  p.click(p.$("retention-save"));
+  await settle();
+  assert.deepEqual(posts(p).at(-1).body, { retention: { roundsDays: 90, securityDays: 30, auditDays: 365 } });
+  const undo = undoButton(p);
+  assert.ok(undo, "the save toast offers Deshacer");
+  p.timers.tick(9_000); // still within the 10 s
+  assert.ok(undoButton(p), "it stays the 10 s");
+  p.click(undo);
+  await settle();
+  assert.deepEqual(posts(p).at(-1).body, { retention: { roundsDays: 365, securityDays: 30, auditDays: 365 } }, "the values from before the save");
+  assert.equal(p.$("ret-rounds").value, "365", "the card shows them again");
+  assert.equal(p.$("retention-save").disabled, true, "and they are what is saved");
+  assert.equal(undoButton(p), undefined, "pressed once, it is gone");
+  assert.match(toastText(p), /Deshecho/);
+});
+
+test("C4: Deshacer is gone after 10 s, and only the card's last save can be undone", async () => {
+  const p = await open();
+  choose(p, "ret-rounds", "90", "input");
+  p.click(p.$("retention-save"));
+  await settle();
+  p.timers.tick(10_500);
+  assert.equal(undoButton(p), undefined, "after 10 s there is nothing to undo");
+  choose(p, "ret-rounds", "80", "input");
+  p.click(p.$("retention-save"));
+  await settle();
+  const first = undoButton(p);
+  choose(p, "ret-rounds", "70", "input");
+  p.click(p.$("retention-save"));
+  await settle();
+  assert.equal([...p.$("toasts").querySelectorAll("button")].filter((b) => b.textContent === "Deshacer").length, 1, "one Deshacer: the last save's");
+  assert.equal(first.isConnected, false);
+  p.click(undoButton(p));
+  await settle();
+  assert.equal(posts(p).at(-1).body.retention.roundsDays, 80, "back to the save before the last");
+});
+
+test("C4: a toast's action: its own button that closes the toast, and a custom duration", async () => {
+  const p = await open();
+  let pressed = 0;
+  p.window.FMUI.toast("Hecho", "", { action: { label: "Otra vez", onClick: () => (pressed += 1) }, ms: 5_000 });
+  const button = [...p.$("toasts").querySelectorAll("button")].find((b) => b.textContent === "Otra vez");
+  assert.equal(button.className, "toast-action");
+  p.timers.tick(4_000);
+  assert.ok(button.isConnected);
+  p.click(button);
+  assert.equal(pressed, 1);
+  assert.equal(button.isConnected, false, "pressing it closes the toast");
+  p.window.FMUI.toast("Ya no", "", { ms: 1_000 });
+  p.timers.tick(1_500);
+  assert.doesNotMatch(toastText(p), /Ya no/);
+});

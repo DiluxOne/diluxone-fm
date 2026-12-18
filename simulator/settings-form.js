@@ -10,6 +10,7 @@
   const ui = window.FMUI;
   const cards = new Map(); // id → the card's registration and its state
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const UNDO_MS = 10_000; // how long the save toast offers "Deshacer"
   const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
   // A field's kind: given, else what its node is (a checkbox is on/off, a number or a slider is a number).
@@ -109,12 +110,39 @@
     } finally {
       c.busy = false;
     }
+    const before = c.baseline;
     if (ok) {
       c.baseline = clone(values);
       c.savedAt = Date.now();
     }
     update(c);
-    if (ok) ui.toast(typeof c.done === "function" ? c.done(values) : c.done);
+    if (ok) offerUndo(c, before, typeof c.done === "function" ? c.done(values) : c.done);
+  }
+  // The save toast carries "Deshacer" for 10 s, for the card's last save only: pressed, it posts the values from before
+  // the save through the same route, so the guard, validation and audit treat it as any other change.
+  function offerUndo(c, before, text) {
+    if (c.undo) c.undo.remove(); // an older save of this card can no longer be undone
+    const toast = ui.toast(text, "", { ms: UNDO_MS, action: { label: "Deshacer", onClick: () => undo(c, toast, before) } });
+    c.undo = toast;
+  }
+  async function undo(c, toast, before) {
+    if (c.undo !== toast || c.busy) return;
+    c.undo = null;
+    c.busy = true;
+    update(c);
+    let ok = false;
+    try {
+      ok = Boolean(await c.post(clone(before)));
+    } finally {
+      c.busy = false;
+    }
+    if (ok) {
+      c.baseline = clone(before);
+      c.savedAt = Date.now();
+      fill(c, before);
+    }
+    update(c);
+    if (ok) ui.toast("Deshecho: volvieron los valores de antes");
   }
 
   // spec: { id, root (a node or a list of them), save (its "Guardar"), factory? (its "Valores de fábrica"), status?,
@@ -123,7 +151,7 @@
   // defaults?() → the factory values or null, post(values) → truthy when saved, done (the toast's text, or a
   // function of the values), onFill?(values) }.
   function register(spec) {
-    const c = { fields: [], ...spec, baseline: null, dirty: false, busy: false, savedAt: null };
+    const c = { fields: [], ...spec, baseline: null, dirty: false, busy: false, savedAt: null, undo: null };
     cards.set(c.id, c);
     const roots = Array.isArray(c.root) ? c.root : [c.root];
     for (const root of roots) {

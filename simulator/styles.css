@@ -363,6 +363,10 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 .toast-close { margin-left: auto; flex: none; background: none; border: 0; color: inherit; cursor: pointer; font-size: 1.1em; line-height: 1; padding: 0 var(--s1); border-radius: var(--r1); }
 .toast-close::before { content: "×"; }
 .toast-close:hover { color: var(--danger); }
+/* A confirmation's one action (#527: "Deshacer"), beside its text. */
+.toast.with-action { display: flex; align-items: center; gap: var(--s3); }
+.toast-action { margin-left: auto; flex: none; background: none; border: 1px solid var(--accent); color: inherit; cursor: pointer; font-weight: 600; padding: var(--s1) var(--s3); border-radius: var(--r1); }
+.toast-action:hover { background: var(--accent); color: #fff; }
 
 /* Two panes with a draggable gutter (Monitor and Laboratorio). */
 .split { display: grid; grid-template-columns: minmax(0, var(--left, 68%)) 10px minmax(280px, 1fr); align-items: stretch; min-width: 0; }

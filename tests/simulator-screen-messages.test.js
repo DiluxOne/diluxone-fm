@@ -64,7 +64,8 @@ test("editing marks unsaved changes and Guardar sends the draft with the edited 
     ["custom-1", true, ["Hola"], 45, 5],
   ]);
   assert.match(p.$("sm-saved").textContent, /^Guardado a las \d\d:\d\d\.$/);
-  assert.equal(p.document.querySelector("#toasts .toast").textContent, "Mensajes en pantalla guardados");
+  assert.equal(p.document.querySelector("#toasts .toast").firstChild.textContent, "Mensajes en pantalla guardados");
+  assert.equal(p.document.querySelector("#toasts .toast .toast-action").textContent, "Deshacer");
 });
 
 test("changing the unit shows the same duration in the other unit and keeps it for the next draw", async () => {

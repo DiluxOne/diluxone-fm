@@ -4,7 +4,7 @@
 // back, audited like any change.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { consoleErrors, settings } from "./helpers/admin";
+import { ADMIN, audited, consoleErrors, settings } from "./helpers/admin";
 
 let stack: Stack;
 
@@ -130,5 +130,29 @@ test("C3: a changed setting shows its factory value, and every card's Valores de
   }
   await page.waitForLoadState("networkidle");
   expect(await settings(stack), "Valores de fábrica saves nothing").toEqual(stored);
+  expect(errors).toEqual([]);
+});
+
+test("C4: Deshacer on the save toast saves the previous values back, kept after a reload and audited", async ({ page }) => {
+  const errors = consoleErrors(page);
+  let section = await open(page, "datos");
+  const before = (await settings(stack)).retention.roundsDays;
+  await section.locator("#ret-rounds").fill("120");
+  await section.locator("#retention-save").click();
+  await expect(toast(page)).toContainText("Retención guardada");
+  await expect.poll(async () => (await settings(stack)).retention.roundsDays).toBe(120);
+  await toast(page).getByRole("button", { name: "Deshacer" }).click();
+  await expect(toast(page)).toContainText("Deshecho");
+  await expect(section.locator("#ret-rounds")).toHaveValue(String(before));
+  await expect.poll(async () => (await settings(stack)).retention.roundsDays).toBe(before);
+
+  await page.reload();
+  section = page.locator('section.page[data-page="datos"]');
+  await page.waitForLoadState("networkidle");
+  await expect(section.locator("#ret-rounds")).toHaveValue(String(before));
+  // Audited like any change, with who made it: the undo is the newest retention change, back to the old value.
+  const changes = (await audited(stack, "settings.update")).filter((e) => e.details?.changed?.retention);
+  expect(changes[0]).toMatchObject({ actor: ADMIN, details: { changed: { retention: { roundsDays: before } } } });
+  expect(changes[1]).toMatchObject({ actor: ADMIN, details: { changed: { retention: { roundsDays: 120 } } } });
   expect(errors).toEqual([]);
 });
