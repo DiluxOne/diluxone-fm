@@ -156,6 +156,43 @@ test("toast: a confirmation goes to the status region and leaves after 3.5 s; th
   assert.equal(alert.children.length, 4, "errors never time out");
 });
 
+// #531 C6: per-browser preferences, in this browser's localStorage only, read through a list of allowed values.
+test("#531 C6: prefs default to today's values, keep a saved choice, refuse other values and survive blocked storage", () => {
+  const { ui, window } = page();
+  loose(ui.prefs(), { rowsPerPage: 25, toastSeconds: 3.5, homeRefreshSeconds: 60 });
+  const seen = [];
+  window.addEventListener("fm-prefs", (e) => seen.push(e.detail.rowsPerPage));
+  loose(ui.setPrefs({ rowsPerPage: 50 }), { rowsPerPage: 50, toastSeconds: 3.5, homeRefreshSeconds: 60 });
+  assert.deepEqual(seen, [50], "a change is announced");
+  assert.equal(ui.prefs().rowsPerPage, 50);
+  assert.deepEqual(JSON.parse(window.localStorage.getItem("fm.prefs")), { rowsPerPage: 50, toastSeconds: 3.5, homeRefreshSeconds: 60 });
+  // A value outside the list (a crafted one, or a string) is the default, never sent as it is.
+  window.localStorage.setItem("fm.prefs", JSON.stringify({ rowsPerPage: 100000, toastSeconds: "6", homeRefreshSeconds: 120 }));
+  loose(ui.prefs(), { rowsPerPage: 25, toastSeconds: 3.5, homeRefreshSeconds: 120 });
+  ui.setPrefs({ toastSeconds: 1 });
+  assert.equal(ui.prefs().toastSeconds, 3.5);
+  window.localStorage.setItem("fm.prefs", "{ not json");
+  loose(ui.prefs(), { rowsPerPage: 25, toastSeconds: 3.5, homeRefreshSeconds: 60 });
+  // Storage blocked: the defaults, and a choice that cannot be kept fails quietly.
+  Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new Error("blocked"); } });
+  loose(ui.prefs(), { rowsPerPage: 25, toastSeconds: 3.5, homeRefreshSeconds: 60 });
+  assert.doesNotThrow(() => ui.setPrefs({ rowsPerPage: 100 }));
+});
+
+test("#531 C6: a confirmation stays as long as the toast preference says; an error still stays until closed", () => {
+  const { ui, document, timers } = page();
+  ui.setPrefs({ toastSeconds: 10 });
+  ui.toast("Guardado");
+  const t = document.querySelector("#toasts-status .toast");
+  timers.tick(9_000);
+  assert.ok(t.classList.contains("in"), "still there at 9 s");
+  timers.tick(1_000);
+  assert.equal(t.classList.contains("in"), false);
+  ui.toast("No se pudo", "bad");
+  timers.tick(60_000);
+  assert.equal(document.querySelector("#toasts-alert").children.length, 1);
+});
+
 // #295: axe measured a toast caught before its frame added `.in` or while it faded out, a half-transparent box.
 // A toast is visible content only while it has `.in`; a leaving confirmation is also out of the accessibility tree.
 test("toast: hidden before its frame and while leaving, shown only with .in (C1)", () => {

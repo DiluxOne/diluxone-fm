@@ -31,6 +31,8 @@
    *   credentials: { subscription: { present: boolean, name: string }, api: { present: boolean, name: string } } }} Account
    */
   const PAGE_SIZE = 25;
+  // Rows per page: this browser's preference (Datos y retención > En este navegador, #531), 25 without one.
+  const preferredPageSize = () => (window.FMUI && window.FMUI.prefs ? window.FMUI.prefs().rowsPerPage : PAGE_SIZE);
 
   async function get(url) {
     const res = await fetch(url, { headers: { accept: "application/json" } });
@@ -71,11 +73,11 @@
     settings: (patch) => post("/api/settings", patch),
     dev: (command) => post("/api/dev", command),
     /** @returns {Promise<Page>} items: RoundRecord[] */
-    rounds: ({ from, to, outcome, q, page = 1, pageSize = PAGE_SIZE } = {}) => get(`/api/rounds${query({ from, to, outcome, q, page, pageSize })}`),
+    rounds: ({ from, to, outcome, q, page = 1, pageSize = preferredPageSize() } = {}) => get(`/api/rounds${query({ from, to, outcome, q, page, pageSize })}`),
     /** @returns {Promise<RoundRecord>} */
     round: (id) => get(`/api/rounds/${encodeURIComponent(id)}`),
     /** @returns {Promise<Page & { types: Record<string, { severity: string, label: string }> }>} items: SecurityEvent[] */
-    security: ({ from, to, type, severity, q, page = 1, pageSize = PAGE_SIZE } = {}) => get(`/api/security${query({ from, to, type, severity, q, page, pageSize })}`),
+    security: ({ from, to, type, severity, q, page = 1, pageSize = preferredPageSize() } = {}) => get(`/api/security${query({ from, to, type, severity, q, page, pageSize })}`),
     securityCsv: ({ from, to, type, severity, q }) => `/api/security.csv${query({ from, to, type, severity, q })}`,
     /** @returns {Promise<Stats>} */
     stats: ({ from, to }) => get(`/api/stats${query({ from, to })}`),
@@ -107,7 +109,7 @@
     rateLibrary: (id, rating) => post("/api/library/rate", { id, rating }),
     /** #501: a library track's own name; answers { id, name } or { error } with the reason */
     renameLibrary: (id, name) => post("/api/library/rename", { id, name }),
-    tracks: ({ page = 1, pageSize = PAGE_SIZE } = {}) => get(`/api/tracks${query({ page, pageSize })}`),
+    tracks: ({ page = 1, pageSize = preferredPageSize() } = {}) => get(`/api/tracks${query({ page, pageSize })}`),
     /** @returns {Promise<object>} the track's sheet, for the player */
     trackSheet: (id) => get(`/api/tracks/${encodeURIComponent(id)}/sheet`),
     /** 1 to 5, or null to clear it */

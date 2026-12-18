@@ -382,6 +382,15 @@
       "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
       "C4: a flood counts one vote per viewer, and a tie counts half and half"
     ],
+    "control:pref-home-refresh": [
+      "#531 C6: rows per page set to 50 in Datos y retención make Seguridad show 50 rows in this browser"
+    ],
+    "control:pref-rows": [
+      "#531 C6: rows per page set to 50 in Datos y retención make Seguridad show 50 rows in this browser"
+    ],
+    "control:pref-toast": [
+      "#531 C6: rows per page set to 50 in Datos y retención make Seguridad show 50 rows in this browser"
+    ],
     "control:random-author": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],

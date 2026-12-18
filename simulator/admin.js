@@ -1289,7 +1289,29 @@
       : [["Estado", "—"]];
     for (const [k, v] of rows) dl.append(el("dt", "", k), el("dd", "", v));
   }
+  // "En este navegador" (#531): this browser's preferences, kept in its localStorage, never sent to the server.
+  function setupPrefs() {
+    const fields = [["pref-rows", "rowsPerPage"], ["pref-toast", "toastSeconds"], ["pref-home-refresh", "homeRefreshSeconds"]];
+    const show = () => {
+      const p = ui.prefs();
+      for (const [id, key] of fields) $(id).value = String(p[key]);
+    };
+    for (const [id, key] of fields)
+      $(id).addEventListener("change", () => {
+        ui.setPrefs({ [key]: Number($(id).value) });
+        show();
+        ui.toast("Guardado en este navegador");
+      });
+    show();
+  }
+  // Inicio's refresh of the day's security count, every homeRefreshSeconds; armed again when the preference changes.
+  let homeTimer = null;
+  function armHomeRefresh() {
+    clearInterval(homeTimer);
+    homeTimer = setInterval(() => current === "inicio" && loadSecurityToday().then(renderHome), ui.prefs().homeRefreshSeconds * 1000);
+  }
   function setupConfig() {
+    setupPrefs();
     $("retention-save").addEventListener("click", async () => {
       const res = await api.settings({ retention: { roundsDays: Number($("ret-rounds").value), securityDays: Number($("ret-security").value), auditDays: Number($("ret-audit").value) } });
       if (res && res.settings) ui.toast("Retención guardada: se aplica en la limpieza diaria");
@@ -1505,7 +1527,8 @@
       seen.clear();
       if (current) show(current);
     });
-    setInterval(() => current === "inicio" && loadSecurityToday().then(renderHome), 60_000);
+    armHomeRefresh();
+    window.addEventListener("fm-prefs", armHomeRefresh);
     renderSettings();
     renderAudioLoad();
   }

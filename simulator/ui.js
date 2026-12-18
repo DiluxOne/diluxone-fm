@@ -136,6 +136,33 @@
     }
     return group;
   }
+  // This browser's own preferences (#531): kept in its localStorage, never sent to the server. Each is read through
+  // its list of allowed values (anything else is the default), so a crafted value never asks for a huge page.
+  const PREFS_KEY = "fm.prefs";
+  const PREF_CHOICES = { rowsPerPage: [25, 50, 100], toastSeconds: [3.5, 6, 10], homeRefreshSeconds: [30, 60, 120, 300] };
+  const PREF_DEFAULTS = { rowsPerPage: 25, toastSeconds: 3.5, homeRefreshSeconds: 60 };
+  function cleanPrefs(raw) {
+    const out = { ...PREF_DEFAULTS };
+    if (raw && typeof raw === "object") for (const [k, allowed] of Object.entries(PREF_CHOICES)) if (allowed.includes(raw[k])) out[k] = raw[k];
+    return out;
+  }
+  function prefs() {
+    try {
+      return cleanPrefs(JSON.parse(localStorage.getItem(PREFS_KEY) || "null"));
+    } catch {
+      return { ...PREF_DEFAULTS }; // storage blocked or a broken value: the defaults
+    }
+  }
+  function setPrefs(patch) {
+    const next = cleanPrefs({ ...prefs(), ...patch });
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+    } catch {
+      // Storage blocked: the choice just won't be remembered.
+    }
+    window.dispatchEvent(new CustomEvent("fm-prefs", { detail: next }));
+    return next;
+  }
   function toast(text, kind) {
     const box = $("toasts");
     const bad = kind === "bad";
@@ -152,7 +179,7 @@
         t.classList.remove("in");
         t.setAttribute("aria-hidden", "true"); // leaving: no longer read while it fades
         setTimeout(() => t.remove(), 400);
-      }, 3500);
+      }, prefs().toastSeconds * 1000);
     // The status region comes before the alert one, so the oldest confirmation goes first and an error only
     // when the stack holds nothing but errors.
     const all = () => box.querySelectorAll(".toast");
@@ -426,6 +453,6 @@
   window.FMUI = {
     TZ, DAY_NAMES, $, el, tech, button, press, n, usd, seconds, minutes, countdown, clockTime, dateTime, dayLabel, monthLabel,
     untilLabel, color, ymd, today, addDays, daysBetween, rangePicker, toast, results, busy, action, table, drawer, closeDrawer,
-    split, tabs, megabytes, stars,
+    split, tabs, megabytes, stars, prefs, setPrefs, PREF_CHOICES,
   };
 })();
