@@ -201,9 +201,20 @@ test("C3: an Audio quality change rebuilds the music on a new context without th
   for (const rate of [24000, 44100]) {
     const before = await contextOf();
     const at = await pageNow(scene.mainFrame());
+    // The save's own toast, recorded as it is added: others (a composer at its hourly cap after C1 and C2) may come
+    // after it and push it out of the stack.
+    await admin.evaluate(() => {
+      const w = window as any;
+      w.__fmToasts = [];
+      w.__fmToastWatch?.disconnect();
+      w.__fmToastWatch = new MutationObserver((changes) => {
+        for (const c of changes) for (const n of c.addedNodes) if (n instanceof HTMLElement && n.classList.contains("toast")) w.__fmToasts.push(n.textContent);
+      });
+      w.__fmToastWatch.observe(document.getElementById("toasts")!, { childList: true, subtree: true });
+    });
     await admin.locator("#admin-audio-sampleRate").selectOption(String(rate));
     await admin.locator("#admin-audio-save").click();
-    await expect(admin.locator("#toasts .toast").last()).toContainText("Calidad de audio guardada");
+    await expect.poll(() => admin.evaluate(() => (window as any).__fmToasts.some((t: string) => t.includes("Calidad de audio guardada")))).toBe(true);
     // The scene rebuilt its music on a new context at that rate, and the music came back.
     await expect.poll(async () => { const c = await contextOf(); return c.id !== before.id && c.rate === rate; }, { message: `${rate} Hz`, timeout: 10_000 }).toBe(true);
     await untilSounds(await pageNow(scene.mainFrame()), "jazz");

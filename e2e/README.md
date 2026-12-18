@@ -69,7 +69,7 @@
 
 ## The stack
 
-`stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory and its own fake brain, and stops them after the spec. Every spec starts its stacks in `beforeAll` or in a test and stops them in `afterAll` or that test (`tests/e2e-parallel.test.mts` checks it), so spec files run on several workers at once (`playwright.config.ts`: `FM_E2E_WORKERS`, else three quarters of the cores, 2 to 4) while the tests inside a file stay serial on its one stack. A start that lost a port to another worker (`EADDRINUSE`, `helpers/ports.ts`) is retried once with fresh ports.
+`stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory and its own fake brain, and stops them after the spec. Every spec starts its stacks in `beforeAll` or in a test and stops them in `afterAll` or that test (`tests/e2e-parallel.test.mts` checks it), so spec files run on several workers at once (`playwright.config.ts`: `FM_E2E_WORKERS`, else three quarters of the cores, 2 to 4) while the tests inside a file stay serial on its one stack. `music.spec.ts` (#462) is its own project, `music`, which starts once the rest (`suite`) is done and runs alone: its silences are measured on the browser's audio thread, which other workers' stacks would starve. A start that lost a port to another worker (`EADDRINUSE`, `helpers/ports.ts`) is retried once with fresh ports.
 
 The scene mirrors its state on `#stage`'s data attributes (`data-connected`, `data-mode`, `data-estelita`, `data-waves`, `data-genre`, `data-round`, `data-visit`…), and the specs assert on those.
 

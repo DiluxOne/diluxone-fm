@@ -3,6 +3,7 @@ import os from "node:os";
 import { defineConfig } from "@playwright/test";
 
 const realBrain = process.env.FM_E2E_REAL_BRAIN === "1";
+const MUSIC_SPEC = /music\.spec\.ts$/;
 
 // How many spec files run at once: FM_E2E_WORKERS when it is a positive whole number, else three quarters of the
 // cores, at least 2 and at most 4 (3 on CI's 4-vCPU runner).
@@ -29,4 +30,11 @@ export default defineConfig({
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
+  // The music engine's spec (#462) measures silences on the browser's audio thread: it runs alone, once every other
+  // spec is done, since a machine busy with the other workers' stacks starves that thread and the page's watchdog
+  // rebuilds or reloads (a clock at half of real time on a 2-core runner).
+  projects: [
+    { name: "suite", testIgnore: MUSIC_SPEC },
+    { name: "music", testMatch: MUSIC_SPEC, dependencies: ["suite"] },
+  ],
 });
