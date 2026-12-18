@@ -11,13 +11,10 @@ const { Tone, FM, PRESETS } = require("./web-audio.js");
 // The gate is relative (#453, the maintainer's answer): CPU time still moved with a shared runner's contention (31.0%
 // against a fixed 30% bound in run 49231835812), so no fixed share of real time decides it. Under one load, in this
 // process, the real graph and a fixed calibration render (calibrationRender below: raw Web Audio nodes on the same
-// engine, never scene/music.js) are rendered interleaved, the least of TRIES each, and the real one must take under
-// RELATIVE_BOUND of the calibration's CPU time. Contention hits both sides alike, and the reference does not move
-// with the graph: the real graph sits near 50% of it and a graph twice as costly near 100%. Fixed: neither bound
-// moves to get a run through.
-const RELATIVE_BOUND = 0.7;
-// A loose absolute sanity bound on the real render alone: well under real time even under load.
-const SANITY_BUDGET = 0.5;
+// engine, never scene/music.js) are rendered interleaved, the least of TRIES each, and tests/helpers/render-gate.js
+// decides: the real one must take under RELATIVE_BOUND of the calibration's CPU time and SANITY_BUDGET of real time,
+// and a graph COSTLIER_FACTOR times the real one's cost fails (#524). Fixed: no bound moves to get a run through.
+const { RELATIVE_BOUND, SANITY_BUDGET, COSTLIER_FACTOR, loadedVerdict } = require("./render-gate.js");
 // The least of a few renders on each side, interleaved so both meet the same moments of the runner.
 const TRIES = 3;
 // The length of each loaded render (#453, C4: the serial render files must not lengthen the `test` job). Both tests'
@@ -312,6 +309,8 @@ async function doubledRender(sheet, options) {
 module.exports = {
   RELATIVE_BOUND,
   SANITY_BUDGET,
+  COSTLIER_FACTOR,
+  loadedVerdict,
   TRIES,
   LOADED_SECONDS,
   SEARCH_SECONDS,
