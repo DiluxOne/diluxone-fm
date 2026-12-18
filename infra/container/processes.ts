@@ -100,7 +100,9 @@ export function processTable(env: Record<string, string | undefined>): ProcessTa
       command: path.join(APP_DIR, "infra/stream.sh"),
       args: [],
       env: { ...base, PULSE_SERVER: pulseServer, FM_ONAIR_FRAME: frame, ...pick(env, ["YT_STREAM_KEY"]) },
-      prepare: () => fs.mkdirSync(path.dirname(frame), { recursive: true, mode: 0o750 }),
+      // A fresh folder for the frame on every start, like the unit's RuntimeDirectory: ffmpeg will not overwrite a
+      // frame an earlier run left there.
+      prepare: () => fresh(path.dirname(frame)),
     },
   };
 }

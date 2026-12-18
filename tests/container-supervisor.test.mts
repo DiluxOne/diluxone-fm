@@ -1,0 +1,136 @@
+// The container's supervisor (#505, C3): with its process table replaced by stand-ins (FM_SUPERVISOR_TABLE, a test
+// hook refused in production), a trigger file written under FM_RUN_DIR restarts exactly that step's processes once,
+// the scene and the controller never, and at most 2 times per step every 15 minutes. Its commands and steps are
+// the systemd units', so the two cannot drift.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+
+const ROOT = path.join(import.meta.dirname, "..");
+const SUPERVISOR = path.join(ROOT, "infra/container/supervisor.ts");
+const FAKE = path.join(ROOT, "tests/helpers/fake-processes.mjs");
+const NAMES = ["xvfb", "audio", "scene", "round", "browser", "stream"];
+
+type Run = { dir: string; log: string; child: ChildProcess; output: () => string };
+
+function setup(t: test.TestContext) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-supervisor-"));
+  const log = path.join(dir, "starts.log");
+  const table = path.join(dir, "table.json");
+  fs.writeFileSync(table, JSON.stringify(Object.fromEntries(NAMES.map((name) => [name, { command: process.execPath, args: [FAKE, name, log] }]))));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return { dir, log, table };
+}
+
+function env(extra: Record<string, string>) {
+  const out: Record<string, string> = { PATH: process.env.PATH || "" };
+  if (process.env.NODE_V8_COVERAGE) out.NODE_V8_COVERAGE = process.env.NODE_V8_COVERAGE;
+  return { ...out, ...extra };
+}
+
+function starts(log: string): string[] {
+  if (!fs.existsSync(log)) return [];
+  return fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l).name);
+}
+
+async function until(what: () => boolean, ms = 15_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (what()) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail("timed out");
+}
+
+function launch(t: test.TestContext): Run {
+  const { dir, log, table } = setup(t);
+  let output = "";
+  const child = spawn(process.execPath, [SUPERVISOR], { env: env({ FM_MODE: "development", FM_RUN_DIR: dir, FM_DATA_DIR: dir, FM_SUPERVISOR_TABLE: table }), stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout!.on("data", (d) => (output += d));
+  child.stderr!.on("data", (d) => (output += d));
+  t.after(async () => {
+    if (child.exitCode === null) {
+      const done = new Promise((r) => child.once("exit", r));
+      child.kill("SIGTERM");
+      await done;
+    }
+  });
+  return { dir, log, child, output: () => output };
+}
+
+let clock = Math.floor(Date.now() / 1000) + 10;
+// Writes the trigger as the controller does, each time with a later mtime (PathModified's change).
+function trigger(dir: string, step: string) {
+  const file = path.join(dir, `${step}-restart`);
+  fs.writeFileSync(file, `${new Date().toISOString()}\n`);
+  clock += 10;
+  fs.utimesSync(file, clock, clock);
+}
+
+async function restartedBy(run: Run, step: string): Promise<string[]> {
+  const before = starts(run.log).length;
+  trigger(run.dir, step);
+  await until(() => starts(run.log).length > before);
+  await new Promise((r) => setTimeout(r, 2500)); // the whole step, and nothing more
+  return starts(run.log).slice(before);
+}
+
+test("each trigger restarts exactly its step's processes once, never the scene or the controller", { timeout: 90_000 }, async (t) => {
+  const run = launch(t);
+  await until(() => starts(run.log).length === 6);
+  assert.deepEqual([...starts(run.log)].sort(), [...NAMES].sort(), "started once each");
+  const order = run.output().split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).filter((e) => e.supervisor === "start").map((e) => e.process);
+  assert.deepEqual(order, NAMES, "in the units' order");
+  assert.deepEqual((await restartedBy(run, "browser")).sort(), ["browser", "stream"]);
+  assert.deepEqual((await restartedBy(run, "audio")).sort(), ["audio", "browser", "stream"]);
+  assert.deepEqual((await restartedBy(run, "stack")).sort(), ["audio", "browser", "stream", "xvfb"]);
+  assert.deepEqual((await restartedBy(run, "browser")).sort(), ["browser", "stream"], "a second browser restart within 15 minutes runs");
+  const before = starts(run.log).length;
+  trigger(run.dir, "browser");
+  await new Promise((r) => setTimeout(r, 3500));
+  assert.equal(starts(run.log).length, before, "a third browser restart within 15 minutes restarts nothing");
+  const all = starts(run.log);
+  assert.equal(all.filter((n) => n === "scene").length, 1, "the scene never restarted");
+  assert.equal(all.filter((n) => n === "round").length, 1, "the controller never restarted");
+  assert.match(run.output(), /"supervisor":"restart_refused".*"step":"browser"/, "the refused restart is logged with its step");
+  assert.match(run.output(), /"supervisor":"restart".*"step":"stack"/, "each restart is logged with its step");
+});
+
+test("the test table is refused in production: nothing starts", (t) => {
+  const { dir, log, table } = setup(t);
+  const r = spawnSync(process.execPath, [SUPERVISOR], { env: env({ FM_MODE: "production", FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "a@example.com", FM_RUN_DIR: dir, FM_DATA_DIR: dir, FM_SUPERVISOR_TABLE: table }), encoding: "utf8", timeout: 15_000 });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /FM_SUPERVISOR_TABLE/);
+  assert.deepEqual(starts(log), []);
+});
+
+// The unit's ExecStart, split as systemd splits it (double quotes keep a word whole).
+function execStart(unit: string): string[] {
+  const line = fs.readFileSync(path.join(ROOT, "infra/systemd", unit), "utf8").split("\n").find((l) => l.startsWith("ExecStart="))!;
+  return [...line.slice("ExecStart=".length).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+}
+
+test("the table's commands and steps are the systemd units'", async () => {
+  const { processTable, STEP_PROCESSES, START_ORDER } = await import("../infra/container/processes.ts");
+  const table = processTable({ DISPLAY: ":99", FM_RUN_DIR: "/run/diluxone" });
+  assert.deepEqual(START_ORDER, NAMES);
+  assert.deepEqual([table.xvfb.command, ...table.xvfb.args], ["Xvfb", ...execStart("fm-xvfb.service").slice(1)].map((a) => a.replace("${DISPLAY}", ":99")));
+  assert.deepEqual(table.audio.args, execStart("fm-audio.service").slice(1).map((a) => (a === "--log-target=journal" ? "--log-target=stderr" : a)), "PulseAudio's line, logging to stderr");
+  assert.deepEqual(table.browser.args, execStart("fm-browser.service").slice(1).map((a) => a.replace("--user-data-dir=/run/diluxone-browser", "--user-data-dir=/run/diluxone/browser")));
+  assert.equal(table.browser.command, execStart("fm-browser.service")[0]);
+  assert.deepEqual([table.scene.args, table.round.args], [execStart("fm-scene.service").slice(1), execStart("fm-round.service").slice(1)]);
+  assert.ok(table.stream.command.endsWith("infra/stream.sh"));
+  for (const step of ["browser", "audio", "stack"] as const) {
+    const units = execStart(`fm-${step}-restart.service`).slice(2).map((u) => u.replace(/^fm-|\.service$/g, ""));
+    assert.deepEqual([...STEP_PROCESSES[step]], units, `${step} restarts what fm-${step}-restart.service restarts`);
+  }
+  assert.equal(table.round.env.FM_ONAIR_FRAME, "/run/diluxone/onair/frame.jpg");
+  assert.equal(table.round.env.FM_SPAWN_SCENE, "0");
+  for (const name of ["xvfb", "audio", "scene", "browser"] as const) {
+    assert.ok(!Object.keys(processTable({ ANTHROPIC_API_KEY: "x", YT_STREAM_KEY: "y", YT_CLIENT_SECRET: "z" })[name].env).some((k) => /KEY|SECRET|TOKEN/.test(k)), `${name} gets no secret`);
+  }
+  assert.equal(processTable({ YT_STREAM_KEY: "y" }).stream.env.YT_STREAM_KEY, "y", "only the stream gets the stream key");
+});
