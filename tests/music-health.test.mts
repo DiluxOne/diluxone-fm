@@ -14,7 +14,6 @@ import { BROWSER_RESTART_EVERY_MS, ON_AIR_RECOVERED_MS, QUIET_RESTART_MS, SILENT
 import { validateSceneReport } from "../controller/scene-report.ts";
 import { EVENT_TYPES } from "../controller/security.ts";
 import { useSecurityLog } from "../controller/store/events.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
 import { createRequire } from "node:module";
 
 const { mainSandbox } = createRequire(import.meta.url)("./helpers/main-sandbox.js");
@@ -154,7 +153,6 @@ const settle = () => new Promise((r) => setTimeout(r, 80));
 // The whole path in production: the kiosk's report over the socket, the event in the security log, the status
 // for Inicio, and the trigger file written when the kiosk stays silent.
 test("in production the controller hears the kiosk, records its recoveries and requests a browser restart", async () => {
-  const [port] = await freePorts(1);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-music-"));
   const trigger = path.join(dir, "browser-restart");
   const recorded: any[] = [];
@@ -174,12 +172,12 @@ test("in production the controller hears the kiosk, records its recoveries and r
     },
   };
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {}, clock, restartFiles: { browser: trigger } });
+  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: 0, weather: false, log: () => {}, clock, restartFiles: { browser: trigger } });
   try {
     assert.equal(controller.mode, "production");
     const changes: any[] = [];
     controller.on("music", (m: any) => changes.push(m.state));
-    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
     sockets.add(ws);
     await new Promise((r) => ws.once("open", r));
     ws.send(JSON.stringify(state({ playing: false, db: null, recovery: { stage: "reload", at: now - 2000 } })));
@@ -292,7 +290,6 @@ test("music on air, or no measurement at all, never restarts (C1)", () => {
 });
 
 test("in production the controller reads the air every 30 s, asks the kiosk to rebuild its music, then for the browser restart when it stays silent (C1, #428)", async () => {
-  const [port] = await freePorts(1);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-music-"));
   const trigger = path.join(dir, "browser-restart");
   const recorded: any[] = [];
@@ -313,9 +310,9 @@ test("in production the controller reads the air every 30 s, asks the kiosk to r
   };
   let reads = 0;
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {}, clock, restartFiles: { browser: trigger }, readOnAirLevel: async () => (reads++ === 0 ? null : -91) });
+  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: 0, weather: false, log: () => {}, clock, restartFiles: { browser: trigger }, readOnAirLevel: async () => (reads++ === 0 ? null : -91) });
   try {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
     sockets.add(ws);
     const rebuilds: unknown[] = [];
     ws.on("message", (data) => {

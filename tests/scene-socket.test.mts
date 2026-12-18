@@ -7,9 +7,6 @@ import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
 import { sceneOrigins } from "../controller/scene-env.ts";
 import { startSceneSocket } from "../controller/ws.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
-
-const PORTS = await freePorts(6);
 
 const SCENE = ["http://127.0.0.1:8180", "http://localhost:8180"];
 const CONTROL = ["http://127.0.0.1:8182", "http://localhost:8182"];
@@ -33,9 +30,9 @@ function connects(port: number, origin?: string): Promise<boolean> {
 
 test("C2: a page from another origin is refused; the scene's, the control center's and a client with no Origin connect", async () => {
   let connected = 0;
-  const socket = await startSceneSocket(PORTS[0], () => connected++, () => {}, [...SCENE, ...CONTROL]);
+  const socket = await startSceneSocket(0, () => connected++, () => {}, [...SCENE, ...CONTROL]);
   try {
-    const port = PORTS[0];
+    const port = socket.port();
     assert.equal(await connects(port, "https://evil.example"), false);
     assert.equal(await connects(port, "http://127.0.0.1:9999"), false);
     assert.equal(await connects(port, "null"), false); // a sandboxed frame or a file page
@@ -49,10 +46,10 @@ test("C2: a page from another origin is refused; the scene's, the control center
 });
 
 test("C2: without a list, every browser Origin is refused", async () => {
-  const socket = await startSceneSocket(PORTS[1], () => {});
+  const socket = await startSceneSocket(0, () => {});
   try {
-    assert.equal(await connects(PORTS[1], SCENE[0]), false);
-    assert.equal(await connects(PORTS[1]), true);
+    assert.equal(await connects(socket.port(), SCENE[0]), false);
+    assert.equal(await connects(socket.port()), true);
   } finally {
     socket.close();
   }
@@ -61,9 +58,9 @@ test("C2: without a list, every browser Origin is refused", async () => {
 test("C2: the controller passes its origins to the scene's socket", async () => {
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], weather: false, log: () => {}, mode: "production", sceneOrigins: SCENE });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", sceneOrigins: SCENE });
   try {
-    const port = PORTS[2];
+    const port = controller.wsPort();
     assert.equal(await connects(port, "https://evil.example"), false);
     assert.equal(await connects(port, SCENE[1]), true);
   } finally {
@@ -77,9 +74,9 @@ test("C2: with the public origins set, the public scene's page gets in and any o
   const origins = sceneOrigins(env, 8180, 8182);
   assert.deepEqual(origins, [...SCENE, ...CONTROL, env.FM_PUBLIC_ORIGIN, env.FM_SCENE_PUBLIC_ORIGIN]);
   assert.deepEqual(sceneOrigins({}, 8180, 8182), [...SCENE, ...CONTROL], "the VM's defaults");
-  const socket = await startSceneSocket(PORTS[3], () => {}, () => {}, origins);
+  const socket = await startSceneSocket(0, () => {}, () => {}, origins);
   try {
-    const port = PORTS[3];
+    const port = socket.port();
     assert.equal(await connects(port, env.FM_SCENE_PUBLIC_ORIGIN), true, "the public scene");
     assert.equal(await connects(port, env.FM_PUBLIC_ORIGIN), true, "the public control center");
     for (const origin of [
@@ -103,7 +100,6 @@ test("C2: with the public origins set, the public scene's page gets in and any o
 // and a line that is not a template never leaves.
 for (const mode of ["production", "development"] as const) {
   test(`${mode}: a beach-log line from the scene goes to the public feed as {kind, text}; a non-template line does not`, async () => {
-    const port = mode === "production" ? PORTS[4] : PORTS[5];
     const bodies: string[] = [];
     // A clock whose timers never fire alone: the test runs the feed's flush (its 2 s timer) by hand.
     const timers = new Map<number, { fn: () => void; ms: number }>();
@@ -112,13 +108,13 @@ for (const mode of ["production", "development"] as const) {
     const flush = () => [...timers.entries()].filter(([, t]) => t.ms === 2_000).forEach(([k, t]) => (timers.delete(k), t.fn()));
     const chat = new SimulatedChat();
     const controller = await startController({
-      chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {}, mode, clock: clock as any,
+      chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: 0, weather: false, log: () => {}, mode, clock: clock as any,
       publicFeed: { url: "https://radio.example/ingest", token: "t".repeat(40), fetch: async (_u: string, init: any) => (bodies.push(init.body), { status: 202 }) },
     });
     const activity: unknown[] = [];
     controller.on("activity", (a) => activity.push(a));
     try {
-      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
       await new Promise((r) => ws.on("open", r));
       ws.send(JSON.stringify({ type: "beach_log", kind: "person", text: "Pasa alguien con el mate →" }));
       ws.send(JSON.stringify({ type: "beach_log", kind: "person", text: "Juan pasa con el mate" }));

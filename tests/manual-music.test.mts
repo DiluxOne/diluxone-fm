@@ -13,9 +13,7 @@ import { autopilotState } from "../controller/autopilot.ts";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
-import { freePorts } from "./helpers/free-ports.mjs";
 
-const PORTS = await freePorts(6);
 const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms));
 // How long a condition may take on a loaded machine. The tests wait for conditions, never for a fixed time.
 const PATIENCE = 10_000;
@@ -82,12 +80,12 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     now += ms;
     for (const t of timers.filter((t) => t.at <= now).sort((a, b) => a.at - b.at)) if (timers.includes(t)) (timers.splice(timers.indexOf(t), 1), t.fn());
   };
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[0], weather: false, log: () => {}, mode: "development", composer: spying, musicSettings, clock });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, weather: false, log: () => {}, mode: "development", composer: spying, musicSettings, clock });
   const results: any[] = [];
   controller.on("track_result", (r: any) => results.push(r));
   const reports: any[] = [];
   controller.on("report", (r: any) => reports.push(r));
-  const scene = await fakeScene(PORTS[0], now);
+  const scene = await fakeScene(controller.wsPort(), now);
   const reggaeSheet = () => scene.messages.find((m) => m.type === "track_sheet" && m.sheet.genre === "reggae" && m.sheet.vibe === "night");
   try {
     // The first track (the autopilot's) is in before anything else happens: nothing of it can race what follows.
@@ -113,7 +111,7 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     assert.deepEqual(result, { number, started: true, text: `Empezó el tema ${number}`, at: result.at });
 
     // A scene that reloads gets the music a mano before the sheet, so it plays it too.
-    const reloaded = await fakeScene(PORTS[0], now);
+    const reloaded = await fakeScene(controller.wsPort(), now);
     assert.ok(await until(() => reloaded.playing?.genre === "reggae", PATIENCE), "a reloaded scene plays the reggae sheet");
     reloaded.close();
 
@@ -143,10 +141,10 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
 
 test("a sheet that does not fit what plays is dropped, and the controller hears it", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[1], weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development" });
   const results: any[] = [];
   controller.on("track_result", (r: any) => results.push(r));
-  const ws = new WebSocket(`ws://127.0.0.1:${PORTS[1]}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   await new Promise((r) => ws.on("open", r));
   try {
     ws.send(JSON.stringify({ type: "activity", kind: "track_skipped", track: 4, text: "Tema 4 «Brisa» descartado: es electrónica de noche y suena reggae de noche" }));
@@ -161,7 +159,7 @@ test("a sheet that does not fit what plays is dropped, and the controller hears 
 
 test("setManualMusic is development only", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], weather: false, log: () => {} });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {} });
   try {
     assert.throws(() => controller.setManualMusic({ genre: "reggae" }), /development only/);
   } finally {
@@ -171,7 +169,7 @@ test("setManualMusic is development only", async () => {
 
 test("music a mano: a bpm asked for cumbia tranqui stays in the vibe's own range", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[4], weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development" });
   try {
     controller.setManualMusic({ genre: "cumbia", vibe: "chill", bpm: 110 });
     assert.deepEqual(controller.music(), { manual: true, genre: "cumbia", vibe: "chill", bpm: 94 });
@@ -187,7 +185,7 @@ test("cost guard: Claude composes only after a chat message in the last minutes,
     history: () => [],
     compose: async (ctx: any, _hint?: string, o?: { claude?: boolean }) => (claude.push(Boolean(o?.claude)), { sheet: sheets.generate({ ...ctx, minutes: 4, seed: claude.length }), source: "procedural" as const, durationMs: 0 }),
   };
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[3], weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS });
   try {
     assert.ok(await until(() => claude.length === 1, PATIENCE));
     assert.equal(claude[0], false, "nobody in the chat: the generator writes it");
@@ -206,8 +204,8 @@ test("cost guard: Claude composes only after a chat message in the last minutes,
 
 test("C3: music a mano carries a style of its genre to the scene and to a scene that reconnects, drops it with the genre, and refuses a foreign one", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[5], weather: false, log: () => {}, mode: "development" });
-  const scene = await fakeScene(PORTS[5], Date.now());
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development" });
+  const scene = await fakeScene(controller.wsPort(), Date.now());
   const lastMusic = (messages: any[]) => messages.filter((m) => m.type === "dev" && m.command === "music").at(-1);
   try {
     controller.setManualMusic({ genre: "cumbia", style: "villera", vibe: "upbeat" });
@@ -220,7 +218,7 @@ test("C3: music a mano carries a style of its genre to the scene and to a scene 
     assert.equal(controller.music().style, "santafesina");
     assert.equal(controller.music().genre, "cumbia");
     // A scene that reconnects gets it back (controller/dev-overrides.ts).
-    const reloaded = await fakeScene(PORTS[5], Date.now());
+    const reloaded = await fakeScene(controller.wsPort(), Date.now());
     assert.ok(await until(() => lastMusic(reloaded.messages)?.style === "santafesina", PATIENCE), "replayed with its style");
     reloaded.close();
     // A style that is not the genre's is refused, and nothing changes.
