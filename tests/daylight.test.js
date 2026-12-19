@@ -59,3 +59,45 @@ test("C2: the beach draws the sun's disc and halo only above the horizon", () =>
   beach.draw(ctx, light(at("05:26"), SUMMER), 0, 0.3, { umbrella: false });
   assert.equal(sunArcClipped, true, "the sun's disc is drawn clipped to the sky");
 });
+
+// C3's "small fixed step" per minute: light 0.02, a colour channel 10/255, the stars and the moon's opacity 0.05, the
+// sun's x and y 6 px, the sun's opacity 0.2 (its 5-minute show at the sunrise, still almost all under the sea).
+const STEP = { light: 0.02, channel: 10, stars: 0.05, moon: 0.05, xy: 6, sun: 0.2 + 1e-9 };
+const rgb = (hex) => [16, 8, 0].map((s) => (parseInt(hex.slice(1), 16) >> s) & 255);
+function assertSmoothDay(sun, label) {
+  const minutes = 24 * 60;
+  let prev = light(0, sun);
+  let sawSun = false;
+  for (let i = 1; i <= minutes; i++) {
+    const cur = light((i % minutes) / 60, sun);
+    const where = `${label} at minute ${i}`;
+    for (const key of Object.keys(cur)) {
+      const a = prev[key];
+      const b = cur[key];
+      if (typeof b === "string") {
+        const [x, y] = [rgb(a), rgb(b)];
+        for (let c = 0; c < 3; c++) assert.ok(Math.abs(x[c] - y[c]) <= STEP.channel, `${where}: ${key} ${a} → ${b}`);
+      } else if (Array.isArray(b)) {
+        assert.ok(Math.abs(a[0] - b[0]) <= STEP.xy && Math.abs(a[1] - b[1]) <= STEP.xy, `${where}: ${key} moves ${a} → ${b}`);
+        const max = key === "sun" ? STEP.sun : STEP.moon;
+        assert.ok(Math.abs(a[2] - b[2]) <= max, `${where}: ${key} opacity ${a[2]} → ${b[2]}`);
+      } else {
+        const max = key === "light" ? STEP.light : STEP.stars;
+        assert.ok(Math.abs(a - b) <= max, `${where}: ${key} ${a} → ${b}`);
+      }
+    }
+    if (cur.sun[2] > 0) sawSun = true;
+    prev = cur;
+  }
+  assert.ok(sawSun, `${label}: the sun shows during the day`);
+}
+
+test("C3: a summer and a winter day, minute by minute, never jump", () => {
+  assertSmoothDay(SUMMER, "summer");
+  assertSmoothDay({ sunrise: "07:55", sunset: "17:55" }, "winter");
+  // Night on both sides of midnight; the day at noon; no sun after the sunset.
+  assert.equal(light(0, SUMMER).light, model.PALETTES.night.light);
+  assert.equal(light(23.99, SUMMER).light, model.PALETTES.night.light);
+  assert.equal(light(13, SUMMER).light, model.PALETTES.day.light);
+  assert.equal(light(at("20:15"), SUMMER).sun[2], 0);
+});
