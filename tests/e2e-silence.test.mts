@@ -148,3 +148,10 @@ test("no reading before the release, or no start after it, has a problem (C2)", 
   const never = samples.map((s) => ({ ...s, started: false, db: -Infinity }));
   assert.match(lateProblem(never, releasedAtMs) ?? "", /never started after the release/);
 });
+
+test("10 held-back timelines with readings 4× wider and ■ Detener reached late all have no problem (C3)", () => {
+  for (let run = 0; run < 10; run++) {
+    const { samples, releasedAtMs } = heldTimeline(6_000 + run * 400, 400, 400 * (run % 4));
+    assert.equal(lateProblem(samples, releasedAtMs), null, `run ${run + 1}`);
+  }
+});

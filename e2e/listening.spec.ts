@@ -215,6 +215,15 @@ for (const mode of ["development", "production"] as Mode[]) {
       await heldStartPlays(page, `[data-demo="cumbia/clasica"]`);
     });
 
+    test("C3: with the page's CPU slowed 4 times, a demo whose audio start is held back is judged playing once it sounds", async ({ page }) => {
+      test.setTimeout(120_000);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      await holdTransportStart(page);
+      await openRoom(page, stack.controlUrl);
+      await heldStartPlays(page, `[data-demo="cumbia/clasica"]`);
+    });
+
     test("C2: with 7 other control-center pages open in the same browser, each with its live state up, a demo still plays", async ({ page }) => {
       const others: Page[] = [];
       try {
