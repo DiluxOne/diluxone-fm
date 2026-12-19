@@ -173,7 +173,18 @@ export type VoteValue = { value: string; label: string; votes: number; share: nu
 export type VoteField = { field: Field; onAir: { value: string; label: string }; values: VoteValue[] };
 // The closed vote's options (#486) with their live counts (a style counts for its genre); null: the open vote.
 export type VoteOptionCount = VoteOption & { votes: number };
-export type VoteMessage = { type: "vote"; fields: VoteField[]; endsAt: number; closesAt: number; options: VoteOptionCount[] | null };
+// What the block's vote decided at its close (#515): the music that comes next and the counts it was decided on, kept
+// for the scene until the next block starts (the tally itself starts over at the close). Labels and counts only.
+export type VoteResult = { value: string; label: string; n: number | null; options: VoteOptionCount[] | null; fields: VoteField[] };
+export type VoteMessage = {
+  type: "vote";
+  fields: VoteField[];
+  endsAt: number;
+  closesAt: number;
+  options: VoteOptionCount[] | null;
+  result: VoteResult | null;
+  decidedAt: number | null;
+};
 
 const ON_AIR_ESTELITA: Record<string, string> = {
   sitting: "sentada", watching_sea: "mirando el mar", trotting: "paseando", chasing_foam: "corriendo", sleeping: "durmiendo", playing_with_friend: "jugando",
@@ -199,7 +210,13 @@ function onAir(field: Field, music: Music, scene: Scene): { value: string; label
 }
 
 // Counts and labels per parameter next to what is on air: no handle, no text.
-export function voteMessage(t: BlockTally, now: { music: Music; scene: Scene }, block: { endsAt: number; closesAt: number }, options: readonly VoteOption[] | null = null): VoteMessage {
+export function voteMessage(
+  t: BlockTally,
+  now: { music: Music; scene: Scene },
+  block: { endsAt: number; closesAt: number },
+  options: readonly VoteOption[] | null = null,
+  closed: { result: VoteResult; decidedAt: number } | null = null,
+): VoteMessage {
   const counts = t.counts();
   const fields = VOTE_FIELDS.map((field) => {
     const list = counts[field] || [];
@@ -209,7 +226,22 @@ export function voteMessage(t: BlockTally, now: { music: Music; scene: Scene }, 
   });
   const genre = counts["music.genre"] || [];
   const withVotes = options && options.map((o) => ({ n: o.n, value: o.value, label: o.label, votes: genre.filter((c) => splitGenre(c.value).genre === o.value).reduce((n, c) => n + c.votes, 0) }));
-  return { type: "vote", fields, endsAt: block.endsAt, closesAt: block.closesAt, options: withVotes };
+  return { type: "vote", fields, endsAt: block.endsAt, closesAt: block.closesAt, options: withVotes, result: closed?.result ?? null, decidedAt: closed?.decidedAt ?? null };
+}
+
+// The close's result (#515): the decided music (its genre and style) with the music's final counts, the options' when
+// the vote offered them; `n` is the decided genre's option number, null when it is none of them.
+export function voteResult(t: BlockTally, decided: Music, now: { music: Music; scene: Scene }, options: readonly VoteOption[] | null = null): VoteResult {
+  const m = voteMessage(t, now, { endsAt: 0, closesAt: 0 }, options);
+  const value = genreValue(decided.genre, decided.style);
+  const option = options?.find((o) => o.value === decided.genre) ?? null;
+  return {
+    value,
+    label: option ? option.label : valueLabel("music.genre", value),
+    n: option ? option.n : null,
+    options: m.options,
+    fields: m.fields.filter((f) => f.field.startsWith("music.")),
+  };
 }
 
 // ---- at most one message a second -------------------------------------------------------------------------
