@@ -12,9 +12,9 @@
   else (root.FM = root.FM || {}).stripMessages = mod;
 })(typeof self !== "undefined" ? self : this, function (help, catalog, genres) {
   const LIMITS = {
-    // Characters of one message: what the strip (scene/styles.css) shows in two lines of ordinary text at 1280×720,
-    // about 49 a line at 24px beside the countdown (#318, #373). The AI disclosure takes two lines, the tips one.
-    // A saved text over it is shortened on load (controller/settings.ts).
+    // Characters of one message: what the band (scene/styles.css) shows in one line of ordinary text at 1280×720,
+    // about 92 at 18px (#318, #373, #515: the form's longest texts measure 708 to 733px of its 779px). A saved text over
+    // it is shortened on load (controller/settings.ts).
     textMax: 90,
     textsMax: 60, // lines of the tips item
     itemsMax: 37, // the 10 built-in items (#530's invite included) and the 27 custom ones the old limit of 30 left room for (#443)
@@ -42,6 +42,9 @@
   const HOWTO = ["Escribí 1, 2 o 3 para elegir la música que sigue", "Pedí una onda: tranqui, arriba, de noche", 'Escribí "más rápido" o "más lento"', "Saludá a Estelita y salís en pantalla"];
   const LEGACY_HOWTO = { "Escribí un género: cumbia, jazz, lofi…": HOWTO[0] };
   const showRange = (kind) => LIMITS.showSecOf[kind] || LIMITS.showSec;
+  // The activity kinds that fill the band when nothing else is due, in this order by default (#443), and the order the
+  // due ones go first; Administración > Mensajes en pantalla changes it (#515).
+  const ORDER = ["playing", "vote", "howto"];
 
   // Every distinct tip, in the order the strip used to rotate them.
   function tipTexts() {
@@ -69,41 +72,76 @@
   // library track's own name after a middle dot when it has one (#501, "Suena: Pop tranqui · Brisa en la rambla");
   // null without music.
   function playingText(music, name) {
+    const label = playingLabel(music);
+    if (!label) return null;
+    return `Suena: ${label}${typeof name === "string" && name ? ` · ${name}` : ""}`;
+  }
+  // The music on air in words, "cumbia villera tranqui": the one source of the band's "Suena:" and the vote panel's
+  // "ahora:" (#515), so both name what really plays; null without music.
+  function playingLabel(music) {
     const preset = music && genres.get(music.genre, music.style);
     const vibe = music && catalog.VIBE_LABELS[music.vibe];
-    if (!preset || !vibe) return null;
-    return `Suena: ${preset.name} ${vibe}${typeof name === "string" && name ? ` · ${name}` : ""}`;
+    return preset && vibe ? `${preset.name} ${vibe}` : null;
   }
 
   const clock = (ms) => {
     const s = Math.max(0, Math.round(ms / 1000));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   };
-  // "Votación: cumbia 4 · reggae 2 · cierra en 3:12" (or "Votación: 1 Cumbia 4 · 2 Rock 2 · 3 Pop 0 · cierra en 3:12"
-  // in the closed vote) from the latest vote message (controller/block.ts): the top
-  // values of the most voted field, labels and counts only, and the time left until the vote closes ("la música
-  // cambia en" once it is closed). Null with no votes.
-  // The closed vote's options as one line (#486): "1 Cumbia 4 · 2 Rock 2 · 3 Pop 0", labels and counts only.
-  function optionsText(options) {
-    return options.map((o) => `${o.n} ${o.label} ${o.votes}`).join(" · ");
+  // "4 votos", "1 voto": a count apart from the option's number (#515).
+  const votesWord = (n) => `${n} ${n === 1 ? "voto" : "votos"}`;
+  // The closed vote's options as one line (#486, #515): "[1] Cumbia 4 votos · [2] Rock 2 votos · [3] Pop 0 votos", each
+  // number in its badge and its count apart; `short` leaves the "votos" words out. Labels and counts only.
+  function optionsText(options, short = false) {
+    return options.map((o) => `[${o.n}] ${o.label} ${short ? o.votes : votesWord(o.votes)}`).join(" · ");
   }
-
-  function voteText(vote, now) {
-    if (!vote || !Array.isArray(vote.fields)) return null;
-    const left = now < vote.closesAt ? `cierra en ${clock(vote.closesAt - now)}` : `la música cambia en ${clock(vote.endsAt - now)}`;
-    // The closed vote: its options, numbered, with their counts (0 included), from the moment it opens.
-    if (Array.isArray(vote.options) && vote.options.length) return `Votación: ${optionsText(vote.options)} · ${left}`.slice(0, LIMITS.textMax);
+  // The first of `texts` that fits the band (LIMITS.textMax), else the last one cut to it.
+  const fit = (texts) => texts.find((t) => t.length <= LIMITS.textMax) || texts[texts.length - 1].slice(0, LIMITS.textMax);
+  // The top values of a field as "cumbia 4 · reggae 2", as many as fit beside `rest`.
+  function topValues(field, head, rest) {
+    const values = field.values.slice(0, 3).map((v) => `${v.label} ${v.votes}`);
+    while (values.length > 1 && `${head}${values.join(" · ")}${rest}`.length > LIMITS.textMax) values.pop();
+    return values.join(" · ");
+  }
+  // The most voted field of a list, or null when nobody voted.
+  function mostVoted(fields) {
     let top = null;
     let most = 0;
-    for (const f of vote.fields) {
+    for (const f of fields) {
       const sum = (f.values || []).reduce((n, v) => n + v.votes, 0);
       if (sum > most) [top, most] = [f, sum];
     }
-    if (!top) return null;
-    const values = top.values.slice(0, 3).map((v) => `${v.label} ${v.votes}`);
-    while (values.length > 1 && `Votación: ${values.join(" · ")} · ${left}`.length > LIMITS.textMax) values.pop();
-    return `Votación: ${values.join(" · ")} · ${left}`.slice(0, LIMITS.textMax);
+    return top;
   }
 
-  return { LIMITS, KINDS, BUILT_IN, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, INVITE, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, optionsText, voteText };
+  // The band's vote line from the latest vote message (controller/block.ts), labels and counts only, with the one
+  // countdown on air (#515): "Votación: [1] Cumbia 4 votos · [2] Rock 2 votos · [3] Pop 0 votos · cierra en 3:12" in the
+  // closed vote (the "votos" words go first when it does not fit), "Votación: cumbia 4 · reggae 2 · cierra en 3:12" in
+  // the open one. After the close, the final counts of the result, "cambia en m:ss" and what comes next ("· sigue
+  // Pop"); "nadie votó" when nobody did. Null with no votes and no result.
+  function voteText(vote, now) {
+    if (!vote || !Array.isArray(vote.fields)) return null;
+    const result = now >= vote.closesAt && vote.result ? vote.result : null;
+    if (result) {
+      const tail = ` · cambia en ${clock(vote.endsAt - now)} · sigue ${result.label}`;
+      const head = "Votación cerrada: ";
+      if (result.options) {
+        if (!result.options.some((o) => o.votes > 0)) return fit([`${head}nadie votó${tail}`]);
+        return fit([`${head}${optionsText(result.options)}${tail}`, `${head}${optionsText(result.options, true)}${tail}`, `Votación cerrada${tail}`]);
+      }
+      const top = mostVoted(result.fields || []);
+      if (!top) return fit([`${head}nadie votó${tail}`]);
+      return fit([`${head}${topValues(top, head, tail)}${tail}`, `Votación cerrada${tail}`]);
+    }
+    const left = now < vote.closesAt ? `cierra en ${clock(vote.closesAt - now)}` : `cambia en ${clock(vote.endsAt - now)}`;
+    // The closed vote: its options, numbered, with their counts (0 included), from the moment it opens.
+    if (Array.isArray(vote.options) && vote.options.length) {
+      return fit([`Votación: ${optionsText(vote.options)} · ${left}`, `Votación: ${optionsText(vote.options, true)} · ${left}`]);
+    }
+    const top = mostVoted(vote.fields);
+    if (!top) return null;
+    return fit([`Votación: ${topValues(top, "Votación: ", ` · ${left}`)} · ${left}`]);
+  }
+
+  return { LIMITS, KINDS, BUILT_IN, ORDER, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, INVITE, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, voteText };
 });

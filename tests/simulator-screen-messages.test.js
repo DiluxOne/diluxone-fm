@@ -258,3 +258,42 @@ test("the invitations' card has its texts and its first-time and quiet fields; e
   assert.equal(of("howto").cls, "howto");
   assert.equal(of("ai", { texts: [""] }), null, "an empty text shows nothing");
 });
+
+// #515 C7: "Panel de votación": each moment's switch and seconds, and the band's order, saved with the items.
+test("#515 C7: Panel de votación edits a moment's seconds and switch and the band's order, and Guardar sends them with the items", async () => {
+  const votePanel = require("../scene/vote-panel.js");
+  const stripMessages = require("../scene/strip-messages.js");
+  const p = await open((body) => ({ settings: { screenMessages: body.screenMessages } }));
+  p.app.state.settings.screenMessages = { items: structuredClone(ITEMS), panel: votePanel.defaults(), order: stripMessages.ORDER.slice() };
+  p.handlers.settings();
+  const moment = (key) => p.document.querySelector(`#sm-panel [data-moment="${key}"]`);
+  for (const key of votePanel.MOMENTS) {
+    const sec = moment(key).querySelector('[data-field="moment-sec"]');
+    // The same ranges as the scene's.
+    assert.deepEqual([Number(sec.min), Number(sec.max)], votePanel.secRange(key), key);
+  }
+  p.type(moment("moved").querySelector('[data-field="moment-sec"]'), "45");
+  const off = moment("open").querySelector('[data-field="moment-enabled"]');
+  off.checked = false;
+  p.fire(off, "change");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  // "Subir" on how to take part puts it before the vote.
+  p.click(p.document.querySelector('#sm-order [data-kind="howto"] [data-action="order-up"]'));
+  assert.deepEqual([...p.document.querySelectorAll("#sm-order li")].map((li) => li.dataset.kind), ["playing", "howto", "vote"]);
+  assert.equal(p.document.querySelector('#sm-order [data-kind="playing"] [data-action="order-up"]').disabled, true);
+  p.click(p.$("sm-save"));
+  await settle();
+  const body = saved(p)[0].body.screenMessages;
+  assert.deepEqual(body.panel.moved, { enabled: true, sec: 45 });
+  assert.deepEqual(body.panel.open, { enabled: false, sec: 15 });
+  assert.deepEqual(body.order, ["playing", "howto", "vote"]);
+  assert.equal(body.items.length, ITEMS.length);
+});
+
+test("#515 C7: without moments from the server (before #515) the group stays hidden and Guardar sends the items only", async () => {
+  const p = await open();
+  assert.equal(p.$("sm-panel").hidden, true);
+  p.click(p.$("sm-save"));
+  await settle();
+  assert.deepEqual(Object.keys(saved(p)[0].body.screenMessages), ["items"]);
+});
