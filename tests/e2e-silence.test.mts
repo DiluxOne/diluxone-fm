@@ -77,3 +77,37 @@ test("a reading with no number is no sound and never stops the listening", () =>
   assert.equal(verdict(samples.slice(0, 10)).state, "waiting");
   assert.equal(verdict(samples).state, "silent");
 });
+
+// A held-back start (#551): the test itself releases the Transport after it has seen silence, so the order of what it
+// observed proves the late start, never a time counted from a moment the machine's load moves.
+const late: { lateStartProblem?: (samples: Sample[], releasedAtMs: number, opts?: { thresholdDb?: number; windowMs?: number; deadlineMs?: number }) => string | null } =
+  helper as never;
+const lateProblem = (samples: Sample[], releasedAtMs: number) => {
+  assert.equal(typeof late.lateStartProblem, "function", "e2e/helpers/silence.mts exports lateStartProblem");
+  return late.lateStartProblem!(samples, releasedAtMs);
+};
+
+// Readings every `step` ms: silent and not started from `from` for one batch of 10, the release right after it, then
+// `gap` ms not started yet, a quiet start, and sound.
+function heldTimeline(from: number, step = 100, gap = 300) {
+  const samples: Sample[] = [];
+  let t = from;
+  for (let i = 0; i < 10; i++, t += step) samples.push({ atMs: t, db: -Infinity, started: false });
+  const releasedAtMs = t - step / 2;
+  for (const end = t + gap; t < end; t += step) samples.push({ atMs: t, db: -Infinity, started: false });
+  for (let i = 0; i < 5; i++, t += step) samples.push({ atMs: t, db: -90, started: true });
+  for (let i = 0; i < 3; i++, t += step) samples.push({ atMs: t, db: -35, started: true });
+  return { samples, releasedAtMs };
+}
+
+test("a held-back start that is silent before the release and sounds after it has no problem, whatever the time to ■ Detener (C1)", () => {
+  for (const offset of [0, 500, 1_000, 2_000, 4_000, 7_000, 10_000]) {
+    const { samples, releasedAtMs } = heldTimeline(offset);
+    assert.equal(lateProblem(samples, releasedAtMs), null, `first reading ${offset} ms after ■ Detener`);
+  }
+});
+
+test("a held-back start that starts at the first reading after the release has no problem (C1)", () => {
+  const { samples, releasedAtMs } = heldTimeline(0, 100, 0);
+  assert.equal(lateProblem(samples, releasedAtMs), null);
+});

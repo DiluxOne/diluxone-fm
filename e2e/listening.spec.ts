@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { test, expect, type Page } from "./fixtures";
 import { ROOT, startStack, type Mode, type Stack } from "./stack";
-import { soundVerdict, type SoundSample, type SoundVerdict } from "./helpers/silence.mts";
+import { lateStartProblem, soundVerdict, type SoundSample, type SoundVerdict } from "./helpers/silence.mts";
 
 // One track that played, so the list has something to play (e2e/helpers/records.mts track).
 const seedTrack = (dataDir: string) => {
@@ -14,8 +14,11 @@ const seedTrack = (dataDir: string) => {
 // Whether the page sounds, judged over time (#510): one Tone.Meter on the destination, read every 100 ms in short
 // batches with whether the audio has started (the context running, the Transport started and its clock past 0), until
 // soundVerdict (helpers/silence.mts) is no longer "waiting". A slow start on a busy runner is never taken for silence;
-// a page that stays quiet, or never starts, fails naming `label` and its loudest level.
-async function listen(page: Page, label: string): Promise<SoundVerdict> {
+// a page that stays quiet, or never starts, fails naming `label` and its loudest level. `afterFirstBatch`, when given,
+// is called once with the readings so far after the first batch (1 s) and returns the page-clock time
+// (performance.now()) it released a held start at (#551); the readings must then pass lateStartProblem instead.
+type Heard = { verdict: SoundVerdict; samples: SoundSample[]; releasedAtMs: number | null };
+async function listen(page: Page, label: string, afterFirstBatch?: (samples: SoundSample[]) => Promise<number>): Promise<Heard> {
   const t0 = await page.evaluate(() => {
     const Tone = (window as any).Tone;
     const meter = new Tone.Meter();
@@ -25,6 +28,7 @@ async function listen(page: Page, label: string): Promise<SoundVerdict> {
   });
   const samples: SoundSample[] = [];
   let verdict: SoundVerdict;
+  let releasedAtMs: number | null = null;
   try {
     do {
       const batch = await page.evaluate(async () => {
@@ -43,6 +47,9 @@ async function listen(page: Page, label: string): Promise<SoundVerdict> {
       // -Infinity does not survive the trip from the page as a number; a missing level is no sound.
       for (const r of batch) samples.push({ atMs: r.at - t0, db: typeof r.db === "number" ? r.db : -Infinity, started: r.started });
       verdict = soundVerdict(samples);
+      if (afterFirstBatch && releasedAtMs === null) {
+        releasedAtMs = (await afterFirstBatch([...samples])) - t0;
+      }
     } while (verdict.state === "waiting");
   } finally {
     await page.evaluate(() => {
@@ -53,8 +60,9 @@ async function listen(page: Page, label: string): Promise<SoundVerdict> {
       meter.dispose();
     }).catch(() => {});
   }
-  expect(verdict.state, `${label} is silent: ${verdict.reason}`).toBe("sounding");
-  return verdict;
+  if (afterFirstBatch) expect(lateStartProblem(samples, releasedAtMs ?? NaN), `${label}'s held-back start`).toBeNull();
+  else expect(verdict.state, `${label} is silent: ${verdict.reason}`).toBe("sounding");
+  return { verdict, samples, releasedAtMs };
 }
 
 // The seeded track's ▶ (the radio may have recorded others since it started).
@@ -112,22 +120,30 @@ async function stubToneStart(page: Page) {
   });
 }
 
-// The Transport starts `ms` late, so the page says "■ Detener" seconds before its first notes: a slow start on a busy
-// runner (#510). Tone is wrapped as the page defines it, like stubToneStart; every start() (the page's and the
-// engine's, on every transport the page gets) is held until `ms` after the first one, then runs.
-async function delayTransportStart(page: Page, ms: number) {
-  await page.addInitScript((ms) => {
+// Every Transport start() is held until the test releases it (#551), so the page says "■ Detener" while its audio has
+// not started, however long the page took to get there: a slow start on a busy runner (#510), with no fixed time.
+// Tone is wrapped as the page defines it, like stubToneStart; every start() (the page's and the engine's, on every
+// transport the page gets) is queued and counted in window.__e2eHeldStarts; window.__e2eReleaseTransport() runs the
+// queued calls, and any later call runs at once.
+async function holdTransportStart(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as any;
     let tone: any;
-    let until = 0;
+    let released = false;
+    const queue: (() => void)[] = [];
+    w.__e2eHeldStarts = 0;
+    w.__e2eReleaseTransport = () => {
+      released = true;
+      for (const run of queue.splice(0)) run();
+    };
     const patch = (transport: any) => {
-      if (transport.__e2eDelayed) return transport;
-      transport.__e2eDelayed = true;
+      if (transport.__e2eHeld) return transport;
+      transport.__e2eHeld = true;
       const start = transport.start.bind(transport);
       transport.start = (...args: unknown[]) => {
-        if (!until) until = Date.now() + ms;
-        const wait = until - Date.now();
-        if (wait <= 0) return start(...args);
-        setTimeout(() => start(...args), wait);
+        if (released) return start(...args);
+        w.__e2eHeldStarts++;
+        queue.push(() => start(...args));
         return transport;
       };
       return transport;
@@ -139,7 +155,28 @@ async function delayTransportStart(page: Page, ms: number) {
         tone = new Proxy(real, { get: (target, key) => (key === "getTransport" ? () => patch(target.getTransport()) : Reflect.get(target, key)) });
       },
     });
-  }, ms);
+  });
+}
+
+// The held-back start's flow (#551): click, "■ Detener", the engine asked to start and was held, a first batch of
+// readings all not started, the release, then listening on until the verdict, which lateStartProblem judges; the
+// button still says "■ Detener" (the page did not give up), and a press stops it.
+async function heldStartPlays(page: Page, button: string) {
+  const b = page.locator(button);
+  await b.click();
+  await expect(b).toHaveText("■ Detener", { timeout: 10_000 });
+  await expect.poll(() => page.evaluate(() => (window as any).__e2eHeldStarts), { message: "the engine asked the Transport to start" }).toBeGreaterThan(0);
+  await listen(page, button, async (samples) => {
+    expect(samples.filter((s) => s.started), "no reading started while the start was held").toEqual([]);
+    return page.evaluate(() => {
+      const at = performance.now();
+      (window as any).__e2eReleaseTransport();
+      return at;
+    });
+  });
+  await expect(b, "the page did not give up on the late start").toHaveText("■ Detener");
+  await b.click();
+  await expect(b).toHaveText("▶ Escuchar");
 }
 
 for (const mode of ["development", "production"] as Mode[]) {
@@ -172,17 +209,10 @@ for (const mode of ["development", "production"] as Mode[]) {
       await expect(first).toHaveText("▶ Escuchar", { timeout: 35_000 });
     });
 
-    test("C1: a demo whose audio starts 4 s late is judged playing once it sounds, not silent", async ({ page }) => {
-      await delayTransportStart(page, 4_000);
+    test("C1: a demo whose audio start is held back is judged playing once it sounds, not silent", async ({ page }) => {
+      await holdTransportStart(page);
       await openRoom(page, stack.controlUrl);
-      const button = `[data-demo="cumbia/clasica"]`;
-      const b = page.locator(button);
-      await b.click();
-      await expect(b).toHaveText("■ Detener", { timeout: 10_000 });
-      const verdict = await listen(page, button);
-      expect(verdict.startedAtMs, "the audio started late").toBeGreaterThanOrEqual(2_000);
-      await b.click();
-      await expect(b).toHaveText("▶ Escuchar");
+      await heldStartPlays(page, `[data-demo="cumbia/clasica"]`);
     });
 
     test("C2: with 7 other control-center pages open in the same browser, each with its live state up, a demo still plays", async ({ page }) => {
