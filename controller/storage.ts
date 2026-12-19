@@ -13,6 +13,7 @@ import { backupTo, maintain, openDatabase, pruneBackupCopy, sizeOnDisk, version 
 import { callCost, computeCosts, type CallRow, type CostsReport } from "./costs.ts";
 import type { Billing } from "./engine-settings.ts";
 import type { Settings } from "./settings.ts";
+import { announcementCounts, type AnnouncementCounts } from "./announcements.ts";
 import { AuditRepo, BACKLOG_STATUSES, BacklogRepo, CallsRepo, DailyRepo, ReviewsRepo, RoundsRepo, SecurityRepo, TracksRepo, UncoveredRepo, type BacklogRow, type ReviewRow, type UncoveredRow } from "./store/repos.ts";
 import catalog from "../scene/catalog.js";
 import genres from "../scene/genres.js";
@@ -88,6 +89,7 @@ export type RoundRecord = {
   errors?: string[];
   brainMs?: number;
   usage?: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number; costUsd: number };
+  announcements?: AnnouncementCounts; // the vote announcements since the previous pass (#518): counts only
 };
 
 // A round as the backoffice reads it (Registros). chatReply and input are always null: the bot's reply and what
@@ -118,6 +120,7 @@ export type RoundRecord = {
   decision: { scene: unknown; music: unknown; screen: string; trackTitle?: string } | null;
   groups: { label: string; votes: number; applied: boolean }[];
   errors: string[];
+  announcements: AnnouncementCounts | null; // null for a pass with none, and for older records
 };
 export const OUTCOMES = ["ok", "skipped", "error"] as const;
 
@@ -307,6 +310,7 @@ export class Storage {
       cacheReadTokens: num(u?.cacheReadTokens),
       cacheCreationTokens: num(u?.cacheCreationTokens),
       costUsd: num(u?.costUsd),
+      announcements: r.announcements ? json(announcementCounts(r.announcements)) : null,
     });
   }
 
@@ -322,6 +326,7 @@ export class Storage {
       brainMs: row.brain_ms, outputTokens: row.output_tokens, costUsd: row.cost_usd,
       tokens: { input: row.input_tokens, output: row.output_tokens, cacheRead: row.cache_read_tokens, cacheCreation: row.cache_creation_tokens },
       screen: decision?.screen ?? null, chatReply: null, input: null, decision, groups: parse(row.groups), errors,
+      announcements: row.announcements ? parse(row.announcements) : null,
     };
   }
 

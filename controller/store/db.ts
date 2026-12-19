@@ -222,6 +222,8 @@ export const MIGRATIONS: string[] = [
    DROP TABLE claude_calls;
    ALTER TABLE claude_calls_new RENAME TO claude_calls;
    CREATE INDEX calls_at ON claude_calls (at);`,
+  // 11: the vote announcements a pass reports (#518): counts sent and skipped by kind and reason, as JSON; never text.
+  `ALTER TABLE rounds ADD COLUMN announcements TEXT;`,
 ];
 // The migrations (by index) that rebuild a table others reference: run with the foreign keys off, then checked.
 const FOREIGN_KEYS_OFF = new Set([8]);

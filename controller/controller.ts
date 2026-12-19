@@ -32,7 +32,9 @@ import sceneClock from "../scene/clock.js";
 import { createDevOverrides } from "./dev-overrides.ts";
 import { bucketForMusic, eligibleGenres, libraryBucket, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay } from "./library.ts";
 import { genreValue } from "./decide.ts";
-import { chooseOptions } from "./vote-options.ts";
+import { chooseOptions, optionLabel } from "./vote-options.ts";
+import { Announcer, announcementCounts, voteResult, type VoteNow } from "./announcements.ts";
+import type { ReplyLimiter } from "./reply.ts";
 
 export type ControllerOptions = {
   chat: ChatSource;
@@ -152,6 +154,8 @@ export function logLine(report: RoundReport): string {
     normalized: report.normalized ?? null,
     withheld: report.withheld ?? null,
     errors: report.errors ?? [],
+    // The vote announcements since the previous pass (#518): counts by kind and reason, never their text.
+    ...(report.announcements && { announcements: announcementCounts(report.announcements) }),
     mode: report.mode,
   });
 }
@@ -315,13 +319,25 @@ export async function startController(options: ControllerOptions): Promise<Contr
     options.sceneOrigins,
     { library: options.library },
   );
+  // The bot's messages (pass replies and vote announcements) share one limiter per stream; lastBotAt is when the
+  // last one went out, on the controller's clock, for the announcements' spacing (#518).
+  let limiter: ReplyLimiter;
+  let lastBotAt = -Infinity;
   function createRunner(): RoundRunner {
+    const replies = createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
+      options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
+    );
+    limiter = replies;
+    lastBotAt = -Infinity;
     const fresh = new RoundRunner({
       brain: options.brain,
       broadcast: socket.broadcast,
-      reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
-        options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
-      ),
+      reply: async (text, opts) => {
+        const sent = await replies(text, opts);
+        if (sent && fresh === runner) lastBotAt = clock.now();
+        return sent;
+      },
+      replyRoom: () => replies.remaining(),
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
@@ -611,11 +627,41 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // the vibe the radio will be playing (`music`: the one just decided for the next block, or the one on air), the
   // genre that plays then left out with 4 or more of them. Null: the open vote, always so with vote.mode "open" (read
   // when a vote opens, so a change applies from the next one).
-  function openVote(music: { genre: string; style?: string; vibe: string }) {
-    if (current.vote.mode === "open") return runner.openVote(null);
-    const eligible = eligibleGenres(options.library, music.vibe, current.library.minApproved);
-    runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered));
+  // `closesAt`: when this vote closes; `afterResult`: it opens right after the result at the same close, so its
+  // opening is not held back by the spacing (#518).
+  function openVote(music: { genre: string; style?: string; vibe: string }, closesAt: number, afterResult = false) {
+    if (current.vote.mode === "open") runner.openVote(null);
+    else {
+      const eligible = eligibleGenres(options.library, music.vibe, current.library.minApproved);
+      runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered));
+    }
+    voteClosesAt = closesAt;
+    // While Claude is off or on autopilot the vote does not choose the music: nothing is announced.
+    if (runner.status === "normal") announcer.opened(closesAt, afterResult);
+    else announcer.stop();
   }
+
+  // ---- the vote's announcements in the chat (#518): from templates, never a Claude call --------------------------
+  let voteClosesAt = 0;
+  const voteNow = (): VoteNow => {
+    const v = runner.vote({ endsAt: block.endsAt, closesAt: voteClosesAt });
+    const genre = v.fields.find((f) => f.field === "music.genre");
+    return { options: v.options, genres: (genre?.values || []).map((g) => ({ label: g.label, votes: g.votes })), examples: genres.ORDER.map((g: string) => optionLabel(g)) };
+  };
+  const announcer = new Announcer({
+    timers: clock,
+    settings: () => current.announcements,
+    passMinutes: () => current.blocks.passMinutes,
+    lastBotAt: () => lastBotAt,
+    remaining: () => limiter.remaining(),
+    vote: voteNow,
+    post: (kind, text) => {
+      const r = runner;
+      void r.announce(kind, text).catch(() => r.announcementSkipped(kind, "post"));
+    },
+    skip: (kind, reason) => runner.announcementSkipped(kind, reason),
+    active: () => runner.status === "normal",
+  });
 
   function scheduleBlock() {
     clock.clearTimeout(blockTimer);
@@ -628,8 +674,13 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // was voted, so someone is there: the composer's chat-window guard does not apply to this track.
   function closeVote() {
     block.closed = true;
+    const normal = runner.status === "normal";
     const next = runner.closeBlock();
-    openVote(next.music);
+    // The result of the vote that closed, then the next vote's opening (#518). The next block's music starts at this
+    // block's end; nothing waits on the posts.
+    if (normal) announcer.closed(voteResult(next.votes.genre || {}, next.music.genre, optionLabel(next.music.genre), block.endsAt));
+    else announcer.stop();
+    openVote(next.music, block.endsAt + (current.blocks.blockMinutes - current.blocks.closeMinutes) * MINUTE_MS, true);
     prepared = null;
     voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
     const id = ++preparing;
@@ -773,6 +824,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
+    // A new reminder cadence applies to the vote open now (#518); the texts and switches are read at each one.
+    if (JSON.stringify(next.announcements.reminder) !== JSON.stringify(before.announcements.reminder)) announcer.reschedule();
     events.emit("settings", next);
   });
 
@@ -812,7 +865,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   if (budget) checkBudget();
   feedSpend();
   if (feed) feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
-  openVote(currentMusic());
+  openVote(currentMusic(), block.closesAt);
   schedulePass();
   scheduleBlock();
   checkBrain();
@@ -923,7 +976,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       preparing++;
       stopLibrary();
       block = blockFrom(clock.now(), 1);
-      openVote(currentMusic());
+      openVote(currentMusic(), block.closesAt);
       socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
       socket.broadcast(runner.vote(block));
       schedulePass();
@@ -940,6 +993,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       clock.clearTimeout(timer);
       clock.clearTimeout(blockTimer);
       votes.stop();
+      announcer.stop();
       clearTimeout(trackTimer);
       clearInterval(brainTimer);
       clearInterval(pruneTimer);

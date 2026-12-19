@@ -30,6 +30,11 @@ export function nearlySame(a: string, b: string): boolean {
   return shared / Math.max(sx.size, sy.size, 1) >= SIMILAR && Math.min(sx.size, sy.size) >= 3;
 }
 
+// Announcements (controller/announcements.ts, #518) share the daily cap but skip the near-repeat check: they differ
+// only in numbers, and their own cadence keeps them from repeating; nor do they enter the replies' list.
+export type ReplyOptions = { announcement?: boolean };
+export type ReplyLimiter = ((text: string, options?: ReplyOptions) => Promise<boolean>) & { remaining(): number };
+
 // max can be a function: the control center changes the daily cap while the radio runs. onCap hears, once per
 // Argentina day, that the cap was reached (a security event).
 export function createReplyLimiter(
@@ -37,20 +42,24 @@ export function createReplyLimiter(
   max: number | (() => number) = REPLIES_PER_DAY,
   now: () => number = Date.now,
   onCap?: (day: string) => void,
-) {
+): ReplyLimiter {
   const cap = typeof max === "function" ? max : () => max;
   let day = "";
   let count = 0;
   let capped = "";
   let recent: { text: string; at: number }[] = [];
-  return async (text: string): Promise<boolean> => {
-    const t = now();
-    // Argentina is UTC−3: shift the timestamp and take the UTC date.
+  // Argentina is UTC−3: shift the timestamp and take the UTC date.
+  const newDay = (t: number) => {
     const today = new Date(t - 3 * 3600_000).toISOString().slice(0, 10);
     if (today !== day) {
       day = today;
       count = 0;
     }
+    return today;
+  };
+  const send = async (text: string, options: ReplyOptions = {}): Promise<boolean> => {
+    const t = now();
+    const today = newDay(t);
     if (count >= cap()) {
       if (capped !== today) {
         capped = today;
@@ -59,10 +68,16 @@ export function createReplyLimiter(
       return false;
     }
     recent = recent.filter((r) => t - r.at < REPEAT_WINDOW_MS);
-    if (recent.some((r) => nearlySame(r.text, text))) return false;
+    if (!options.announcement && recent.some((r) => nearlySame(r.text, text))) return false;
     count++;
-    recent.push({ text, at: t });
+    if (!options.announcement) recent.push({ text, at: t });
     // A sink that skipped or failed the post says false (controller/youtube.ts).
     return (await sink.send(text)) !== false;
   };
+  // The bot's messages left today.
+  const remaining = () => {
+    newDay(now());
+    return Math.max(0, cap() - count);
+  };
+  return Object.assign(send, { remaining });
 }

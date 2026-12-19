@@ -25,6 +25,9 @@ const DEFAULT_SETTINGS = {
   blocks: { blockMinutes: 120, passMinutes: 30, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedChannels: [], blockedWords: [] },
+  // The vote announcements (#518) are off unless a spec turns them on (e2e/announcements.spec.ts): the specs that
+  // count the bot's posts or chat lines expect only its replies.
+  announcements: { opening: { enabled: false }, reminder: { enabled: false }, result: { enabled: false } },
 };
 
 // Free ports from the OS: several CI jobs share one runner machine, and fixed ports made their stacks collide.

@@ -396,6 +396,7 @@
     }
     renderBlocks(s.blocks);
     renderVote(s.vote);
+    renderAnnouncements(s.announcements, first);
     if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
     if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
@@ -535,6 +536,31 @@
         ? "Cada bloque ofrece 3 géneros numerados de la biblioteca y el chat vota con el número o el nombre; con menos de 3 géneros con temas aprobados, la votación es abierta. Rige desde la próxima votación."
         : "El chat pide cualquier género del catálogo. Rige desde la próxima votación.";
   }
+  // Avisos en el chat (#518): the bot's vote announcements, each kind on or off with its text, and the reminder's
+  // minutes. A field being edited keeps what the admin typed until it is saved.
+  const ANN_FIELDS = [
+    ["ann-opening-enabled", "opening", "enabled"], ["ann-opening-text", "opening", "text"],
+    ["ann-reminder-enabled", "reminder", "enabled"], ["ann-reminder-every", "reminder", "everyMinutes"], ["ann-reminder-last", "reminder", "lastCallMinutes"], ["ann-reminder-text", "reminder", "text"],
+    ["ann-result-enabled", "result", "enabled"], ["ann-result-text", "result", "text"], ["ann-result-tie", "result", "tieText"],
+  ];
+  function renderAnnouncements(a, first) {
+    if (!a) return;
+    const card = $("announcements-card");
+    if (!first && card.contains(document.activeElement)) return;
+    for (const [id, kind, key] of ANN_FIELDS) {
+      const input = $(id);
+      if (input.type === "checkbox") input.checked = a[kind][key];
+      else input.value = a[kind][key];
+    }
+  }
+  function announcementsDraft() {
+    const out = { opening: {}, reminder: {}, result: {} };
+    for (const [id, kind, key] of ANN_FIELDS) {
+      const input = $(id);
+      out[kind][key] = input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : input.value;
+    }
+    return out;
+  }
   function renderPace() {
     $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
   }
@@ -585,6 +611,13 @@
     $("vote-mode").addEventListener("change", async (e) => {
       const res = await api.settings({ vote: { mode: e.target.value } });
       if (res && res.settings) ui.toast(e.target.value === "closed" ? "Votación cerrada desde la próxima" : "Votación abierta desde la próxima");
+    });
+    $("ann-save").addEventListener("click", async () => {
+      const res = await api.settings({ announcements: announcementsDraft() });
+      if (res && res.settings) {
+        renderAnnouncements(res.settings.announcements, true);
+        ui.toast("Avisos guardados: rigen desde el próximo");
+      }
     });
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
     $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);

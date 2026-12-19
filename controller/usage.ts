@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { voterKey } from "./chat.ts";
+import { ANNOUNCEMENT_KINDS, announcementCounts, type AnnouncementCounts, type AnnouncementKind } from "./announcements.ts";
 
 export type Usage = {
   inputTokens: number;
@@ -65,6 +66,9 @@ export type DayStats = {
   costUsd: number;
   normalizations: number; // api engine answers trimmed to the schema's limits (see controller/normalize.ts), and dropped replies
   repliesDropped: number; // replies not posted: promotion, or a viewer quoted verbatim (the round stood)
+  // The bot's vote announcements in the chat (#518), sent and skipped by kind: counts only, never their text.
+  announcementsSent: Record<AnnouncementKind, number>;
+  announcementsSkipped: Record<AnnouncementKind, number>;
 };
 
 // What the round runner reports, as far as the summary cares.
@@ -85,6 +89,7 @@ export type UsageReport = {
   errors?: string[];
   brainMs?: number;
   usage?: Usage;
+  announcements?: AnnouncementCounts;
 };
 
 // What plays and who decides, sampled once a minute by the controller.
@@ -139,6 +144,7 @@ export function emptyDay(date: string): DayStats {
     genreMinutes: {}, vibeMinutes: {}, brainOnMinutes: 0, brainOffMinutes: 0, autopilotMinutes: 0, autopilotEntries: 0,
     compositions: 0, compositionsByClaude: 0, compositionErrors: 0, composerMs: 0, repertoirePlays: 0,
     inputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0, costUsd: 0, normalizations: 0, repliesDropped: 0,
+    announcementsSent: { opening: 0, reminder: 0, result: 0 }, announcementsSkipped: { opening: 0, reminder: 0, result: 0 },
   };
 }
 
@@ -195,6 +201,13 @@ export class UsageLog {
       day.outputTokens += report.usage.outputTokens;
       day.costUsd = Math.round((day.costUsd + report.usage.costUsd) * 1e6) / 1e6;
       day.normalizations = (day.normalizations || 0) + (report.usage.normalizations || 0);
+    }
+    if (report.announcements) {
+      const counted = announcementCounts(report.announcements);
+      for (const kind of ANNOUNCEMENT_KINDS) {
+        day.announcementsSent[kind] += counted.sent[kind];
+        day.announcementsSkipped[kind] += counted.skipped[kind];
+      }
     }
     if (report.replyDropped) {
       day.repliesDropped = (day.repliesDropped || 0) + 1;
@@ -266,7 +279,11 @@ export class UsageLog {
     if (!day) {
       day = emptyDay(date);
       const saved = this.#load(date);
-      if (saved) day = { ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy }, date };
+      if (saved)
+        day = {
+          ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy },
+          announcementsSent: { ...day.announcementsSent, ...saved.announcementsSent }, announcementsSkipped: { ...day.announcementsSkipped, ...saved.announcementsSkipped }, date,
+        };
       this.#days.set(date, day);
     }
     return day;

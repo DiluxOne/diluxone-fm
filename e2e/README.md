@@ -22,6 +22,7 @@
   - A visit by hand.
   - A fresh-stream reset keeps the settings.
   - The "Ronda ahora" button.
+- **Vote announcements** (`announcements.spec.ts`, #518): production on the fake YouTube with a short block (its vote closes 2 minutes after the start). Administración > Música > Avisos en el chat refuses a template with a link with its reason, saves a kind off, the reminder's minutes and new texts with the audit, keeps them after a reload, and the next opening the fake YouTube receives uses the new text while the result and the reminders stay off. Every other spec starts with the announcements off (`stack.ts`), so the bot's posts they count are its replies.
 - **Retention** (`retention.spec.ts`): a production radio started over old data. Request labels derived from the chat and older than 30 days are pruned from the daily summary; counts stay. The security-events part is `test.fixme` until #56 persists them.
 - **Overlay** (`overlay.spec.ts`): the scene at 1280×720 with the weather line and the live vote showing at once (#320).
   - The computed font sizes meet the floors that read on a phone: logo 50px, "radio con IA" 24px, the live pill 22px, the weather and attribution line 18px, the vote's labels and counts 24px. The pill's top is at most 20px from the frame's top, and the weather line sits under "radio con IA" at the top left (#430).
