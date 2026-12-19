@@ -132,7 +132,12 @@ test("greetings, strip messages, weather, interactions and the countdown go wher
   s.link.onMessage({ type: "interaction", kind: "greet", name: "Ana" });
   assert.equal(s.stage.visit, "greet:Ana");
   assert.deepEqual(s.named("overlay.greetings"), [[items]]);
-  assert.deepEqual(s.named("overlay.messages"), [[[{ id: "ai", text: "x" }]]]);
+  // The items, the time and (#515) the vote panel's moments and the band's order, none from this older message.
+  const [[sent, at, extra]] = s.named("overlay.messages");
+  assert.deepEqual(sent, [{ id: "ai", text: "x" }]);
+  assert.equal(typeof at, "number");
+  assert.equal(extra.panel, undefined);
+  assert.equal(extra.order, undefined);
   assert.deepEqual(s.named("overlay.block"), [[s.time.now + 600_000]]);
   assert.equal(s.named("overlay.weather").length, 2);
   assert.equal(s.named("skyWeather.set").length, 2);

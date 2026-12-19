@@ -139,7 +139,7 @@ test("C2: the vote line carries labels and counts only, and says when the music 
   const vote = voteMessage(T0);
   const text = stripMessages.voteText({ ...vote, fields: vote.fields.map((f) => ({ ...f, author: "Rogelio", values: f.values.map((v) => ({ ...v, author: "Rogelio" })) })) }, T0);
   assert.ok(!/Rogelio/.test(text));
-  assert.equal(stripMessages.voteText(vote, vote.closesAt + 1000), "Votación: cumbia 4 · reggae 2 · la música cambia en 4:59");
+  assert.equal(stripMessages.voteText(vote, vote.closesAt + 1000), "Votación: cumbia 4 · reggae 2 · cambia en 4:59");
   assert.equal(stripMessages.voteText({ ...vote, fields: [] }, T0), null);
   assert.equal(stripMessages.voteText(null, T0), null);
   // Long labels are cut down to what fits in the strip.

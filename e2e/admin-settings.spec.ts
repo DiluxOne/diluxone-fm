@@ -421,3 +421,70 @@ test("C3: Claude's budget refuses a negative or too-large budget with a visible 
   const changes = (await audited(stack, "costs.budgets")).map((e) => e.details.changed);
   expect(changes.filter((c) => c.dailyUsd === -1 || c.monthlyUsd === 200000)).toEqual([]);
 });
+
+// #515 C7: the bottom's timings in Mensajes en pantalla: a vote panel moment's seconds, how often the band shows the vote
+// and how long a band line stays reach the scene live, without a restart; a bad value is refused with its reason, and
+// the change is audited.
+test("C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it", async ({ page, browser }) => {
+  const errors = consoleErrors(page);
+  // A scene on air, listening to what the controller sends it.
+  const scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const frames: any[] = [];
+  scene.on("websocket", (ws) => ws.on("framereceived", (f) => {
+    try {
+      const m = JSON.parse(String(f.payload));
+      if (m.type === "messages") frames.push(m);
+    } catch {}
+  }));
+  try {
+    await scene.goto(stack.sceneUrl);
+    await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
+    await expect.poll(() => frames.length).toBeGreaterThan(0);
+    expect(frames.at(-1).panel.moved).toEqual({ enabled: true, sec: 20 });
+
+    let section = await open(page, "al-aire");
+    const moved = section.locator('#sm-panel [data-moment="moved"] [data-field="moment-sec"]');
+    await expect(moved).toHaveValue("20");
+    await moved.fill("45");
+    await section.locator('#sm-panel [data-moment="open"] [data-field="moment-enabled"]').uncheck();
+    const vote = section.locator('[data-msg-id="vote"]');
+    await vote.locator('[data-field="everySec-unit"]').selectOption("s");
+    await vote.locator('[data-field="everySec"]').fill("90");
+    const playing = section.locator('[data-msg-id="playing"]');
+    await playing.locator('[data-field="showSec-unit"]').selectOption("s");
+    await playing.locator('[data-field="showSec"]').fill("12");
+    await section.locator('#sm-order [data-kind="howto"] [data-action="order-up"]').click();
+    await section.locator("#sm-save").click();
+    await expect(section.locator("#sm-saved")).toContainText("Guardado", { timeout: 15_000 });
+
+    // Stored, and on the scene at once: the same socket, no reload.
+    const sm = (await settings(stack)).screenMessages;
+    expect(sm.panel.moved).toEqual({ enabled: true, sec: 45 });
+    expect(sm.panel.open).toEqual({ enabled: false, sec: 15 });
+    expect(sm.items.find((m: any) => m.id === "vote").everySec).toBe(90);
+    expect(sm.items.find((m: any) => m.id === "playing").showSec).toBe(12);
+    expect(sm.order).toEqual(["playing", "howto", "vote"]);
+    await expect.poll(() => frames.at(-1).panel.moved.sec).toBe(45);
+    const last = frames.at(-1);
+    expect(last.items.find((m: any) => m.id === "vote").everySec).toBe(90);
+    expect(last.items.find((m: any) => m.id === "playing").showSec).toBe(12);
+    // The scene takes it: its own validation keeps the new values.
+    const kept = await scene.evaluate((m) => (window as any).FM.messages.validate(m), last);
+    expect(kept.panel.moved.sec).toBe(45);
+    expect(kept.order).toEqual(["playing", "howto", "vote"]);
+
+    section = await reload(page, "al-aire");
+    await expect(section.locator('#sm-panel [data-moment="moved"] [data-field="moment-sec"]')).toHaveValue("45");
+    await expectAudited(page, "screenMessages");
+    expect(errors).toEqual([]);
+
+    // Out of range: refused with its reason (the page's 400), nothing stored, nothing sent.
+    section = await open(page, "al-aire");
+    const sent = frames.length;
+    await section.locator('#sm-panel [data-moment="moved"] [data-field="moment-sec"]').fill("4");
+    await refused(page, () => section.locator("#sm-save").click(), /screenMessages\.panel\.moved\.sec: whole seconds from 5 to 300/);
+    expect(frames.length).toBe(sent);
+  } finally {
+    await scene.close();
+  }
+});

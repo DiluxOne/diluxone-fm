@@ -5,6 +5,7 @@
 // from live data, howto has editable texts like the tips, and greetings, visits and reply only switch their line on
 // or off and say how long it stays (a greeting bubble at least 8 s).
 import stripMessages from "../scene/strip-messages.js";
+import votePanel from "../scene/vote-panel.js";
 import { screenTextProblem } from "./validation.ts";
 
 export type ScreenMessage = {
@@ -15,7 +16,14 @@ export type ScreenMessage = {
   everySec: number;
   showSec: number;
 };
-export type ScreenMessages = { items: ScreenMessage[] };
+// The vote panel's moments (#515, scene/vote-panel.js): each on or off with its seconds.
+export type PanelMoment = { enabled: boolean; sec: number };
+export type PanelMoments = { open: PanelMoment; moved: PanelMoment; beforeClose: PanelMoment; result: PanelMoment };
+export type BandKind = "playing" | "vote" | "howto";
+// `order`: the activity kinds the band cycles through when nothing else is due, and the order the due ones go first.
+export type ScreenMessages = { items: ScreenMessage[]; panel: PanelMoments; order: BandKind[] };
+const MOMENTS = votePanel.MOMENTS as (keyof PanelMoments)[];
+const ORDER = stripMessages.ORDER as BandKind[];
 
 export const SCREEN_LIMITS = stripMessages.LIMITS as {
   textMax: number;
@@ -28,7 +36,44 @@ export const SCREEN_LIMITS = stripMessages.LIMITS as {
 const ID = /^[a-z0-9-]{1,40}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
-export const screenMessageDefaults = (): ScreenMessages => ({ items: stripMessages.defaults() as ScreenMessage[] });
+export const screenMessageDefaults = (): ScreenMessages => ({
+  items: stripMessages.defaults() as ScreenMessage[],
+  panel: votePanel.defaults() as PanelMoments,
+  order: ORDER.slice(),
+});
+
+// A list saved before #515 gets the panel's moments and the band's order from the defaults, so the file still loads.
+// The value is left as it is when it is not a list.
+export function withPanel(value: any): { value: any; added: string[] } {
+  if (!Array.isArray(value?.items)) return { value, added: [] };
+  const d = screenMessageDefaults();
+  const added = (["panel", "order"] as const).filter((k) => value[k] === undefined);
+  if (!added.length) return { value, added };
+  return { value: { ...value, ...Object.fromEntries(added.map((k) => [k, d[k]])) }, added };
+}
+
+function validatePanel(panel: any, errors: string[]): void {
+  if (!panel || typeof panel !== "object" || Array.isArray(panel) || Object.keys(panel).sort().join() !== [...MOMENTS].sort().join()) {
+    errors.push(`screenMessages.panel: open, moved, beforeClose and result, each on or off with its seconds`);
+    return;
+  }
+  for (const k of MOMENTS) {
+    const m = panel[k];
+    const at = `screenMessages.panel.${k}`;
+    if (!m || typeof m !== "object" || Array.isArray(m) || Object.keys(m).sort().join() !== "enabled,sec") {
+      errors.push(`${at}: enabled and sec`);
+      continue;
+    }
+    if (typeof m.enabled !== "boolean") errors.push(`${at}.enabled: true or false`);
+    const [s0, s1] = votePanel.secRange(k) as [number, number];
+    if (!Number.isInteger(m.sec) || m.sec < s0 || m.sec > s1) errors.push(`${at}.sec: whole seconds from ${s0} to ${s1}`);
+  }
+}
+
+function validateOrder(order: any, errors: string[]): void {
+  const ok = Array.isArray(order) && order.length === ORDER.length && ORDER.every((k) => order.includes(k));
+  if (!ok) errors.push(`screenMessages.order: ${ORDER.slice(0, -1).join(", ")} and ${ORDER.at(-1)}, each once`);
+}
 
 // A text over the limit, shortened where a word ends (#373: saved under the old 110-character limit): no ellipsis
 // and no dangling separator; one word longer than the limit is cut at it.
@@ -130,5 +175,11 @@ export function validateScreenMessages(value: any): string[] {
       });
   });
   for (const id of stripMessages.BUILT_IN) if (!ids.has(id)) errors.push(`screenMessages.items: the ${id} message cannot be removed`);
+  // The panel's moments and the band's order (#515): the settings always carry them (mergeSettings fills them from the
+  // current ones, a file saved before them gets the defaults); a bare list is checked for its items only.
+  if (value?.panel !== undefined) validatePanel(value.panel, errors);
+  if (value?.order !== undefined) validateOrder(value.order, errors);
+  const extra = Object.keys(value || {}).filter((k) => !["items", "panel", "order"].includes(k));
+  if (extra.length) errors.push(`screenMessages: items, panel and order only (not ${extra.join(", ")})`);
   return errors;
 }

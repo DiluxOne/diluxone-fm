@@ -261,7 +261,7 @@
       syncCursor();
       reportControl();
     } else if (m.type === "messages") {
-      overlay.messages(m.items);
+      overlay.messages(m.items, Date.now(), { panel: m.panel, order: m.order });
     } else if (m.type === "status") {
       state.mode = m.mode;
       state.lastAutopilot = "";
