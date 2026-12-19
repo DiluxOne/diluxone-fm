@@ -93,3 +93,32 @@ test("#549 C2: with the library already there, or off Linux, it does nothing and
     assert.ok(!result.calls.some((c) => /^(apt-get|sudo) /.test(c)), "nothing installed");
   }
 });
+
+// The stop message: the missing package and the command that installs it, and apt-get never run.
+function assertStopped(result: ReturnType<typeof run>, pkg: string) {
+  assert.notEqual(result.status, 0, "it stops make pre-pr");
+  assert.match(result.stderr, new RegExp(pkg.replace(/[.]/g, "\\.")), "it names the package");
+  assert.ok(result.stderr.includes(`sudo apt-get install -y --no-install-recommends ${pkg}`), "it gives the command");
+  assert.match(result.stderr, /libpipewire-0\.3-0\b[^\n]*before Ubuntu 24\.04|before Ubuntu 24\.04[^\n]*libpipewire-0\.3-0\b/);
+}
+
+test("#549 C3: without passwordless sudo it stops, naming the package and the command, and never runs apt-get", () => {
+  const pkg = ciPackage();
+  assert.equal(pkg, "libpipewire-0.3-0t64");
+  const result = run({ passwordless: false });
+  assertStopped(result, pkg);
+  assert.ok(!result.calls.some((c) => /^apt-get /.test(c)), "apt-get never called");
+  assert.ok(result.calls.every((c) => !/^sudo /.test(c) || c === "sudo -n true"), "only sudo -n true was tried");
+});
+
+test("#549 C3: off Debian and Ubuntu it stops the same way, without trying sudo or apt-get", () => {
+  const pkg = ciPackage();
+  const result = run({ osRelease: FEDORA, passwordless: true });
+  assertStopped(result, pkg);
+  assert.ok(!result.calls.some((c) => /^(apt-get|sudo) /.test(c)), "nothing tried");
+});
+
+test("#549 C3: when apt-get leaves the library missing it stops the same way", () => {
+  const result = run({ passwordless: true, installWorks: false });
+  assertStopped(result, ciPackage());
+});
