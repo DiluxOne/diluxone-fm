@@ -4,6 +4,12 @@
 # gate in coverage.config.json.
 # Self-contained: the repository is not on the organization's pipeline yet. Its jobs run on the organization's
 # runners (DX_RUNNER_HEAVY, as every private repository; GitHub's ubuntu-24.04 when it is not set).
+# One lane (issue #547): two runs at once overload the shared VM, so every run of this repository, from a pull request,
+# the merge queue or main, joins one concurrency group and waits its turn in its queue (first in, first out, up to 100
+# waiting); none is cancelled for waiting, and the jobs' timeouts count only from when they start. The short "current"
+# job goes first: a run whose commit is no longer the tip of what it tests (a newer push, a merge group the queue
+# dropped) does not run the suites, so it leaves the lane in seconds. A merge group waiting in the lane counts against
+# the main ruleset's merge queue status check timeout (Settings > Rules), which is raised to 360 minutes for it.
 name: ci
 
 on:
@@ -16,11 +22,60 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.repository }}
+  queue: max
 
 jobs:
+  # Whether this run's commit is still the tip of what it tests: for a pull request its head ref still points to the
+  # event's head commit, for the merge queue the group's ref still exists, for main it still points to this commit.
+  # When the ref cannot be read it answers true, so a doubt runs the suites. The token goes to git as a header through
+  # git's environment configuration, never as an argument, and is never printed.
+  current:
+    runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
+    timeout-minutes: 5
+    outputs:
+      current: ${{ steps.check.outputs.current }}
+    steps:
+      - name: Is this run's commit still the tip of what it tests
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          case "$EVENT" in
+            pull_request) ref="refs/pull/$PR_NUMBER/head"; want="$PR_SHA" ;;
+            merge_group) ref="$REF"; want="" ;;
+            *) ref="$REF"; want="$SHA" ;;
+          esac
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          current=true
+          set +e
+          listed="$(git ls-remote --exit-code "$SERVER/$REPO.git" "$ref" 2>/dev/null)"
+          code=$?
+          set -e
+          tip="$(printf '%s\n' "$listed" | awk -v r="$ref" '$2 == r { print $1 }')"
+          if [ "$code" -eq 0 ] || [ "$code" -eq 2 ]; then
+            if [ "$EVENT" = merge_group ]; then
+              [ -n "$tip" ] || current=false
+            elif [ -n "$tip" ] && [ -n "$want" ] && [ "$tip" != "$want" ]; then
+              current=false
+            fi
+          else
+            echo "the ref could not be read (git exit $code): the suites run"
+          fi
+          echo "event $EVENT, ref $ref, expected ${want:-the ref to exist}, found ${tip:-nothing}: current=$current"
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+
   unit:
+    needs: current
+    if: ${{ needs.current.outputs.current == 'true' }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 30
     steps:
@@ -53,6 +108,8 @@ jobs:
           retention-days: 3
 
   e2e:
+    needs: current
+    if: ${{ needs.current.outputs.current == 'true' }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 30
     steps:
@@ -94,9 +151,11 @@ jobs:
           retention-days: 3
 
   # The check branch protection and the merge queue require under the name "test": it passes only when both suites did.
+  # With coverage, it stands down only when current says the commit is outdated (nothing merges that commit); when
+  # current itself fails, it runs and fails.
   test:
-    needs: [unit, e2e]
-    if: ${{ !cancelled() }}
+    needs: [current, unit, e2e]
+    if: ${{ !cancelled() && needs.current.outputs.current != 'false' }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 5
     steps:
@@ -111,8 +170,8 @@ jobs:
           fi
 
   coverage:
-    needs: [unit, e2e]
-    if: ${{ !cancelled() }}
+    needs: [current, unit, e2e]
+    if: ${{ !cancelled() && needs.current.outputs.current != 'false' }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 10
     steps:
