@@ -116,7 +116,7 @@
   const KINDS = Object.keys(CARDS);
 
   function homeCard(kind, state, fmt) {
-    const make = CARDS[kind];
+    const make = Object.hasOwn(CARDS, kind) ? CARDS[kind] : null;
     if (!make) throw new RangeError(`homeCard: unknown kind ${kind}`);
     return make(state, fmt || (typeof window !== "undefined" && window.FMUI));
   }

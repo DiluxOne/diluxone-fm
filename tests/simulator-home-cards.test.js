@@ -83,3 +83,7 @@ test("every kind has a case, and each card links to the page the Spec names", ()
 test("the YouTube card tells the silence limit it warns at", () => {
   assert.match(homeCard("chat", { connected: true, source: "youtube", silentWarnHours: 1.5 }, fmt).detail, /1,5 h sin mensajes/);
 });
+
+test("an unknown kind, an inherited name included, is refused (#531)", () => {
+  for (const kind of ["nope", "toString", "constructor", "__proto__"]) assert.throws(() => homeCard(kind, {}, fmt), RangeError);
+});

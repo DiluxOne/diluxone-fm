@@ -6,7 +6,8 @@
 // write in; the broadcast's snippet.liveChatId only when the video has none (on 2026-12-06 it named a chat nobody
 // wrote in). The cached id is checked against the video's active one at start and every chatCheckMs (3 h, one
 // videos.list call on a timer of its own, so it runs while the stream is open too) and replaced when they differ.
-// A silence watchdog on the same timer: live, with viewers, and nothing received for silentWarnMs (2 h), it
+// A silence watchdog on the same timer: live, with viewers, and nothing received for silentWarnMs (2 h by default,
+// settings.youtube.silentWarnHours, read on every check), it
 // re-resolves the chat id once (until a message arrives) and warns, counts only, in the log and status().chatWarning.
 //
 // Reading: liveChatMessages.streamList, the server-streaming gRPC call YouTube recommends for live chat
