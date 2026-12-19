@@ -74,3 +74,19 @@ test("C3: a scheduled genre with minApproved approved tracks for its vibe plays 
   assert.equal(music.style, "villera");
   assert.equal(music.vibe, "upbeat");
 });
+
+test("C4: an empty library, or one with every bucket under minApproved, composes the schedule's genre as today", (t) => {
+  const empty = playableOf(libraryOf(t, [], []));
+  const under = playableOf(libraryOf(t, ["cumbia", "rock", "pop"], ["arriba", "tranqui"], MIN - 1));
+  const none = { chill: [], upbeat: [], night: [] };
+  assert.deepEqual(empty, none);
+  assert.deepEqual(under, none);
+  assert.deepEqual(playableOf(undefined), none);
+  for (const h of HOURS.flatMap((h) => [h, h + 0.5])) {
+    const today = autopilot.musicAt(h);
+    assert.deepEqual(autopilot.musicAt(h, empty), today);
+    assert.deepEqual(autopilot.musicAt(h, under), today);
+    assert.deepEqual(autopilot.proposal(h, 3, under), autopilot.proposal(h, 3));
+  }
+  assert.equal(autopilot.musicAt(13, under).genre, "reggae");
+});
