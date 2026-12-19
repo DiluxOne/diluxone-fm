@@ -74,6 +74,8 @@ jobs:
         env:
           COVERAGE: "1"
           NODE_V8_COVERAGE: coverage/raw/node
+          # 2 spec files at once whatever the runner's cores (#549): 4 workers next to the unit job made time-dependent tests flaky on the organisation's VM.
+          FM_E2E_WORKERS: "2"
 
       - name: Upload the Playwright report and screenshots
         if: ${{ !cancelled() }}
