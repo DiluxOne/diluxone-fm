@@ -46,3 +46,15 @@ test("C1: with cumbia, rock and pop approved in arriba and tranqui, all 24 hours
   // "de noche" has no track: the night goes to "tranqui".
   assert.equal(autopilot.musicAt(23, playable).vibe, "chill");
 });
+
+test("C2: the afternoon plays at least two genres, and no genre plays more than two hours in a row all day", (t) => {
+  const playable = playableOf(libraryOf(t, ["cumbia", "rock", "pop"], ["arriba", "tranqui"]));
+  const afternoon = new Set([12, 13, 14, 15, 16, 17, 18].map((h) => autopilot.musicAt(h, playable).genre));
+  assert.ok(afternoon.size >= 2, `the afternoon plays only ${[...afternoon]}`);
+  // Each hour of the day (and around midnight, as a loop), never three in a row of the same genre.
+  const day = HOURS.map((h) => autopilot.musicAt(h, playable).genre);
+  for (let h = 0; h < 24; h++) {
+    const run = [day[h], day[(h + 1) % 24], day[(h + 2) % 24]];
+    assert.ok(!run.every((g) => g === run[0]), `${run[0]} plays from ${h}:00 for three hours: ${day.join(", ")}`);
+  }
+});
