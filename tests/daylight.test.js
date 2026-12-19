@@ -25,3 +25,37 @@ test("C1: no sun before the real sunrise, and 36 minutes before it the light is 
   assert.equal(deep.stars, night.stars);
   assert.equal(deep.sun[2], 0);
 });
+
+const HORIZON = 292;
+const SUN_R = 34;
+
+test("C2: from the sunrise the disc comes out of the sea, cut by the horizon, and climbs", () => {
+  const [x1, y1, a1] = light(at("05:26"), SUMMER).sun;
+  const [, y2, a2] = light(at("05:35"), SUMMER).sun;
+  const [x3, y3, a3] = light(at("06:30"), SUMMER).sun;
+  assert.ok(a1 > 0 && a2 > 0 && a3 > 0, `visible: ${a1} ${a2} ${a3}`);
+  assert.ok(y1 - SUN_R < HORIZON && y1 + SUN_R > HORIZON, `cut by the horizon at 05:26: centre ${y1}`);
+  assert.ok(y2 < y1 && y3 < y2, `higher each time: ${y1} ${y2} ${y3}`);
+  assert.ok(y3 + SUN_R < HORIZON, "clear of the sea by 06:30");
+  assert.ok(x1 > 640 && x3 <= x1, "over the sea, moving toward its day position");
+  assert.equal(a3, 1);
+});
+
+test("C2: the beach draws the sun's disc and halo only above the horizon", () => {
+  const { loadBrowser } = require("./helpers/browser-module.js");
+  const { fakeContext } = require("./helpers/scene-sandbox.js");
+  const { beach } = loadBrowser(["space.js", "beach.js"]).FM;
+  const rects = [];
+  let clipped = false;
+  let sunArcClipped = null;
+  const ctx = fakeContext({
+    rect: (x, y, w, h) => rects.push([x, y, w, h]),
+    clip: () => (clipped = rects.some(([, y, , h]) => y <= 0 && y + h <= HORIZON + 0.5 && y + h >= HORIZON - 0.5)),
+    restore: () => (clipped = false),
+    arc: (x, y, r) => {
+      if (r === SUN_R) sunArcClipped = clipped;
+    },
+  });
+  beach.draw(ctx, light(at("05:26"), SUMMER), 0, 0.3, { umbrella: false });
+  assert.equal(sunArcClipped, true, "the sun's disc is drawn clipped to the sky");
+});

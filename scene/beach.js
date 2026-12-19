@@ -190,6 +190,14 @@
     const diffuse = 1 - smooth(0.5, 0.8, sky.veil);
     const [sx, sy, sun] = P.sun;
     const sa = sun * disk;
+    // At the sunrise the disc comes out of the sea (#558): the halo and the disc are drawn only above the horizon.
+    const rising = (sun * diffuse > 0.01 || sa > 0.01) && sy + 160 > HORIZON;
+    if (rising) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, W, HORIZON);
+      ctx.clip();
+    }
     if (sun * diffuse > 0.01) {
       const halo = ctx.createRadialGradient(sx, sy, 10, sx, sy, 160);
       halo.addColorStop(0, rgba(P.glow, 0.55 * sun * diffuse));
@@ -205,6 +213,7 @@
       ctx.fill();
       ctx.globalAlpha = 1;
     }
+    if (rising) ctx.restore();
     const [mx, my, moon] = P.moon;
     const ma = moon * disk;
     if (moon * diffuse > 0.01) {
