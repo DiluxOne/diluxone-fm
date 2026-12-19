@@ -2,7 +2,7 @@
 // audience emulator's controls, each producing the pass the rules expect through the fake brain.
 import { test, expect, type Page } from "./fixtures";
 import { REAL_BRAIN, startStack, until, type Stack } from "./stack";
-import { openLab, openTool, sceneReceived } from "./helpers/lab";
+import { openLab, openTool, resetStream, sceneEval, sceneReceived } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -73,7 +73,8 @@ async function audience(o: { viewers: number; mode: "once" | "stream"; perMinute
   for (const [key, label] of Object.entries(LANGS)) await slider("langs", label).fill(String((o.langs ?? { es: 100 })[key] ?? 0));
   await page.locator(`input[name="opinion"][value="${o.opinion}"]`).check();
 }
-// "Empezar" for a single round of messages: it ends on its own once each viewer wrote.
+// "Empezar" for a single round of messages: it ends on its own once each viewer wrote. It returns only once the
+// audience reports the N sent and has stopped, so a pass, the chat or the vote read after it has every message.
 async function sendOnce(count: number) {
   const before = Number(await page.locator("#c-sent").textContent());
   await page.locator("#crowd-toggle").click();
@@ -90,7 +91,7 @@ const genreVotes = () => {
 const total = (votes: Record<string, number>) => Object.values(votes).reduce((n, v) => n + v, 0);
 // A fresh stream between scenarios: an empty chat, a new block and its count, the settings kept.
 async function fresh() {
-  await stack.post("/api/reset");
+  await resetStream(page, stack);
   await expect(page.locator("#lab-chat li")).toHaveCount(0);
 }
 
@@ -117,9 +118,12 @@ test("C4: each audience preset fills the controls, and Empezar and Parar run the
   await page.locator("#crowd-toggle").click();
   await expect(page.locator("#crowd-toggle")).toHaveText("Empezar");
   await expect(page.locator("#lab-badges")).not.toContainText("Audiencia emulada en curso");
-  const sent = Number(await page.locator("#c-sent").textContent());
-  await page.waitForTimeout(1_500);
-  expect(Number(await page.locator("#c-sent").textContent()), "Parar stops it").toBe(sent);
+  // The server's own count once stopped: the page shows it, and nothing is sent after it (its seq rises on every send).
+  await expect.poll(async () => (await stack.hello()).crowd.running, { timeout: 5_000 }).toBe(false);
+  const stopped = (await stack.hello()).crowd;
+  await expect(page.locator("#c-sent")).toHaveText(String(stopped.sent));
+  const later = (await stack.hello()).crowd;
+  expect({ running: later.running, sent: later.sent, seq: later.seq }, "Parar stops it").toEqual({ running: false, sent: stopped.sent, seq: stopped.seq });
 });
 
 test("C4: a flood counts one vote per viewer, and a tie counts half and half", async () => {
@@ -169,7 +173,7 @@ test("C4: a spam wave is filtered: nothing of it reaches the screen, and the fil
   expect(after.filtered).toBeGreaterThanOrEqual(before.filtered + report.dropped.length);
   expect(after.filteredBy.link).toBeGreaterThanOrEqual(before.filteredBy.link + report.dropped.length);
   // Nothing of it on screen: no greeting, no screen line, no link anywhere in the scene's overlay.
-  const overlay = await page.frameLocator("#lab-scene").locator("body").innerText();
+  const overlay = await sceneEval(page, () => document.body.innerText);
   for (const bit of ["bit.ly", "youtube.com", "http", "www."]) expect(overlay.toLowerCase()).not.toContain(bit);
   // And none in what the scene was sent since the wave: its greetings and its pass carry no link.
   const LINK = /bit\.ly|youtube\.com|https?:|www\.|\.com\b/i;

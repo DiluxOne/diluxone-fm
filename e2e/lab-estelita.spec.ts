@@ -2,7 +2,7 @@
 // Actividad line) and its effect reaches the scene, read from what the scene says (#stage, FM.debug), never pixels.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { activityLines, expectActivity, openLab, openTool, sceneState, stage } from "./helpers/lab";
+import { activityLines, expectActivity, openLab, openTool, resetStream, sceneState, sceneStep, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -55,10 +55,12 @@ test("C1: each action and game of Estelita shows its busy label and an Actividad
   await openTool(page, "Estelita y visitas");
   for (const [action, [now, then]] of Object.entries(ACTIONS)) {
     const button = page.locator(`#actions button[data-action="${action}"]`);
-    await button.click();
-    await expect(button).toHaveClass(/busy/);
-    // The line comes from the scene itself: she did it, or got up to do it.
-    await expectActivity(page, new RegExp(`Estelita (${escape(now)}|.*(se levanta|se despierta) y ${escape(then)})`));
+    // The line comes from the scene itself: she did it, or got up to do it. Each step runs again on a reloaded scene.
+    await sceneStep(page, async () => {
+      await button.click();
+      await expect(button).toHaveClass(/busy/);
+      await expectActivity(page, new RegExp(`Estelita (${escape(now)}|.*(se levanta|se despierta) y ${escape(then)})`));
+    });
   }
   // The games with a dog friend: one comes for the first, and plays each next one.
   const games: Record<string, [string, RegExp]> = {
@@ -69,11 +71,13 @@ test("C1: each action and game of Estelita shows its busy label and an Actividad
   };
   for (const [routine, [label]] of Object.entries(games)) {
     const button = page.locator("#actions button", { hasText: label });
-    await button.click();
-    await expect(button).toHaveClass(/busy/);
-    await expect.poll(async () => (await sceneState(page)).friend !== null, { timeout: 5_000 }).toBe(true);
-    if (routine === "chase") await expectActivity(page, games.chase[1]);
-    else await expect.poll(async () => { const f = (await sceneState(page)).friend; return f.routine === routine || f.plan.includes(routine); }, { timeout: 5_000 }).toBe(true);
+    await sceneStep(page, async () => {
+      await button.click();
+      await expect(button).toHaveClass(/busy/);
+      await expect.poll(async () => (await sceneState(page)).friend !== null, { timeout: 5_000 }).toBe(true);
+      if (routine === "chase") await expectActivity(page, games.chase[1]);
+      else await expect.poll(async () => { const f = (await sceneState(page)).friend; return f.routine === routine || f.plan.includes(routine); }, { timeout: 5_000 }).toBe(true);
+    });
   }
 });
 
@@ -89,17 +93,22 @@ test("C1: each life kind shows its busy label and its Actividad line within 5 s;
   for (const [i, [label, line]] of Object.values(LIFE).entries()) {
     const button = kinds.nth(i);
     await expect(button.locator("b")).toHaveText(label);
-    await button.click();
-    await expect(button).toHaveClass(/busy/);
-    await expectActivity(page, line);
+    await sceneStep(page, async () => {
+      await button.click();
+      await expect(button).toHaveClass(/busy/);
+      await expectActivity(page, line);
+    });
   }
   // Nobody walks by on their own, then a lot.
   await page.locator("#density").fill("0");
   await expect.poll(async () => (await sceneState(page)).density, { timeout: 5_000 }).toBe(0);
   await page.locator("#density").fill("2");
   await expect.poll(async () => (await sceneState(page)).density, { timeout: 5_000 }).toBe(2);
-  await page.locator("#waves").fill("0.9");
-  await expect(stage(page)).toHaveAttribute("data-waves", "0.9", { timeout: 5_000 });
+  await sceneStep(page, async () => {
+    await page.locator("#waves").fill("0.8");
+    await page.locator("#waves").fill("0.9");
+    await expect(stage(page)).toHaveAttribute("data-waves", "0.9", { timeout: 5_000 });
+  });
   // With density 2 someone may walk in right after the clear, so its line need not be the newest: it is among the
   // lines above the newest one from before the click (the first clear's line is older, below that one).
   const before = (await activityLines(page))[0];
@@ -126,16 +135,20 @@ test("C1: each visit kind shows its busy label and an Actividad line, and its vi
   const buttons = page.locator("#visit-kinds button");
   await expect(buttons).toHaveCount(VISITS.length);
   for (const [i, [kind, label, name, line]] of VISITS.entries()) {
-    // A fresh stream each time: the beach is free, so the visitor walks in now rather than after the one before.
-    await stack.post("/api/reset");
-    await expect(stage(page)).toHaveAttribute("data-visit", "");
-    await page.locator("#visit-name").fill(name);
-    const button = buttons.nth(i);
-    await expect(button.locator("b")).toHaveText(label);
-    await button.click();
-    await expect(button).toHaveClass(/busy/);
-    await expect(stage(page)).toHaveAttribute("data-visit", `${kind}:${name}`, { timeout: 5_000 });
-    await expectActivity(page, line);
+    // A fresh stream each time: the beach is free, so the visitor walks in now rather than after the one before. The
+    // scene took the reset (or reloaded and said hello again) before its #stage is read; a reload of the scene while
+    // the visitor walks in loses the visit with its document, so the step runs again on the new one.
+    await sceneStep(page, async () => {
+      await resetStream(page, stack);
+      await expect(stage(page)).toHaveAttribute("data-visit", "");
+      await page.locator("#visit-name").fill(name);
+      const button = buttons.nth(i);
+      await expect(button.locator("b")).toHaveText(label);
+      await button.click();
+      await expect(button).toHaveClass(/busy/);
+      await expect(stage(page)).toHaveAttribute("data-visit", `${kind}:${name}`, { timeout: 5_000 });
+      await expectActivity(page, line);
+    });
   }
 });
 
@@ -169,19 +182,24 @@ test("C2: each state chip pins her at once with its held mark; A mano holds her 
     await expect(page.locator("#states button.held")).toHaveCount(1);
   }
   await expect(page.locator("#lab-badges")).toContainText("Estelita: a mano");
-  // Two minutes, looked at every 5 s: she stays in it, and a pass asking for something else does not move her.
+  // Two minutes, looked at every 5 s: she stays in it, and a pass asking for something else does not move her. The
+  // look ends at the first slip, so a slip fails at once with what was seen.
   const start = Date.now();
   let asked = false;
-  while (Date.now() - start < 120_000) {
+  const slips: string[] = [];
+  await expect.poll(async () => {
     if (!asked && Date.now() - start > 30_000) {
       await stack.chat([{ author: "@espuma", text: "que estelita persiga la espuma" }]);
-      expect((await stack.round()).errors ?? []).toEqual([]);
+      const errors = (await stack.round()).errors ?? [];
+      if (errors.length) slips.push(`the pass failed: ${errors.join(", ")}`);
       asked = true;
     }
-    await expect(stage(page)).toHaveAttribute("data-estelita", pinned, { timeout: 1_000 });
-    expect((await held())?.manual).toBe(true);
-    await page.waitForTimeout(5_000);
-  }
+    const now = await stage(page).getAttribute("data-estelita");
+    if (now !== pinned) slips.push(`she went ${now} at ${Date.now() - start} ms`);
+    if ((await held())?.manual !== true) slips.push(`not held at ${Date.now() - start} ms`);
+    return slips.length ? Infinity : Date.now() - start;
+  }, { timeout: 150_000, intervals: [5_000] }).toBeGreaterThanOrEqual(120_000);
+  expect(slips).toEqual([]);
   expect(asked).toBe(true);
   await expect(stage(page)).toHaveAttribute("data-estelita", pinned);
   // "Automático" hands her back: no longer held, and in the pass's state, her own behaviour again.
@@ -196,31 +214,34 @@ test("C2: each state chip pins her at once with its held mark; A mano holds her 
 test("C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn", async () => {
   test.setTimeout(180_000); // a visit holds the beach 30 s before the next one walks in
   await openTool(page, "Estelita y visitas");
-  await stack.post("/api/reset");
-  await expect(stage(page)).toHaveAttribute("data-visit", "");
-  const line = page.locator("[data-visit-line]");
-  const visit = async (name: string, label: string) => {
-    await page.locator("#visit-name").fill(name);
-    // By position: while busy its label reads "En la fila…".
-    const button = page.locator("#visit-kinds button").nth(VISITS.findIndex(([, l]) => l === label));
-    await expect(button.locator("b")).toHaveText(label);
-    await button.click();
-    await expect(button).toHaveClass(/busy/);
-  };
-  await visit("Ana", "Saludar");
-  await visit("Beto", "Darle un premio");
-  await visit("Caro", "Acariciar");
-  // The first walks in at once; the line shows who waits, in order.
-  await expect(stage(page)).toHaveAttribute("data-visit", "greet:Ana", { timeout: 5_000 });
-  await expect(line).toContainText("Ahora en la playa: Ana saluda");
-  await expect(line).toContainText("Esperando: 1. Beto (darle un premio) · 2. Caro (acariciar)");
-  expect((await stack.hello()).visits.waiting.map((v: any) => v.name)).toEqual(["Beto", "Caro"]);
-  // Then the second, while the third still waits; then the third.
-  await expect(stage(page)).toHaveAttribute("data-visit", "treat:Beto", { timeout: 45_000 });
-  await expect(line).toContainText("Ahora en la playa: Beto le da un premio");
-  await expect(line).toContainText("Esperando: 1. Caro (acariciar)");
-  await expectActivity(page, /Beto entra a la playa para darle un premio/);
-  await expect(stage(page)).toHaveAttribute("data-visit", "pet:Caro", { timeout: 45_000 });
-  await expect(line).toContainText("Ahora en la playa: Caro la acaricia");
-  await expect(line).toContainText("Esperando: nadie");
+  // A reload of the scene in the middle loses the beach with its document: the visits start over on the new one.
+  await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    await expect(stage(page)).toHaveAttribute("data-visit", "");
+    const line = page.locator("[data-visit-line]");
+    const visit = async (name: string, label: string) => {
+      await page.locator("#visit-name").fill(name);
+      // By position: while busy its label reads "En la fila…".
+      const button = page.locator("#visit-kinds button").nth(VISITS.findIndex(([, l]) => l === label));
+      await expect(button.locator("b")).toHaveText(label);
+      await button.click();
+      await expect(button).toHaveClass(/busy/);
+    };
+    await visit("Ana", "Saludar");
+    await visit("Beto", "Darle un premio");
+    await visit("Caro", "Acariciar");
+    // The first walks in at once; the line shows who waits, in order.
+    await expect(stage(page)).toHaveAttribute("data-visit", "greet:Ana", { timeout: 5_000 });
+    await expect(line).toContainText("Ahora en la playa: Ana saluda");
+    await expect(line).toContainText("Esperando: 1. Beto (darle un premio) · 2. Caro (acariciar)");
+    expect((await stack.hello()).visits.waiting.map((v: any) => v.name)).toEqual(["Beto", "Caro"]);
+    // Then the second, while the third still waits; then the third.
+    await expect(stage(page)).toHaveAttribute("data-visit", "treat:Beto", { timeout: 45_000 });
+    await expect(line).toContainText("Ahora en la playa: Beto le da un premio");
+    await expect(line).toContainText("Esperando: 1. Caro (acariciar)");
+    await expectActivity(page, /Beto entra a la playa para darle un premio/);
+    await expect(stage(page)).toHaveAttribute("data-visit", "pet:Caro", { timeout: 45_000 });
+    await expect(line).toContainText("Ahora en la playa: Caro la acaricia");
+    await expect(line).toContainText("Esperando: nadie");
+  });
 });
