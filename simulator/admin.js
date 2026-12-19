@@ -13,7 +13,7 @@
   const SEVERITY = { info: ["Información", "badge info"], warn: ["Aviso", "badge warn"], high: ["Alta", "badge danger"] };
   const CHAT_MAX = 400;
   const GROUP_VISITS = { greet_group: "Visita en grupo", crowd_greet: "Saludo a la tribuna" };
-  const STRIKES = "harm,abuse,sexual,auto_block"; // each one is a strike; the third in a day blocks the author
+  const STRIKES = "harm,abuse,sexual,auto_block"; // each one is a strike; `moderation.strikesToBlock` in a day block the author
   const errorText = (err) => `No se pudo cargar: ${err.message}`;
 
   let app = null;
@@ -649,7 +649,11 @@
       }
     });
     $("replies-save").addEventListener("click", () => saveReplies(repliesDraft(), "Respuestas guardadas: se usan desde la próxima pasada"));
-    $("replies-defaults").addEventListener("click", () => saveReplies({ ...app.state.replyDefaults }, "Respuestas originales: las de siempre"));
+    $("replies-defaults").addEventListener("click", () => {
+      // The defaults come with the page's state; before they load there is nothing to go back to.
+      if (!app.state.replyDefaults) return ui.toast("Todavía no cargaron los textos originales: probá de nuevo en un momento", "bad");
+      saveReplies({ ...app.state.replyDefaults }, "Respuestas originales: las de siempre");
+    });
     $("admin-music-save").addEventListener("click", async () => {
       const music = Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, Number($(`admin-music-${key}`).value)]));
       const res = await api.settings({ music: { ...music, model: $("admin-music-model").value, repertoire: repertoireDraft() } });
@@ -747,7 +751,7 @@
     });
   }
   // Today's strikes (harm, insults or threats, sexual content) by viewer (their channel, or the handle when an event
-  // has none); the third in a day blocks the channel. Each row can block the channel by hand.
+  // has none); `moderation.strikesToBlock` in a day block the channel. Each row can block the channel by hand.
   async function loadStrikes() {
     const t = ui.today();
     const box = $("strikes");

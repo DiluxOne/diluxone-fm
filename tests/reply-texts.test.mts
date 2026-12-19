@@ -103,6 +103,11 @@ test("C2: a reply asking to subscribe is refused with its path and the reason", 
   refused({ sheltered: "Estelita bajo la sombrilla: suscribite al canal" }, /replies\.sheltered: promotes/);
 });
 
+test("C2: a reply the chat offense filter turns away is refused with its path and the reason", () => {
+  refused({ realTime: "Son todos unos hijos de puta, es Mar de Ajó en vivo" }, /replies\.realTime: abuse/);
+  refused({ held: "{actual} sigue: te voy a matar si pedís {pedido}" }, /replies\.held: abuse/);
+});
+
 test("C2: a reply missing a placeholder is refused with its name", () => {
   refused({ held: "{actual} sigue un rato más." }, /replies\.held: missing \{pedido\}/);
 });

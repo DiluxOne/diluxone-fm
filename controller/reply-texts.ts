@@ -1,8 +1,9 @@
 // "Respuestas del bot" (#528): the template replies the code writes when Claude writes none, and the win reply's
 // crowd cut-off, as settings. The defaults are the texts the radio always wrote. Each text keeps its placeholders
 // (in Spanish, as the admin who writes them reads Spanish) and goes through the same checks as the strip's texts:
-// no link, artist, promotion or call to subscribe.
-import { screenTextProblem } from "./validation.ts";
+// no link, artist, promotion or call to subscribe; and through the chat offense filter the round applies to every
+// reply (`offenseOf`), so a text it would turn away never makes a pass fail.
+import { offenseOf, screenTextProblem } from "./validation.ts";
 
 export const REPLY_TEXT_KEYS = [
   "whatToAsk",
@@ -96,8 +97,11 @@ export function replyTextErrors(replies: unknown): string[] {
     for (const name of wanted) if (!held.includes(name)) errors.push(`${at}: missing {${name}}`);
     for (const name of new Set(held)) if (!wanted.includes(name)) errors.push(`${at}: unknown {${name}}`);
     if (/[{}]/.test(t.replace(PLACEHOLDER, ""))) errors.push(`${at}: a brace without its pair`);
-    const problem = screenTextProblem(t.replace(PLACEHOLDER, " "));
+    const bare = t.replace(PLACEHOLDER, " ");
+    const problem = screenTextProblem(bare);
     if (problem) errors.push(`${at}: ${problem}`);
+    const offense = offenseOf(bare);
+    if (offense) errors.push(`${at}: ${offense}`);
   }
   return errors;
 }

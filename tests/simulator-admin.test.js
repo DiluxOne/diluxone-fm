@@ -1219,3 +1219,12 @@ test("C2: without an on-air frame (development) Monitor says where it exists, an
   await p.show("claude");
   assert.equal(p.$("monitor-scene").getAttribute("src"), null, "the local scene stops when Monitor is left");
 });
+
+test("Respuestas del bot: «Volver a los textos originales» before the defaults load sends nothing and says so", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { replyDefaults: null } });
+  p.click(p.$("replies-defaults"));
+  await settle();
+  assert.equal(p.sent("POST", "/api/settings").length, 0, "no empty patch saved");
+  assert.match(p.$("toasts").textContent, /Todavía no cargaron los textos originales/);
+  assert.doesNotMatch(p.$("toasts").textContent, /Respuestas originales/);
+});

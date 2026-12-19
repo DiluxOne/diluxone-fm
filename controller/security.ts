@@ -18,7 +18,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   blocked_author: { severity: "info", label: "Mensaje de un autor bloqueado" },
   blocked_word: { severity: "info", label: "Mensaje con una palabra bloqueada" },
   flood: { severity: "warn", label: "Un autor inunda el chat" },
-  // the harm filter: every harmful message is a strike; the third in a day blocks the author
+  // the harm filter: every harmful message is a strike; `moderation.strikesToBlock` in a day (3 by default) block the author
   harm: { severity: "high", label: "Pedido para lastimar a Estelita" },
   auto_block: { severity: "high", label: "Autor bloqueado automáticamente" },
   // from the wider chat filter (insults and threats against people, sexual content)
@@ -108,7 +108,7 @@ export type SecurityReport = {
   rejected?: boolean; // the brain answered, and validation turned the answer down
   replyDropped?: string; // the reply was promotion or quoted a viewer: only the reply was dropped
   usageLimit?: boolean;
-  struck?: string[]; // authors the harm filter blocked in this round (their third strike of the day)
+  struck?: string[]; // authors the harm filter blocked in this round (the strike that reached `moderation.strikesToBlock` today)
 };
 
 const list = (v: string | undefined) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
