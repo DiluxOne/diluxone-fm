@@ -282,3 +282,30 @@ test("#547 C2: nothing in ci.yml cancels a run that waits, and the group queues 
   assert.deepEqual(waitingProblems(ci), []);
   assert.doesNotMatch(ci, /cancel-in-progress/, "no cancel-in-progress at all, at the top level or in a job");
 });
+
+test("#547 C3: altered copies of ci.yml that let two runs go at once or cancel the ones waiting fail the checks", () => {
+  const all = (text: string) => [...laneProblems(text), ...waitingProblems(text)];
+  assert.deepEqual(all(ci), [], "the real ci.yml passes");
+  const group = "  group: ci-${{ github.repository }}\n";
+  const queue = "  queue: max\n";
+  assert.ok(ci.includes(group) && ci.includes(queue), "the copies alter the real lines");
+  const altered: Record<string, string> = {
+    "a per-ref group": ci.replace(group, "  group: ci-${{ github.ref }}\n"),
+    "a per-head-ref group": ci.replace(group, "  group: ci-${{ github.head_ref || github.run_id }}\n"),
+    "cancel-in-progress: true": ci.replace(queue, `${queue}  cancel-in-progress: true\n`),
+    "no queue: max": ci.replace(queue, ""),
+    "a single pending slot": ci.replace(queue, "  queue: single\n"),
+    "a job with its own lane": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n      cancel-in-progress: true\n"),
+    "unit not gated on current": ci.replace(/\n  unit:\n    needs: current\n    if: .*\n/, "\n  unit:\n"),
+    // The base's lane.
+    "the base": ci.replace(`${group}${queue}`, "  group: ci-${{ github.ref }}\n  cancel-in-progress: true\n"),
+  };
+  for (const [name, text] of Object.entries(altered)) {
+    assert.notEqual(text, ci, `${name}: the copy differs`);
+    assert.ok(all(text).length > 0, `${name}: the checks fail it`);
+  }
+  assert.ok(laneProblems(altered["a per-ref group"]).length > 0);
+  assert.ok(waitingProblems(altered["cancel-in-progress: true"]).length > 0);
+  assert.ok(waitingProblems(altered["no queue: max"]).length > 0);
+  assert.ok(laneProblems(altered["the base"]).length > 0 && waitingProblems(altered["the base"]).length > 0);
+});
