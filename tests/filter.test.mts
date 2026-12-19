@@ -253,3 +253,9 @@ test("a greeting to Estelita is a greeting; a wish to greet her is a visit reque
   assert.equal(greetsEstelita("saludos desde Córdoba!"), false);
   assert.equal(asksSomething("y un saludo a estelita que esta lloviendo"), false);
 });
+
+test("the names a greeting to Estelita reads are hers only: la perrita, perri, la perra; not any word starting with perr (#514)", async () => {
+  const { greetsEstelita } = await import("../controller/filter.ts");
+  for (const t of ["hola perrita", "hola la perrita", "hola perri", "saludos a la perra"]) assert.equal(greetsEstelita(t), true, t);
+  for (const t of ["hola perritos", "hola la perrera", "hola perrito", "hola la perruna"]) assert.equal(greetsEstelita(t), false, t);
+});

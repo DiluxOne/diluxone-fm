@@ -116,7 +116,7 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 
 ```json
 { "type": "round", "round": 32, "scene": {...}, "music": {...}, "screen": "..." }
-{ "type": "greetings", "items": [{ "author": "@lean", "text": "saludos desde Córdoba" }] }
+{ "type": "greetings", "items": [{ "author": "@lean", "text": "saludos desde Córdoba" }, { "author": "@sol", "text": "hola Estelita!", "toEstelita": true }] }
 { "type": "track", "title": "Estelita persigue la espuma", "number": 12 }
 { "type": "hello", "mode": "development" | "production" }
 { "type": "status", "mode": "normal" | "autopilot" | "off" }

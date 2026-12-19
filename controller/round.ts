@@ -12,7 +12,7 @@ import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
-import { CLEAR_CONFIDENCE, decide, describe, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { CLEAR_CONFIDENCE, decide, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand, votesSomething } from "./understand.ts";
 import { inOptions, optionNumber, type VoteOption } from "./vote-options.ts";
 import { filterMessages, greetsEstelita, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
@@ -421,6 +421,7 @@ export class RoundRunner extends EventEmitter {
     let rejected = false;
     if (result.ok) {
       const brain = result.decision as BrainAnswer;
+      if (brain.resolved) brain.resolved = greetingsVoteNothing(brain.resolved);
       if (brain.resolved?.length) outcome = decide(withResolved(counted, items, brain.resolved), start);
       resolved = visitsResolved(items, brain.resolved || []);
       uncovered = uncoveredOf(items, brain.resolved || []);
@@ -699,7 +700,7 @@ export class RoundRunner extends EventEmitter {
     let rejected = false;
     if (result?.ok) {
       const brain = result.decision as BrainAnswer;
-      brainResolved = brain.resolved || [];
+      brainResolved = greetingsVoteNothing(brain.resolved || []);
       // What the brain read joins the live count: one vote per author of each item, as if the classifier had read it.
       if (brainResolved.length && this.#addResolved(items, accepted, brainResolved, mark)) {
         outcome = decide(counted(), start, "scene");
