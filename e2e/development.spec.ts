@@ -2,6 +2,7 @@
 // operations production refuses: emulated messages, brain down, visits by hand, a fresh-stream reset.
 import { test, expect, type Page } from "./fixtures";
 import { REAL_BRAIN, startStack, until, type Stack } from "./stack";
+import { reloadScene, sceneEval, watchScene } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -11,6 +12,7 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async ({ browser }) => {
   stack = await startStack("development");
   page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  watchScene(page); // the scene's frame is read through e2e/helpers/lab.ts, after its hello
   // Laboratorio: the emulation view, with its own scene and chat.
   await page.goto(`${stack.controlUrl}/#/laboratorio`);
 });
@@ -131,12 +133,11 @@ test("Laboratorio's pass-now and block-now buttons run a pass and end the block"
 });
 
 // Pixels of the scene's canvas: [r, g, b] at points, or one column's luminance from y0 to y1.
-const canvas = () => page.frameLocator("#lab-scene").locator("#canvas");
 const pixels = (points: [number, number][]) =>
-  canvas().evaluate((c: HTMLCanvasElement, pts) => pts.map(([x, y]) => Array.from(c.getContext("2d")!.getImageData(x, y, 1, 1).data.slice(0, 3))), points);
+  sceneEval(page, (pts) => pts.map(([x, y]) => Array.from((document.getElementById("canvas") as HTMLCanvasElement).getContext("2d")!.getImageData(x, y, 1, 1).data.slice(0, 3))), points);
 const column = (x: number, y0: number, y1: number) =>
-  canvas().evaluate((c: HTMLCanvasElement, [x, y0, y1]) => {
-    const d = c.getContext("2d")!.getImageData(x, y0, 1, y1 - y0).data;
+  sceneEval(page, ([x, y0, y1]) => {
+    const d = (document.getElementById("canvas") as HTMLCanvasElement).getContext("2d")!.getImageData(x, y0, 1, y1 - y0).data;
     const out: number[] = [];
     for (let i = 0; i < d.length; i += 4) out.push(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]);
     return out;
@@ -161,7 +162,7 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
   const who = page.locator('[data-who="weather"]');
   // The hour the scene's clock was moved to: the buttons move the clock (data-time-of-day stays "auto"), and the scene
   // marks its palette unsettled in the same step that applies it.
-  const clockHour = () => page.frameLocator("#lab-scene").locator("html").evaluate(() => (window as unknown as { FM: { debug?: { state(): { clock: { hour: number | null } } } } }).FM.debug?.state().clock.hour);
+  const clockHour = () => sceneEval(page, () => (window as unknown as { FM?: { debug?: { state(): { clock: { hour: number | null } } } } }).FM?.debug?.state().clock.hour ?? null);
   // Night first, painted, so the step to noon is always the night→day fade, whatever the real hour.
   const times = page.locator("#times");
   await times.getByRole("button", { name: "Noche", exact: true }).click();
@@ -174,12 +175,10 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
   await expect.poll(clockHour, { timeout: 10_000 }).toBe(13);
   // #465: the scene reloads in the middle (its music watchdog does under load): the controller replays the forced
   // noon right after hello, so the sky still fades to day whatever the real hour.
-  const frame = (await (await page.locator("#lab-scene").elementHandle())!.contentFrame())!;
-  const forcedHour = () => frame.evaluate(() => (window as any).FM?.debug?.state().clock.hour ?? null);
-  const noon = await forcedHour();
-  await Promise.all([page.waitForEvent("framenavigated", (f) => f === frame), frame.evaluate(() => location.reload())]);
-  await expect(stage()).toHaveAttribute("data-dev", "true", { timeout: 10_000 }); // its hello came back
-  await expect.poll(forcedHour, { timeout: 2_000 }).toBe(noon);
+  const noon = await clockHour();
+  await reloadScene(page); // its new document said hello
+  await expect(stage()).toHaveAttribute("data-dev", "true");
+  await expect.poll(clockHour, { timeout: 2_000 }).toBe(noon);
   await page.locator("#lab-scene").scrollIntoViewIfNeeded();
   await expect(stage()).toHaveAttribute("data-palette-settled", "true", { timeout: 60_000 }); // a 12 s fade
   const SUN: [number, number] = [560, 96];
@@ -194,10 +193,17 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
     // A simulation eases in over a second or two, more on a loaded runner; a preset with an hour may have moved the
     // clock. The scene goes back into view first: clicking a preset can scroll it off, and Chromium stops painting an
     // unseen frame.
-    await page.locator("#lab-scene").scrollIntoViewIfNeeded();
-    await expect(stage()).toHaveAttribute("data-weather-settled", "true", { timeout: 30_000 });
-    await expect(stage()).toHaveAttribute("data-palette-settled", "true", { timeout: 30_000 });
-    const [sun, sky] = await pixels([SUN, SKY]);
+    // A scene that reloads between the settled state and the sample (its watchdog does under load) paints its sky
+    // afresh: the sample counts only when it was taken in the document that said it was settled.
+    let sun: number[] = [];
+    let sky: number[] = [];
+    for (let epoch = -1; epoch !== watchScene(page).epoch;) {
+      epoch = watchScene(page).epoch;
+      await page.locator("#lab-scene").scrollIntoViewIfNeeded();
+      await expect(stage()).toHaveAttribute("data-weather-settled", "true", { timeout: 30_000 });
+      await expect(stage()).toHaveAttribute("data-palette-settled", "true", { timeout: 30_000 });
+      [sun, sky] = await pixels([SUN, SKY]);
+    }
     if (id === "dia_soleado") {
       expect(lum(sun), "the sun shines on a clear day").toBeGreaterThan(0.9);
       // A drifting cloud can sit on any single pixel, so the sky is blue if the clear parts of it are.

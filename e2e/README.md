@@ -53,7 +53,8 @@
   - It attaches the screenshots for the pull request's "📸 Screenshots": Registros and Costos (production) and Laboratorio · Música with a "Medir costos" result (development), at 390×844 and 1366×768, with no sideways page scroll in any of them.
 - **Administración** (`admin-*.spec.ts`, #460): every Administración page in production, through the emergency door, so the audit's author is `local` (`helpers/admin.ts`). A spec whose tests reload pages again and again boots a stack per test: the admin guard allows one admin 600 requests a minute per control server, and the tests never loosen it.
   - `admin-pages.spec.ts`: each of the 13 routes opens, by URL and from the sidebar, with its main content and no console error; Inicio's preview shows and hides; Sala de escucha rates a played track, kept after a reload and audited.
-  - `admin-settings.spec.ts`: every setting of Configuración, En pantalla, Mensajes en pantalla, Claude and Costos changed with the page's controls survives a reload, is stored and is audited with its author (C2); a bad value typed in each typed field is refused with "No se pudo: …" and nothing stored changes (C3).
+  - `admin-menu.spec.ts` (#526): the menu's groups in order, every control of the regrouped pages found by walking each group, every old route (`#/pantalla`, `#/mensajes`, `#/moderacion`, `#/configuracion`…) opening the page that now holds its control; and the screenshots of the menu, Al aire and Música at 1366 and 390 px (written to `docs/ux/admin-menu-2026-12/` with `FM_ADMIN_SCREENSHOTS=1`, to the test's output otherwise).
+  - `admin-settings.spec.ts`: every setting of Datos y retención, Al aire, Música, Chat and Claude (its budget included) changed with the page's controls survives a reload, is stored and is audited with its author (C2); a bad value typed in each typed field is refused with "No se pudo: …" and nothing stored changes (C3).
   - `admin-moderation.spec.ts`: a viewer's strike in the fake YouTube chat, "Bloquear canal", "Renovar 30 días" and "Desbloquear"; a blocked channel's greeting never reaches the scene, and reaches it once unblocked; the blocked names and words save and drop what they match.
   - `admin-claude.spec.ts`: Claude off by hand, by a schedule window and by "Apagar 1 hora": a pass gets no fake-brain call; back on, the next pass calls it once.
   - `admin-tables.spec.ts`: over seeded records (`helpers/records.mts`, with `uncovered` for requests on other days), the date filter of Registros, Seguridad, Resumen, Pedidos sin cubrir and Costos, the pager of Registros and Seguridad, the CSV export of Seguridad, Resumen, Costos and Pedidos sin cubrir (exactly the filtered rows), the other filters, the drawer, the backlog and "Lo entendió mal".
@@ -71,6 +72,18 @@
 `stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory and its own fake brain, and stops them after the spec. Every spec starts its stacks in `beforeAll` or in a test and stops them in `afterAll` or that test (`tests/e2e-parallel.test.mts` checks it), so spec files run on several workers at once (`playwright.config.ts`: `FM_E2E_WORKERS`, else three quarters of the cores, 2 to 4) while the tests inside a file stay serial on its one stack. A start that lost a port to another worker (`EADDRINUSE`, `helpers/ports.ts`) is retried once with fresh ports.
 
 The scene mirrors its state on `#stage`'s data attributes (`data-connected`, `data-mode`, `data-estelita`, `data-waves`, `data-genre`, `data-round`, `data-visit`…), and the specs assert on those.
+
+## Reading the scene's frame
+
+A loaded runner may reload the scene while a spec reads it: its music watchdog's last step (`scene/main.js` `reloadPage`, at most once every 10 minutes) reloads the page when the music stays unheard, as it does in a headless browser. So a spec never reads the scene's frame with `contentFrame()`, `page.frames()` or `frameLocator(...).evaluate` itself; it goes through `helpers/lab.ts` (#543), over the tracker in `helpers/scene-ready.mts` (unit-tested in `tests/e2e-scene-ready.test.mts`):
+
+- `watchScene(page)` before the page opens the scene (`openLab` does it; `watchScene(page, "page")` for a page that is the scene itself). Each navigation of the scene's frame starts a new epoch, ready once the controller's `hello` came over a socket that document opened.
+- `sceneEval(page, fn, arg)`, `sceneState(page)`, `sceneReading(page)` and `sceneFrame(page)` wait for the current document's `hello`; a read a reload cuts ("Execution context was destroyed", "Frame was detached") waits for the next `hello` and reads again, until the expect timeout.
+- `resetStream(page, stack)` posts `/api/reset` and resolves once the scene took it: its `dev`/`reset` frame then a `scene_state`, or, had it reloaded meanwhile, its new `hello` and `scene_state`. Never `stack.post("/api/reset")` in a spec that reads the scene.
+- `reloadScene(page)` reloads the scene and resolves on its new document's `hello`.
+- `sceneStep(page, step)` runs a step whose effect lives on the scene's document (a visit walking in, a life kind's line) again on the new document only when the scene reloaded during it; a step that fails with no reload fails as it is.
+
+The specs wait on the event that makes their state true, never a fixed `waitForTimeout`: the audience's batch reports N sent and stopped (`lab-audience.spec.ts` `sendOnce`) before a pass, and a pass reaches the public site's ingest before the page's list is polled (`site-live.spec.ts`). `tests/e2e-flaky-waits.test.mts` scans them.
 
 ## The brain
 

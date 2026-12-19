@@ -445,7 +445,8 @@
       ? `La biblioteca no se pudo leer: ${data.error}`
       : data.tracks.length
         ? `${n(pending.length)} ${pending.length === 1 ? "tema espera" : "temas esperan"} tu decisión. Un género y onda suena con temas grabados desde ${n(data.minApproved)} aprobados.`
-        : "Todavía no hay temas grabados: se suman con npm run library:import.";
+        : "Todavía no hay temas grabados: se suman desde el servidor.";
+    if (!data.error && !data.tracks.length) $("library-note").append(ui.tech("Se suman con npm run library:import -- <carpeta>, que los deja pendientes."));
     const buckets = Object.keys(data.summary).sort();
     const summary = $("library-summary");
     if (!buckets.length) summary.replaceChildren();
@@ -589,7 +590,7 @@
   const composerText = (t) => (t.source === "library" ? `Biblioteca (grabado) · ${t.libraryId || "—"}` : t.source === "claude" ? `Claude · ${t.engine || "—"} · ${t.model || "—"}` : SOURCES.procedural);
   // Its replays from the repertoire (#333): how many and the last one.
   const replaysText = (t) => `${SOURCES.repertoire}: ${n(t.plays)} ${t.plays === 1 ? "vez" : "veces"} · última ${ui.clockTime(t.lastPlayedAt)}`;
-  const originText = (t) => [t.block ? `Bloque ${t.block}` : null, t.round ? `ronda ${t.round}` : null].filter(Boolean).join(" · ") || "—";
+  const originText = (t) => [t.block ? `Bloque ${t.block}` : null, t.round ? `pasada ${t.round}` : null].filter(Boolean).join(" · ") || "—";
 
   function titleCell(t) {
     const box = el("div");

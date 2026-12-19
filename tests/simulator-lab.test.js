@@ -419,6 +419,28 @@ test("Audiencia: presets fill the form, Empezar sends the sanitized config and P
   assert.match(p.$("mix").textContent, /%/);
 });
 
+test("C3: Audiencia keeps the newest stats: a start's response drawn after the finished run's push leaves 3 and Empezar (#543)", async () => {
+  // The start's response is held until the run has finished and its last push was drawn.
+  let answer;
+  const held = new Promise((resolve) => (answer = resolve));
+  const p = await open({ routes: { "POST /api/crowd/start": () => held } });
+  p.click(p.$("crowd-toggle"));
+  await settle();
+  // The once-a-second push of the finished run: 3 sent, stopped.
+  p.handlers.crowd({ running: false, sent: 3, perMinute: 3, authors: 3, seq: 9 });
+  assert.equal(p.text("c-sent"), "3");
+  // Then the older start response (seq 2): it changes nothing.
+  answer({ running: true, sent: 0, perMinute: 0, authors: 0, seq: 2 });
+  await settle();
+  assert.equal(p.text("c-sent"), "3");
+  assert.equal(p.text("crowd-toggle"), "Empezar");
+  assert.doesNotMatch(p.text("lab-badges"), /Audiencia emulada en curso/);
+  // A newer one is drawn: a reset's clear (seq 10) zeroes it.
+  p.app.state.crowd = { running: false, sent: 0, perMinute: 0, authors: 0, seq: 10 };
+  p.handlers.state();
+  assert.equal(p.text("c-sent"), "0");
+});
+
 test("Escena: shown only while the Laboratorio is on screen", async () => {
   const p = await open();
   const lab = p.window.FMLab;
