@@ -25,11 +25,37 @@
   };
   const BLOCK_SECONDS = 150;
 
-  function musicAt(h) {
+  // With no vote, the schedule plays what the library has (#561): `playable` is the controller's map of the genre
+  // values the library plays per vibe (controller/library.ts libraryPlayable). Without it, or with every list empty,
+  // the table's own genre is composed. The slot's vibe when it has a playable genre, else the closest that has one
+  // ("de noche" goes to "tranqui"); the scheduled genre when the library has it, else a substitute that rotates by
+  // the hour among the playable genres the slot does not already play, so the same genre never plays all day.
+  const CLOSEST_VIBES = { night: ["night", "chill", "upbeat"], chill: ["chill", "night", "upbeat"], upbeat: ["upbeat", "chill", "night"] };
+  const genreOf = (value) => value.split("/")[0];
+
+  function musicOf(genre, style, vibe) {
+    const music = { genre, vibe, bpm: genres.get(genre, style).vibes[vibe].bpm };
+    if (style) music.style = style;
+    return music;
+  }
+
+  function musicAt(h, playable) {
     const wrapped = h < 6 ? h + 24 : h;
     const slot = MUSIC.find((s) => wrapped >= s.from && wrapped < s.to);
     const genre = slot.genres[Math.floor(h) % slot.genres.length];
-    return { genre, vibe: slot.vibe, bpm: genres.get(genre).vibes[slot.vibe].bpm };
+    const lists = playable && typeof playable === "object" ? playable : {};
+    const vibe = (CLOSEST_VIBES[slot.vibe] || [slot.vibe]).find((v) => Array.isArray(lists[v]) && lists[v].length);
+    if (!vibe) return musicOf(genre, null, slot.vibe);
+    const values = lists[vibe];
+    const scheduled = values.find((v) => genreOf(v) === genre);
+    let value = scheduled;
+    if (!value) {
+      const own = values.filter((v) => slot.genres.includes(genreOf(v)));
+      const pool = values.length > own.length ? values.filter((v) => !own.includes(v)) : values;
+      value = pool[Math.floor(h) % pool.length];
+    }
+    const [g, style] = value.split("/");
+    return musicOf(g, style || null, vibe);
   }
 
   function estelitaAt(h, block) {
@@ -38,10 +64,10 @@
     return routine[block % routine.length];
   }
 
-  function proposal(h, block) {
+  function proposal(h, block, playable) {
     return {
       scene: { waves: WAVES[clock.periodAt(h)], estelita: estelitaAt(h, block), time_of_day: "auto" },
-      music: musicAt(h),
+      music: musicAt(h, playable),
     };
   }
 
