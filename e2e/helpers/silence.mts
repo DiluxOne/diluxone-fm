@@ -39,3 +39,32 @@ export function soundVerdict(samples: SoundSample[], opts: SoundOptions = {}): S
   if (listenedMs >= windowMs) return result("silent", `${figures} (window ${windowMs} ms)`);
   return result("waiting", `still listening: ${figures}`);
 }
+
+// A held-back start (#551): the test holds the Transport's start until it releases it itself, after it has seen
+// silence. The readings prove the late start by their order alone, never by a time counted from a moment the machine's
+// load moves: at least one reading before the release, every one of them not started and at or under the threshold;
+// a start after the release; the readings judged "sounding". The page giving up (its audio stopped before any sound)
+// or readings that end before the verdict are a problem too. Returns null or the reason.
+export function lateStartProblem(samples: SoundSample[], releasedAtMs: number, opts: SoundOptions = {}): string | null {
+  const thresholdDb = opts.thresholdDb ?? THRESHOLD_DB;
+  const valid = samples.filter((s) => Number.isFinite(s.atMs)).map((s) => (Number.isNaN(s.db) ? { ...s, db: -Infinity } : s));
+  if (!Number.isFinite(releasedAtMs)) return `no release time (${releasedAtMs})`;
+  const before = valid.filter((s) => s.atMs < releasedAtMs);
+  const after = valid.filter((s) => s.atMs >= releasedAtMs);
+  if (!before.length) return `no reading before the release at ${releasedAtMs} ms, so nothing showed the start was held`;
+  const early = before.find((s) => s.started);
+  if (early) return `the audio had started at ${early.atMs} ms, before the release at ${releasedAtMs} ms`;
+  const loud = before.find((s) => s.db > thresholdDb);
+  if (loud) return `the page sounded (${dB(loud.db)}) at ${loud.atMs} ms, before the release at ${releasedAtMs} ms`;
+  const first = after.findIndex((s) => s.started);
+  if (first < 0) return `the audio never started after the release at ${releasedAtMs} ms (${after.length} readings after it)`;
+  const firstLoud = after.findIndex((s) => s.started && s.db > thresholdDb);
+  const stop = after.findIndex((s, i) => i > first && !s.started);
+  if (stop >= 0 && (firstLoud < 0 || stop < firstLoud)) {
+    return `the audio stopped at ${after[stop].atMs} ms before it sounded, after it started at ${after[first].atMs} ms: the page gave up`;
+  }
+  const verdict = soundVerdict(valid, opts);
+  if (verdict.state === "waiting") return `the readings ended before the verdict: ${verdict.reason}`;
+  if (verdict.state !== "sounding") return `silent after the release at ${releasedAtMs} ms: ${verdict.reason}`;
+  return null;
+}
