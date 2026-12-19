@@ -96,7 +96,7 @@ test("C5: Claude switched off by hand, by schedule and by an exception gets no c
   await expectOn(section);
 
   // Usage today counts the passes it skipped with Claude off.
-  await expect(section.locator("#usage-today")).toContainText("Rondas con Claude apagado");
+  await expect(section.locator("#usage-today")).toContainText("Pasadas con Claude apagado");
   expect((await stack.get("/api/usage")).data.today.skippedOff).toBe(3);
   expect(errors).toEqual([]);
 });

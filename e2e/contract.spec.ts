@@ -3,6 +3,7 @@
 // (scene/main.js), inside Laboratorio's scene iframe.
 import { test, expect, type Page, type FrameLocator } from "@playwright/test";
 import { startStack, type Stack } from "./stack";
+import { resetStream, sceneEval, watchScene } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -12,6 +13,7 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async ({ browser }) => {
   stack = await startStack("development");
   page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  watchScene(page); // the scene's frame is read through e2e/helpers/lab.ts, after its hello
   await page.goto(`${stack.controlUrl}/#/laboratorio`);
   await expect(scene().locator("#stage")).toHaveAttribute("data-dev", "true");
 });
@@ -29,11 +31,9 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 const scene = (): FrameLocator => page.frameLocator("#lab-scene");
-// The scene's own snapshot (FM.debug.state()), read from inside its iframe.
+// The scene's own snapshot (FM.debug.state()), read from inside its iframe once its document said hello.
 async function state(): Promise<any> {
-  const frame = page.frames().find((f) => f.url().includes(`:${stack.ports.scene}`));
-  if (!frame) throw new Error("scene iframe not found");
-  return frame.evaluate(() => (window as any).FM.debug.state());
+  return sceneEval(page, () => (window as any).FM.debug.state());
 }
 const dev = (command: Record<string, unknown>) => stack.post("/api/dev", command);
 
@@ -191,17 +191,17 @@ test.describe("Laboratorio controls", () => {
   });
 
   test("Visitas: a visit plays on the beach, the next ones wait in line, a bad kind is refused", async () => {
-    await stack.post("/api/reset");
+    await resetStream(page, stack);
     expect((await stack.post("/api/visit", { kind: "greet", name: "Rogelio" })).status).toBe(200);
     await expect(stage()).toHaveAttribute("data-visit", "greet:Rogelio");
     for (const kind of ["play", "treat"]) expect((await stack.post("/api/visit", { kind, name: `Vis${kind}` })).status).toBe(200);
     expect((await stack.post("/api/visit", { kind: "nope", name: "X" })).status).toBe(400);
     const waiting = (await stack.hello()).visits.waiting.map((v: any) => v.kind);
     expect(waiting).toEqual(expect.arrayContaining(["play", "treat"]));
-    await stack.post("/api/reset");
+    await resetStream(page, stack);
     expect((await stack.post("/api/visit", { kind: "play_friend", name: "Marta" })).status).toBe(200);
     await expect.poll(async () => (await state()).friend != null, { timeout: 30_000, intervals: [300] }).toBe(true);
-    await stack.post("/api/reset");
+    await resetStream(page, stack);
   });
 
   test("Audiencia: Empezar writes the crowd in the chat, Parar stops it", async () => {
@@ -209,11 +209,11 @@ test.describe("Laboratorio controls", () => {
     expect(start.status).toBe(200);
     await expect.poll(async () => (await stack.hello()).history.length, POLL).toBeGreaterThanOrEqual(8);
     expect((await stack.post("/api/crowd/stop")).data.running).toBe(false);
-    await stack.post("/api/reset");
+    await resetStream(page, stack);
   });
 
   test("Silenciar: the scene's audio is muted", async () => {
-    const muted = async () => page.frames().find((f) => f.url().includes(`:${stack.ports.scene}`))!.evaluate(() => (window as any).Tone?.getDestination().mute);
+    const muted = () => sceneEval(page, () => (window as any).Tone?.getDestination().mute);
     await dev({ command: "mute", muted: true });
     await expect.poll(muted, POLL).toBe(true);
   });
@@ -222,7 +222,7 @@ test.describe("Laboratorio controls", () => {
 // Chat requests: what a viewer writes, what the round understands, what the scene ends up doing.
 test.describe("Chat requests", () => {
   const say = async (text: string, author = "@contrato") => {
-    await stack.post("/api/reset"); // a new genre or vibe holds for a few minutes (decide.ts): every request starts fresh
+    await resetStream(page, stack); // a new genre or vibe holds for a few minutes (decide.ts): every request starts fresh
     await freeAll();
     await dev({ command: "scene", waves: 0.3 });
     await expect.poll(async () => (await target()).waves, POLL).toBe(0.3);
@@ -267,10 +267,10 @@ test.describe("Chat requests", () => {
   });
 
   test("request: a visit by name", async () => {
-    await stack.post("/api/reset");
+    await resetStream(page, stack);
     await say("quiero saludar a estelita, soy Ana");
     await expect(stage()).toHaveAttribute("data-visit", "greet:Ana");
-    await stack.post("/api/reset");
+    await resetStream(page, stack);
   });
 
   test("greetings are counted for the screen, not treated as requests", async () => {

@@ -41,7 +41,7 @@ function problems(keys: string[], spec: string, about?: RegExp): string[] {
   return out;
 }
 
-export const ADMIN_ROUTES = ["inicio", "monitor", "claude", "pantalla", "mensajes", "moderacion", "pedidos", "escucha", "seguridad", "registros", "resumen", "costos", "configuracion"].map((r) => `route:#/${r}`);
+export const ADMIN_ROUTES = ["inicio", "monitor", "al-aire", "musica", "escucha", "chat", "claude", "resumen", "costos", "registros", "seguridad", "pedidos", "datos"].map((r) => `route:#/${r}`);
 
 test("C1: every Administración route is opened by e2e/admin-pages.spec.ts, with Inicio's preview and the track rating", () => {
   assert.equal(ADMIN_ROUTES.length, 13);
@@ -54,7 +54,7 @@ test("C1: every Administración route is opened by e2e/admin-pages.spec.ts, with
 // The settings each page saves (C2), through its own controls, in e2e/admin-settings.spec.ts.
 export const SETTINGS_CONTROLS = [
   ...["ret-rounds", "ret-security", "ret-audit", "retention-save", "review-enabled", "review-days", "review-save", "review-export"],
-  ...["greetings", "kind", "dedications"].map((s) => `index.html#pantalla:[data-screen=${s}]`),
+  ...["greetings", "kind", "dedications"].map((s) => `index.html#al-aire:[data-screen=${s}]`),
   "screen-messages.js:card:[data-field=enabled]",
   "brain-enabled",
   ...[["on", 1], ["on", 3], ["off", 1], ["off", 8]].map(([on, h]) => `index.html#claude:[data-override=${on}][data-hours=${h}]`),
@@ -91,7 +91,7 @@ test("C3: every typed field of those pages has a refused bad value in e2e/admin-
 export const MODERATION_CONTROLS = ["admin.js:tableButton:button", "moderation-save", "blocked-authors", "blocked-words"].map((k) => `control:${k}`);
 
 test("C4: Moderación's block and unblock, strike list and blocked names and words are driven by e2e/admin-moderation.spec.ts", () => {
-  assert.deepEqual(problems(["route:#/moderacion", ...MODERATION_CONTROLS], "admin-moderation.spec.ts", /^C4: /), []);
+  assert.deepEqual(problems(["route:#/chat", ...MODERATION_CONTROLS], "admin-moderation.spec.ts", /^C4: /), []);
 });
 
 // Claude off (C5): the switch, the schedule (a window added, edited and the other removed) and an exception, then
