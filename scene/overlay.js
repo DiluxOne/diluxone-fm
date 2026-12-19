@@ -17,11 +17,13 @@
     const $ = (id) => doc.getElementById(id);
     const el = {
       overlay: $("overlay"), live: $("live"), clock: $("clock"), weatherLine: $("weather-line"),
-      strip: $("strip"), stripText: $("strip-text"), stripExtra: $("strip-extra"),
+      strip: $("strip"), stripText: $("strip-text"),
       greetings: $("greetings"), vote: $("vote"),
     };
     // The live vote panel (scene/vote.js), when the page has one.
     const vote = el.vote && FM.vote ? FM.vote.create(doc, el.vote) : null;
+    // When the panel is up: only at its moments (#515); the rest of the time the vote is the band's line.
+    const panel = FM.votePanel.create();
     const start = Date.now();
     const strip = FM.ticker.createStrip({ start, tips: FM.help.tip });
     strip.setMessages(FM.stripMessages.defaults(), start); // until the controller sends its own list
@@ -29,7 +31,6 @@
     greetings.configure(FM.stripMessages.defaults().find((m) => m.kind === "greetings"));
     const bubbles = new Map(); // key → node on screen
     let music = null;
-    let blockEndsAt = null; // when the block's music changes (controller/block.ts)
     let shownKind = null;
     el.weatherLine.hidden = true; // until the first reading
 
@@ -60,10 +61,8 @@
     function renderStrip(now) {
       const current = strip.current(now);
       if (current) {
+        // One countdown on air (#515): the vote's, on its own line or in the panel; no other line carries one.
         setText(el.stripText, current.text);
-        // The vote line carries its own countdown.
-        const left = blockEndsAt && current.id !== "vote" ? Math.max(0, Math.round((blockEndsAt - now) / 1000)) : null;
-        setText(el.stripExtra, left === null ? "" : `la música cambia en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
         const kind = STRIP_CLASS[current.id] || current.kind;
         if (kind !== shownKind) {
           el.strip.classList.remove(...STRIP_KINDS);
@@ -72,6 +71,16 @@
         }
       }
       el.strip.classList.toggle("on", Boolean(current));
+    }
+
+    // The bottom left at `now` (#515): the panel up only at its moments, and then the band leaves the vote out and moves
+    // right above it (option A). One step for both, so the panel never shows beside a band still carrying the vote.
+    function renderBottom(now) {
+      const up = Boolean(vote && vote.has() && panel.visible(now));
+      strip.suppress(up ? ["vote"] : [], now);
+      renderStrip(now);
+      el.strip.classList.toggle("lifted", up);
+      if (vote) vote.show(up);
     }
 
     function bubble(key, build) {
@@ -134,6 +143,7 @@
       playing(next, name) {
         music = { genre: next.genre, style: next.style, vibe: next.vibe };
         strip.playing(FM.stripMessages.playingText(music, name));
+        if (vote) vote.playing(FM.stripMessages.playingLabel(music)); // the panel's "ahora": the same music (#515)
       },
       round(screen) {
         strip.round(screen, Date.now());
@@ -155,14 +165,18 @@
         if (items.length) greetings.feed(items, Date.now());
         else greetings.clear();
       },
-      block(endsAt) {
-        blockEndsAt = endsAt;
-      },
-      vote(m) {
-        if (vote) vote.render(m);
-        // The strip's vote line (#443): labels and counts only, with the time left; none while nobody voted.
-        const any = m.fields.some((f) => f.values.length) || Boolean(m.options && m.options.length);
-        strip.vote(any ? (now) => FM.stripMessages.voteText(m, now) : null, Date.now());
+      // The block's end: the vote messages carry it (#515: the vote's countdown is the only one on air).
+      block() {},
+      vote(m, now = Date.now()) {
+        panel.feed(m, now);
+        if (vote) {
+          vote.render(m, now);
+        }
+        // The strip's vote line (#443): labels and counts only, with the time left; none while nobody voted. After the
+        // close it carries the result (#515).
+        const any = m.fields.some((f) => f.values.length) || Boolean(m.options && m.options.length) || Boolean(m.result);
+        strip.vote(any ? (t) => FM.stripMessages.voteText(m, t) : null, now);
+        renderBottom(now);
       },
       // The weather is one fixed line under the pill (#437), with the current reading; hidden with none.
       weather(w) {
@@ -174,8 +188,11 @@
         strip.nap(on, Date.now());
       },
       // The rotating messages of the control center (Mensajes en pantalla).
-      messages(items) {
-        strip.setMessages(items, Date.now());
+      // Since #515 also the vote panel's moments and the band's order, applied at once.
+      messages(items, now = Date.now(), { panel: moments, order } = {}) {
+        strip.setMessages(items, now);
+        if (moments) panel.configure(moments);
+        if (order) strip.setOrder(order);
         greetings.configure(items.find((m) => m.kind === "greetings"));
       },
       tick() {
@@ -184,7 +201,7 @@
       // About five times a second: what shows now, out of the way of the guarded boxes (Estelita and her neighbours),
       // and the pill and the weather line out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
       update(now, guards, sky = []) {
-        renderStrip(now);
+        renderBottom(now);
         renderGreetings(now);
         const covers = (node, boxes = guards) => boxes.some((g) => FM.ticker.overlaps(box(node), g));
         // The pill and the weather line under it fade out and back in together (#437).

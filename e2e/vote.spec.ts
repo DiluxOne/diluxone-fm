@@ -37,6 +37,11 @@ function seedThreeGenres(dataDir: string) {
   fs.writeFileSync(path.join(dir, "library.json"), JSON.stringify({ version: 1, tracks }, null, 2));
 }
 
+// The options as the panel paints them (#515): "1 Cumbia 4 votos" for "[1] Cumbia 4 votos", the badge, the genre and the
+// count apart, one string per option.
+const optionTexts = (page: Page, root = "#vote") =>
+  page.evaluate((root) => [...document.querySelectorAll(`${root} .vote-option`)].map((o) => [...o.children].map((c) => c.textContent).join(" ")), root);
+
 // The strip with only the vote line on, every 10 s, so the test reads it without waiting for the whole rotation.
 const VOTE_ONLY = { items: stripMessages.defaults().map((m: any) => (m.id === "vote" ? { ...m, everySec: 10, showSec: 60 } : { ...m, enabled: false })) };
 
@@ -61,21 +66,155 @@ test.describe("the closed vote on air", () => {
     if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
   });
 
+  // #515: the panel only shows at its moments; on a scene with a fake clock, two quiet minutes after the vote opened
+  // on it the panel is hidden and the vote is only the band's line.
+  test("two quiet minutes into the vote the panel is hidden and the vote is the band's line (#515 C1)", async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    try {
+      await page.clock.install();
+      await page.goto(stack.sceneUrl);
+      await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
+      // The vote opens on this scene: the panel is up for its moment.
+      await expect(page.locator("#vote")).toHaveClass(/\bon\b/, { timeout: 15_000 });
+      await page.clock.fastForward("02:00");
+      await expect(page.locator("#vote")).not.toHaveClass(/\bon\b/);
+      await expect(page.locator("#strip-text")).toHaveText(/^Votación: /, { timeout: 30_000 });
+      await expect(page.locator("#vote")).not.toHaveClass(/\bon\b/);
+    } finally {
+      await page.close();
+    }
+  });
+
   test("the vote panel and the strip show the numbered options with their live counts and no author (C3)", async () => {
     // From the moment the vote opens, before anyone votes: the three options at 0.
-    await expect(scene.locator("#vote .vote-options")).toHaveText("1 Cumbia 0 · 2 Rock 0 · 3 Pop 0", { timeout: 15_000 });
+    await expect.poll(() => optionTexts(scene), { timeout: 15_000 }).toEqual(["1 Cumbia 0 votos", "2 Rock 0 votos", "3 Pop 0 votos"]);
     await stack.chat([
       { author: "@vota_dos", text: "2" },
       { author: "@vota_rock", text: "rock" },
       { author: "@vota_tres", text: "#3" },
       { author: "@vota_reggae", text: "reggae" },
     ]);
-    await expect(scene.locator("#vote .vote-options")).toHaveText("1 Cumbia 0 · 2 Rock 2 · 3 Pop 1");
-    await expect(scene.locator("#strip-text")).toHaveText(/^Votación: 1 Cumbia 0 · 2 Rock 2 · 3 Pop 1 · cierra en \d+:\d\d$/, { timeout: 30_000 });
+    await expect.poll(() => optionTexts(scene)).toEqual(["1 Cumbia 0 votos", "2 Rock 2 votos", "3 Pop 1 voto"]);
+    await expect(scene.locator("#strip-text")).toHaveText(/^Votación: \[1\] Cumbia 0 votos · \[2\] Rock 2 votos · \[3\] Pop 1 voto · cierra en \d+:\d\d$/, { timeout: 30_000 });
     // Labels and counts only: no handle, no message, and reggae (not an option) nowhere.
+    // The music on air ("ahora: …", "Suena: …") may be reggae itself (#515): it is what plays, not a vote, so it is left out.
     for (const text of [await scene.locator("#vote").innerText(), await scene.locator("#strip").innerText()]) {
-      expect(text).not.toMatch(/vota_|@|reggae/i);
+      expect(text.replace(/(ahora|Suena): [^\n·]*/g, "")).not.toMatch(/vota_|@|reggae/i);
     }
+  });
+
+  test("while the panel is up the band carries no vote line, and the panel's one countdown is the controller's close (#515 C3)", async () => {
+    await stack.chat([{ author: "@cuenta_c3", text: "3" }]);
+    await expect(scene.locator("#vote")).toHaveClass(/\bon\b/);
+    const closesAt = (await stack.config()).block.closesAt as number;
+    for (let i = 0; i < 5; i++) {
+      const seen = await scene.evaluate(() => ({
+        now: Date.now(),
+        panel: document.getElementById("vote")!.classList.contains("on"),
+        head: document.querySelector("#vote .vote-head")?.textContent ?? null,
+        band: document.getElementById("strip")!.classList.contains("on") ? document.getElementById("strip-text")!.textContent! : "",
+      }));
+      if (!seen.panel) break;
+      // A read once found the panel on with no head yet (a flake in pre-pr); look again rather than read null.
+      if (seen.head === null) {
+        await scene.waitForTimeout(200);
+        continue;
+      }
+      expect(seen.band).not.toMatch(/Votación|\d+:\d\d/);
+      const m = seen.head.match(/cierra en (\d+):(\d\d)/);
+      expect(m, seen.head).not.toBeNull();
+      expect(seen.head.match(/\d+:\d\d/g)).toHaveLength(1);
+      expect(Math.abs(Number(m![1]) * 60 + Number(m![2]) - (closesAt - seen.now) / 1000)).toBeLessThanOrEqual(1);
+      await scene.waitForTimeout(1000);
+    }
+  });
+
+  test("a vote that moves the count brings the panel up for its moment, and it hides after (#515 C2)", async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    try {
+      await page.clock.install();
+      await page.goto(stack.sceneUrl);
+      await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
+      await expect(page.locator("#vote .vote-options")).toHaveCount(1, { timeout: 15_000 });
+      await page.clock.fastForward("01:00");
+      await expect(page.locator("#vote")).not.toHaveClass(/\bon\b/);
+      await stack.chat([{ author: "@mueve_uno", text: "1" }]);
+      await expect(page.locator("#vote")).toHaveClass(/\bon\b/);
+      await page.clock.fastForward("00:25");
+      await expect(page.locator("#vote")).not.toHaveClass(/\bon\b/);
+    } finally {
+      await page.close();
+    }
+  });
+
+  // #515 C6: the options read as options (a number badge, the genre and the count apart) with how to vote while the
+  // vote is open; after the close the panel keeps the final counts and names the winner, never the next vote's zeros.
+  test("the panel's options are badges with their counts apart and how to vote, and after the close it says the winner with the final counts (#515 C6)", async () => {
+    await expect(scene.locator("#vote .vote-option")).toHaveCount(3, { timeout: 15_000 });
+    await expect(scene.locator("#vote .vote-badge")).toHaveText(["1", "2", "3"]);
+    await expect(scene.locator("#vote .vote-count").first()).toHaveText(/^\d+ votos?$/);
+    await expect(scene.locator("#vote .vote-hint")).toHaveText("Escribí 1, 2 o 3 en el chat");
+    // A vibe and a speed vote with the options: their rows come after the hint, so the panel's height cap (97 px)
+    // takes a row, never how to vote, which sits right under the options (the panel's 4 px gap).
+    await stack.chat([
+      { author: "@onda_c6", text: "tranqui" },
+      { author: "@ritmo_c6", text: "más rápido" },
+    ]);
+    await expect(scene.locator("#vote .vote-row")).toHaveCount(2, { timeout: 15_000 });
+    const fit = await scene.evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      const [panel, options, hint] = [box("#vote"), box("#vote .vote-options"), box("#vote .vote-hint")];
+      return { panelTop: panel.top, panelBottom: panel.bottom, panelHeight: panel.height, optionsBottom: options.bottom, hintTop: hint.top, hintBottom: hint.bottom, hintHeight: hint.height };
+    });
+    expect(fit.panelHeight).toBeLessThanOrEqual(97);
+    expect(fit.hintHeight).toBeGreaterThanOrEqual(22);
+    expect(Math.abs(fit.hintTop - fit.optionsBottom - 4)).toBeLessThanOrEqual(1);
+    expect(fit.hintTop).toBeGreaterThanOrEqual(fit.panelTop);
+    expect(fit.hintBottom).toBeLessThanOrEqual(fit.panelBottom);
+    // The badge stands apart from the genre and the count: its own box, left of the genre's.
+    const apart = await scene.evaluate(() => {
+      const o = document.querySelector("#vote .vote-option")!;
+      const [badge, label, count] = [...o.children].map((c) => c.getBoundingClientRect());
+      return { badgeRight: badge.right, labelLeft: label.left, labelRight: label.right, countLeft: count.left, badgeBg: getComputedStyle(o.children[0]).backgroundColor };
+    });
+    expect(apart.labelLeft).toBeGreaterThan(apart.badgeRight);
+    expect(apart.countLeft).toBeGreaterThan(apart.labelRight);
+    expect(apart.badgeBg).not.toBe("rgba(0, 0, 0, 0)");
+    // The close, as the controller sends it (controller/round.ts closeBlock): the next vote's options at 0 and the
+    // closed one's result, painted by the scene's own modules in a panel of its own.
+    const closed = await scene.evaluate(() => {
+      const FM = (window as any).FM;
+      const now = Date.now();
+      const m = FM.messages.validate({
+        type: "vote",
+        endsAt: now + 4 * 60_000,
+        closesAt: now - 1000,
+        fields: [{ field: "music.genre", onAir: { value: "lofi", label: "lofi" }, values: [] }],
+        options: [{ n: 1, value: "cumbia", label: "Cumbia", votes: 0 }, { n: 2, value: "jazz", label: "Jazz", votes: 0 }, { n: 3, value: "rock", label: "Rock", votes: 0 }],
+        result: {
+          value: "pop", label: "Pop", n: 3,
+          options: [{ n: 1, value: "cumbia", label: "Cumbia", votes: 0 }, { n: 2, value: "rock", label: "Rock", votes: 2 }, { n: 3, value: "pop", label: "Pop", votes: 3 }],
+          fields: [],
+        },
+        decidedAt: now - 1000,
+      });
+      const node = document.createElement("div");
+      node.id = "vote-closed";
+      node.className = "vote";
+      node.style.bottom = "140px";
+      document.getElementById("overlay")!.append(node);
+      const panel = FM.vote.create(document, node);
+      panel.render(m, now);
+      panel.show(true);
+      return { band: FM.stripMessages.voteText(m, now) };
+    });
+    await expect(scene.locator("#vote-closed .vote-when")).toHaveText(/^Ganó: Pop · empieza en [34]:\d\d$/);
+    await expect.poll(() => optionTexts(scene, "#vote-closed")).toEqual(["1 Cumbia 0 votos", "2 Rock 2 votos", "3 Pop 3 votos"]);
+    await expect(scene.locator("#vote-closed .vote-option.win .vote-label")).toHaveText("Pop");
+    await expect(scene.locator("#vote-closed .vote-hint")).toHaveCount(0);
+    await expect(scene.locator("#vote-closed")).toBeVisible();
+    expect(closed.band).toMatch(/^Votación cerrada: \[1\] Cumbia 0 · \[2\] Rock 2 · \[3\] Pop 3 · cambia en [34]:\d\d · sigue Pop$/);
+    await scene.evaluate(() => document.getElementById("vote-closed")!.remove());
   });
 
   test("Votación de la música in Administración switches the next vote to the open one, and back (C5)", async ({ page }) => {
@@ -95,6 +234,6 @@ test.describe("the closed vote on air", () => {
     await select.selectOption("closed");
     await expect(page.locator("#vote-note")).toContainText("3 géneros");
     await stack.endBlock();
-    await expect(scene.locator("#vote .vote-options")).toHaveText(/^1 \S+ 0 · 2 \S+ 0 · 3 \S+ 0$/);
+    await expect.poll(() => optionTexts(scene)).toEqual([expect.stringMatching(/^1 \S+ 0 votos$/), expect.stringMatching(/^2 \S+ 0 votos$/), expect.stringMatching(/^3 \S+ 0 votos$/)]);
   });
 });

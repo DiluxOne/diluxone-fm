@@ -1,5 +1,7 @@
 // The overlay's text must read on a phone watching the 720p stream (#320, #373): the scene at 1280×720, with the live
 // vote showing, read through getComputedStyle and getBoundingClientRect.
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 
@@ -18,9 +20,8 @@ const FLOORS: Record<string, number> = {
   ".vote-head": 20,
   ".vote-label": 24,
   ".vote-count": 24,
-  "#strip-text": 24,
+  "#strip-text": 18,
   ".weather-line": 18,
-  ".strip .extra": 18,
 };
 
 test.beforeAll(async ({ browser }) => {
@@ -53,7 +54,9 @@ test.beforeAll(async ({ browser }) => {
       ],
     });
     if (!vote) throw new Error("the vote message did not validate");
-    FM.vote.create(document, document.getElementById("vote")).render(vote);
+    const panel = FM.vote.create(document, document.getElementById("vote"));
+    panel.render(vote);
+    panel.show(true);
   });
   await expect(scene.locator(".vote-label").first()).toBeVisible();
 });
@@ -166,10 +169,10 @@ test("a visitor's name tag is painted at 18 px inside the frame (C2)", async () 
   expect(tag.y, "the tag inside the frame").toBeLessThan(tag.height);
 });
 
-// The longest a strip message gets: two lines at 24px (scene/strip-messages.js's textMax).
+// The longest a band message gets: one line at 18px (scene/strip-messages.js's textMax, #515).
 const LONG_STRIP = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés";
 
-test("with the bigger text, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)", async () => {
+test("with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)", async () => {
   // Given the bigger text.
   await expectFloors();
   const boxes = await scene.evaluate((longStrip) => {
@@ -187,7 +190,7 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
     const stripText = document.getElementById("strip-text")!;
     const before = { className: strip.className, text: stripText.textContent, transition: strip.style.transition };
     strip.style.transition = "none";
-    strip.className = "strip on tip";
+    strip.className = "strip on tip lifted"; // the band right above the panel while it is up (#515)
     stripText.textContent = longStrip;
     const stripLines = Math.round(stripText.getBoundingClientRect().height / parseFloat(getComputedStyle(strip).lineHeight));
     const stage = document.getElementById("stage")!.getBoundingClientRect();
@@ -197,7 +200,7 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
       ["ai-note", ".ai-note", "left"],
       ["live", ".live", "right"],
       ["weather-line", "#weather-line", "right"],
-      ["vote", "#vote", "left"],
+      ["vote", "#vote", null], // #515: within the left two thirds, like the band
       ["mute", "#mute", "left"],
       ["strip", "#strip.on", null],
     ];
@@ -216,13 +219,14 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
     strip.style.transition = before.transition;
     return { out, stripLines };
   }, LONG_STRIP);
-  expect(boxes.stripLines, "the strip shows its longest text in two lines").toBe(2);
+  expect(boxes.stripLines, "the band shows its longest text in one line").toBe(1);
   const names = boxes.out.map((b) => b.name);
   for (const required of ["logo", "ai-note", "live", "weather-line", "vote", "mute", "strip"]) expect(names).toContain(required);
 
   for (const b of boxes.out) {
     if (b.side === "left") expect(b.x + b.w, `${b.name} stays left of the middle`).toBeLessThanOrEqual(640);
     if (b.side === "right") expect(b.x, `${b.name} stays right of the middle`).toBeGreaterThanOrEqual(640);
+    if (b.side === null) expect(b.x + b.w, `${b.name} stays within the left two thirds`).toBeLessThanOrEqual(853);
     expect(b.x, `${b.name} inside the screen`).toBeGreaterThanOrEqual(0);
     expect(b.y + b.h, `${b.name} inside the screen`).toBeLessThanOrEqual(720);
   }
@@ -233,6 +237,51 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
       const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
       expect(overlap, `${a.name} and ${b.name} overlap`).toBe(false);
     }
+  }
+});
+
+// #515 C5: the band is one line at 18 px or more, at most half the old strip's 50 px; the vote panel takes the bottom
+// slot, its top never above the old two-line strip's (y 599), and the band lifts right above it while it is up.
+// Nothing of either is in rows 240 to 480.
+test("the band is one thin line, the panel sits under it, and neither is in rows 240 to 480 (#515 C5)", async () => {
+  const at = await scene.evaluate((longStrip) => {
+    const strip = document.getElementById("strip")!;
+    const stripText = document.getElementById("strip-text")!;
+    const vote = document.getElementById("vote")!;
+    const before = { strip: strip.className, text: stripText.textContent, vote: vote.className };
+    strip.style.transition = vote.style.transition = "none";
+    stripText.textContent = longStrip;
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const r = (node: Element) => {
+      const b = node.getBoundingClientRect();
+      return { top: (b.top - stage.top) / scale, bottom: (b.bottom - stage.top) / scale, right: (b.right - stage.left) / scale, h: b.height / scale };
+    };
+    strip.className = "strip on tip";
+    vote.className = "vote";
+    const low = r(strip);
+    strip.className = "strip on tip lifted";
+    vote.className = "vote on";
+    const lifted = r(strip);
+    const panel = r(vote);
+    const size = parseFloat(getComputedStyle(stripText).fontSize);
+    const lines = Math.round(stripText.getBoundingClientRect().height / parseFloat(getComputedStyle(strip).lineHeight));
+    strip.className = before.strip;
+    vote.className = before.vote;
+    stripText.textContent = before.text;
+    strip.style.transition = vote.style.transition = "";
+    return { low, lifted, panel, size, lines };
+  }, LONG_STRIP);
+  expect(at.size, "the band's text").toBeGreaterThanOrEqual(18);
+  expect(at.lines, "the band's longest text in one line").toBe(1);
+  expect(at.low.h, "the band's height, at most half the old strip's 50 px").toBeLessThanOrEqual(25);
+  expect(at.panel.top, "the panel never higher than the old strip's top").toBeGreaterThanOrEqual(599);
+  expect(at.panel.bottom, "the panel on screen").toBeLessThanOrEqual(720);
+  expect(Math.abs(at.low.bottom - at.panel.bottom), "the band at the very bottom while the panel is hidden").toBeLessThanOrEqual(1);
+  expect(at.lifted.bottom, "the lifted band clears the panel").toBeLessThanOrEqual(at.panel.top);
+  for (const [name, box] of Object.entries({ band: at.low, "lifted band": at.lifted, panel: at.panel })) {
+    expect(box.top, `${name} below row 480`).toBeGreaterThanOrEqual(480);
+    expect(box.right, `${name} within the left two thirds`).toBeLessThanOrEqual(853);
   }
 });
 
@@ -286,4 +335,100 @@ test("no persistent overlay element covers the sun or the moon without fading ou
     return out;
   });
   expect(problems).toEqual([]);
+});
+
+// #515 C8: the bottom at 1280×720 for Dilo to approve, in docs/overlay/screenshots/: the panel hidden (the vote is the
+// band's line), the panel up (the band lifted over it) and a greeting bubble at the bottom right. The scene's own page
+// with its frame loop paused, so the overlay holds what each shot sets. `FM_WRITE_SCREENSHOTS=1` writes them again;
+// every run checks the committed ones are 1280×720 PNGs and renders the three states, attached to the report.
+const SHOTS = path.join(__dirname, "..", "docs", "overlay", "screenshots");
+const SHOT_NAMES = ["bottom-panel-hidden.png", "bottom-panel-up.png", "bottom-greeting.png"];
+
+test("the bottom's three states are shot at 1280×720 for the maintainer: panel hidden, panel up and a greeting (#515 C8)", async ({ browser }, testInfo) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  try {
+    await page.goto(stack.sceneUrl);
+    await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
+    await page.waitForTimeout(1500); // a few frames of the beach
+    await page.evaluate(() => {
+      (window as any).requestAnimationFrame = () => 0; // the frame loop stops: the overlay keeps what is set below
+      // No transition, so each shot is where its state ends (inline: the scene's CSP allows no style element).
+      for (const id of ["strip", "vote", "greetings"]) document.getElementById(id)!.style.transition = "none";
+    });
+    const set = (state: "hidden" | "up" | "greeting") =>
+      page.evaluate((state) => {
+        const FM = (window as any).FM;
+        const now = Date.now();
+        const options = [
+          { n: 1, value: "cumbia", label: "Cumbia", votes: 4 },
+          { n: 2, value: "rock", label: "Rock", votes: 2 },
+          { n: 3, value: "pop", label: "Pop", votes: 1 },
+        ];
+        const vote = FM.messages.validate({
+          type: "vote", endsAt: now + 9 * 60_000, closesAt: now + 4 * 60_000 + 12_000, options, result: null, decidedAt: null,
+          fields: [{ field: "music.genre", onAir: { value: "lofi", label: "lofi" }, values: [] }],
+        });
+        const node = document.getElementById("vote")!;
+        const panel = FM.vote.create(document, node);
+        panel.playing(FM.stripMessages.playingLabel({ genre: "lofi", vibe: "night" }));
+        panel.render(vote, now);
+        panel.show(state === "up");
+        const strip = document.getElementById("strip")!;
+        const text = document.getElementById("strip-text")!;
+        strip.className = state === "up" ? "strip on playing lifted" : "strip on vote-line";
+        text.textContent = state === "up" ? FM.stripMessages.playingText({ genre: "lofi", vibe: "night" }) : FM.stripMessages.voteText(vote, now);
+        const greetings = document.getElementById("greetings")!;
+        greetings.replaceChildren();
+        if (state === "greeting") {
+          const bubble = document.createElement("div");
+          bubble.className = "bubble in";
+          bubble.style.transition = "none";
+          const who = document.createElement("span");
+          who.className = "who";
+          who.textContent = "Marina";
+          who.style.color = "#ffd28a";
+          bubble.append(who, document.createTextNode("¡Hola Estelita, desde Mar de Ajó!"));
+          greetings.append(bubble);
+        }
+        const stage = document.getElementById("stage")!.getBoundingClientRect();
+        const r = (el: Element) => {
+          const b = el.getBoundingClientRect();
+          return { top: b.top - stage.top, bottom: b.bottom - stage.top, left: b.left - stage.left, right: b.right - stage.left };
+        };
+        const bubbleNode = greetings.querySelector(".bubble");
+        return { band: r(strip), panel: r(node), panelOn: node.classList.contains("on"), bubble: bubbleNode ? r(bubbleNode) : null };
+      }, state);
+
+    const shots: Record<string, Buffer> = {};
+    const hidden = await set("hidden");
+    expect(hidden.panelOn, "the panel hidden").toBe(false);
+    expect(hidden.band.bottom, "the band at the very bottom").toBeGreaterThan(690);
+    shots["bottom-panel-hidden.png"] = await page.screenshot();
+    const up = await set("up");
+    expect(up.panelOn, "the panel up").toBe(true);
+    expect(up.band.bottom, "the band right above the panel").toBeLessThanOrEqual(up.panel.top);
+    expect(up.panel.top, "the panel never above the old strip's top").toBeGreaterThanOrEqual(599);
+    shots["bottom-panel-up.png"] = await page.screenshot();
+    const greeting = await set("greeting");
+    expect(greeting.bubble, "the bubble shows").not.toBeNull();
+    expect(greeting.bubble!.left, "at the bottom right, clear of the band").toBeGreaterThan(greeting.band.right);
+    expect(greeting.bubble!.top, "below the middle band").toBeGreaterThanOrEqual(480);
+    shots["bottom-greeting.png"] = await page.screenshot();
+
+    for (const name of SHOT_NAMES) {
+      await testInfo.attach(name, { body: shots[name], contentType: "image/png" });
+      if (process.env.FM_WRITE_SCREENSHOTS === "1") {
+        fs.mkdirSync(SHOTS, { recursive: true });
+        fs.writeFileSync(path.join(SHOTS, name), shots[name]);
+      }
+      // The committed shot: a PNG of 1280×720 (its IHDR's width and height).
+      const file = path.join(SHOTS, name);
+      expect(fs.existsSync(file), `${name} is in docs/overlay/screenshots`).toBe(true);
+      const png = fs.readFileSync(file);
+      expect(png.subarray(1, 4).toString(), `${name} is a PNG`).toBe("PNG");
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], `${name} is 1280×720`).toEqual([1280, 720]);
+    }
+  } finally {
+    await page.close();
+  }
 });
