@@ -62,8 +62,10 @@
       r.nextAt = now + r.everyMs;
       if (order.includes(r.id)) idleIdx = (order.indexOf(r.id) + 1) % order.length; // the cycle goes on after it
     }
-    // The due activity kinds go first in the band's order, the rest after them.
-    const rank = (r) => (order.includes(r.id) ? order.indexOf(r.id) : order.length);
+    // The due activity kinds go first in the band's order, but the last of them shares its rank with every other
+    // rotating line (the AI disclosure among them), which then go by their turn, as #443 had it: a frequent kind
+    // never starves a required line.
+    const rank = (r) => Math.min(order.includes(r.id) ? order.indexOf(r.id) : order.length, order.length - 1);
     // The next idle item that is on and has something to say, round-robin from the last one.
     function idle(now) {
       for (let i = 0; i < order.length; i++) {

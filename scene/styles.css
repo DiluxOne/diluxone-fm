@@ -116,7 +116,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 
 /* A thin band at the bottom left that carries the radio's activity (#443, #515): what plays, the vote, how to take
    part, the rotating messages and the moments (scene/ticker.js); it rests only when every activity kind is off. One
-   line at the type scale's smallest on-air size, at most half the old two-line strip's 50px; it shows every message
+   line at the type scale's smallest on-air size, at most half the old strip's one-line height (50px: a 31px line and 19px of padding); it shows every message
    whole (#318): never an ellipsis, and a rare text longer than a line wraps rather than being cut. Within the left two
    thirds of the frame (its right edge at most 853px). At the very bottom while the vote panel is hidden; while the
    panel is up (`.lifted`, scene/overlay.js) it moves right above it. */

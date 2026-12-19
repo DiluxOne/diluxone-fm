@@ -324,3 +324,13 @@ test("C3: while the panel is up no band line carries the vote or a countdown, an
   assert.ok(!html.includes("strip-extra"));
   assert.equal(clock(61_000), "1:01");
 });
+
+test("#515: a due how-to line never starves the AI disclosure: past the band's first kinds, every due line goes by its turn", () => {
+  const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 0 });
+  strip.setMessages([
+    item("ai", { kind: "ai", texts: ["Esta música es creada con inteligencia artificial en tiempo real"], everySec: 300, showSec: 8 }),
+    item("howto", { kind: "howto", texts: ["Escribí 1, 2 o 3 para elegir la música que sigue"], everySec: 10, showSec: 8 }),
+  ], T0);
+  const shown = starts(strip, T0, 10 * 60).map((s) => s.text);
+  assert.ok(shown.includes("Esta música es creada con inteligencia artificial en tiempo real"), shown.slice(0, 12).join(" | "));
+});
