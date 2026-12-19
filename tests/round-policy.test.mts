@@ -365,3 +365,22 @@ test("only a bubble new in this message is marked toEstelita; a reconnecting sce
   assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1).items.at(-1), { author: "Ana", text: "hola estelita", toEstelita: true });
   assert.equal(sent.filter((m) => m.type === "greetings").at(-1).items.filter((g: any) => g.toEstelita).length, 1);
 });
+
+test("a visit is not a vote: one viewer's vote and visit both count in a pass, in either order; two visits are one (#514)", async () => {
+  for (const order of [["quiero rock", "quiero tirarle la pelota a Estelita"], ["quiero tirarle la pelota a Estelita", "quiero rock"]]) {
+    const { runner } = setup();
+    for (const t of order) runner.receive({ ...msg("Ana", t), channel: "UCana" });
+    const report = await runner.runPass();
+    assert.deepEqual(report.dropped.map((d) => [d.message.text, d.reason]), [], order.join(" / "));
+    assert.deepEqual(runner.tally.counts("music")["music.genre"]!.map((c) => [c.value, c.votes]), [["rock", 1]]);
+    assert.equal(report.visits!.requesters, 1);
+    assert.deepEqual(report.interactions!.map((i) => i.author), ["Ana"]);
+  }
+  // Two visits from one viewer: both are kept as messages, and still one visit.
+  const { runner } = setup();
+  runner.receive({ ...msg("Leo", "quiero tirarle la pelota a Estelita"), channel: "UCleo" });
+  runner.receive({ ...msg("Leo", "quiero jugar con estelita"), channel: "UCleo" });
+  const report = await runner.runPass();
+  assert.equal(report.visits!.requesters, 1);
+  assert.equal(report.interactions!.length, 1);
+});

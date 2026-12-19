@@ -13,7 +13,7 @@ import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
 import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
-import { asksSomething, understand } from "./understand.ts";
+import { asksSomething, understand, votesSomething } from "./understand.ts";
 import { inOptions, optionNumber, type VoteOption } from "./vote-options.ts";
 import { filterMessages, greetsEstelita, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
@@ -534,9 +534,10 @@ export class RoundRunner extends EventEmitter {
     return { base, accepted, requests, greeted: early.greeted };
   }
 
-  // A vote: what the classifier reads as music, scene or visit, or an option's number in a closed vote.
+  // A vote: what the classifier reads as music or scene, or an option's number in a closed vote. A visit request is
+  // not a vote: it is kept with the viewer's other messages, and the visits count one per viewer on their own.
   #isVote(text: string): boolean {
-    return asksSomething(text) || Boolean(this.#options && optionNumber(text));
+    return votesSomething(text) || Boolean(this.#options && optionNumber(text));
   }
 
   // The greetings' checks: the filter, then on screen the screen line's (one with a link, an artist or a promotion

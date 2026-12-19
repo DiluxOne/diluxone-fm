@@ -644,6 +644,12 @@ export function asksSomething(text: string): boolean {
   return understand(text).intents.some((i) => i === "music" || i === "scene" || i === "visit");
 }
 
+// Whether a message is a vote (#514): it asks for the music or the scene. A visit is not one: a viewer's visit
+// request is kept next to their vote, and the visits keep one per viewer on their own.
+export function votesSomething(text: string): boolean {
+  return understand(text).intents.some((i) => i === "music" || i === "scene");
+}
+
 // The hints attached to an item sent to the brain: the matcher's reading and its confidence.
 export function hintFor(text: string): { reading: string[]; confidence: number } {
   const u = understand(text);
