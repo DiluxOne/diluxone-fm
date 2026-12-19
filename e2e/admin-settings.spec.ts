@@ -1,6 +1,8 @@
 // Administración's settings in production (#460): every setting of Configuración, En pantalla, Mensajes en pantalla,
 // Claude and Costos is changed through the page's own controls, saved, read back from the control after a reload and
 // from the stored settings, and audited with who changed it (the stack's admin, through the emergency door).
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 import { ADMIN, audited, consoleErrors, settings } from "./helpers/admin";
@@ -162,10 +164,13 @@ test("C3 (#530): the strip's preview shows an edited text before saving, without
   // The stored text first, in the scene's strip.
   const stored = before.screenMessages.items.find((m: any) => m.id === "ai").texts[0];
   await expect(preview("ai").locator(".strip.on #strip-text")).toHaveText(stored);
-  // Painted with the scene's stylesheet: its font and its type scale (24 px for the strip).
-  await expect(preview("ai").locator(".strip.on")).toHaveCSS("font-size", "24px");
+  // Painted with the scene's stylesheet: its font and its type scale, the strip's size read from scene/styles.css
+  // (`--type-small`, 18 px since #515), so the preview can never drift from the scene's strip.
+  const stripSize = readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").match(/--type-small:\s*(\d+px)/)![1];
+  expect(stripSize).toBe("18px");
+  await expect(preview("ai").locator(".strip.on")).toHaveCSS("font-size", stripSize);
   await expect(preview("ai").locator(".strip.on")).toHaveCSS("font-family", /Figtree/);
-  expect(await page.evaluate(() => document.fonts.check('600 24px "Figtree"')), "the scene's font is loaded").toBe(true);
+  expect(await page.evaluate((size) => document.fonts.check(`600 ${size} "Figtree"`), stripSize), "the scene's font is loaded").toBe(true);
   // Edited: the preview follows each keystroke, unsaved.
   await card("ai").locator('[data-field="text"]').fill("Probando la vista previa de la radio");
   await expect(preview("ai").locator(".strip.on #strip-text")).toHaveText("Probando la vista previa de la radio");
