@@ -14,7 +14,9 @@ const { Tone, FM, PRESETS } = require("./web-audio.js");
 // engine, never scene/music.js) are rendered interleaved, the least of TRIES each, and tests/helpers/render-gate.js
 // decides: the real one must take under RELATIVE_BOUND of the calibration's CPU time and SANITY_BUDGET of real time,
 // and a graph COSTLIER_FACTOR times the real one's cost fails (#524). Fixed: no bound moves to get a run through.
-const { RELATIVE_BOUND, SANITY_BUDGET, COSTLIER_FACTOR, loadedVerdict } = require("./render-gate.js");
+// #557: when the first loaded session passes the doubled graph, a second one runs (costlierDecision), at most
+// LOADED_SESSIONS in all.
+const { RELATIVE_BOUND, SANITY_BUDGET, COSTLIER_FACTOR, LOADED_SESSIONS, loadedVerdict, costlierDecision } = require("./render-gate.js");
 // The least of a few renders on each side, interleaved so both meet the same moments of the runner.
 const TRIES = 3;
 // The length of each loaded render (#453, C4: the serial render files must not lengthen the `test` job). Both tests'
@@ -288,8 +290,9 @@ async function compare(sheet, { bpm, seconds = LOADED_SECONDS, candidates = { re
 function plannedSeconds(presets) {
   // The search (which also counts the nodes each preset builds) and the calibration's two short checks.
   const search = presets * SEARCH_SECONDS + 2 * CHECK_SECONDS;
-  // Per try: the real graph, the doubled stand-in (two real renders) and the calibration.
-  const loaded = TRIES * LOADED_SECONDS * (1 + 2 + 1);
+  // Per try: the real graph, the doubled stand-in (two real renders) and the calibration; per session, TRIES of them,
+  // and the doubled graph's retried session counted as the worst case (#557).
+  const loaded = LOADED_SESSIONS * TRIES * LOADED_SECONDS * (1 + 2 + 1);
   // The budget: every preset once (a retry only when one is over it); the report: every preset, the heaviest again
   // and once per quality key but the plucked strings.
   const budget = presets * BUDGET_SECONDS;
@@ -310,7 +313,9 @@ module.exports = {
   RELATIVE_BOUND,
   SANITY_BUDGET,
   COSTLIER_FACTOR,
+  LOADED_SESSIONS,
   loadedVerdict,
+  costlierDecision,
   TRIES,
   LOADED_SECONDS,
   SEARCH_SECONDS,

@@ -99,3 +99,29 @@ test("C2: measures that are not positive numbers are refused", () => {
   for (const bad of [{ candidate: 0 }, { real: -1 }, { reference: Number.NaN }, { seconds: undefined }])
     assert.throws(() => verdict({ candidate: 1, real: 1, reference: 2, seconds: 8, ...bad }), /positive/);
 });
+
+// #557, C3 (the maintainer's answer, option 1): when the doubled graph passes the first loaded session, the session
+// runs once more and the check fails only if it passes again. A pure decision over each session's verdict on the
+// doubled graph: the first fails it, so no retry; the first passes and the second fails it; both pass, so the check
+// fails. Never more than two sessions.
+const decide = (verdicts) => {
+  assert.equal(typeof gate.costlierDecision, "function", "tests/helpers/render-gate.js decides whether to run the session again");
+  return gate.costlierDecision(verdicts);
+};
+test("C3: the doubled graph is told apart in the first session, so no retry", () => {
+  assert.deepEqual(decide([{ pass: false }]), { told: true, retry: false });
+});
+test("C3: the first session passes the doubled graph, so it runs once more", () => {
+  assert.deepEqual(decide([{ pass: true }]), { told: null, retry: true });
+});
+test("C3: the first session passes the doubled graph and the second fails it", () => {
+  assert.deepEqual(decide([{ pass: true }, { pass: false }]), { told: true, retry: false });
+});
+test("C3: both sessions pass the doubled graph, so the check fails", () => {
+  assert.deepEqual(decide([{ pass: true }, { pass: true }]), { told: false, retry: false });
+});
+test("C3: the decision takes one or two sessions' verdicts, no more", () => {
+  assert.equal(gate.LOADED_SESSIONS, 2, "at most two loaded sessions");
+  for (const bad of [[], [{ pass: false }, { pass: false }], [{ pass: true }, { pass: true }, { pass: false }], [{}], null])
+    assert.throws(() => decide(bad), RangeError, JSON.stringify(bad));
+});

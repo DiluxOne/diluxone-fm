@@ -44,4 +44,23 @@ function loadedVerdict({ candidate, real, reference, seconds }) {
   return { pass: reason === null, costlier, relative, ratio, reason };
 }
 
-module.exports = { RELATIVE_BOUND, SANITY_BUDGET, COSTLIER_FACTOR, loadedVerdict };
+// #557, C3 (the maintainer's answer, option 1): the noise of a loaded session can fall on one side alone (every try of
+// the real graph slow in run 50462544921), so when the doubled graph passes the first session, the session runs once
+// more and the check fails only if it passes again. The radio's own bounds are judged on the first session alone.
+// At most LOADED_SESSIONS sessions, which tests/helpers/render-load.js plannedSeconds counts as the worst case.
+const LOADED_SESSIONS = 2;
+
+// `verdicts`: loadedVerdict's verdict on the doubled graph in each session so far, in order. Resolves `told` (true:
+// told apart from the real graph; false: passed every session; null: not decided yet) and whether to run once more.
+function costlierDecision(verdicts) {
+  if (!Array.isArray(verdicts) || verdicts.length < 1 || verdicts.length > LOADED_SESSIONS || verdicts.some((v) => !v || typeof v.pass !== "boolean"))
+    throw new RangeError(`one to ${LOADED_SESSIONS} sessions' verdicts, got ${JSON.stringify(verdicts)}`);
+  // A session after one that told it apart never runs.
+  if (verdicts.slice(0, -1).some((v) => !v.pass)) throw new RangeError("a session ran after the doubled graph was told apart");
+  const last = verdicts[verdicts.length - 1];
+  if (!last.pass) return { told: true, retry: false };
+  if (verdicts.length < LOADED_SESSIONS) return { told: null, retry: true };
+  return { told: false, retry: false };
+}
+
+module.exports = { RELATIVE_BOUND, SANITY_BUDGET, COSTLIER_FACTOR, LOADED_SESSIONS, loadedVerdict, costlierDecision };

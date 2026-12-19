@@ -52,16 +52,19 @@ const shares = (counts) => Object.fromEntries(Object.entries(counts).map(([kind,
 
 // C4 (#453): the two serial render files ran ahead of the end-to-end suite long enough to push the `test` job past its
 // 30-minute limit (run 49250453098). What they render, in seconds of audio, stays under a budget: about half of what
-// they rendered then (934 s, now 474 s), so a longer render, another try or another loaded session shows here first.
-const PLANNED_BUDGET_SECONDS = 480;
-test("C4: the serial render files render at most 480 s of audio in all", () => {
+// they rendered then (934 s), so a longer render, another try or another loaded session shows here first. #557: 576 s,
+// counting the doubled graph's second loaded session (run only when the first passes it) as the worst case: 480 s
+// before it, plus one session's 96 s (now 570 s at most).
+const PLANNED_BUDGET_SECONDS = 576;
+test("C4: the serial render files render at most 576 s of audio in all", () => {
   assert.equal(typeof load.plannedSeconds, "function", "tests/helpers/render-load.js says what the render files render");
   const { PRESETS } = require("./helpers/web-audio.js");
   const planned = load.plannedSeconds(PRESETS.length);
   // The calibration's short checks (#475: the one that counts what it builds, and the one that shows it does not use
   // the radio's graph) are counted too, and the calibration renders no longer than the real graph.
   assert.equal(typeof load.CHECK_SECONDS, "number", "tests/helpers/render-load.js says how long the calibration's short checks render");
-  assert.equal(planned.load, PRESETS.length * load.SEARCH_SECONDS + 2 * load.CHECK_SECONDS + load.TRIES * load.LOADED_SECONDS * 4, "the loaded file's renders are all counted");
+  assert.equal(load.LOADED_SESSIONS, 2, "the doubled graph's check runs at most two loaded sessions");
+  assert.equal(planned.load, PRESETS.length * load.SEARCH_SECONDS + 2 * load.CHECK_SECONDS + load.LOADED_SESSIONS * load.TRIES * load.LOADED_SECONDS * 4, "the loaded file's renders are all counted, the retried session included");
   assert.ok(planned.total <= PLANNED_BUDGET_SECONDS, `the render files render ${planned.total} s of audio (load ${planned.load} s, cost ${planned.cost} s)`);
 });
 
@@ -188,6 +191,9 @@ test("C1: under load the heaviest genre at the lightest Audio quality costs well
 // and the calibration, fails the loaded check: against the real graph's own CPU time in that session (at least
 // COSTLIER_FACTOR times it), which holds on every CPU family, where a fixed share of the calibration did not (the
 // doubled graph at 35% to 56% of it on two runners). It still costs more of the calibration than the real one.
+// #557 (the maintainer's answer, option 1): the noise of a loaded session can fall on the real graph alone, so when the
+// first session passes the doubled graph, a second session runs and the check fails only if it passes there too
+// (costlierDecision, tests/helpers/render-gate.js). The radio's bounds (C1 above) are judged on the first session.
 test("C3: a music graph twice as costly fails the loaded check", LONG, async (t) => {
   assert.equal(typeof load.doubledRender, "function", "tests/helpers/render-load.js has a doubled-cost stand-in");
   assert.equal(typeof load.compare, "function", "tests/helpers/render-load.js compares the graph with the calibration under load");
@@ -195,14 +201,28 @@ test("C3: a music graph twice as costly fails the loaded check", LONG, async (t)
   // of the graph moved 2.4 times from one CPU family to another.
   assert.equal(typeof load.NODE_INVENTORY, "object", "the calibration is built from the graph's frozen node inventory");
   assert.equal(typeof load.loadedVerdict, "function", "tests/helpers/render-load.js decides the loaded check");
+  assert.equal(typeof load.costlierDecision, "function", "tests/helpers/render-load.js decides whether to run the session again");
   assert.equal(load.COSTLIER_FACTOR, 1.4, "a graph costing 1.4 times the real one fails");
-  const session = await loaded();
-  const { top, result } = session;
-  const doubled = result.candidates.doubled;
-  const verdict = verdictOf(result, "doubled");
-  t.diagnostic(`${label(top.preset)} at twice the cost under load: ${pct(doubled.ratio)} of real time, relative ${pct(doubled.relative)}, ${verdict.costlier.toFixed(2)} times the real graph`);
-  if (verdict.pass) report(t, session);
-  assert.equal(verdict.pass, false, `a doubled graph passes the loaded check at ${verdict.costlier.toFixed(2)} times the real graph and ${pct(doubled.relative)} of the calibration`);
-  assert.ok(verdict.costlier >= load.COSTLIER_FACTOR, `a doubled graph costs ${verdict.costlier.toFixed(2)} times the real graph`);
-  assert.ok(doubled.relative > result.candidates.real.relative, `a doubled graph takes ${pct(doubled.relative)} of the calibration, the real one ${pct(result.candidates.real.relative)}`);
+  const { top } = await searched();
+  const verdicts = [];
+  let session = await loaded();
+  let decision;
+  for (;;) {
+    const { result } = session;
+    const doubled = result.candidates.doubled;
+    const verdict = verdictOf(result, "doubled");
+    verdicts.push(verdict);
+    // One line per session, the ratio first: the pull request lists them.
+    t.diagnostic(`session ${verdicts.length}: costlier ${verdict.costlier.toFixed(2)}; ${label(top.preset)} at twice the cost under load: ${pct(doubled.ratio)} of real time, relative ${pct(doubled.relative)}`);
+    if (verdict.pass) report(t, session);
+    decision = load.costlierDecision(verdicts);
+    if (!decision.retry) break;
+    session = { top, result: await load.compare(top.sheet, { bpm: top.bpm, candidates: { real: load.realRender, doubled: load.doubledRender } }) };
+  }
+  const last = verdicts[verdicts.length - 1];
+  const ratios = verdicts.map((v) => v.costlier.toFixed(2)).join(" then ");
+  assert.equal(decision.told, true, `a doubled graph passes the loaded check in ${verdicts.length} sessions at ${ratios} times the real graph`);
+  assert.ok(last.costlier >= load.COSTLIER_FACTOR, `a doubled graph costs ${last.costlier.toFixed(2)} times the real graph`);
+  const { result } = session;
+  assert.ok(result.candidates.doubled.relative > result.candidates.real.relative, `a doubled graph takes ${pct(result.candidates.doubled.relative)} of the calibration, the real one ${pct(result.candidates.real.relative)}`);
 });
