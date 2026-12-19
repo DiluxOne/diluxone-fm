@@ -13,13 +13,14 @@ import { claudeComposer, type Composition } from "./composer.ts";
 import { startControlServer } from "./control-server.ts";
 import { openLibrary } from "./library.ts";
 import { startController } from "./controller.ts";
-import { CrowdEmulator } from "./crowd.ts";
+import { CrowdEmulator, crowdPushDue } from "./crowd.ts";
 import { devFeedConfig } from "./dev-feed.ts";
 import { engineDefaults, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
 import { sceneEnv } from "./scene-env.ts";
 import { MUSIC_RANGES, musicFromSettings, rebaseMusic, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
+import { startDataDir } from "./data-dir.ts";
 import { SettingsStore } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
@@ -46,7 +47,13 @@ const scenePort = Number(env.FM_SCENE_PORT || 8180);
 const wsPort = Number(env.FM_WS_PORT || 8181);
 const simPort = Number(env.FM_SIM_PORT || 8182);
 // Development keeps its own settings and stats, apart from the production-like ones in data/.
-const dataDir = env.FM_DATA_DIR || path.join(ROOT, "data", "dev");
+// Checked before anything opens it (#504), as production does.
+const data = startDataDir(env, path.join(ROOT, "data", "dev"));
+if (data.line) {
+  console.log(data.line);
+  process.exit(1);
+}
+const dataDir = data.dir;
 // The pass interval in development (minutes), unless settings.json already has one.
 const passMinutes = Number(env.FM_PASS_MINUTES || 1);
 
@@ -328,12 +335,14 @@ controller.on("track_result", (r: { number: number | null; started: boolean; tex
   control.push("track_result", r);
 });
 
-// Audience counters, once a second while it runs and once more when it stops.
-let crowdWasRunning = false;
+// Audience counters, once a second while it runs and once for any change since the last push (a run that started
+// and ended between two pushes included).
+let crowdPushedSeq: number | null = crowd.stats().seq;
 setInterval(() => {
   const stats = crowd.stats();
-  if (stats.running || crowdWasRunning) control.push("crowd", stats);
-  crowdWasRunning = stats.running;
+  if (!crowdPushDue(stats, crowdPushedSeq)) return;
+  control.push("crowd", stats);
+  crowdPushedSeq = stats.seq;
 }, 1000);
 
 console.log(`control center (development) on http://${HOST}:${simPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);

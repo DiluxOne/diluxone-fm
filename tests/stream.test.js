@@ -132,7 +132,7 @@ test("C3: both inputs have a raised thread queue, the video's kept small (a raw 
 });
 
 test("C1: with FM_ONAIR_FRAME set, stream.sh also writes Monitor's frame from the same x11grab input it encodes; the YouTube output is unchanged", (t) => {
-  const FRAME = "/run/diluxone-onair/frame.jpg";
+  const FRAME = "/run/diluxone/onair/frame.jpg";
   const plain = run(t);
   const r = run(t, { frame: FRAME });
   assert.equal(r.status, 0, r.stderr);

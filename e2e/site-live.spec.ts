@@ -5,6 +5,7 @@
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 import { startPublicSite, type PublicSite } from "./public-site";
+import { sceneEval, watchScene } from "./helpers/lab";
 
 let stack: Stack;
 let site: PublicSite;
@@ -20,6 +21,7 @@ test.beforeAll(async ({ browser }) => {
   stack = await startStack("development", {}, undefined, () => site.env);
   // The scene, as the kiosk runs it: it tells the beach log to the controller.
   scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  watchScene(scene, "page"); // read through e2e/helpers/lab.ts, after its hello, reloads included
   await scene.goto(stack.sceneUrl);
   await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
   page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
@@ -45,20 +47,25 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+// The genre the vote of C1 chooses and C2's block plays: never the one the autopilot already plays at this hour, so
+// the block's change shows whatever the hour.
+let wanted = "reggae";
 
 test("C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload", async () => {
   await tab("Música").click();
+  const onAir = await scene.locator("#stage").getAttribute("data-genre");
+  wanted = onAir === "reggae" ? "cumbia" : "reggae";
   await stack.chat([
-    { author: "@ola-uno", text: "pongan reggae" },
-    { author: "@ola-dos", text: "pongan reggae por favor" },
-    { author: "@ola-tres", text: "reggae!" },
+    { author: "@ola-uno", text: `pongan ${wanted}` },
+    { author: "@ola-dos", text: `pongan ${wanted} por favor` },
+    { author: "@ola-tres", text: `${wanted}!` },
     { author: "@ola-cuatro", text: "pongan jazz" },
   ]);
   await stack.round();
   const genre = page.locator("#vote-body .field").filter({ has: page.locator("h3", { hasText: "Género" }) });
-  await expect(genre.locator("li").filter({ hasText: "reggae" })).toContainText("3 votos", { timeout: 5_000 });
+  await expect(genre.locator("li").filter({ hasText: wanted })).toContainText("3 votos", { timeout: 5_000 });
   await expect(genre.locator("li").filter({ hasText: "jazz" })).toContainText("1 voto", { timeout: 5_000 });
-  await expect(page.locator("#stat-vote .stat-value")).toHaveText("reggae · 3 votos", { timeout: 5_000 });
+  await expect(page.locator("#stat-vote .stat-value")).toHaveText(`${wanted} · 3 votos`, { timeout: 5_000 });
   // The pass itself, in La IA.
   await tab("La IA").click();
   await expect(page.locator("#passes-body li.pass").first()).toContainText("4 mensajes", { timeout: 5_000 });
@@ -68,11 +75,11 @@ test("C2: a block change shows the new genre in the site's Bloque y tema within 
   await tab("Música").click();
   const block = page.locator("#block-body .block-line");
   const before = (await block.count()) ? await block.textContent() : "";
-  expect(before, "reggae is not on air yet").not.toContain("reggae");
+  expect(before, `${wanted} is not on air yet`).not.toContain(wanted);
   await stack.endBlock();
-  // The vote of C1 chose reggae: the block that starts plays it.
-  await expect(block).toContainText(/^Bloque \d+: reggae · /, { timeout: 5_000 });
-  await expect(page.locator("#stat-now .stat-value")).toHaveText(/^reggae · /, { timeout: 5_000 });
+  // The vote of C1 chose it: the block that starts plays it.
+  await expect(block).toContainText(new RegExp(`^Bloque \\d+: ${wanted} · `), { timeout: 5_000 });
+  await expect(page.locator("#stat-now .stat-value")).toHaveText(new RegExp(`^${wanted} · `), { timeout: 5_000 });
 });
 
 test("C3: a link from the fake chat, blocked, is counted in the site's Ataques bloqueados", async () => {
@@ -94,6 +101,7 @@ test("C4: chat text and authors that go through the radio never reach the site's
   const passes = page.locator("#passes-body li.pass");
   const firstPass = async () => (await passes.count()) ? await passes.first().textContent() : "";
   const passBefore = await firstPass();
+  const ingestBefore = site.shown().passes[0]?.at ?? null;
   await stack.chat([
     { author: AUTHOR, text: `hola Estelita ${TEXT}` },
     { author: AUTHOR, text: `pongan cumbia ${TEXT}` },
@@ -101,12 +109,14 @@ test("C4: chat text and authors that go through the radio never reach the site's
     { author: AUTHOR, text: `mirá ${TEXT}.example.com` },
   ]);
   await stack.round();
-  await expect.poll(firstPass, { timeout: 5_000 }).not.toBe(passBefore);
+  // The pass reaches the site first (its ingest holds the pass's report; the feed is fire-and-forget), then the page.
+  await expect.poll(() => site.shown().passes[0]?.at ?? null).not.toBe(ingestBefore);
+  await expect.poll(firstPass).not.toBe(passBefore);
 
   // The beach log goes on through the same feed: a person from the scene is told in La playa, live, and the list is
   // the state's lines grouped (the scene's own life adds lines of its own, so which ones fold together varies).
   const beachBefore = site.shown().beach.length;
-  await scene.evaluate(() => (window as any).FM.activity.emit({ kind: "person", style: "mate", dir: 1, greets: false }));
+  await sceneEval(scene, () => (window as any).FM.activity.emit({ kind: "person", style: "mate", dir: 1, greets: false }));
   await expect.poll(() => site.shown().beach.slice(beachBefore).some((l: { kind: string }) => l.kind === "person"), { timeout: 5_000 }).toBe(true);
   await tab("La playa").click();
   await expect(page.locator("#beach-body li").first()).toContainText(/Pasa alguien con el mate →|Pasaron varias personas/, { timeout: 5_000 });

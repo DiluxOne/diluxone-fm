@@ -5,7 +5,7 @@
 # display grabs one frame of the radio's display and fails unless the page fills it (issue #336).
 # pointer fails unless fm-stream's ffmpeg (or, while it is stopped, its stream.sh) grabs with -draw_mouse 0 (#369).
 #   sudo bash /opt/diluxone/fm/infra/verify.sh onair-frame (never in the default run) fails unless Monitor's on-air
-# frame (/run/diluxone-onair/frame.jpg, written by fm-stream's ffmpeg, #392) exists and is younger than 10 s.
+# frame (/run/diluxone/onair/frame.jpg, written by fm-stream's ffmpeg, #392) exists and is younger than 10 s.
 #   bash infra/verify.sh tailscale                          (home target only, never in the default run)
 # On the home target, WSL2 on Windows (infra/README.md, "Home trial: WSL2 on Windows"):
 #   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest display pointer ports secrets music)
@@ -258,9 +258,9 @@ check_pointer() {
 # Issue #392: Monitor shows the frame fm-stream's ffmpeg writes of what it encodes. It must exist and be younger than
 # 10 s (one is written every 2 s). Only the file's age is read: never the stream's command line.
 check_onair_frame() {
-  local file="$R/run/diluxone-onair/frame.jpg" mtime age
+  local file="$R/run/diluxone/onair/frame.jpg" mtime age
   if [[ ! -f "$file" ]]; then
-    bad "onair-frame: there is no on-air frame (/run/diluxone-onair/frame.jpg): fm-stream is down or runs without FM_ONAIR_FRAME; run provision.sh again"
+    bad "onair-frame: there is no on-air frame (/run/diluxone/onair/frame.jpg): fm-stream is down or runs without FM_ONAIR_FRAME; run provision.sh again"
     return
   fi
   mtime="$(stat -c %Y "$file" 2>/dev/null || echo 0)"
