@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
+import { e2eWorkers } from "../playwright.config.ts";
 
 const ci = fs.readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 
@@ -308,4 +309,12 @@ test("#547 C3: altered copies of ci.yml that let two runs go at once or cancel t
   assert.ok(waitingProblems(altered["cancel-in-progress: true"]).length > 0);
   assert.ok(waitingProblems(altered["no queue: max"]).length > 0);
   assert.ok(laneProblems(altered["the base"]).length > 0 && waitingProblems(altered["the base"]).length > 0);
+});
+
+test("#549 C1: the e2e job runs Playwright on 2 workers, whatever the runner's cores", () => {
+  const run = steps(job("e2e")).find((s) => /run: npm run e2e\s*\n/.test(s));
+  assert.ok(run, "e2e runs npm run e2e");
+  const asked = run.match(/\n\s*FM_E2E_WORKERS:\s*"?(\d+)"?\s*(\n|$)/)?.[1];
+  assert.equal(asked, "2", "the End-to-end suite step sets FM_E2E_WORKERS: \"2\"");
+  assert.equal(e2eWorkers({ FM_E2E_WORKERS: asked }, 8), 2, "on 8 cores the config resolves to 2 workers");
 });

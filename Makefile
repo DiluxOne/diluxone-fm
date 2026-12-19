@@ -11,9 +11,12 @@ pre-pr: pre-pr-own
 pre-pr-own: deps
 	npm run coverage
 
-# The packages of package-lock.json (installed again only when they differ, with no install script but
-# better-sqlite3's, which fetches its prebuilt binary) and Playwright's Chromium.
+# PipeWire's client library the render tests load (scripts/audio-lib.sh: ci.yml's package, installed where it can be
+# without a password, else it stops here naming the command), the packages of package-lock.json (installed again only
+# when they differ, with no install script but better-sqlite3's, which fetches its prebuilt binary) and Playwright's
+# Chromium.
 deps:
+	bash scripts/audio-lib.sh
 	npm ls --all >/dev/null 2>&1 || { npm ci --ignore-scripts --no-audit --no-fund && npm rebuild better-sqlite3; }
 	npx playwright install chromium
 
