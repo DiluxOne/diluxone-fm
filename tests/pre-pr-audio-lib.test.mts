@@ -122,3 +122,15 @@ test("#549 C3: when apt-get leaves the library missing it stops the same way", (
   const result = run({ passwordless: true, installWorks: false });
   assertStopped(result, ciPackage());
 });
+
+test("#549 C4: the script installs the very package ci.yml's unit job installs, and make pre-pr's deps runs it first", () => {
+  const source = fs.readFileSync(script, "utf8");
+  const written = source.match(/^PACKAGE="([^"]+)"/m)?.[1];
+  assert.equal(written, ciPackage(), "scripts/audio-lib.sh's PACKAGE is ci.yml's package");
+  const makefile = fs.readFileSync(path.join(root, "Makefile"), "utf8");
+  assert.match(makefile, /\npre-pr-own: deps\b/, "pre-pr's own checks need deps");
+  const recipe = makefile.match(/\ndeps:\s*\n((?:\t[^\n]*\n)+)/)?.[1] ?? "";
+  const lines = recipe.split("\n").filter(Boolean);
+  assert.match(lines[0] ?? "", /^\t(bash )?(\.\/)?scripts\/audio-lib\.sh\s*$/, "deps runs scripts/audio-lib.sh first");
+  assert.doesNotMatch(lines[0], /^\t-|\|\|/, "its failure stops make");
+});
