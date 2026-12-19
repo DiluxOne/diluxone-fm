@@ -20,7 +20,6 @@
   ];
   const SAMPLE_GREETING = { author: "@ana", text: "¡Hola Estelita, saludos desde Córdoba!" };
   const SAMPLE_VISIT = "Estelita saluda a todos";
-  const COUNTDOWN = "la música cambia en 12:34";
 
   const SHEET = "/scene/styles.css";
 
@@ -71,29 +70,30 @@
     return out;
   }
 
-  // What the scene would show for `item`: { place: "strip" | "bubble", cls, text, extra?, author? }, or null when it
+  // No line but the vote's carries a countdown (#515), so the strip holds its text alone, as in scene/index.html.
+  // What the scene would show for `item`: { place: "strip" | "bubble", cls, text, author? }, or null when it
   // has nothing to show (an empty text).
   function previewOf(FM, item, now) {
     const first = (item.texts || []).find((t) => typeof t === "string" && t.trim()) || "";
     switch (item.kind) {
       case "playing":
-        return { place: "strip", cls: "playing", text: FM.stripMessages.playingText(SAMPLE_MUSIC) || "", extra: COUNTDOWN };
+        return { place: "strip", cls: "playing", text: FM.stripMessages.playingText(SAMPLE_MUSIC) || "" };
       case "vote":
         return { place: "strip", cls: "vote-line", text: FM.stripMessages.voteText({ fields: [], options: SAMPLE_OPTIONS, closesAt: now + 192_000, endsAt: now + 492_000 }, now) || "" };
       case "visits":
-        return { place: "strip", cls: "visit", text: SAMPLE_VISIT, extra: COUNTDOWN };
+        return { place: "strip", cls: "visit", text: SAMPLE_VISIT };
       case "reply":
-        return { place: "strip", cls: "reply", text: FM.ticker.REPLY_TEXT, extra: COUNTDOWN };
+        return { place: "strip", cls: "reply", text: FM.ticker.REPLY_TEXT };
       case "greetings":
         return { place: "bubble", cls: "", text: SAMPLE_GREETING.text, author: SAMPLE_GREETING.author };
       case "invite":
         return first ? { place: "bubble", cls: "cta", text: first } : null;
       case "nap":
-        return first ? { place: "strip", cls: "nap", text: first, extra: COUNTDOWN } : null;
+        return first ? { place: "strip", cls: "nap", text: first } : null;
       case "howto":
-        return first ? { place: "strip", cls: "howto", text: first, extra: COUNTDOWN } : null;
+        return first ? { place: "strip", cls: "howto", text: first } : null;
       default:
-        return first ? { place: "strip", cls: "tip", text: first, extra: COUNTDOWN } : null;
+        return first ? { place: "strip", cls: "tip", text: first } : null;
     }
   }
 
@@ -111,9 +111,7 @@
     strip.className = "strip";
     const text = document.createElement("span");
     text.id = "strip-text";
-    const extra = document.createElement("span");
-    extra.className = "extra";
-    strip.append(text, extra);
+    strip.append(text);
     const greetings = document.createElement("div");
     greetings.className = "greetings";
     band.append(strip, greetings);
@@ -131,7 +129,6 @@
     const onStrip = Boolean(shown && shown.place === "strip");
     strip.className = onStrip ? `strip on ${shown.cls}` : "strip";
     strip.querySelector("#strip-text").textContent = onStrip ? shown.text : "";
-    strip.querySelector(".extra").textContent = onStrip && shown.extra ? shown.extra : "";
     greetings.replaceChildren();
     if (shown && shown.place === "bubble") {
       const bubble = document.createElement("div");

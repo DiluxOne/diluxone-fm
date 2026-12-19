@@ -250,7 +250,9 @@ test("the invitations' card has its texts and its first-time and quiet fields; e
   assert.deepEqual({ ...of("invite") }, { place: "bubble", cls: "cta", text: items.find((m) => m.kind === "invite").texts[0] });
   assert.equal(of("ai").place, "strip");
   assert.match(of("playing").text, /^Suena: /);
-  assert.match(of("vote").text, /^Votación: 1 Cumbia 4/);
+  assert.match(of("vote").text, /^Votación: \[1\] Cumbia 4 votos/);
+  // No line but the vote's carries a countdown (#515): the preview adds none, as the scene's strip has no place for it.
+  for (const kind of ["ai", "tips", "nap", "playing", "howto", "visits", "reply"]) assert.equal(of(kind).extra, undefined, kind);
   assert.equal(of("reply").text, "La radio le respondió al chat");
   assert.equal(of("greetings").place, "bubble");
   assert.equal(of("visits").cls, "visit");
