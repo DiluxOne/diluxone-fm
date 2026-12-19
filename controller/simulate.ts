@@ -13,7 +13,7 @@ import { claudeComposer, type Composition } from "./composer.ts";
 import { startControlServer } from "./control-server.ts";
 import { openLibrary } from "./library.ts";
 import { startController } from "./controller.ts";
-import { CrowdEmulator } from "./crowd.ts";
+import { CrowdEmulator, crowdPushDue } from "./crowd.ts";
 import { devFeedConfig } from "./dev-feed.ts";
 import { engineDefaults, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
@@ -335,12 +335,14 @@ controller.on("track_result", (r: { number: number | null; started: boolean; tex
   control.push("track_result", r);
 });
 
-// Audience counters, once a second while it runs and once more when it stops.
-let crowdWasRunning = false;
+// Audience counters, once a second while it runs and once for any change since the last push (a run that started
+// and ended between two pushes included).
+let crowdPushedSeq: number | null = crowd.stats().seq;
 setInterval(() => {
   const stats = crowd.stats();
-  if (stats.running || crowdWasRunning) control.push("crowd", stats);
-  crowdWasRunning = stats.running;
+  if (!crowdPushDue(stats, crowdPushedSeq)) return;
+  control.push("crowd", stats);
+  crowdPushedSeq = stats.seq;
 }, 1000);
 
 console.log(`control center (development) on http://${HOST}:${simPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
