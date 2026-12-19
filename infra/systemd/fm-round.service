@@ -14,14 +14,17 @@ EnvironmentFile=/etc/diluxone/secrets.env
 UnsetEnvironment=FM_REPO_TOKEN
 Environment=FM_MODE=production
 Environment=FM_SPAWN_SCENE=0
+# The data volume (#504): everything the radio keeps across hosts, and nothing else. The machine's own files (the
+# watchdog's trigger files) go to FM_RUN_DIR, a tmpfiles.d folder (infra/tmpfiles/diluxone.conf).
 Environment=FM_DATA_DIR=/var/lib/diluxone
+Environment=FM_RUN_DIR=/run/diluxone
 Environment=FM_BRAIN_ENGINE=api
 # What goes on air (#359): the controller reads the fm sink's monitor, the input fm-stream records, every 30 s
 # through the same PulseAudio socket, and restarts the browser and the stream when it stays silent.
 Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native
 Environment=FM_ONAIR_DEVICE=fm.monitor
 # Monitor's on-air picture (#392): the frame fm-stream writes of what it encodes (fm-stream.service).
-Environment=FM_ONAIR_FRAME=/run/diluxone-onair/frame.jpg
+Environment=FM_ONAIR_FRAME=/run/diluxone/onair/frame.jpg
 ExecStart=/usr/bin/node controller/control.ts
 Restart=always
 RestartSec=5

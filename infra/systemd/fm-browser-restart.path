@@ -1,10 +1,10 @@
 # The music watchdog's last resort (controller/music-health.ts, #347): when the kiosk's music stays silent, the
-# controller (as diluxone) writes /var/lib/diluxone/browser-restart, and this starts fm-browser-restart.service.
+# controller (as diluxone) writes /run/diluxone/browser-restart, and this starts fm-browser-restart.service.
 [Unit]
 Description=DiluxOne FM: watch for the music watchdog's browser restart request
 
 [Path]
-PathModified=/var/lib/diluxone/browser-restart
+PathModified=/run/diluxone/browser-restart
 Unit=fm-browser-restart.service
 
 [Install]

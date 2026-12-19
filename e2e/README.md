@@ -74,6 +74,18 @@
 
 The scene mirrors its state on `#stage`'s data attributes (`data-connected`, `data-mode`, `data-estelita`, `data-waves`, `data-genre`, `data-round`, `data-visit`…), and the specs assert on those.
 
+## Reading the scene's frame
+
+A loaded runner may reload the scene while a spec reads it: its music watchdog's last step (`scene/main.js` `reloadPage`, at most once every 10 minutes) reloads the page when the music stays unheard, as it does in a headless browser. So a spec never reads the scene's frame with `contentFrame()`, `page.frames()` or `frameLocator(...).evaluate` itself; it goes through `helpers/lab.ts` (#543), over the tracker in `helpers/scene-ready.mts` (unit-tested in `tests/e2e-scene-ready.test.mts`):
+
+- `watchScene(page)` before the page opens the scene (`openLab` does it; `watchScene(page, "page")` for a page that is the scene itself). Each navigation of the scene's frame starts a new epoch, ready once the controller's `hello` came over a socket that document opened.
+- `sceneEval(page, fn, arg)`, `sceneState(page)`, `sceneReading(page)` and `sceneFrame(page)` wait for the current document's `hello`; a read a reload cuts ("Execution context was destroyed", "Frame was detached") waits for the next `hello` and reads again, until the expect timeout.
+- `resetStream(page, stack)` posts `/api/reset` and resolves once the scene took it: its `dev`/`reset` frame then a `scene_state`, or, had it reloaded meanwhile, its new `hello` and `scene_state`. Never `stack.post("/api/reset")` in a spec that reads the scene.
+- `reloadScene(page)` reloads the scene and resolves on its new document's `hello`.
+- `sceneStep(page, step)` runs a step whose effect lives on the scene's document (a visit walking in, a life kind's line) again on the new document only when the scene reloaded during it; a step that fails with no reload fails as it is.
+
+The specs wait on the event that makes their state true, never a fixed `waitForTimeout`: the audience's batch reports N sent and stopped (`lab-audience.spec.ts` `sendOnce`) before a pass, and a pass reaches the public site's ingest before the page's list is polled (`site-live.spec.ts`). `tests/e2e-flaky-waits.test.mts` scans them.
+
 ## The brain
 
 By default the brain is `e2e/bin/claude`, a deterministic stand-in placed first on `PATH`. The controller spawns it with the same flags and clean environment as the real CLI. It answers from keyword rules within the validation limits. It reads its mode (`ok`, `fail`, `usage-limit`) from `$CLAUDE_CONFIG_DIR/mode` and logs every input to `calls.jsonl`, so tests can count brain calls.

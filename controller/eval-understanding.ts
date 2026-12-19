@@ -13,6 +13,7 @@ import type { ChatMessage } from "./chat.ts";
 import { ENGINE_DEFAULTS, type Engine, type EngineSettings } from "./engine-settings.ts";
 import { normalize } from "./filter.ts";
 import type { Mode } from "./mode.ts";
+import { dataDir } from "./paths.ts";
 import { RoundRunner } from "./round.ts";
 import { understand } from "./understand.ts";
 
@@ -290,7 +291,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     maxUsd: Number(arg("max-usd", "2")),
     engineSettings: engineDefaults(process.env, mode),
   });
-  const dir = path.join(process.env.FM_DATA_DIR || path.join(root, "data", "dev"), "eval");
+  const dir = path.join(dataDir(process.env, path.join(root, "data", "dev")), "eval");
   fs.mkdirSync(dir, { recursive: true });
   const stamp = result.at.replace(/[:.]/g, "-");
   fs.writeFileSync(path.join(dir, `${set}-${stamp}.json`), JSON.stringify(result, null, 2));
