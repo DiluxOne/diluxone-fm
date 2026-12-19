@@ -266,3 +266,19 @@ test("#547 C1: current says false only when the run's commit is no longer the ti
   assert.match(seen.args, /https:\/\/github\.com\/o\/r\.git/);
   assert.match(seen.log, /refs\/pull\/7\/head/, "the log says the ref compared");
 });
+
+// What cancels a run that waits (C2): cancel-in-progress anywhere, or a group without a queue (one pending slot, where
+// a newer run replaces the one waiting).
+function waitingProblems(text: string): string[] {
+  const problems: string[] = [];
+  for (const line of text.split("\n")) {
+    if (/^\s*cancel-in-progress:\s*(true|\$\{\{)/.test(line)) problems.push(`cancels: ${line.trim()}`);
+  }
+  if (key(topConcurrency(text), "queue") !== "max") problems.push("the group keeps a single pending slot, not queue: max");
+  return problems;
+}
+
+test("#547 C2: nothing in ci.yml cancels a run that waits, and the group queues them all", () => {
+  assert.deepEqual(waitingProblems(ci), []);
+  assert.doesNotMatch(ci, /cancel-in-progress/, "no cancel-in-progress at all, at the top level or in a job");
+});
