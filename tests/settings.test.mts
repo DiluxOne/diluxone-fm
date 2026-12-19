@@ -419,3 +419,73 @@ test("C5 (#513): a settings file from before the split loads with its defaults",
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---- #515 C7: the bottom's timings are settings: the vote panel's moments and the band's order ----------------------
+
+test("#515 C7: the defaults carry the panel's moments and the band's order, the values of the issue", () => {
+  assert.deepEqual(DEFAULTS.screenMessages.panel, {
+    open: { enabled: true, sec: 15 },
+    moved: { enabled: true, sec: 20 },
+    beforeClose: { enabled: true, sec: 60 },
+    result: { enabled: true, sec: 15 },
+  });
+  assert.deepEqual(DEFAULTS.screenMessages.order, ["playing", "vote", "howto"]);
+  const vote = DEFAULTS.screenMessages.items.find((m) => m.id === "vote")!;
+  assert.deepEqual([vote.everySec, vote.showSec], [30, 8], "how often the band shows the vote, and how long");
+});
+
+test("#515 C7: a moment's seconds, the vote line's frequency and a band line's duration apply through the store; a bad value is refused with its reason and changes nothing", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-")), "settings.json");
+  const store = new SettingsStore({ file });
+  const changes: any[] = [];
+  store.on("change", (s: any) => changes.push(s));
+  const sm = store.get().screenMessages;
+  // Only the moments: the items and the order stay as they are.
+  const next = store.update({ screenMessages: { panel: { ...sm.panel, moved: { enabled: true, sec: 45 } } } } as any);
+  assert.equal(next.screenMessages.panel.moved.sec, 45);
+  assert.deepEqual(next.screenMessages.items, sm.items);
+  assert.deepEqual(next.screenMessages.order, sm.order);
+  // Only the items (what Mensajes en pantalla saved before #515): the moments stay.
+  const items = sm.items.map((m) => (m.id === "vote" ? { ...m, everySec: 90 } : m.id === "playing" ? { ...m, showSec: 12 } : m));
+  const after = store.update({ screenMessages: { items } } as any);
+  assert.equal(after.screenMessages.items.find((m) => m.id === "vote")!.everySec, 90);
+  assert.equal(after.screenMessages.items.find((m) => m.id === "playing")!.showSec, 12);
+  assert.equal(after.screenMessages.panel.moved.sec, 45);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).screenMessages.panel.moved.sec, 45, "saved");
+  assert.ok(changes.length >= 2, "each change is announced, so the scene gets it live");
+  // Refused with its reason; nothing changes.
+  const refused = (patch: unknown, reason: RegExp) => {
+    assert.throws(() => store.update({ screenMessages: patch } as any), reason, JSON.stringify(patch));
+    assert.equal(store.get().screenMessages.panel.moved.sec, 45);
+  };
+  refused({ panel: { ...sm.panel, moved: { enabled: true, sec: 4 } } }, /screenMessages\.panel\.moved\.sec: whole seconds from 5 to 300/);
+  refused({ panel: { ...sm.panel, moved: { enabled: true, sec: 301 } } }, /screenMessages\.panel\.moved\.sec: whole seconds from 5 to 300/);
+  refused({ panel: { ...sm.panel, open: { enabled: true, sec: 7.5 } } }, /screenMessages\.panel\.open\.sec/);
+  refused({ panel: { ...sm.panel, beforeClose: { enabled: true, sec: 9 } } }, /screenMessages\.panel\.beforeClose\.sec: whole seconds from 10 to 300/);
+  refused({ panel: { ...sm.panel, result: { enabled: "yes", sec: 15 } } }, /screenMessages\.panel\.result\.enabled: true or false/);
+  refused({ panel: { ...sm.panel, extra: { enabled: true, sec: 15 } } }, /screenMessages\.panel: open, moved, beforeClose and result/);
+  refused({ panel: { open: sm.panel.open } }, /screenMessages\.panel: open, moved, beforeClose and result/);
+  refused({ order: ["vote", "playing"] }, /screenMessages\.order: playing, vote and howto, each once/);
+  refused({ order: ["vote", "vote", "howto"] }, /screenMessages\.order/);
+  refused({ order: ["vote", "playing", "tips"] }, /screenMessages\.order/);
+  refused({ items: items.map((m) => (m.id === "vote" ? { ...m, everySec: 5 } : m)) }, /everySec: whole seconds from 10/);
+  refused({ items: items.map((m) => (m.id === "playing" ? { ...m, showSec: 2 } : m)) }, /showSec: whole seconds from 3/);
+  // The order applies whole.
+  assert.deepEqual(store.update({ screenMessages: { order: ["howto", "vote", "playing"] } } as any).screenMessages.order, ["howto", "vote", "playing"]);
+});
+
+test("#515 C7: a settings file saved before the panel's moments loads with their defaults, the rest kept, and is saved once with them", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-")), "settings.json");
+  const saved = JSON.parse(JSON.stringify(DEFAULTS));
+  delete saved.screenMessages.panel;
+  delete saved.screenMessages.order;
+  saved.screenMessages.items[0].texts = ["Música hecha con IA, al instante"];
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const logs: string[] = [];
+  const got = new SettingsStore({ file, log: (l: string) => logs.push(l) }).get();
+  assert.deepEqual(got.screenMessages.panel, DEFAULTS.screenMessages.panel);
+  assert.deepEqual(got.screenMessages.order, DEFAULTS.screenMessages.order);
+  assert.equal(got.screenMessages.items[0].texts[0], "Música hecha con IA, al instante");
+  assert.ok(!logs.some((l) => /ignored/.test(l)), logs.join("\n"));
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).screenMessages.panel, DEFAULTS.screenMessages.panel, "saved with them");
+});

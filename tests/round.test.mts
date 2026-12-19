@@ -773,3 +773,59 @@ test("C4: the brain's input carries the options and how many asked outside them;
   await open.runner.runPass();
   assert.deepEqual(open.inputs[0].vote, { mode: "open", options: null, outside_options: 0 });
 });
+
+// ---- #515 C6: after the close the scene keeps the final counts and the winner, never zeros -------------------------
+
+test("#515 C6: closeBlock keeps the closing counts and the winner in the vote message until the next block starts", () => {
+  const { runner, advance } = setup();
+  const BLOCK = { endsAt: Date.parse("2026-10-24T20:30:00Z"), closesAt: Date.parse("2026-10-24T20:25:00Z") };
+  runner.openVote(CUMBIA_ROCK_POP);
+  assert.equal(runner.vote(BLOCK).result, null, "no result while the vote is open");
+  assert.equal(runner.vote(BLOCK).decidedAt, null);
+  runner.receive(from("UCa", "3"));
+  runner.receive(from("UCb", "2"));
+  runner.receive(from("UCc", "pop"));
+  runner.receive(from("UCd", "#3"));
+  advance(60_000);
+  const decided = Date.parse("2026-10-24T20:01:00Z");
+  const next = runner.closeBlock();
+  assert.equal(next.music.genre, "pop");
+  // The next vote opens at once with its own options at 0; the closed one's counts stay in `result`.
+  runner.openVote([{ n: 1, value: "cumbia", label: "Cumbia" }, { n: 2, value: "jazz", label: "Jazz" }, { n: 3, value: "rock", label: "Rock" }]);
+  const m = runner.vote(BLOCK);
+  assert.equal(m.decidedAt, decided);
+  assert.deepEqual(m.result, {
+    value: "pop",
+    label: "Pop",
+    n: 3,
+    options: [
+      { n: 1, value: "cumbia", label: "Cumbia", votes: 0 },
+      { n: 2, value: "rock", label: "Rock", votes: 1 },
+      { n: 3, value: "pop", label: "Pop", votes: 3 },
+    ],
+    fields: m.result!.fields,
+  });
+  assert.deepEqual(m.result!.fields.find((f) => f.field === "music.genre")!.values.map((v) => [v.value, v.votes]), [["pop", 3], ["rock", 1]]);
+  assert.ok(m.result!.fields.every((f) => f.field.startsWith("music.")), "only the music's fields");
+  // The next block counts from zero, and nothing of the result goes into its tally.
+  assert.deepEqual(runner.tally.counts("music"), {});
+  // The new block starts: the result is gone.
+  runner.startBlock();
+  assert.equal(runner.vote(BLOCK).result, null);
+  assert.equal(runner.vote(BLOCK).decidedAt, null);
+});
+
+test("#515 C6: a close with no votes keeps a result that names what continues, and the next block clears it even when the music stays", () => {
+  const { runner } = setup();
+  const BLOCK = { endsAt: 2, closesAt: 1 };
+  runner.openVote(CUMBIA_ROCK_POP);
+  const music = { ...runner.music };
+  runner.closeBlock();
+  const { result } = runner.vote(BLOCK);
+  assert.ok(result);
+  assert.equal(result!.value, music.genre);
+  assert.equal(result!.n, null, "what continues is none of the options");
+  assert.deepEqual(result!.options!.map((o) => o.votes), [0, 0, 0]);
+  assert.equal(runner.startBlock(), null, "the music stays");
+  assert.equal(runner.vote(BLOCK).result, null);
+});
