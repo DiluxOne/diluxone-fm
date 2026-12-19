@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { COSTS, QuotaBudget, YouTubeChat, pacificDay } from "../controller/youtube.ts";
+import { CHAT_PACES, COSTS, QUOTA_SHARES, QuotaBudget, YouTubeChat, msUntilPacificMidnight, pacificDay } from "../controller/youtube.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 import { startFakeYouTube } from "./fake-youtube/server.mjs";
 
@@ -24,6 +24,7 @@ function chatFor(fake: Fake, extra: Record<string, unknown> = {}) {
     idlePollMs: 50,
     streamRetryMs: 300,
     quotaPerDay: 1_000_000,
+    paces: { activeMs: 0, quietMs: 0, emptyMs: 0 }, // YouTube's interval rules, not the chat's pace (#513)
     log: () => {},
     ...extra,
   });
@@ -111,8 +112,9 @@ test("C1: a stream whose spend would eat the reply reserve gives way to paced li
   // The client closes the stream and polls with list instead.
   const fake = await startFakeYouTube({ pollingIntervalMillis: 20, quotaPerDay: 10_000 });
   const got: ChatMessage[] = [];
-  // 9,980 reserved (a pass a millisecond long: the whole cap is still possible before the reset): 20 left to read.
-  const chat = chatFor(fake, { quotaPerDay: 10_000, replyReserve: 499, passMs: 1 });
+  // 9,980 reserved (a pass a millisecond long: the whole cap is still possible before the reset): 20 left to read,
+  // with no margin and a messages' share as large as that reserve (#513).
+  const chat = chatFor(fake, { quotaPerDay: 10_000, replyReserve: 499, passMs: 1, quotaShares: { marginUnits: 0, messagesUnits: 9_980 } });
   t.after(async () => {
     chat.stop();
     await fake.close();
@@ -127,10 +129,13 @@ test("C1: a stream whose spend would eat the reply reserve gives way to paced li
 // Issue #513: 4.5 h before midnight in Los Angeles (PST, UTC−8) on 2026-12-18, the day Dilo's vote took minutes.
 const FOUR_AND_A_HALF_HOURS_LEFT = "2026-12-19T03:30:00.000Z";
 const PASS_MS = 5 * 60_000;
+// No margin and a messages' share exactly the 54 replies' reserve: reading's free units are what C1 and C2 count
+// (C4's shares, the defaults, are tested on their own below).
+const RESERVE_SHARES = { marginUnits: 0, messagesUnits: 1_080 };
 
 test("C1 (#513): the reply reserve counts only the replies still possible before the reset", () => {
   const now = Date.parse(FOUR_AND_A_HALF_HOURS_LEFT);
-  const budget = new QuotaBudget(10_000, () => now);
+  const budget = new QuotaBudget(10_000, () => now, () => RESERVE_SHARES);
   budget.spend(3_294); // 6,706 units left, no reply sent
   assert.equal(budget.remaining(), 6_706);
   // 4.5 h / 5 min = 54 passes, one reply each at most: 54 × 20 = 1,080 reserved (not 300 × 20 = 6,000), so the
@@ -152,7 +157,7 @@ test("C1 (#513): the reply reserve counts only the replies still possible before
   // The pass length comes from the settings: a 10-minute pass leaves 27 replies possible.
   assert.equal(budget.replyReserveUnits(300, 10 * 60_000), 27 * COSTS.insert);
   // A partial pass still counts: 4.5 h + 1 s is 55 passes.
-  const later = new QuotaBudget(10_000, () => now - 1000);
+  const later = new QuotaBudget(10_000, () => now - 1000, () => RESERVE_SHARES);
   assert.equal(later.replyReserveUnits(300, PASS_MS), 55 * COSTS.insert);
 });
 
@@ -316,13 +321,13 @@ test("C1 (#361): the midnight resume passes 200 times in a row", async (t) => {
 });
 
 // A chat restored from the cache file 4.5 h before the reset, with `used` units of the day already spent.
-function restoredChat(t: { after: (fn: () => void) => void }, fake: Fake, used: number, extra: Record<string, unknown> = {}) {
+function restoredChat(t: { after: (fn: () => void) => void }, fake: Fake, used: number, extra: Record<string, unknown> = {}, saved: Record<string, unknown> = {}) {
   const cacheFile = tempCache(t);
   const clock = manualClock(FOUR_AND_A_HALF_HOURS_LEFT);
   const day = pacificDay(clock.now());
   assert.equal(day, "2026-12-18");
-  fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, videoId: `broadcast-${fake.stats().broadcast}`, savedAt: new Date(clock.now()).toISOString(), quota: { day, used, replies: 0, exhaustedUntil: null } }));
-  const chat = chatFor(fake, { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, cacheFile, quotaPerDay: 10_000, replyReserve: 300, passMs: PASS_MS, ...extra });
+  fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, videoId: `broadcast-${fake.stats().broadcast}`, savedAt: new Date(clock.now()).toISOString(), quota: { day, used, replies: 0, exhaustedUntil: null, ...saved } }));
+  const chat = chatFor(fake, { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, cacheFile, quotaPerDay: 10_000, replyReserve: 300, passMs: PASS_MS, quotaShares: RESERVE_SHARES, ...extra });
   t.after(() => chat.stop());
   return { chat, clock };
 }
@@ -405,13 +410,13 @@ test("C3 (#513): a second switch to list never shows the first list's interval b
   // The stream comes back at the re-check, then a second burst sends it to list again.
   clock.advance(15 * 60_000);
   await settle(() => chat!.status().transport === "stream");
-  assert.deepEqual(chat.status().reading, { transport: "stream", everyMs: null, reason: null });
+  assert.deepEqual(chat.status().reading, { transport: "stream", everyMs: null, reason: null, pace: "active" });
   for (let i = 7; i <= 40 && atSwitch.length < 2; i++) {
     fake.inject(`@viewer${i}`, "quiero cumbia");
     await settle(() => got.length === i || atSwitch.length >= 2);
   }
   assert.equal(atSwitch.length, 2, "the second burst sends it to list polling again");
-  assert.deepEqual(atSwitch[1], { transport: "list", everyMs: null, reason: "quota" }, "no interval until the new list's first poll");
+  assert.deepEqual(atSwitch[1], { transport: "list", everyMs: null, reason: "quota", pace: "active" }, "no interval until the new list's first poll");
 });
 
 test("C3: a restart during the back-off waits for the reset without calling YouTube, then resumes", async (t) => {
@@ -451,8 +456,8 @@ test("C1: the broadcast recovery's calls have their costs", () => {
 test("C3 (#513): the status says the chat is read by list every N s because of the quota, or by the stream", async (t) => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
   t.after(() => fake.close());
-  // 1,085 units left 4.5 h before the reset: after the 54 replies' 1,080, too little to open the stream: list by quota.
-  const tight = restoredChat(t, fake, 8_915);
+  // 1,088 units left 4.5 h before the reset: after the 54 replies' 1,080, too little to open the stream: list by quota.
+  const tight = restoredChat(t, fake, 8_912);
   tight.chat.start(() => {});
   await settle(() => tight.chat.status().state === "live" && tight.chat.status().reading?.everyMs != null);
   const reading = tight.chat.status().reading;
@@ -461,13 +466,13 @@ test("C3 (#513): the status says the chat is read by list every N s because of t
   assert.equal(reading.reason, "quota");
   assert.equal(typeof reading.everyMs, "number");
   assert.ok(reading.everyMs! >= 1000, `every ${reading.everyMs} ms`);
-  assert.deepEqual(Object.keys(reading).sort(), ["everyMs", "reason", "transport"]);
+  assert.deepEqual(Object.keys(reading).sort(), ["everyMs", "pace", "reason", "transport"]);
   tight.chat.stop();
 
   const roomy = restoredChat(t, fake, 0);
   roomy.chat.start(() => {});
   await settle(() => roomy.chat.status().state === "live");
-  assert.deepEqual(roomy.chat.status().reading, { transport: "stream", everyMs: null, reason: null });
+  assert.deepEqual(roomy.chat.status().reading, { transport: "stream", everyMs: null, reason: null, pace: "quiet" });
   roomy.chat.stop();
 
   const configured = chatFor(fake, { transport: "list" });
@@ -476,4 +481,202 @@ test("C3 (#513): the status says the chat is read by list every N s because of t
   await settle(() => configured.status().state === "live");
   assert.equal(configured.status().reading?.reason, "configured");
   assert.equal(configured.status().reading?.transport, "list");
+});
+
+// ---- C4 (#513): the day's shares ----------------------------------------------------------------------------
+
+// Midnight in Los Angeles (PST, UTC−8) on 2026-12-19: a whole quota day ahead.
+const MIDNIGHT_LA = "2026-12-19T08:00:00.000Z";
+
+test("C4 (#513): reading never spends the messages' share or the margin, and the replies never spend reading's", () => {
+  let now = Date.parse(MIDNIGHT_LA);
+  const budget = new QuotaBudget(10_000, () => now);
+  // The defaults: a margin of 1,000 nobody spends, 3,000 for the messages, reading the rest.
+  assert.deepEqual(QUOTA_SHARES, { marginUnits: 1_000, messagesUnits: 3_000 });
+  assert.deepEqual(budget.limits(), { margin: 1_000, messages: 3_000, reading: 6_000 });
+  const day = msUntilPacificMidnight(now);
+  // A full share paces at its pace (90 s quiet: 960 calls, 4,800 units, fit the 6,000 with room to spare).
+  assert.equal(budget.pollDelay(1000, 300, PASS_MS, 90_000, 90_000), 90_000);
+  assert.equal(budget.pollDelay(1000, 300, PASS_MS, 20_000, 90_000), 20_000, "a vote's burst reads every 20 s while there is spare");
+
+  // Reading close to its limit slows down: 10 units left are two list calls for the rest of the day, whatever the pace.
+  budget.spend(5_990);
+  assert.equal(budget.readingLeft(), 10);
+  assert.equal(budget.pollDelay(1000, 300, PASS_MS, 20_000, 90_000), Math.ceil(day / 2));
+  assert.equal(budget.streamFits(300, PASS_MS), true, "10 free units still open a stream");
+  budget.spend(COSTS.list);
+  assert.equal(budget.streamFits(300, PASS_MS), false, "5 do not");
+  budget.spend(COSTS.list);
+  // At its limit it waits for the reset, with 4,000 units still unspent: the messages' share and the margin.
+  assert.equal(budget.readingLeft(), 0);
+  assert.equal(budget.remaining(), 4_000);
+  assert.equal(budget.pollDelay(1000, 300, PASS_MS, 20_000, 90_000), day);
+  assert.equal(budget.streamFits(300, PASS_MS), false);
+  // The replies go on out of their own share, all of it, and never into the margin.
+  assert.equal(budget.canReply(), true);
+  for (let i = 0; i < 150; i++) budget.spend(COSTS.insert, true);
+  assert.equal(budget.messagesLeft(), 0);
+  assert.equal(budget.canReply(), false);
+  assert.equal(budget.snapshot().used, 9_000, "the day's spend never passes 10,000 − the margin");
+  assert.deepEqual(budget.snapshot().shares, { margin: 1_000, messages: { limit: 3_000, used: 3_000 }, reading: { limit: 6_000, used: 6_000 } });
+
+  // The other way round: the messages' share spent, reading keeps its whole share and its pace.
+  now += 24 * 3600_000;
+  for (let i = 0; i < 150; i++) budget.spend(COSTS.insert, true);
+  assert.equal(budget.canReply(), false);
+  assert.equal(budget.readingLeft(), 6_000);
+  assert.equal(budget.pollDelay(1000, 300, PASS_MS, 90_000, 90_000), 90_000);
+  // A refused insert (a 401) is the messages' too: it never eats reading's share.
+  const refused = new QuotaBudget(10_000, () => now);
+  refused.spend(COSTS.insert, false, false, "messages");
+  assert.equal(refused.readingLeft(), 6_000);
+  assert.equal(refused.messagesLeft(), 2_980);
+
+  // The shares come from the settings, live; never more than the day holds.
+  let shares = { marginUnits: 500, messagesUnits: 2_000 };
+  const live = new QuotaBudget(10_000, () => now, () => shares);
+  assert.deepEqual(live.limits(), { margin: 500, messages: 2_000, reading: 7_500 });
+  shares = { marginUnits: 2_000, messagesUnits: 1_000 };
+  assert.deepEqual(live.limits(), { margin: 2_000, messages: 1_000, reading: 7_000 });
+  assert.deepEqual(new QuotaBudget(30, () => now).limits(), { margin: 30, messages: 0, reading: 0 });
+  // A count saved before the split: the replies are the messages', the rest reading's.
+  const restored = new QuotaBudget(10_000, () => now);
+  restored.restore({ day: pacificDay(now), used: 1_000, replies: 10, exhaustedUntil: null });
+  assert.deepEqual(restored.snapshot().shares.messages, { limit: 3_000, used: 200 });
+  assert.equal(restored.readingLeft(), 5_200);
+});
+
+test("C4 (#513): the chat stops reading at its share while it still replies, and stops replying at theirs while it reads", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
+  t.after(() => fake.close());
+  // Reading's 6,000 spent: no reading call (not even the chat id check), the state says so, the reply still goes out.
+  const spent = restoredChat(t, fake, 6_000, { quotaShares: QUOTA_SHARES });
+  spent.chat.start(() => {});
+  await settle(() => spent.chat.status().state === "quota-exhausted");
+  assert.equal(spent.chat.status().state, "quota-exhausted");
+  assert.equal(spent.chat.status().lastError, "readingShareSpent");
+  assert.equal(spent.chat.status().quota.used, 6_000, "no reading call was made");
+  assert.equal(fake.stats().calls.list + fake.stats().calls.stream + fake.stats().calls.videos, 0);
+  assert.equal(await spent.chat.send("hola"), true, "the messages' share still pays the reply");
+  assert.equal(fake.stats().posts, 1);
+  assert.deepEqual(spent.chat.status().quota.shares.messages, { limit: 3_000, used: COSTS.insert });
+  spent.chat.stop();
+
+  // The messages' 3,000 spent: the reply is skipped, reading goes on.
+  const posts = fake.stats().posts;
+  const muted = restoredChat(t, fake, 3_000, { quotaShares: QUOTA_SHARES }, { replies: 150, messagesUsed: 3_000 });
+  const got: ChatMessage[] = [];
+  muted.chat.start((m) => got.push(m));
+  await settle(() => muted.chat.status().state === "live");
+  assert.equal(muted.chat.status().state, "live");
+  assert.equal(await muted.chat.send("chau"), false);
+  assert.equal(fake.stats().posts, posts, "nothing posted");
+  fake.inject("@viewer", "quiero cumbia");
+  await settle(() => got.length === 1);
+  assert.equal(got.length, 1, "reading goes on");
+});
+
+// ---- C6 (#513): reading paces by how the chat is -------------------------------------------------------------
+
+test("C6 (#513): over a simulated day, a quiet chat, a vote's burst and nobody watching each read at their pace, within reading's share", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
+  t.after(() => fake.close());
+  const clock = manualClock(MIDNIGHT_LA);
+  const chat = chatFor(fake, { transport: "list", now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, quotaPerDay: 10_000, replyReserve: 300, passMs: PASS_MS, paces: CHAT_PACES, quotaShares: QUOTA_SHARES });
+  t.after(() => chat.stop());
+  assert.deepEqual(CHAT_PACES, { activeMs: 20_000, quietMs: 90_000, emptyMs: 300_000 });
+  const start = clock.now();
+  const HOUR = 3600_000;
+  // 0–6 h a quiet chat (one viewer); 6–9 h a vote with a message every 20 s; 9–24 h nobody watching.
+  const phase = (at: number) => (at - start < 6 * HOUR ? "quiet" : at - start < 9 * HOUR ? "active" : "empty");
+  const polls: { at: number; phase: string; pace: string }[] = [];
+  chat.start(() => {});
+  await until(() => chat.status().state === "live" && clock.held() === 2, 5000, "live, with its read and check timers held");
+  let lastInject = 0;
+  let viewersSet = false;
+  while (clock.now() - start < 24 * HOUR - 10 * 60_000) {
+    const held = clock.held();
+    const lists = fake.stats().calls.list;
+    clock.advance(1000);
+    await until(() => clock.held() === held, 5000, `the timers re-armed at ${new Date(clock.now()).toISOString()}`);
+    const now = clock.now();
+    if (fake.stats().calls.list > lists) polls.push({ at: now, phase: phase(now), pace: chat.status().reading.pace });
+    if (phase(now) === "active" && now - lastInject >= 20_000) {
+      fake.inject(`@viewer${now}`, "quiero cumbia");
+      lastInject = now;
+    }
+    if (phase(now) === "empty" && !viewersSet) {
+      fake.setViewers(0);
+      viewersSet = true;
+    }
+  }
+  // Each wait as the poll that chose it saw the chat, within one phase.
+  const gaps = polls.slice(0, -1).map((p, i) => ({ ...p, gap: polls[i + 1].at - p.at, next: polls[i + 1].phase }));
+  const steady = (name: string, pace: string) => gaps.filter((g) => g.phase === name && g.next === name && g.pace === pace).map((g) => g.gap);
+  // Never faster than YouTube's pollingIntervalMillis.
+  assert.ok(polls.slice(1).every((p, i) => p.at - polls[i].at >= 1000));
+  // A quiet chat: every 90 s.
+  const quiet = steady("quiet", "quiet");
+  assert.ok(quiet.length > 200, `${quiet.length} quiet polls`);
+  assert.ok(quiet.every((g) => g === 90_000), `quiet gaps ${[...new Set(quiet)]}`);
+  // The vote's burst: every 20 s while reading has units to spare over the rest of the day, then slower, never past its share.
+  const active = steady("active", "active");
+  assert.ok(active.length > 100, `${active.length} active polls`);
+  assert.equal(active.slice(0, 100).filter((g) => g === 20_000).length, 100, `active gaps ${active.slice(0, 100)}`);
+  assert.ok(active.every((g) => g >= 20_000));
+  assert.ok(active.some((g) => g > 20_000), "with the spare spent, the burst slows down");
+  // Nobody watching: every 5 minutes, once the viewers are read again.
+  const empty = steady("empty", "empty");
+  assert.ok(empty.length > 100, `${empty.length} empty polls`);
+  assert.ok(empty.every((g) => g === 300_000), `empty gaps ${[...new Set(empty)]}`);
+  // The day's reading stays within its share, and the day's spend within 10,000 − the margin.
+  const shares = chat.status().quota.shares;
+  assert.ok(shares.reading.used <= shares.reading.limit, `reading spent ${shares.reading.used} of ${shares.reading.limit}`);
+  assert.ok(chat.status().quota.used <= 9_000);
+  assert.equal(shares.messages.used, 0);
+});
+
+test("C6 (#513): the stream or the list, whichever costs less at the chat's pace, on what the stream really spent while open", () => {
+  let now = Date.parse(MIDNIGHT_LA);
+  const budget = new QuotaBudget(10_000, () => now);
+  assert.equal(budget.streamCheaper(90_000), true, "not measured yet: the stream");
+  budget.streamOpened();
+  budget.spend(COSTS.stream + COSTS.streamResponse, false, true);
+  now += 10 * 60_000;
+  // 10 units in 10 open minutes against a list call every 90 s (33 units in 10 minutes): the stream.
+  assert.equal(budget.streamCheaper(90_000), true);
+  budget.spend(8 * COSTS.streamResponse, false, true); // 50 units in 10 minutes
+  assert.equal(budget.streamCheaper(90_000), false, "a quiet chat's list costs less");
+  assert.equal(budget.streamCheaper(20_000), true, "a vote's list every 20 s (150 units) costs more");
+  // The time it is closed does not make it look cheaper: only the open time counts.
+  budget.streamClosed();
+  now += 3600_000;
+  assert.equal(budget.streamCheaper(90_000), false);
+  budget.streamOpened();
+  now += 20 * 60_000; // 30 open minutes, still 50 units: 17 in 10 minutes
+  assert.equal(budget.streamCheaper(90_000), true);
+});
+
+test("C6 (#513): a stream that costs more than the list at the chat's pace gives way to the list, and Inicio's reading says why", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
+  t.after(() => fake.close());
+  const { chat, clock } = restoredChat(t, fake, 0, { quotaShares: QUOTA_SHARES, paces: CHAT_PACES });
+  const got: ChatMessage[] = [];
+  chat.start((m) => got.push(m));
+  await settle(() => chat.status().state === "live" && chat.status().transport === "stream");
+  assert.equal(chat.status().transport, "stream");
+  // 32 messages, then 10 open minutes: 175 units, more than a list call every 20 s (150 in 10 minutes).
+  for (let i = 1; i <= 32; i++) {
+    fake.inject(`@viewer${i}`, "quiero pop");
+    await settle(() => got.length === i);
+  }
+  clock.advance(10 * 60_000);
+  fake.inject("@viewer33", "quiero rock");
+  await settle(() => chat.status().transport === "list" && fake.stats().streams === 0);
+  assert.equal(chat.status().transport, "list");
+  assert.equal(chat.status().reading.reason, "cheaper");
+  assert.equal(chat.status().reading.pace, "active");
+  assert.equal(fake.stats().streams, 0);
+  await settle(() => got.length === 33);
+  assert.equal(got.at(-1)?.text, "quiero rock", "nothing is lost on the switch");
 });

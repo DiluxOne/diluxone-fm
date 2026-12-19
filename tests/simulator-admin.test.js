@@ -939,6 +939,42 @@ test("C3 (#513): Inicio says how the chat is read, by list every N s because of 
   assert.equal(card(none), undefined, "no card without the YouTube chat");
 });
 
+// The day's shares (#513): Inicio shows what each one spent, and Chat edits the margin, the messages' share and the paces.
+test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota split and the paces through /api/settings", async () => {
+  const card = (p, title) => [...p.$("home-cards").children].find((c) => c.textContent.includes(title));
+  const resetAt = Date.UTC(2026, 11, 19, 8, 0);
+  const shares = { margin: 1_000, messages: { limit: 3_000, used: 40 }, reading: { limit: 6_000, used: 1_250 } };
+  const youtube = { state: "live", transport: "list", reading: { transport: "list", everyMs: 90_000, reason: "cheaper", pace: "quiet" }, quota: { day: "2026-12-18", used: 1_290, perDay: 10_000, resetAt, exhaustedUntil: null, shares }, chatWarning: null, broadcastRecovery: null };
+  const yt = { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300 };
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { youtube, settings: { ...settings(), youtube: yt } } });
+  await p.show("inicio");
+  const quota = card(p, "Cuota de YouTube").textContent;
+  assert.ok(quota.includes("Lectura 1.250 / 6.000 · respuestas 40 / 3.000 · margen 1.000 sin tocar."), quota);
+  const reading = card(p, "Lectura del chat");
+  assert.ok(reading.textContent.includes("Por lista cada 90 s: con este ritmo del chat cuesta menos que el stream. El chat está tranquilo."), reading.textContent);
+  assert.ok(reading.querySelector(".badge.ok"), "the cheaper list is fine");
+
+  await p.show("chat");
+  assert.equal(p.$("yt-margin").value, "1000");
+  assert.equal(p.$("yt-messages").value, "3000");
+  assert.equal(p.$("yt-quiet").value, "90");
+  assert.match(p.text("yt-note"), /Lectura: 6\.000 unidades por día/);
+  p.$("yt-margin").value = "1500";
+  p.$("yt-messages").value = "2500";
+  p.fire(p.$("yt-messages"), "input");
+  assert.match(p.text("yt-note"), /Lectura: 6\.000 unidades por día/);
+  p.$("yt-messages").value = "9000";
+  p.fire(p.$("yt-messages"), "input");
+  assert.match(p.text("yt-note"), /suman más de 10\.000/);
+  p.$("yt-messages").value = "2000";
+  p.fire(p.$("yt-messages"), "input");
+  assert.match(p.text("yt-note"), /Lectura: 6\.500 unidades por día/);
+  p.$("yt-active").value = "30";
+  p.click(p.$("yt-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { youtube: { marginUnits: 1_500, messagesUnits: 2_000, activeSeconds: 30, quietSeconds: 90, emptySeconds: 300 } });
+});
+
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
   const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
   await p.show("monitor");

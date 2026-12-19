@@ -385,6 +385,40 @@
           </div>
           <p class="muted">Como mucho una por pasada, y solo después de una pasada con pedidos.</p>
         </div>
+        <div class="card" id="youtube-quota-card">
+          <h2>Cuota de YouTube</h2>
+          <p class="muted">YouTube da 10.000 unidades por día. Se reparten en un margen que no se toca, la parte de las respuestas y la lectura del chat, que se queda con el resto.</p>
+          <div class="grid-2">
+            <div class="field">
+              <label for="yt-margin">Margen sin tocar <span class="muted">(unidades)</span></label>
+              <input id="yt-margin" class="input" type="number" min="0" max="10000" step="100">
+            </div>
+            <div class="field">
+              <label for="yt-messages">Para las respuestas <span class="muted">(unidades)</span></label>
+              <input id="yt-messages" class="input" type="number" min="0" max="10000" step="100">
+            </div>
+          </div>
+          <p id="yt-note" class="muted" aria-live="polite"></p>
+          <h3>Cada cuánto se lee el chat</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label for="yt-active">Con votación y mensajes recientes <span class="muted">(segundos)</span></label>
+              <input id="yt-active" class="input" type="number" min="1" max="3600" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-quiet">Con el chat tranquilo <span class="muted">(segundos)</span></label>
+              <input id="yt-quiet" class="input" type="number" min="1" max="3600" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-empty">Sin nadie mirando <span class="muted">(segundos)</span></label>
+              <input id="yt-empty" class="input" type="number" min="1" max="3600" step="1">
+            </div>
+          </div>
+          <p class="muted">Nunca más seguido de lo que pide YouTube. Si la lectura se acerca a su parte, lee más despacio.</p>
+          <div class="form-row">
+            <button id="yt-save" class="btn primary" type="button">Guardar</button>
+          </div>
+        </div>
         <div class="card-head" id="moderation">
           <div>
             <h2>Moderación</h2>

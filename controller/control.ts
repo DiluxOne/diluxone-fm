@@ -109,6 +109,15 @@ const chat = youTubeOptions
       replyReserve: () => settings.get().rounds.repliesPerDay,
       // At most one reply a pass: the reserve counts the passes left until Google's reset (issue #513).
       passMs: () => settings.get().blocks.passMinutes * 60_000,
+      // The day's shares and reading's paces from Administración > Chat, read live (issue #513).
+      quotaShares: () => {
+        const yt = settings.get().youtube;
+        return { marginUnits: yt.marginUnits, messagesUnits: yt.messagesUnits };
+      },
+      paces: () => {
+        const yt = settings.get().youtube;
+        return { activeMs: yt.activeSeconds * 1000, quietMs: yt.quietSeconds * 1000, emptyMs: yt.emptySeconds * 1000 };
+      },
       // The broadcast recovery (issue #412): an ended broadcast with the stream still pushing is recreated, and when
       // auto-start does not fire the stream reconnects through the music watchdog's trigger file
       // (fm-browser-restart.path); the controller never signals fm-stream. Its events are `high`, ids only.

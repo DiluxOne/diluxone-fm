@@ -21,6 +21,7 @@ async function connect(fake: Fake, extra: Record<string, unknown> = {}) {
     maxBackoffMs: 100,
     idlePollMs: 50,
     quotaPerDay: 1_000_000, // the fake's polling interval rules, not the daily pacing
+    paces: { activeMs: 0, quietMs: 0, emptyMs: 0 }, // YouTube's interval rules, not the chat's pace (#513)
     log: () => {},
     ...extra,
   });
@@ -47,7 +48,8 @@ test("Pacific day and the time until YouTube's quota reset", () => {
 
 test("the quota budget paces polling so the day's list calls fit after the replies", () => {
   let now = Date.parse("2026-10-24T07:00:00Z"); // midnight in Los Angeles: a full day ahead
-  const budget = new QuotaBudget(10_000, () => now);
+  // No margin and a messages' share as large as the reserve (#513): reading's free units are what the reserve leaves.
+  const budget = new QuotaBudget(10_000, () => now, () => ({ marginUnits: 0, messagesUnits: 8_000 }));
   // A 1-minute pass leaves 1,440 passes, more than the cap (issue #513): 400 replies × 20 = 8,000 reserved;
   // 2,000 left = 400 list calls in 24 h = one every 216 s.
   const pass = 60_000;
@@ -238,7 +240,8 @@ test("when the broadcast ends it waits and picks up the next one", async () => {
 
 test("replies are skipped, not sent, when there is no live chat or no quota for them", async () => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 20, quotaPerDay: 30 });
-  const { chat } = await connect(fake, { quotaPerDay: 30, replyReserve: 0 });
+  // One reply's 20 units are the messages' share (#513), the other 10 reading's.
+  const { chat } = await connect(fake, { quotaPerDay: 30, replyReserve: 0, quotaShares: { marginUnits: 0, messagesUnits: 20 } });
   try {
     await chat.send("primera");
     await chat.send("segunda"); // 1 + 5n + 20 already spent: no room for another 20

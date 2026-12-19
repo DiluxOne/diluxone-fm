@@ -22,6 +22,14 @@
 // are reserved first; the stream is used while it fits after them, and polling is paced so the rest of the day's
 // list calls fit.
 //
+// The day's shares (issue #513, Administración > Chat): a margin (1,000 units) nobody spends, the messages' share
+// (3,000 units) only the replies spend, and reading (every other call) the rest. Reading never spends the messages'
+// share or the margin, and the replies never spend reading's share or the margin: reading at its limit slows down
+// (and stops until the reset when it is spent), the replies at theirs stop while reading goes on. Reading paces from
+// the settings by how the chat is (an open vote with recent messages 20 s, a quiet chat 90 s, 0 viewers 5 min, never
+// faster than YouTube's pollingIntervalMillis), and once the stream has run long enough to be measured, it reads with
+// whichever of the stream and the list costs less at that pace, measured on the units the stream really spent.
+//
 // The broadcast recovery (issue #412): on 2026-12-10 YouTube ended the broadcast while fm-stream kept pushing to the
 // same key, and nothing made a new one. While the client waits for a broadcast (recoverAfterMs after the wait began,
 // then every recoverCheckMs, backing off while there is nothing to do), the check timer looks at the live key's
@@ -50,6 +58,14 @@ export const QUOTA_PER_DAY = 10_000;
 // A pass's length when the controller gives none (the settings' blocks.passMinutes, 5 by default): the bot replies
 // at most once a pass, so the reply reserve counts the passes left until the reset (issue #513).
 export const PASS_MS = 5 * 60_000;
+// The day's shares (issue #513): the margin nobody spends and the replies' share, in units; reading gets the rest.
+export type QuotaShares = { marginUnits: number; messagesUnits: number };
+export const QUOTA_SHARES: QuotaShares = Object.freeze({ marginUnits: 1_000, messagesUnits: 3_000 });
+// How often reading looks at the chat by how it is (issue #513): an open vote with recent messages (the vote is always
+// open: waves and Estelita each pass, the music most of the block), a quiet chat, nobody watching.
+export type ChatPaces = { activeMs: number; quietMs: number; emptyMs: number };
+export const CHAT_PACES: ChatPaces = Object.freeze({ activeMs: 20_000, quietMs: 90_000, emptyMs: 300_000 });
+export type ChatPace = "active" | "quiet" | "empty";
 const API_BASE = "https://www.googleapis.com/youtube/v3";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GRPC_TARGET = "youtube.googleapis.com:443";
@@ -65,7 +81,7 @@ export type YouTubeStatus = {
   reading: ChatReading; // how it is reading, how often and why, for Administración > Inicio (issue #513)
   liveChatId: string | null;
   // resetAt: the next midnight in Los Angeles (ms); exhaustedUntil: while YouTube refuses for quota, when to resume.
-  quota: { day: string; used: number; perDay: number; resetAt: number; exhaustedUntil: number | null };
+  quota: QuotaSnapshot;
   nextPollAt: number | null;
   lastError: string | null;
   received: number;
@@ -75,9 +91,14 @@ export type YouTubeStatus = {
 };
 
 // How the chat is read (issue #513), counts and enums only: on the stream (everyMs null), or by list every everyMs
-// (the last delay the budget or YouTube's interval chose; null before the first list call), and why: the stream did
-// not fit the quota, it kept failing, or FM_YOUTUBE_TRANSPORT=list.
-export type ChatReading = { transport: "stream" | "list"; everyMs: number | null; reason: "quota" | "stream-failing" | "configured" | null };
+// (the last delay the budget, the pace or YouTube's interval chose; null before the first list call), and why: the
+// stream did not fit reading's share, it kept failing, the list costs less at this pace, or FM_YOUTUBE_TRANSPORT=list.
+// pace: how the chat is (recent messages, quiet, nobody watching), which sets the list's pace.
+export type ChatReading = { transport: "stream" | "list"; everyMs: number | null; reason: "quota" | "stream-failing" | "cheaper" | "configured" | null; pace: ChatPace };
+
+// The day's spend by share (issue #513), for Administración > Inicio: units only.
+export type QuotaSplit = { margin: number; messages: { limit: number; used: number }; reading: { limit: number; used: number } };
+export type QuotaSnapshot = { day: string; used: number; perDay: number; resetAt: number; exhaustedUntil: number | null; shares: QuotaSplit };
 
 // Ids only: never a stream key, a title or a description.
 export type BroadcastRecovery = { at: number; outcome: "created" | "refused" | "failed"; previousId: string; newId: string | null; restarted: boolean };
@@ -87,6 +108,8 @@ export type RecoveryEvent = { type: "broadcast_recreated" | "broadcast_recreate_
 // Counts only: never chat text, authors or viewers' channels.
 export type ChatWarning = { at: number; silentMinutes: number; viewers: number; replaced: boolean };
 
+// A reading call refused before it is made: reading's share of the day is spent (issue #513).
+const READING_SPENT = "readingShareSpent";
 const WATCHDOG_MS = 15 * 60_000; // how often the silence watchdog looks (no API call unless it acts)
 const RECOVER_IDLE_MAX_MS = 30 * 60_000; // the recovery's checks back off up to this while there is nothing to do
 
@@ -103,6 +126,8 @@ export type YouTubeOptions = {
   quotaPerDay?: number; // YT_QUOTA_PER_DAY, when Google grants more
   replyReserve?: number | (() => number); // replies a day to keep quota for (the control center's repliesPerDay)
   passMs?: number | (() => number); // a pass's length (the settings' passMinutes): at most one reply each (#513)
+  quotaShares?: QuotaShares | (() => QuotaShares); // the margin and the messages' share (the settings' youtube, #513)
+  paces?: ChatPaces | (() => ChatPaces); // reading's pace by how the chat is (the settings' youtube, #513)
   backoffMs?: number;
   maxBackoffMs?: number;
   idlePollMs?: number; // the first wait before looking for a broadcast again when none is live; it doubles
@@ -147,7 +172,11 @@ export function msUntilPacificMidnight(ms: number): number {
 }
 
 // The day's count as kept in the cache file across restarts.
-export type QuotaState = { day: string; used: number; replies: number; exhaustedUntil: number | null };
+// messagesUsed: what the replies spent (issue #513); a count saved before it takes the replies × an insert.
+export type QuotaState = { day: string; used: number; replies: number; messagesUsed?: number; exhaustedUntil: number | null };
+
+// A share as given, or its default when it is not a whole number of units from 0 up.
+const units = (v: unknown, fallback: number) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : fallback);
 
 export class QuotaBudget {
   #perDay: number;
@@ -158,10 +187,41 @@ export class QuotaBudget {
   #exhaustedUntil: number | null = null; // YouTube answered quotaExceeded: no calls until then
   #streamUsed = 0; // what the stream spent today, and since when
   #streamSince = 0;
+  #messagesUsed = 0; // what the replies spent today (issue #513); reading is the rest of #used
+  #streamActiveMs = 0; // how long the stream was open today, and since when it is open now (null: closed)
+  #streamOpenAt: number | null = null;
+  #shares: () => QuotaShares;
 
-  constructor(perDay = QUOTA_PER_DAY, now: () => number = Date.now) {
+  constructor(perDay = QUOTA_PER_DAY, now: () => number = Date.now, shares: () => QuotaShares = () => QUOTA_SHARES) {
     this.#perDay = perDay;
     this.#now = now;
+    this.#shares = shares;
+  }
+
+  // The day's split in units: the margin and the messages' share as set (never more than the day holds), reading the rest.
+  limits(): { margin: number; messages: number; reading: number } {
+    const given = this.#shares() || QUOTA_SHARES;
+    const margin = Math.min(this.#perDay, units(given.marginUnits, QUOTA_SHARES.marginUnits));
+    const messages = Math.min(this.#perDay - margin, units(given.messagesUnits, QUOTA_SHARES.messagesUnits));
+    return { margin, messages, reading: this.#perDay - margin - messages };
+  }
+
+  // What reading may still spend today: never the messages' share or the margin.
+  readingLeft(): number {
+    this.#roll();
+    return Math.max(0, this.limits().reading - (this.#used - this.#messagesUsed));
+  }
+
+  // What the replies may still spend today: never reading's share or the margin.
+  messagesLeft(): number {
+    this.#roll();
+    const left = Math.min(this.limits().messages - this.#messagesUsed, this.remaining() - this.limits().margin);
+    return Math.max(0, left);
+  }
+
+  // Whether one more reply fits the messages' share.
+  canReply(): boolean {
+    return this.messagesLeft() >= COSTS.insert;
   }
 
   #roll() {
@@ -172,6 +232,9 @@ export class QuotaBudget {
       this.#replies = 0;
       this.#streamUsed = 0;
       this.#streamSince = 0;
+      this.#messagesUsed = 0;
+      this.#streamActiveMs = 0;
+      if (this.#streamOpenAt !== null) this.#streamOpenAt = this.#now();
     }
     if (this.#exhaustedUntil !== null && this.#now() >= this.#exhaustedUntil) this.#exhaustedUntil = null;
   }
@@ -187,9 +250,11 @@ export class QuotaBudget {
     return this.#exhaustedUntil;
   }
 
-  spend(units: number, reply = false, stream = false): void {
+  // share: whose units these are; a reply's insert is the messages' (refused or not), anything else reading's.
+  spend(units: number, reply = false, stream = false, share: "reading" | "messages" = reply ? "messages" : "reading"): void {
     this.#roll();
     this.#used += units;
+    if (share === "messages") this.#messagesUsed += units;
     if (reply) this.#replies++;
     if (stream) {
       if (!this.#streamSince) this.#streamSince = this.#now();
@@ -207,10 +272,40 @@ export class QuotaBudget {
     return Math.min(capLeft, passesLeft) * COSTS.insert;
   }
 
-  // Whether the stream, at the rate it spent today, still fits until the reset after the replies still to come.
+  // What reading may spend until the reset: its share's rest, and never what the margin and the replies still
+  // possible (up to the messages' share) need, so a count restored from before the split stays safe too.
+  readingFree(replyReserve: number, passMs: number = PASS_MS): number {
+    this.#roll();
+    const replies = Math.min(Math.max(0, this.limits().messages - this.#messagesUsed), this.replyReserveUnits(replyReserve, passMs));
+    return Math.max(0, Math.min(this.readingLeft(), this.remaining() - this.limits().margin - replies));
+  }
+
+  // The stream's open time, so its cost is measured on the time it really ran (issue #513).
+  streamOpened(): void {
+    this.#roll();
+    if (this.#streamOpenAt === null) this.#streamOpenAt = this.#now();
+  }
+
+  streamClosed(): void {
+    this.#roll();
+    if (this.#streamOpenAt === null) return;
+    this.#streamActiveMs += Math.max(0, this.#now() - this.#streamOpenAt);
+    this.#streamOpenAt = null;
+  }
+
+  // Whether the stream costs no more than a list call every paceMs, on what it really spent while open today. Until it
+  // has run STREAM_RATE_MIN_MS it is not measured yet, and counts as the cheaper.
+  streamCheaper(paceMs: number): boolean {
+    this.#roll();
+    const active = this.#streamActiveMs + (this.#streamOpenAt === null ? 0 : Math.max(0, this.#now() - this.#streamOpenAt));
+    if (active < STREAM_RATE_MIN_MS || !(paceMs > 0)) return true;
+    return this.#streamUsed / active <= COSTS.list / paceMs;
+  }
+
+  // Whether the stream, at the rate it spent today, still fits reading's share until the reset.
   streamFits(replyReserve: number, passMs: number = PASS_MS): boolean {
     this.#roll();
-    const free = this.remaining() - this.replyReserveUnits(replyReserve, passMs);
+    const free = this.readingFree(replyReserve, passMs);
     if (free < COSTS.stream + COSTS.streamResponse) return false;
     if (!this.#streamSince) return true;
     const elapsed = Math.max(STREAM_RATE_MIN_MS, this.#now() - this.#streamSince);
@@ -222,15 +317,17 @@ export class QuotaBudget {
     return Math.max(0, this.#perDay - this.#used);
   }
 
-  snapshot() {
+  snapshot(): QuotaSnapshot {
     this.#roll();
     const now = this.#now();
-    return { day: this.#day, used: this.#used, perDay: this.#perDay, resetAt: now + msUntilPacificMidnight(now), exhaustedUntil: this.#exhaustedUntil };
+    const limits = this.limits();
+    const shares = { margin: limits.margin, messages: { limit: limits.messages, used: this.#messagesUsed }, reading: { limit: limits.reading, used: this.#used - this.#messagesUsed } };
+    return { day: this.#day, used: this.#used, perDay: this.#perDay, resetAt: now + msUntilPacificMidnight(now), exhaustedUntil: this.#exhaustedUntil, shares };
   }
 
   state(): QuotaState {
     this.#roll();
-    return { day: this.#day, used: this.#used, replies: this.#replies, exhaustedUntil: this.#exhaustedUntil };
+    return { day: this.#day, used: this.#used, replies: this.#replies, messagesUsed: this.#messagesUsed, exhaustedUntil: this.#exhaustedUntil };
   }
 
   // A count saved by an earlier run: it goes on only on the same Pacific day.
@@ -241,25 +338,31 @@ export class QuotaBudget {
     const replies = Number(saved.replies);
     if (Number.isFinite(used) && used > this.#used) this.#used = used;
     if (Number.isFinite(replies) && replies > this.#replies) this.#replies = replies;
+    // The replies' units: as saved, or (a count from before the split) the replies × an insert; never more than the day's.
+    const messages = saved.messagesUsed != null && Number.isFinite(Number(saved.messagesUsed)) ? Number(saved.messagesUsed) : this.#replies * COSTS.insert;
+    if (messages > this.#messagesUsed) this.#messagesUsed = Math.min(messages, this.#used);
     const until = Number(saved.exhaustedUntil);
     if (saved.exhaustedUntil != null && Number.isFinite(until) && until > this.#now()) this.#exhaustedUntil = until;
   }
 
-  // How long to wait before the next list call: never faster than YouTube asks, and slow enough that the
-  // day's remaining list calls fit after the replies still to come.
-  pollDelay(pollingIntervalMs: number, replyReserve: number, passMs: number = PASS_MS): number {
-    const reserve = this.replyReserveUnits(replyReserve, passMs);
-    const forLists = this.remaining() - reserve;
+  // How long to wait before the next list call: never faster than YouTube asks or the chat's pace, and within
+  // reading's share. The chat's pace holds while reading has units to spare over the rest of the day at the quiet
+  // pace (quietMs, issue #513): a vote's burst spends that spare, a quiet chat keeps it, nobody watching adds to it.
+  // Without the spare (or with no quiet pace) the day's remaining list calls are spread until the reset.
+  pollDelay(pollingIntervalMs: number, replyReserve: number, passMs: number = PASS_MS, paceMs = 0, quietMs = 0): number {
+    const forLists = this.readingFree(replyReserve, passMs);
     const untilReset = msUntilPacificMidnight(this.#now());
     const calls = Math.floor(forLists / COSTS.list);
     if (calls < 1) return untilReset;
-    return Math.max(pollingIntervalMs, Math.ceil(untilReset / calls));
+    const pace = Math.max(pollingIntervalMs, paceMs > 0 ? paceMs : 0);
+    if (quietMs > 0 && forLists - COSTS.list >= Math.ceil(untilReset / quietMs) * COSTS.list) return pace;
+    return Math.max(pace, Math.ceil(untilReset / calls));
   }
 }
 
 // ---- the chat --------------------------------------------------------------------------------------------
 
-export type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "passMs" | "cacheFile">> & { replyReserve: () => number; passMs: () => number; cacheFile: string | null };
+export type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "passMs" | "quotaShares" | "paces" | "cacheFile">> & { replyReserve: () => number; passMs: () => number; quotaShares: () => QuotaShares; paces: () => ChatPaces; cacheFile: string | null };
 
 class ApiError extends Error {
   status: number;
@@ -287,6 +390,8 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
   const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as YouTubeOptions;
   const reserve = given.replyReserve ?? REPLIES_PER_DAY;
   const pass = given.passMs ?? PASS_MS;
+  const shares = given.quotaShares ?? QUOTA_SHARES;
+  const paces = given.paces ?? CHAT_PACES;
   return {
     apiBase: API_BASE,
     tokenUrl: TOKEN_URL,
@@ -320,6 +425,8 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
     cacheFile: given.cacheFile ?? null,
     replyReserve: typeof reserve === "function" ? reserve : () => reserve,
     passMs: typeof pass === "function" ? pass : () => pass,
+    quotaShares: typeof shares === "function" ? shares : () => shares,
+    paces: typeof paces === "function" ? paces : () => paces,
   } as ResolvedOptions;
 }
 
@@ -370,7 +477,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #call: any = null;
   #streamFailures = 0;
   #listUntil = 0; // while the stream is unavailable, list polling until then
-  #listReason: "quota" | "stream-failing" | null = null; // why list polling took over from the stream
+  #listReason: "quota" | "stream-failing" | "cheaper" | null = null; // why list polling took over from the stream
   #listEveryMs: number | null = null; // the last list delay chosen
   #status: YouTubeStatus;
   #savedAt = 0; // when the cache file was last written
@@ -378,6 +485,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #nextCheckAt = 0; // when the chat id is next checked against the video's active one
   #checking = false;
   #lastReceivedAt = 0; // the last message delivered, or when the current chat id was set
+  #lastMessageAt = 0; // the last viewer's message delivered: recent ones make the chat's pace "active" (#513)
+  #viewers: number | null = null; // the video's concurrent viewers at the last videos.list; null before one
+  #viewersAt = 0;
   #silenceActed = false; // the watchdog re-resolved for this silence: not again until a message arrives
   // The broadcast recovery (issue #412).
   #waitingSince: number | null = null; // since when the client waits for a broadcast
@@ -392,8 +502,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   constructor(options: YouTubeOptions) {
     super();
     this.#o = resolveYouTubeOptions(options);
-    this.#quota = new QuotaBudget(this.#o.quotaPerDay, this.#o.now);
-    this.#status = { state: "stopped", transport: this.#o.transport, reading: { transport: this.#o.transport, everyMs: null, reason: null }, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0, chatWarning: null, broadcastRecovery: null };
+    this.#quota = new QuotaBudget(this.#o.quotaPerDay, this.#o.now, this.#o.quotaShares);
+    this.#status = { state: "stopped", transport: this.#o.transport, reading: { transport: this.#o.transport, everyMs: null, reason: null, pace: "quiet" }, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0, chatWarning: null, broadcastRecovery: null };
   }
 
   status(): YouTubeStatus {
@@ -401,9 +511,21 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   }
 
   #reading(): ChatReading {
-    if (this.#status.transport === "stream") return { transport: "stream", everyMs: null, reason: null };
+    const pace = this.#pace().pace;
+    if (this.#status.transport === "stream") return { transport: "stream", everyMs: null, reason: null, pace };
     const reason = this.#o.transport === "list" ? "configured" : this.#listReason;
-    return { transport: "list", everyMs: this.#listEveryMs, reason };
+    return { transport: "list", everyMs: this.#listEveryMs, reason, pace };
+  }
+
+  // How the chat is (issue #513): a viewer's message within the last pass is "active" (the vote is always open),
+  // else nobody watching at the last videos.list is "empty", else "quiet"; and the list's pace for it.
+  #pace(): { pace: ChatPace; ms: number } {
+    const paces = this.#o.paces() || CHAT_PACES;
+    const ms = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+    const recent = this.#lastMessageAt > 0 && this.#o.now() - this.#lastMessageAt < this.#o.passMs();
+    if (recent) return { pace: "active", ms: ms(paces.activeMs) };
+    if (this.#viewers === 0) return { pace: "empty", ms: ms(paces.emptyMs) };
+    return { pace: "quiet", ms: ms(paces.quietMs) };
   }
 
   start(onMessage: (message: ChatMessage) => void): void {
@@ -441,6 +563,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     if (!this.#chat) return this.#skip("youtube: reply skipped, no live chat");
     if (this.#quota.exhaustedUntil() !== null) return this.#skip("youtube: reply skipped, quota exhausted until the reset");
     if (this.#quota.remaining() < COSTS.insert) return this.#skip("youtube: reply skipped, no quota left today");
+    if (!this.#quota.canReply()) return this.#skip("youtube: reply skipped, the messages' share is spent today");
     const chat = this.#chat;
     const body = { snippet: { liveChatId: chat.id, type: "textMessageEvent", textMessageDetails: { messageText: message } } };
     try {
@@ -489,9 +612,24 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   // Reads with the stream when it can, with list polling when it cannot (or when told to).
   #useStream(): boolean {
     if (this.#o.transport !== "stream" || this.#o.now() < this.#listUntil) return false;
-    if (this.#quota.streamFits(this.#o.replyReserve(), this.#o.passMs())) return true;
-    this.#streamTooCostly();
+    if (!this.#quota.streamFits(this.#o.replyReserve(), this.#o.passMs())) {
+      this.#streamTooCostly();
+      return false;
+    }
+    if (this.#quota.streamCheaper(this.#pace().ms)) return true;
+    this.#listCheaper();
     return false;
+  }
+
+  // The list at the chat's pace costs less than what the stream really spent (issue #513): list polling at that pace;
+  // every tick looks again, so the stream comes back as soon as the pace makes it the cheaper.
+  #listCheaper() {
+    this.#closeStream();
+    if (this.#status.transport === "list" && this.#listReason === "cheaper") return;
+    this.#listReason = "cheaper";
+    this.#listEveryMs = null;
+    this.#status.transport = "list";
+    this.#o.log(`youtube: the list costs less than the stream at this pace (${this.#pace().pace}); list polling`);
   }
 
   // The stream would eat the reply reserve: paced list polling for streamRecheckMs (never past Google's reset), then
@@ -504,7 +642,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     this.#listReason = "quota";
     this.#listEveryMs = null; // the last list's interval is not this one's: none until its first poll
     this.#status.transport = "list";
-    this.#o.log(`youtube: the stream would eat the reply reserve; list polling for ${Math.round(recheck / 60_000)} min, then the stream if it fits`);
+    this.#o.log(`youtube: the stream would not fit reading's share; list polling for ${Math.round(recheck / 60_000)} min, then the stream if it fits`);
   }
 
   async #tick() {
@@ -524,8 +662,10 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       this.#status.transport = "list";
       const wait = await this.#poll();
       this.#backoff = 0;
-      // Polling is the fallback: once its time is up, the next tick tries the stream again.
-      this.#schedule(this.#o.transport === "stream" ? Math.min(wait, Math.max(0, this.#listUntil - this.#o.now())) : wait);
+      // Polling is the fallback: once its time is up, the next tick tries the stream again (the list chosen as the
+      // cheaper has no time: its own wait, and the next tick looks again).
+      const left = this.#listUntil - this.#o.now();
+      this.#schedule(this.#o.transport === "stream" && left > 0 ? Math.min(wait, left) : wait);
     } catch (err) {
       this.#handle(err as Error);
     }
@@ -534,6 +674,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #handle(err: Error) {
     const message = err.message;
     if (err instanceof ApiError && err.reason === "quotaExceeded") return this.#quotaExhausted();
+    if (err instanceof ApiError && err.reason === READING_SPENT) return this.#readingSpent();
     if (err instanceof ApiError && (err.reason === "liveChatEnded" || err.reason === "liveChatNotFound" || err.reason === "liveChatDisabled")) {
       this.#forgetChat();
       this.#set("waiting-broadcast", { lastError: message });
@@ -548,9 +689,18 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     this.#schedule(this.#backoff);
   }
 
-  #spend(units: number, reply = false, stream = false) {
-    this.#quota.spend(units, reply, stream);
+  #spend(units: number, reply = false, stream = false, share: "reading" | "messages" = reply ? "messages" : "reading") {
+    this.#quota.spend(units, reply, stream, share);
     this.#saveCache();
+  }
+
+  // Reading's share is spent (issue #513): no reading call until Google's reset, the replies still go out of theirs.
+  #readingSpent() {
+    this.#closeStream();
+    const wait = msUntilPacificMidnight(this.#o.now()) + this.#o.resetMarginMs;
+    this.#saveCache(true);
+    this.#set("quota-exhausted", { lastError: READING_SPENT });
+    this.#schedule(wait);
   }
 
   // Until YouTube resets the quota (midnight in Los Angeles), plus a margin; then the next tick resumes reading.
@@ -677,6 +827,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       // A replaced id is read at once: the read tick closes nothing, #forgetChat already closed the stream.
       if (await this.#watchdog()) this.#schedule(0);
       else if (this.#chat && this.#o.now() >= this.#nextCheckAt && (await this.#checkChat())?.replaced) this.#schedule(0);
+      else if (this.#viewersDue() && (await this.#checkChat())?.replaced) this.#schedule(0);
     } catch (err) {
       if (err instanceof ApiError && err.reason === "quotaExceeded") return this.#quotaExhausted();
       // The next check (or the read tick, which handles its own errors) tries again.
@@ -684,6 +835,15 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     } finally {
       if (this.#onMessage && this.#checkTimer === null && this.#quota.exhaustedUntil() === null) this.#armCheck();
     }
+  }
+
+  // The chat's pace needs to know whether anybody watches (issue #513): live, no viewer's message within the last pass
+  // and the viewers last read WATCHDOG_MS ago or more, one videos.list call (1 unit, reading's) looks again.
+  #viewersDue(): boolean {
+    if (this.#status.state !== "live" || !this.#chat) return false;
+    const now = this.#o.now();
+    if (this.#lastMessageAt > 0 && now - this.#lastMessageAt < this.#o.passMs()) return false;
+    return now - this.#viewersAt >= WATCHDOG_MS;
   }
 
   // Live, and nothing received for silentWarnMs: one videos.list call. With viewers, that answer re-resolves the
@@ -708,7 +868,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   // while the quota is exhausted, nothing is cached or another check is running.
   async #checkChat(): Promise<{ replaced: boolean; viewers: number } | null> {
     const chat = this.#chat;
-    if (!chat || this.#checking || this.#quota.exhaustedUntil() !== null) return null;
+    if (!chat || this.#checking || this.#quota.exhaustedUntil() !== null || this.#quota.readingLeft() < COSTS.videos) return null;
     this.#checking = true;
     this.#nextCheckAt = this.#o.now() + this.#o.chatCheckMs;
     try {
@@ -776,7 +936,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       const now = this.#o.now();
       if (this.#recreatedAt !== null && now - this.#recreatedAt < this.#o.recreateMinIntervalMs) return this.#refuse(String(previous.id), now - this.#recreatedAt);
       const need = COSTS.videos + COSTS.broadcastInsert + COSTS.bind + COSTS.videoUpdate + COSTS.broadcasts;
-      if (this.#quota.remaining() < need) return this.#recoverLater("not enough quota left today");
+      if (this.#quota.readingLeft() < need) return this.#recoverLater("not enough quota left today");
       if (!previous.snippet?.title || !previous.status?.privacyStatus) return this.#recoverLater("the previous broadcast has no title or privacy");
       await this.#recreate(previous, String(stream.id));
     } catch (err) {
@@ -884,7 +1044,13 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const details = item.liveStreamingDetails || {};
     const viewers = Number(details.concurrentViewers);
     const active = details.activeLiveChatId;
-    return { activeLiveChatId: typeof active === "string" && active ? active : null, viewers: Number.isFinite(viewers) && viewers > 0 ? viewers : 0 };
+    const watching = Number.isFinite(viewers) && viewers > 0 ? viewers : 0;
+    // The chat's pace (#513) knows nobody watches only when YouTube says so: an absent figure is not 0 viewers.
+    if (details.concurrentViewers != null) {
+      this.#viewers = watching;
+      this.#viewersAt = this.#o.now();
+    }
+    return { activeLiveChatId: typeof active === "string" && active ? active : null, viewers: watching };
   }
 
   // ---- reading: liveChatMessages.streamList ----------------------------------------------------------------
@@ -893,7 +1059,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const chat = this.#chat!;
     const token = await this.#accessToken();
     if (this.#quota.remaining() < COSTS.stream) return this.#quotaExhausted();
+    if (this.#quota.readingLeft() < COSTS.stream) return this.#readingSpent();
     this.#spend(COSTS.stream, false, true);
+    this.#quota.streamOpened();
     this.#client ||= streamClient(this.#o.grpcTarget, this.#o.grpcInsecure);
     const metadata = new grpc.Metadata();
     metadata.set("authorization", `Bearer ${token}`);
@@ -923,17 +1091,22 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       if (!this.#quota.streamFits(this.#o.replyReserve(), this.#o.passMs())) {
         this.#streamTooCostly();
         this.#schedule(0);
+      } else if (!this.#quota.streamCheaper(this.#pace().ms)) {
+        this.#listCheaper();
+        this.#schedule(0);
       }
     });
     call.on("error", (err: any) => {
       if (call !== this.#call) return;
       this.#call = null;
+      this.#quota.streamClosed();
       if (err.code === grpc.status.CANCELLED) return;
       void this.#streamError(err, answered);
     });
     call.on("end", () => {
       if (call !== this.#call) return;
       this.#call = null;
+      this.#quota.streamClosed();
       // The server closed it: resume from the last nextPageToken. A stream that closes at once is retried
       // with backoff, so a misbehaving server cannot spend the quota in a loop.
       const quick = !answered || this.#o.now() - opened < 10_000;
@@ -977,6 +1150,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const call = this.#call;
     this.#call = null;
     call?.cancel();
+    this.#quota.streamClosed();
   }
 
   // ---- reading, fallback: liveChatMessages.list ------------------------------------------------------------
@@ -998,7 +1172,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       this.#set("live", { lastError: null, transport: "list" });
       const pageFull = items.length >= this.#o.pageSize && this.#quota.remaining() >= COSTS.list;
       if (!pageFull) {
-        this.#listEveryMs = this.#quota.pollDelay(Number(out.pollingIntervalMillis) || 0, this.#o.replyReserve(), this.#o.passMs());
+        const pace = this.#pace();
+        const quiet = Number((this.#o.paces() || CHAT_PACES).quietMs);
+        this.#listEveryMs = this.#quota.pollDelay(Number(out.pollingIntervalMillis) || 0, this.#o.replyReserve(), this.#o.passMs(), pace.ms, Number.isFinite(quiet) && quiet > 0 ? quiet : 0);
         return this.#listEveryMs;
       }
     }
@@ -1018,6 +1194,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const message: ChatMessage = { id: String(item.id), author: String(author.displayName || "viewer").slice(0, 60), channel: String(author.channelId || "").slice(0, 64), text, at };
     this.#status.received++;
     this.#lastReceivedAt = this.#o.now();
+    if (!own) this.#lastMessageAt = this.#o.now();
     if (this.#silenceActed || this.#status.chatWarning) {
       this.#silenceActed = false;
       this.#status.chatWarning = null;
@@ -1041,6 +1218,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   }
 
   async #api(method: string, path: string, cost: number, body?: unknown, reply = false, retried = false): Promise<any> {
+    if (!reply && this.#quota.readingLeft() < cost) throw new ApiError(0, READING_SPENT, `${method} ${path.split("?")[0]}: reading's share of the day is spent`);
     const token = await this.#accessToken();
     const res = await fetch(`${this.#o.apiBase}${path}`, {
       method,
@@ -1049,8 +1227,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     });
     const out: any = await res.json().catch(() => ({}));
     const reason = res.ok ? "" : out?.error?.errors?.[0]?.reason || out?.error?.status || String(res.status);
-    // Google charges every call it answers, a refused one (401) too, but not a quotaExceeded answer.
-    if (reason !== "quotaExceeded") this.#spend(cost, reply && res.ok);
+    // Google charges every call it answers, a refused one (401) too, but not a quotaExceeded answer. A reply's insert
+    // is the messages' share's, refused or not; every other call is reading's, and never spends past it (#513).
+    if (reason !== "quotaExceeded") this.#spend(cost, reply && res.ok, false, reply ? "messages" : "reading");
     if (res.ok) return out;
     if (res.status === 401 && !retried) {
       await this.#accessToken(true);
