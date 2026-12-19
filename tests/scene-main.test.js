@@ -628,7 +628,7 @@ test("the sky fades between periods: auto follows the real daylight, a forced ti
   const [[first]] = s.named("beach.draw").map((c) => c.slice(1));
   assert.equal(first.from.name, "day");
   assert.equal(first.k, 1);
-  assert.equal(s.named("weatherModel.periodAt").length, 1);
+  assert.equal(s.named("weatherModel.daylightAt").length, 1, "auto draws the real daylight");
   dev(s, "scene", { time_of_day: "night" });
   s.clear();
   s.frames(1, 40); // the fade started with the command: the next frame is already on its way to the night
@@ -638,6 +638,7 @@ test("the sky fades between periods: auto follows the real daylight, a forced ti
   assert.equal(draws[1].to.name, "night");
   assert.ok(draws[0].k > 0 && draws[0].k < draws[1].k && draws[1].k < 1);
   assert.equal(s.named("weatherModel.periodAt").length, 0);
+  assert.equal(s.named("weatherModel.daylightAt").length, 0);
   s.frames(400);
   assert.equal(s.named("beach.draw").at(-1)[1].k, 1);
 });
@@ -815,4 +816,28 @@ test("the socket's report carries the music's state and the beach log in every m
   s.FM.activity.emit({ kind: "fisherman" });
   s.advance(2000);
   assert.deepEqual(plain(socket.sent.filter((m) => m.type !== "music_state")), [{ type: "beach_log", kind: "fisherman", text: "Llega un pescador al muelle" }]);
+});
+
+// #558: development mirrors whether the sun drawn is up (its top above the horizon), for the E2E; production does not.
+test("#558: data-sun-shown says whether the drawn sun is over the sea line, in development only", () => {
+  for (const mode of ["development", "production"]) {
+    const s = connected(mode);
+    let sun = [930, 326, 0]; // before the sunrise: under the sea, unseen
+    s.FM.weatherModel.daylightAt = () => ({ name: "auto", light: 0.5, sun });
+    s.frames(20);
+    if (mode === "production") {
+      assert.equal("sunShown" in s.stage, false, "production writes nothing");
+      continue;
+    }
+    assert.equal(s.stage.sunShown, "false");
+    sun = [930, 320, 1]; // mostly under the sea, its top 6 px above the line
+    s.frames(20);
+    assert.equal(s.stage.sunShown, "true");
+    sun = [930, 330, 1]; // all under the sea
+    s.frames(20);
+    assert.equal(s.stage.sunShown, "false");
+    sun = [700, 150, 1];
+    s.frames(20);
+    assert.equal(s.stage.sunShown, "true");
+  }
 });
