@@ -195,7 +195,7 @@ test("C3: a music graph twice as costly fails the loaded check", LONG, async (t)
   // of the graph moved 2.4 times from one CPU family to another.
   assert.equal(typeof load.NODE_INVENTORY, "object", "the calibration is built from the graph's frozen node inventory");
   assert.equal(typeof load.loadedVerdict, "function", "tests/helpers/render-load.js decides the loaded check");
-  assert.equal(load.COSTLIER_FACTOR, 1.6, "a graph costing 1.6 times the real one fails");
+  assert.equal(load.COSTLIER_FACTOR, 1.4, "a graph costing 1.4 times the real one fails");
   const session = await loaded();
   const { top, result } = session;
   const doubled = result.candidates.doubled;

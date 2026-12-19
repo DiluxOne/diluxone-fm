@@ -10,8 +10,17 @@ const SANITY_BUDGET = 0.5;
 // A graph that costs this many times the real graph's CPU time measured in the same loaded session fails (#524). The
 // doubled graph measured against a fixed share of the calibration passed on one CPU family (35% to 39% of it on an AMD
 // EPYC 9V45) and sat at 56% on another, while against the real graph it stays near 2 on both (1.96 in run
-// 50234149163): 1.6 leaves room for a try's noise on either side.
-const COSTLIER_FACTOR = 1.6;
+// 50234149163).
+// #557: 1.4, not 1.6. On the organisation's VM (AMD EPYC 7763) the doubled graph measured 1.97, 2.04, 2.03 and 2.09
+// times the real graph in runs 50461303985, 50458380337, 50457155580 and 50451862404, and 1.58 in run 50462544921,
+// where every try of the real graph was slow (1.450, 1.559 and 1.686 s against about 1.2 s elsewhere): the real side
+// was inflated by about 21% (1.450 / 1.2) and 1.6 failed the run. At 1.4 a doubled graph (about 2.0) still fails with
+// the real side slowed by up to 43% (2.0 / 1.4), twice the worst noise seen, and a candidate that costs the same as the
+// real graph, or 10% more, stays under it unless noise inflates it by 27% or more (1.4 / 1.1), above the 21% seen.
+// It still tells one graph from two: a measure that cannot (a ratio near 1) passes the doubled graph, and the loaded
+// test's C3 fails on it. The median or each try's pair would not help: in the failed run all three real tries were
+// slow. RELATIVE_BOUND and SANITY_BUDGET, the bounds that guard the radio, do not move.
+const COSTLIER_FACTOR = 1.4;
 
 const positive = (name, value) => {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) throw new RangeError(`${name} must be a positive number of seconds, got ${value}`);
