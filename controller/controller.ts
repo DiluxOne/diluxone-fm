@@ -58,7 +58,7 @@ export type ControllerOptions = {
   clock?: Clock;
   log?: (line: string) => void;
   // The music watchdog's last resort: one file per recovery step, written to ask systemd for that restart
-  // (FM_DATA_DIR/<step>-restart on the VM, watched by fm-<step>-restart.path, #414). A step without one: only the event.
+  // (FM_RUN_DIR/<step>-restart on the VM, watched by fm-<step>-restart.path, #414). A step without one: only the event.
   restartFiles?: Partial<Record<RestartStep, string>>;
   // What goes on air (#359): the sink's monitor to read every 30 s (FM_ONAIR_DEVICE, fm.monitor on the VM). Without
   // it the check is off; a test may inject its own reader.
