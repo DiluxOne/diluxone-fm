@@ -84,6 +84,17 @@ test("C1: the five VM runs fail the doubled graph and pass the real one", () => 
   }
 });
 
+// #557, C2: a candidate that costs the same as the real graph, or 10% more, is not failed for being costlier, also
+// when the noise seen on the VM (the real side read 21% slow, the candidate not) falls on the candidate instead.
+test("C2: a candidate as costly as the real graph, or 10% more, is not costlier", () => {
+  const measured = { real: 1.2, reference: 1.2 / 0.45, seconds: 8 };
+  for (const factor of [1, 1.1, 1.1 * (1.45 / 1.2)]) {
+    const result = verdict({ ...measured, candidate: factor * measured.real });
+    assert.equal(result.pass, true, `a candidate at ${factor.toFixed(3)} times the real graph fails: ${JSON.stringify(result)}`);
+    assert.doesNotMatch(String(result.reason), /costlier/);
+  }
+});
+
 test("C2: measures that are not positive numbers are refused", () => {
   for (const bad of [{ candidate: 0 }, { real: -1 }, { reference: Number.NaN }, { seconds: undefined }])
     assert.throws(() => verdict({ candidate: 1, real: 1, reference: 2, seconds: 8, ...bad }), /positive/);
