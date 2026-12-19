@@ -267,7 +267,8 @@ test("tracks: the composer writes a sheet at start, for a block's new genre, and
       chat_reply: null,
     },
   });
-  const clock = fakeClock(NOON); // a fixed hour: the autopilot's choice does not change under the test
+  // A fixed hour: the autopilot's choice (13:00, reggae, not the cumbia the chat votes) does not change under the test.
+  const clock = fakeClock(NOON + 3_600_000);
   const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS, clock });
   try {
     await settle();
@@ -278,7 +279,7 @@ test("tracks: the composer writes a sheet at start, for a block's new genre, and
     assert.ok(first, "a scene that connects gets the current sheet");
     // Before any round the scene plays the autopilot's choice for the hour, so that is what gets composed.
     const { autopilotState } = await import("../controller/autopilot.ts");
-    assert.equal(first.sheet.genre, autopilotState(NOON).music.genre);
+    assert.equal(first.sheet.genre, autopilotState(NOON + 3_600_000).music.genre);
     assert.deepEqual(scene.messages.find((m) => m.type === "track"), { type: "track", title: first.sheet.title, number: first.number });
 
     chat.post("@a", "pongan cumbia");

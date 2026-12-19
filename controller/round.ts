@@ -242,6 +242,14 @@ export class RoundRunner extends EventEmitter {
     return this.#last !== null;
   }
 
+  // Until a vote or a round decides, the music on air is the schedule's (#561): the controller keeps it here, so the
+  // vote's "now", its close and the next vote's options start from what really plays. True when it changed.
+  followSchedule(music: Music): boolean {
+    if (this.#last !== null || JSON.stringify(music) === JSON.stringify(this.music)) return false;
+    this.music = { ...music };
+    return true;
+  }
+
   // A new track from the composer.
   setTrack(title: string): { number: number; title: string } {
     this.track = { number: this.track.number + 1, title };

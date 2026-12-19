@@ -37,19 +37,19 @@ function fakeClock(start: number) {
   };
 }
 
-// A library with six approved tracks of each genre in every vibe.
-function libraryOf(t: { after: (fn: () => void) => void }, genres: string[]) {
+// A library with six approved tracks of each genre in each of `vibes` (every vibe by default).
+function libraryOf(t: { after: (fn: () => void) => void }, genres: string[], vibes: string[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-vote-controller-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  writeLibrary(dir, genres.flatMap((g) => ["tranqui", "arriba", "de-noche"].flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
+  writeLibrary(dir, genres.flatMap((g) => vibes.flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
   return new Library({ dir });
 }
 
-export async function radioWith(t: { after: (fn: () => void) => void }, genres: string[], settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } }), start = Date.now()) {
+export async function radioWith(t: { after: (fn: () => void) => void }, genres: string[], settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } }), start = Date.now(), vibes = ["tranqui", "arriba", "de-noche"]) {
   const chat = new SimulatedChat();
   const clock = fakeClock(start);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres) });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres, vibes) });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   const messages: any[] = [];
   ws.on("message", (data) => messages.push(JSON.parse(String(data))));

@@ -154,11 +154,13 @@ function composer(calls: { genre: string; vibe: string }[]) {
   });
 }
 
+// The tracks are approved while the vote is open (#561): with approved jazz from the start the schedule would play
+// it before any vote. At 21:00 the schedule's lofi is composed until then.
 async function voteJazz(t: { after: (fn: () => void) => void }, approved: number, named = false) {
-  const library = jazzLibrary(t, approved, named);
+  const library = jazzLibrary(t, 0, named);
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(NOW);
   const calls: { genre: string; vibe: string }[] = [];
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
@@ -174,13 +176,10 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   });
   await new Promise((r) => setTimeout(r, 50));
   for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
+  library.setStatusMany(library.tracks().filter((x) => Number(x.id.slice(-2)) <= approved).map((x) => x.id), "approved");
   await clock.advance(25 * MIN); // the vote closes
   const composedAtClose = calls.length;
   await clock.advance(5 * MIN); // the boundary: block 2 is jazz
-  // With no vote the schedule already played the library (#561): only block 2's library tracks are the vote's.
-  const start = scene.messages.findLastIndex((m) => m.type === "block");
-  const voted = scene.messages.filter((m, i) => i > start || m.type !== "library_track");
-  scene.messages.splice(0, scene.messages.length, ...voted);
   return { controller, storage, scene, clock, calls, composedAtClose, chat };
 }
 
@@ -211,7 +210,7 @@ test("C3: a block whose bucket has minApproved approved tracks plays them, cross
   assert.equal(scene.messages.filter((m) => m.type === "track_sheet").length, sheetsBefore, "no sheet meanwhile");
   assert.equal(calls.filter((c) => c.genre === "jazz").length, 0);
   // Each kept in the records as the library's, with its id.
-  const kept = storage.tracks({ pageSize: 50 }).items.filter((x) => x.source === "library" && x.block === 2);
+  const kept = storage.tracks({ pageSize: 50 }).items.filter((x) => x.source === "library");
   assert.deepEqual(kept.map((x) => x.libraryId).sort(), [...ids].sort());
   assert.ok(kept.every((x) => x.genre === "jazz" && x.title === first.title));
 

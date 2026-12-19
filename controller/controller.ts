@@ -412,6 +412,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (fresh === runner && status === "autopilot") options.usage?.autopilotEntered(Date.now());
       if (fresh === runner) feed?.brain(brain, status);
     });
+    // Before any decision it plays the schedule's music (#561), the library's when it can.
+    fresh.followSchedule(scheduleMusic());
     return fresh;
   }
   let runner = createRunner();
@@ -447,6 +449,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (closed) return;
     const before = JSON.parse(scheduleSent);
     const music = scheduleMusic();
+    if (runner.followSchedule(music)) votes.poke();
     const key = JSON.stringify(music);
     if (key === scheduleSent) return;
     scheduleSent = key;
