@@ -45,9 +45,9 @@ function libraryOf(t: { after: (fn: () => void) => void }, genres: string[]) {
   return new Library({ dir });
 }
 
-export async function radioWith(t: { after: (fn: () => void) => void }, genres: string[], settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } })) {
+export async function radioWith(t: { after: (fn: () => void) => void }, genres: string[], settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } }), start = Date.now()) {
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(start);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres) });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);

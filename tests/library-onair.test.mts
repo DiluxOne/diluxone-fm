@@ -177,6 +177,10 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   await clock.advance(25 * MIN); // the vote closes
   const composedAtClose = calls.length;
   await clock.advance(5 * MIN); // the boundary: block 2 is jazz
+  // With no vote the schedule already played the library (#561): only block 2's library tracks are the vote's.
+  const start = scene.messages.findLastIndex((m) => m.type === "block");
+  const voted = scene.messages.filter((m, i) => i > start || m.type !== "library_track");
+  scene.messages.splice(0, scene.messages.length, ...voted);
   return { controller, storage, scene, clock, calls, composedAtClose, chat };
 }
 
@@ -207,7 +211,7 @@ test("C3: a block whose bucket has minApproved approved tracks plays them, cross
   assert.equal(scene.messages.filter((m) => m.type === "track_sheet").length, sheetsBefore, "no sheet meanwhile");
   assert.equal(calls.filter((c) => c.genre === "jazz").length, 0);
   // Each kept in the records as the library's, with its id.
-  const kept = storage.tracks({ pageSize: 50 }).items.filter((x) => x.source === "library");
+  const kept = storage.tracks({ pageSize: 50 }).items.filter((x) => x.source === "library" && x.block === 2);
   assert.deepEqual(kept.map((x) => x.libraryId).sort(), [...ids].sort());
   assert.ok(kept.every((x) => x.genre === "jazz" && x.title === first.title));
 

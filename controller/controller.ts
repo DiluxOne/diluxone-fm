@@ -30,7 +30,7 @@ import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealt
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
 import { createDevOverrides } from "./dev-overrides.ts";
-import { bucketForMusic, eligibleGenres, libraryBucket, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay } from "./library.ts";
+import { bucketForMusic, eligibleGenres, libraryBucket, libraryPlayable, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay, type Playable } from "./library.ts";
 import { genreValue } from "./decide.ts";
 import { chooseOptions } from "./vote-options.ts";
 
@@ -210,6 +210,22 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // The block on air: its music holds until endsAt, and its vote for the next one closes at closesAt.
   let block = blockFrom(clock.now(), 1);
   let blockTimer: unknown;
+  // With no vote the schedule plays the library (#561): what the library plays per vibe, recomputed only when the
+  // Argentina hour, the block or minApproved changes, so an approval counts from the next hour or block without a
+  // manifest scan on every call. The hour is the scene's (the dev center's clock when forced, the real one on air).
+  const scheduleNow = () => sceneClock.now(clock.now()).getTime();
+  let playableKey = "";
+  let playable: Playable = { chill: [], upbeat: [], night: [] };
+  function playableNow(): Playable {
+    const minApproved = current.library.minApproved;
+    const key = `${Math.floor(sceneClock.argentinaHour(new Date(scheduleNow())))}|${block.number}|${minApproved}`;
+    if (key !== playableKey) {
+      playableKey = key;
+      playable = libraryPlayable(options.library, minApproved);
+    }
+    return playable;
+  }
+  const scheduleMusic = () => autopilotState(scheduleNow(), playableNow()).music;
   function blockFrom(at: number, number: number) {
     const b = current.blocks;
     return { number, startedAt: at, endsAt: at + b.blockMinutes * MINUTE_MS, closesAt: at + (b.blockMinutes - b.closeMinutes) * MINUTE_MS, closed: false };
@@ -274,6 +290,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // A scene that (re)loads in development gets every held override first, so its first state after hello
       // already has the forced clock and weather, and the music "a mano" arrives before the sheet for it.
       if (mode === "development") for (const message of overrides.replay()) send(message as unknown as SceneMessage);
+      // The schedule's music as decided here (#561), so the scene plays and names the genre really on air.
+      send({ type: "schedule", music: scheduleMusic() });
       send({ type: "messages", items: current.screenMessages.items, panel: current.screenMessages.panel, order: current.screenMessages.order });
       send({ type: "audio", quality: current.audio });
       for (const message of runner.snapshot()) send(message);
@@ -324,6 +342,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       ),
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
+      playable: playableNow,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
       recordSecurityEvent: (event) => {
         if (fresh !== runner) return;
@@ -418,8 +437,23 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let style: { id: string; genre: string; vibe: string } | null = null;
   // The music the scene is playing: "a mano" in the dev center; else the latest round's, or the autopilot's choice
   // for the hour (on the controller's clock) before the first round, while Claude is off and on autopilot.
-  const decidedMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(clock.now()).music);
+  const decidedMusic = () => (runner.status === "normal" && runner.decided ? runner.music : scheduleMusic());
   const currentMusic = () => manualMusic || decidedMusic();
+
+  // The schedule's music, sent to the scenes when it changes (the hour, the block, the dev clock, an approval).
+  // While it is what plays (no vote decided, no music "a mano"), a new genre or vibe starts its track now.
+  let scheduleSent = JSON.stringify(scheduleMusic());
+  function checkSchedule() {
+    if (closed) return;
+    const before = JSON.parse(scheduleSent);
+    const music = scheduleMusic();
+    const key = JSON.stringify(music);
+    if (key === scheduleSent) return;
+    scheduleSent = key;
+    socket.broadcast({ type: "schedule", music });
+    const playing = !manualMusic && !(runner.status === "normal" && runner.decided);
+    if (playing && (before.genre !== music.genre || before.vibe !== music.vibe || (before.style ?? null) !== (music.style ?? null))) void newTrack();
+  }
 
   function scheduleTrack() {
     clearTimeout(trackTimer);
@@ -677,6 +711,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }
     block = blockFrom(block.endsAt, block.number + 1);
     socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
+    checkSchedule();
     votes.poke();
     feed?.block({ number: block.number, music: currentMusic(), composedBy: null, track: null });
     if (fromLibrary && !playLibrary(fromLibrary.music, fromLibrary.origin, block.number)) void newTrack();
@@ -758,8 +793,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const minuteTimer = setInterval(() => {
     const now = Date.now();
     const status = runner.status;
-    const music = status === "normal" ? runner.music : autopilotState(now).music;
+    // The music on air (#561): the rounds' once one decided, else the schedule's, which plays the library.
+    const music = decidedMusic();
     options.usage?.minute({ at: now, genre: music.genre, vibe: music.vibe, brainOn: brain.on, status });
+    checkSchedule();
   }, MINUTE_MS);
 
   store.on("change", (next: Settings) => {
@@ -902,6 +939,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       const command = { type: "dev", command: "clock", hour: forced ? forced.hour : null, speed: forced ? forced.speed : 1 };
       overrides.remember(command);
       socket.broadcast(command as unknown as SceneMessage);
+      checkSchedule();
     },
     configure(next) {
       store.update({ blocks: next });
