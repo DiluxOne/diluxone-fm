@@ -424,6 +424,7 @@
     renderVote(s.vote);
     if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
     renderYouTubeQuota(s.youtube, first);
+    showRepliesCap();
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
     if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
     if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
@@ -581,7 +582,23 @@
     $("yt-note").textContent =
       reading < 0
         ? `El margen y las respuestas suman más de ${n(YT_SPLIT_MAX)} unidades: bajá alguno de los dos.`
-        : `Lectura: ${n(reading)} unidades por día, el resto de las ${n(YT_SPLIT_MAX)}. El margen no lo gasta nadie; la lectura nunca usa la parte de las respuestas ni el margen, y al revés.`;
+        : `Lectura: ${n(reading)} unidades por día, el resto de las ${n(YT_SPLIT_MAX)}. La parte de las respuestas alcanza para ${n(repliesFitting(d.messagesUnits))} respuestas por día (${REPLY_UNITS} unidades cada una). El margen no lo gasta nadie; la lectura nunca usa la parte de las respuestas ni el margen, y al revés.`;
+    showRepliesCap();
+  }
+  // The replies a day are the lower of "Respuestas del bot por día" and what the messages' share pays for (#513):
+  // `QuotaBudget.canReply` skips a reply once that share has under 20 units left.
+  const REPLY_UNITS = 20;
+  function repliesFitting(messagesUnits) {
+    return Math.max(0, Math.floor((Number(messagesUnits) || 0) / REPLY_UNITS));
+  }
+  function showRepliesCap() {
+    if ($("yt-messages").value === "") return void ($("replies-note").textContent = ""); // no quota settings yet
+    const cap = Number($("replies-per-day").value) || 0;
+    const fit = repliesFitting($("yt-messages").value);
+    $("replies-note").textContent =
+      fit < cap
+        ? `Hoy rigen ${n(fit)} por día: la parte de las respuestas de la cuota (${n(Number($("yt-messages").value) || 0)} unidades) alcanza para ${n(fit)}. Para más, subila en Cuota de YouTube.`
+        : "";
   }
   function renderPace() {
     $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
@@ -630,6 +647,7 @@
       $(id).addEventListener("change", (e) => api.settings({ blocks: { [key]: Number(e.target.value) } }));
     }
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
+    $("replies-per-day").addEventListener("input", showRepliesCap);
     for (const [id] of YT_FIELDS) $(id).addEventListener("input", showYouTubeSplit);
     $("yt-save").addEventListener("click", async () => {
       const res = await api.settings({ youtube: youTubeDraft() });

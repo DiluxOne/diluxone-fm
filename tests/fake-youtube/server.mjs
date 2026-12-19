@@ -95,7 +95,7 @@ export function startFakeYouTube(options = {}) {
       streamsPushing: true, // the live key's stream: active and receiving data
       activeChat: "", // the chat viewers write in: the video's liveStreamingDetails.activeLiveChatId
       broadcastChat: null, // what liveBroadcasts.list says in snippet.liveChatId, when it is another (issue #395)
-      viewers: 1, // the video's concurrentViewers
+      viewers: 1, // the video's concurrentViewers; null leaves the figure out, as YouTube sometimes does
       hideActive: false, // the video answers without activeLiveChatId while live
       failures: [], // queued failures: { mode, times, on }
     };
@@ -322,7 +322,7 @@ export function startFakeYouTube(options = {}) {
       const ended = state.completed.find((b) => ids.includes(b.id) && b.id !== state.currentId);
       const snippet = (meta) => ({ title: meta.title, description: meta.description, categoryId: meta.categoryId, channelId: BOT_CHANNEL });
       const items = ids.includes(state.currentId)
-        ? [{ kind: "youtube#video", id: state.currentId, snippet: snippet(state.current), liveStreamingDetails: state.live ? { ...(state.hideActive ? {} : { activeLiveChatId: chatId() }), concurrentViewers: String(state.viewers) } : { actualEndTime: new Date().toISOString() } }]
+        ? [{ kind: "youtube#video", id: state.currentId, snippet: snippet(state.current), liveStreamingDetails: state.live ? { ...(state.hideActive ? {} : { activeLiveChatId: chatId() }), ...(state.viewers == null ? {} : { concurrentViewers: String(state.viewers) }) } : { actualEndTime: new Date().toISOString() } }]
         : ended
           ? [{ kind: "youtube#video", id: ended.id, snippet: snippet(ended.meta), liveStreamingDetails: { actualEndTime: ended.endedAt } }]
           : [];

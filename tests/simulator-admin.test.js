@@ -946,7 +946,7 @@ test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota spli
   const shares = { margin: 1_000, messages: { limit: 3_000, used: 40 }, reading: { limit: 6_000, used: 1_250 } };
   const youtube = { state: "live", transport: "list", reading: { transport: "list", everyMs: 90_000, reason: "cheaper", pace: "quiet" }, quota: { day: "2026-12-18", used: 1_290, perDay: 10_000, resetAt, exhaustedUntil: null, shares }, chatWarning: null, broadcastRecovery: null };
   const yt = { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300 };
-  const p = await open({ routes: { "POST /api/settings": ok() }, state: { youtube, settings: { ...settings(), youtube: yt } } });
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { youtube, settings: { ...settings(), rounds: { repliesPerDay: 300 }, youtube: yt } } });
   await p.show("inicio");
   const quota = card(p, "Cuota de YouTube").textContent;
   assert.ok(quota.includes("Lectura 1.250 / 6.000 · respuestas 40 / 3.000 · margen 1.000 sin tocar."), quota);
@@ -959,6 +959,14 @@ test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota spli
   assert.equal(p.$("yt-messages").value, "3000");
   assert.equal(p.$("yt-quiet").value, "90");
   assert.match(p.text("yt-note"), /Lectura: 6\.000 unidades por día/);
+  // The messages' share caps the replies too (20 units each): 3,000 units is 150 a day, under the 300 set.
+  assert.match(p.text("yt-note"), /alcanza para 150 respuestas por día/);
+  assert.match(p.text("replies-note"), /Hoy rigen 150 por día: la parte de las respuestas de la cuota \(3\.000 unidades\) alcanza para 150/);
+  p.$("replies-per-day").value = "100";
+  p.fire(p.$("replies-per-day"), "input");
+  assert.doesNotMatch(p.text("replies-note"), /Hoy rigen/);
+  p.$("replies-per-day").value = "300";
+  p.fire(p.$("replies-per-day"), "input");
   p.$("yt-margin").value = "1500";
   p.$("yt-messages").value = "2500";
   p.fire(p.$("yt-messages"), "input");
@@ -969,6 +977,7 @@ test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota spli
   p.$("yt-messages").value = "2000";
   p.fire(p.$("yt-messages"), "input");
   assert.match(p.text("yt-note"), /Lectura: 6\.500 unidades por día/);
+  assert.match(p.text("replies-note"), /Hoy rigen 100 por día/);
   p.$("yt-active").value = "30";
   p.click(p.$("yt-save"));
   await settle();

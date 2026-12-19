@@ -155,6 +155,8 @@ test("C5 (#513): Chat changes the margin and the messages' share, audited, and I
   await section.locator("#yt-quiet").fill("2");
   await section.locator("#yt-empty").fill("3");
   await expect(section.locator("#yt-note")).toContainText("Lectura: 6.000 unidades por día");
+  // The messages' share caps the replies too: 2,500 units at 20 a reply is 125 a day.
+  await expect(section.locator("#yt-note")).toContainText("alcanza para 125 respuestas por día");
   await section.locator("#yt-save").click();
   await expect(page.locator(".toast", { hasText: "Cuota de YouTube guardada" })).toBeVisible();
   await until(async () => (await audited(stack, "settings.update")).some((a) => a.details?.changed?.youtube?.messagesUnits === 2500), 10_000);

@@ -110,6 +110,7 @@ export type ChatWarning = { at: number; silentMinutes: number; viewers: number; 
 
 // A reading call refused before it is made: reading's share of the day is spent (issue #513).
 const READING_SPENT = "readingShareSpent";
+const READING_RECHECK_MS = 60_000; // how often a chat that spent reading's share looks at the share again
 const WATCHDOG_MS = 15 * 60_000; // how often the silence watchdog looks (no API call unless it acts)
 const RECOVER_IDLE_MAX_MS = 30 * 60_000; // the recovery's checks back off up to this while there is nothing to do
 
@@ -695,9 +696,11 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   }
 
   // Reading's share is spent (issue #513): no reading call until Google's reset, the replies still go out of theirs.
+  // The share is read live, so the tick looks again every READING_RECHECK_MS: a share an admin raised meanwhile reads
+  // at once, and one still spent makes no call (#api refuses it before any request) and waits again.
   #readingSpent() {
     this.#closeStream();
-    const wait = msUntilPacificMidnight(this.#o.now()) + this.#o.resetMarginMs;
+    const wait = Math.min(msUntilPacificMidnight(this.#o.now()) + this.#o.resetMarginMs, READING_RECHECK_MS);
     this.#saveCache(true);
     this.#set("quota-exhausted", { lastError: READING_SPENT });
     this.#schedule(wait);
@@ -825,9 +828,11 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     try {
       await this.#recover();
       // A replaced id is read at once: the read tick closes nothing, #forgetChat already closed the stream.
+      // One videos.list call a tick at most: a check the watchdog already made (it moves #nextCheckAt) serves the
+      // chat id and the viewers too, even when its answer had no viewers figure.
+      const checkedAt = this.#nextCheckAt;
       if (await this.#watchdog()) this.#schedule(0);
-      else if (this.#chat && this.#o.now() >= this.#nextCheckAt && (await this.#checkChat())?.replaced) this.#schedule(0);
-      else if (this.#viewersDue() && (await this.#checkChat())?.replaced) this.#schedule(0);
+      else if (this.#nextCheckAt === checkedAt && this.#chat && (this.#o.now() >= this.#nextCheckAt || this.#viewersDue()) && (await this.#checkChat())?.replaced) this.#schedule(0);
     } catch (err) {
       if (err instanceof ApiError && err.reason === "quotaExceeded") return this.#quotaExhausted();
       // The next check (or the read tick, which handles its own errors) tries again.

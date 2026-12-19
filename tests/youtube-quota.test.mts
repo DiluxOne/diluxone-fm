@@ -680,3 +680,54 @@ test("C6 (#513): a stream that costs more than the list at the chat's pace gives
   await settle(() => got.length === 33);
   assert.equal(got.at(-1)?.text, "quiero rock", "nothing is lost on the switch");
 });
+
+// A videos.list answer without concurrentViewers sets no viewers figure, so the viewers check is still due after the
+// silence watchdog's call: one check tick makes one videos.list call at most, never the watchdog's and then the viewers'.
+test("C6 (#513): one check tick calls videos.list once, even when YouTube leaves out the viewers", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
+  t.after(() => fake.close());
+  const clock = manualClock(MIDNIGHT_LA);
+  const chat = chatFor(fake, { transport: "list", now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, quotaPerDay: 10_000, silentWarnMs: 60_000, quotaShares: QUOTA_SHARES });
+  t.after(() => chat.stop());
+  chat.start(() => {});
+  await until(() => chat.status().state === "live" && clock.held() === 2, 5000, "live, with its read and check timers held");
+  fake.setViewers(null);
+  const before = fake.stats().calls.videos;
+  let most = 0;
+  // 16 minutes: past the viewers' 15-minute check, with the watchdog looking every minute.
+  for (let i = 0; i < 16 * 60; i++) {
+    const held = clock.held();
+    const calls = fake.stats().calls.videos;
+    clock.advance(1000);
+    await until(() => clock.held() === held, 5000, "the timers re-armed");
+    most = Math.max(most, fake.stats().calls.videos - calls);
+  }
+  assert.ok(fake.stats().calls.videos - before >= 16, "the watchdog looked every minute");
+  assert.equal(most, 1, "the watchdog's call, and no second one for the viewers in the same tick");
+});
+
+// Reading's share is read live: an admin who raises it while the chat waits on readingShareSpent wakes the chat within
+// a minute, not at Google's reset; while it is still spent, that look makes no call.
+test("C5 (#513): raising reading's share live wakes a chat that spent it, without a call while it is still spent", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
+  t.after(() => fake.close());
+  let shares = { ...QUOTA_SHARES };
+  const { chat, clock } = restoredChat(t, fake, 6_000, { transport: "list", quotaShares: () => shares });
+  chat.start(() => {});
+  await settle(() => chat.status().state === "quota-exhausted");
+  assert.equal(chat.status().lastError, "readingShareSpent");
+  const step = async (ms: number) => {
+    const held = clock.held();
+    clock.advance(ms);
+    await settle(() => clock.held() >= Math.min(held, 1), 1000);
+    await new Promise((r) => setTimeout(r, 50));
+  };
+  await step(60_000);
+  assert.equal(chat.status().state, "quota-exhausted", "still spent: it keeps waiting");
+  assert.equal(fake.stats().calls.list + fake.stats().calls.stream + fake.stats().calls.videos, 0, "and makes no call");
+  shares = { marginUnits: 1_000, messagesUnits: 2_000 }; // reading: 7,000
+  await step(60_000);
+  await settle(() => chat.status().state === "live");
+  assert.equal(chat.status().state, "live");
+  assert.ok(fake.stats().calls.list > 0, "reading again out of the raised share");
+});
