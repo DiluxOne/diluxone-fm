@@ -111,3 +111,40 @@ test("a held-back start that starts at the first reading after the release has n
   const { samples, releasedAtMs } = heldTimeline(0, 100, 0);
   assert.equal(lateProblem(samples, releasedAtMs), null);
 });
+
+test("a held-back start that stays silent after the release has a problem naming its level (C2)", () => {
+  const { samples, releasedAtMs } = heldTimeline(0);
+  const quiet = samples.map((s) => (s.started ? { ...s, db: -90 } : s));
+  let t = quiet[quiet.length - 1].atMs + 100;
+  for (const end = t + 8_000; t < end; t += 100) quiet.push({ atMs: t, db: -90, started: true });
+  assert.match(lateProblem(quiet, releasedAtMs) ?? "", /silent after the release.*-90 dB/);
+});
+
+test("a page that gave up on a held-back start, its audio stopped before any sound, has a problem (C2)", () => {
+  const { samples, releasedAtMs } = heldTimeline(0);
+  const gaveUp = samples.filter((s) => s.db <= -70);
+  let t = gaveUp[gaveUp.length - 1].atMs + 100;
+  for (const end = t + 20_000; t < end; t += 100) gaveUp.push({ atMs: t, db: -Infinity, started: false });
+  assert.match(lateProblem(gaveUp, releasedAtMs) ?? "", /gave up/);
+});
+
+test("readings that end before the verdict have a problem (C2)", () => {
+  const { samples, releasedAtMs } = heldTimeline(0);
+  assert.match(lateProblem(samples.filter((s) => s.db <= -70), releasedAtMs) ?? "", /ended before the verdict/);
+});
+
+test("a start that was not held, started or loud before the release, has a problem (C2)", () => {
+  const { samples, releasedAtMs } = heldTimeline(0);
+  const started = samples.map((s, i) => (i === 3 ? { ...s, started: true } : s));
+  assert.match(lateProblem(started, releasedAtMs) ?? "", /had started at 300 ms, before the release/);
+  const loud = samples.map((s, i) => (i === 4 ? { ...s, db: -20 } : s));
+  assert.match(lateProblem(loud, releasedAtMs) ?? "", /sounded \(-20 dB\) at 400 ms, before the release/);
+});
+
+test("no reading before the release, or no start after it, has a problem (C2)", () => {
+  const { samples, releasedAtMs } = heldTimeline(0);
+  assert.match(lateProblem(samples, -1) ?? "", /no reading before the release/);
+  assert.match(lateProblem(samples, NaN) ?? "", /no release time/);
+  const never = samples.map((s) => ({ ...s, started: false, db: -Infinity }));
+  assert.match(lateProblem(never, releasedAtMs) ?? "", /never started after the release/);
+});
