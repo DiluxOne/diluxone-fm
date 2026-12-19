@@ -262,7 +262,39 @@ test("#515 C7: Panel de votación edits a moment's seconds and switch and the ba
 test("#515 C7: without moments from the server (before #515) the group stays hidden and Guardar sends the items only", async () => {
   const p = await open();
   assert.equal(p.$("sm-panel").hidden, true);
+  p.type(field(p, "ai", "text"), "Aviso nuevo"); // Guardar saves only a change (#527)
   p.click(p.$("sm-save"));
   await settle();
   assert.deepEqual(Object.keys(saved(p)[0].body.screenMessages), ["items"]);
+  // "Valores de fábrica" brings no moments the server does not have.
+  p.click(p.$("sm-reset"));
+  assert.equal(p.$("sm-panel").hidden, true);
+});
+
+test("#515 with #527: a panel or order change enables Guardar, and Valores de fábrica fills the panel's moments and order without saving", async () => {
+  const votePanel = require("../scene/vote-panel.js");
+  const stripMessages = require("../scene/strip-messages.js");
+  const p = await open((body) => ({ settings: { screenMessages: body.screenMessages } }));
+  p.app.state.screenMessageDefaults = { items: DEFAULTS, panel: votePanel.defaults(), order: stripMessages.ORDER.slice() };
+  const panel = { ...votePanel.defaults(), moved: { enabled: false, sec: 45 } };
+  p.app.state.settings.screenMessages = { items: structuredClone(ITEMS), panel, order: ["howto", "vote", "playing"] };
+  p.handlers.settings();
+  assert.equal(p.$("sm-save").disabled, true);
+  p.click(p.document.querySelector('#sm-order [data-kind="vote"] [data-action="order-down"]'));
+  assert.equal(p.$("sm-save").disabled, false, "the order's buttons count as a change");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  p.click(p.document.querySelector('#sm-order [data-kind="vote"] [data-action="order-up"]'));
+  assert.equal(p.$("sm-save").disabled, true, "back to what is saved");
+  p.click(p.$("sm-reset"));
+  assert.equal(saved(p).length, 0, "nothing saved until Guardar");
+  const moved = p.document.querySelector('#sm-panel [data-moment="moved"]');
+  assert.equal(moved.querySelector('[data-field="moment-sec"]').value, String(votePanel.defaults().moved.sec));
+  assert.equal(moved.querySelector('[data-field="moment-enabled"]').checked, true);
+  assert.deepEqual([...p.document.querySelectorAll("#sm-order li")].map((li) => li.dataset.kind), stripMessages.ORDER);
+  p.click(p.$("sm-save"));
+  await settle();
+  const body = saved(p)[0].body.screenMessages;
+  assert.deepEqual(body.panel, votePanel.defaults());
+  assert.deepEqual(body.order, stripMessages.ORDER);
+  assert.deepEqual(body.items, DEFAULTS);
 });
