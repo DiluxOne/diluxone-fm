@@ -127,6 +127,8 @@ test("C4: chat text and authors that go through the radio never reach the site's
   await tab("La playa").click();
   const PERSON = /Pasa alguien con el mate →|Pasaron varias personas/;
   const GREET = /Una persona espera para saludar a Estelita|Varias personas saludaron a Estelita/;
+  // A person who never reaches the page leaves no such row, and the test fails here (#557, C5: checked by removing the
+  // person's emit above, which fails this line with "element(s) not found").
   await expect(page.locator("#beach-body li").filter({ hasText: PERSON }).first()).toBeVisible({ timeout: 5_000 });
   // The page's rows and the state, read at the same moment, until they agree (the page renders after the state).
   const beachNow = () =>
