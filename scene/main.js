@@ -340,14 +340,16 @@
         mirrorSettled(Date.now());
       }
     } else if (m.command === "clock") {
+      const before = JSON.stringify(paletteTarget());
       clock.setFake(m.hour === null && m.speed === 1 ? null : { hour: m.hour, speed: m.speed });
       state.clock = { hour: m.hour, speed: m.speed };
       state.lastAutopilot = "";
       overlay.tick(Date.now());
       runAutopilot();
-      // The fade starts now, not at the next frame painted: an offscreen page may paint none for a while; the
-      // clock jumped, so even under "auto" the light fades from what was drawn to the new hour's.
-      palette.restart(Date.now());
+      // The fade starts now, not at the next frame painted: an offscreen page may paint none for a while; when the
+      // clock's jump moves "auto"'s light, it fades from what was drawn to the new hour's. A speed-only change, or a
+      // clock under a fixed time of day, leaves the light (and the settled fade) as it was.
+      if (JSON.stringify(paletteTarget()) !== before) palette.restart(Date.now());
       paletteNow(Date.now());
       mirrorSettled(Date.now());
       FM.activity.emit({ kind: "clock", hour: m.hour, speed: m.speed });
@@ -661,10 +663,12 @@
   const palette = FM.frameMath.paletteFader({ PALETTES: beach.PALETTES, mixPalette: beach.mixPalette, fadeMs: PALETTE_FADE_MS });
   // "auto" draws the light of the real sun every frame (#558, FM.weatherModel.daylightAt): it moves minute by minute
   // from the hour and today's sunrise and sunset. A fixed time of day from the dev center draws its own palette.
-  function paletteNow(now) {
+  function paletteTarget() {
     const t = state.target.time_of_day;
-    const target = t === "auto" ? FM.weatherModel.daylightAt(clock.argentinaHour(), FM.skyWeather.sun()) : beach.PALETTES[t];
-    return palette(t, now, target);
+    return t === "auto" ? FM.weatherModel.daylightAt(clock.argentinaHour(), FM.skyWeather.sun()) : beach.PALETTES[t];
+  }
+  function paletteNow(now) {
+    return palette(state.target.time_of_day, now, paletteTarget());
   }
   // Development only (#558): whether the sun drawn last is up (over 0.01 and its top above the horizon), for the E2E.
   let sunShown = false;

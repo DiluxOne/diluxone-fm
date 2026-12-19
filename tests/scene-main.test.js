@@ -331,6 +331,18 @@ test("a clock or time-of-day command starts the palette fade when it arrives, ev
   assert.equal(drawn().k, 1);
 });
 
+// The fake clock moves the hour, and the hour "auto"'s light (#558): a clock command changes the light only when
+// its hour does, as the real clock and daylightAt do.
+function followClock(s, hour) {
+  const c = { hour };
+  s.FM.clock.argentinaHour = () => c.hour;
+  s.FM.clock.setFake = (o) => {
+    if (o && typeof o.hour === "number") c.hour = o.hour;
+  };
+  s.FM.weatherModel.periodAt = (h) => (h >= 6 && h < 20 ? "day" : "night");
+  return c;
+}
+
 // #454: development mirrors when the palette fade and the weather easing are done, so the E2E suite waits on them
 // instead of a fixed time; production carries neither attribute.
 test("C3 (#454): the settled attributes are development only, and turn false the moment a new hour or weather arrives", () => {
@@ -344,13 +356,11 @@ test("C3 (#454): the settled attributes are development only, and turn false the
   assert.equal("weatherSettled" in prod.stage, false);
 
   const s = connected();
-  let period = "night";
-  s.FM.weatherModel.periodAt = () => period;
+  followClock(s, 2);
   s.frames(20);
   assert.equal(s.stage.paletteSettled, "true");
   assert.equal(s.stage.weatherSettled, "true");
   // A new hour: false at once, before any frame, and true again only once the fade is done.
-  period = "day";
   dev(s, "clock", { hour: 13, speed: 1 });
   assert.equal(s.stage.paletteSettled, "false", "the clock change marks the palette unsettled in the same step");
   s.frames(30);
@@ -373,6 +383,31 @@ test("C3 (#454): the settled attributes are development only, and turn false the
   s.link.onMessage({ type: "hello", mode: "production" });
   assert.equal("paletteSettled" in s.stage, false);
   assert.equal("weatherSettled" in s.stage, false);
+});
+
+// #558 review: a clock command restarts the fade only when it moves "auto"'s light; a speed-only change, or any
+// clock under a fixed time of day, keeps the palette settled.
+test("a clock command that does not change the light leaves the palette settled", () => {
+  const s = connected();
+  followClock(s, 2);
+  s.frames(20);
+  assert.equal(s.stage.paletteSettled, "true");
+  dev(s, "clock", { hour: null, speed: 10 });
+  assert.equal(s.stage.paletteSettled, "true", "only the speed changed: the light is the same");
+  dev(s, "scene", { time_of_day: "day" });
+  s.time.now += 13_000;
+  s.time.perf += 13_000;
+  s.frames(10);
+  assert.equal(s.stage.paletteSettled, "true");
+  dev(s, "clock", { hour: 13, speed: 1 });
+  assert.equal(s.stage.paletteSettled, "true", "a fixed time of day draws its own palette whatever the clock");
+  dev(s, "scene", { time_of_day: "auto" });
+  s.time.now += 13_000;
+  s.time.perf += 13_000;
+  s.frames(10);
+  assert.equal(s.stage.paletteSettled, "true");
+  dev(s, "clock", { hour: 2, speed: 1 });
+  assert.equal(s.stage.paletteSettled, "false", "a new hour under auto still fades");
 });
 
 // #465: a scene that reloads while the dev center holds the clock gets it back from the controller's replay,
