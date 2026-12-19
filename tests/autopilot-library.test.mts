@@ -58,3 +58,19 @@ test("C2: the afternoon plays at least two genres, and no genre plays more than 
     assert.ok(!run.every((g) => g === run[0]), `${run[0]} plays from ${h}:00 for three hours: ${day.join(", ")}`);
   }
 });
+
+test("C3: a scheduled genre with minApproved approved tracks for its vibe plays its own hour", (t) => {
+  const playable = playableOf(libraryOf(t, ["cumbia", "reggae", "rock", "bossa"], ["arriba", "tranqui"]));
+  const at = (h: number) => autopilot.musicAt(h, playable);
+  assert.deepEqual(at(13), autopilot.musicAt(13));
+  assert.equal(at(13).genre, "reggae");
+  assert.equal(at(12).genre, "cumbia");
+  assert.deepEqual(at(6), { genre: "bossa", vibe: "chill", bpm: autopilot.musicAt(6).bpm });
+  // Only a style of the scheduled genre in the library: that style plays the genre's hour.
+  const villera = playableOf(libraryOf(t, ["cumbia-villera"], ["arriba"]));
+  assert.deepEqual(villera.upbeat, ["cumbia/villera"]);
+  const music = autopilot.musicAt(14, villera);
+  assert.equal(music.genre, "cumbia");
+  assert.equal(music.style, "villera");
+  assert.equal(music.vibe, "upbeat");
+});
