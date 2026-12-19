@@ -11,12 +11,18 @@ export type Mode = "normal" | "autopilot";
 export class BrainHealth {
   mode: Mode = "normal";
   failures = 0;
+  // The failures in a row before the autopilot (#529, settings.json's tuning.failuresToAutopilot), read on each failure.
+  #limit: () => number;
+
+  constructor(limit: () => number = () => FAILURES_TO_AUTOPILOT) {
+    this.#limit = limit;
+  }
 
   // Returns the new mode when it changed, or null.
   failure(usageLimit: boolean): Mode | null {
     this.failures++;
     if (this.mode === "autopilot") return null;
-    if (usageLimit || this.failures >= FAILURES_TO_AUTOPILOT) {
+    if (usageLimit || this.failures >= this.#limit()) {
       this.mode = "autopilot";
       return this.mode;
     }
@@ -31,8 +37,9 @@ export class BrainHealth {
   }
 }
 
-// What the scene is showing while on autopilot, so the next round starts from there.
-export function autopilotState(now: number): { scene: Scene; music: Music } {
+// What the scene is showing while on autopilot, so the next round starts from there. `table`: the saved Piloto
+// automático table (settings.json's `autopilot`, the one the scene was sent); without one, or invalid, today's.
+export function autopilotState(now: number, table?: unknown): { scene: Scene; music: Music } {
   const date = new Date(now);
-  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date));
+  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date), table);
 }

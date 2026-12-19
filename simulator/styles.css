@@ -473,6 +473,8 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 .statusbar .status { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
 .pace { color: var(--text-2); font-size: var(--fs-sm); }
 .pace:empty { display: none; }
+.apply-at { color: var(--text-2); font-size: var(--fs-sm); font-weight: 600; }
+.apply-at:empty { display: none; }
 .statusbar .badges { display: flex; flex-wrap: wrap; gap: var(--s2); flex: 1; }
 .activity { display: flex; gap: var(--s4); padding: var(--s3) var(--s4); background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: var(--r3); }
 .activity h2 { color: var(--warn); padding-top: 2px; flex: none; }
@@ -618,3 +620,10 @@ details.tech { font-size: var(--fs-sm); color: var(--text-2); }
 details.tech > summary { cursor: pointer; width: fit-content; }
 details.tech > :not(summary) { margin-top: var(--s1); }
 details.tech code { font-size: inherit; }
+/* Claude › Ajustes finos (#529): collapsed, its title as the summary. */
+#admin-tuning > summary { cursor: pointer; list-style-position: inside; }
+#admin-tuning > summary h2 { display: inline; }
+#admin-tuning > :not(summary) { margin-top: var(--s3); }
+/* Short options (#529): a select never spills past its card on a phone; its detail is the note under it. */
+#admin-audio-card .select, #vote-mode { max-width: 100%; }
+.field > .note { margin: var(--s1) 0 0; font-size: var(--fs-sm); }

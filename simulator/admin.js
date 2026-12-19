@@ -403,6 +403,141 @@
     renderBlocked(s.moderation);
     renderMusic(s.music, first);
     renderAudio(s.audio, first);
+    renderAutopilot(s.autopilot, first);
+    renderMix(s.mix, first);
+    renderTuning(s.tuning, first);
+  }
+  // Volumen (#529, settings.json's `mix`): the music and effects volumes in dB, sent to the scene live.
+  const MIX_DEFAULTS = { musicDb: 0, effectsDb: 0 };
+  const mixFields = () => [...document.querySelectorAll("[data-mix]")];
+  const mixDbText = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)} dB`;
+  const showMix = (f) => ($(`${f.id}-value`).textContent = mixDbText(Number(f.value)));
+  function renderMix(mix, first) {
+    if (!mix || (!first && $("admin-mix-card").contains(document.activeElement))) return;
+    for (const f of mixFields()) {
+      f.value = String(mix[f.dataset.mix]);
+      showMix(f);
+    }
+  }
+  // Claude › Ajustes finos (#529, settings.json's `tuning`): the rare-case knobs, read on each pass.
+  const TUNING_DEFAULTS = { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 };
+  const tuningFields = () => [...document.querySelectorAll("[data-tuning]")];
+  function renderTuning(tuning, first) {
+    if (!tuning || (!first && $("admin-tuning-card").contains(document.activeElement))) return;
+    for (const f of tuningFields()) f.value = String(tuning[f.dataset.tuning]);
+  }
+  function setupKnobs() {
+    for (const f of mixFields()) f.addEventListener("input", () => showMix(f));
+    $("admin-mix-save").addEventListener("click", async () => {
+      const res = await api.settings({ mix: Object.fromEntries(mixFields().map((f) => [f.dataset.mix, Number(f.value)])) });
+      if (res && res.settings) ui.toast("Volumen guardado: se aplica al instante");
+    });
+    $("admin-mix-defaults").addEventListener("click", async () => {
+      const res = await api.settings({ mix: { ...MIX_DEFAULTS } });
+      if (res && res.settings) {
+        renderMix(res.settings.mix, true);
+        ui.toast("Volumen de fábrica");
+      }
+    });
+    $("admin-tuning-save").addEventListener("click", async () => {
+      const res = await api.settings({ tuning: Object.fromEntries(tuningFields().map((f) => [f.dataset.tuning, Number(f.value)])) });
+      if (res && res.settings) ui.toast("Ajustes finos guardados: se aplican desde la próxima pasada");
+    });
+    $("admin-tuning-defaults").addEventListener("click", async () => {
+      const res = await api.settings({ tuning: { ...TUNING_DEFAULTS } });
+      if (res && res.settings) {
+        renderTuning(res.settings.tuning, true);
+        ui.toast("Ajustes finos de fábrica");
+      }
+    });
+  }
+  // Piloto automático (#529, settings.json's `autopilot`, scene/autopilot.js): what the scene plays on its own, the
+  // genres and vibe per hour range and the waves per time of day. Only the catalog's genres, never a style.
+  const AUTOPILOT_DEFAULTS = {
+    slots: [
+      { from: "06:00", to: "12:00", genres: ["bossa", "lofi"], vibe: "chill" },
+      { from: "12:00", to: "18:30", genres: ["cumbia", "reggae"], vibe: "upbeat" },
+      { from: "18:30", to: "20:30", genres: ["jazz", "bossa"], vibe: "chill" },
+      { from: "20:30", to: "06:00", genres: ["lofi", "electronic"], vibe: "night" },
+    ],
+    waves: { dawn: 0.35, day: 0.55, dusk: 0.45, night: 0.3 },
+  };
+  const AUTOPILOT_SLOTS_MAX = 12;
+  const WAVE_PERIODS = ["dawn", "day", "dusk", "night"];
+  let draftSlots = [];
+  const copyTable = (t) => JSON.parse(JSON.stringify(t));
+  const showWaves = (period) => ($(`admin-autopilot-waves-${period}-value`).textContent = `${Math.round(Number($(`admin-autopilot-waves-${period}`).value) * 100)}%`);
+  function catalogSelect(label, options, value, onChange) {
+    const select = el("select", "select");
+    select.setAttribute("aria-label", label);
+    for (const [v, text] of options) {
+      const o = el("option", "", text);
+      o.value = v;
+      select.append(o);
+    }
+    select.value = value;
+    select.addEventListener("change", () => onChange(select.value));
+    return select;
+  }
+  function slotRow(slot, i) {
+    const cat = (app.state.config && app.state.config.catalog) || { genres: [], genreLabels: {}, vibes: [], vibeLabels: {} };
+    const li = el("li");
+    li.dataset.slot = String(i);
+    const time = (label, key) => {
+      const input = el("input", "input");
+      input.value = slot[key];
+      input.setAttribute("aria-label", label);
+      input.setAttribute("inputmode", "numeric");
+      input.maxLength = 5;
+      input.addEventListener("change", () => (slot[key] = input.value.trim()));
+      return input;
+    };
+    const genre = (n) =>
+      catalogSelect(`Género ${n + 1}`, [...(n ? [["", "—"]] : []), ...cat.genres.map((g) => [g, cat.genreLabels[g] || g])], slot.genres[n] || "", (v) => {
+        const list = [0, 1, 2].map((k) => (k === n ? v : slot.genres[k] || "")).filter(Boolean);
+        slot.genres = list;
+      });
+    const vibe = catalogSelect("Onda", cat.vibes.map((v) => [v, cat.vibeLabels[v] || v]), slot.vibe, (v) => (slot.vibe = v));
+    const remove = ui.button("Quitar", () => {
+      draftSlots.splice(i, 1);
+      renderSlots();
+    }, { className: "btn sm ghost" });
+    remove.disabled = draftSlots.length <= 1;
+    li.append(el("span", "muted", "de"), time("Desde (HH:MM)", "from"), el("span", "muted", "a"), time("Hasta (HH:MM o 24:00)", "to"), genre(0), genre(1), genre(2), vibe, remove);
+    return li;
+  }
+  function renderSlots() {
+    $("admin-autopilot-slots").replaceChildren(...draftSlots.map(slotRow));
+    $("admin-autopilot-add").disabled = draftSlots.length >= AUTOPILOT_SLOTS_MAX;
+  }
+  function renderAutopilot(table, first) {
+    if (!table || (!first && $("admin-autopilot-card").contains(document.activeElement))) return;
+    draftSlots = copyTable(table.slots);
+    renderSlots();
+    for (const period of WAVE_PERIODS) {
+      $(`admin-autopilot-waves-${period}`).value = String(table.waves[period]);
+      showWaves(period);
+    }
+  }
+  const autopilotDraft = () => ({ slots: copyTable(draftSlots), waves: Object.fromEntries(WAVE_PERIODS.map((p) => [p, Number($(`admin-autopilot-waves-${p}`).value)])) });
+  function setupAutopilot() {
+    for (const period of WAVE_PERIODS) $(`admin-autopilot-waves-${period}`).addEventListener("input", () => showWaves(period));
+    $("admin-autopilot-add").addEventListener("click", () => {
+      const last = draftSlots[draftSlots.length - 1];
+      draftSlots.push({ from: last ? last.to : "00:00", to: last ? last.to : "24:00", genres: ["lofi"], vibe: "chill" });
+      renderSlots();
+    });
+    $("admin-autopilot-save").addEventListener("click", async () => {
+      const res = await api.settings({ autopilot: autopilotDraft() });
+      if (res && res.settings) ui.toast("Piloto automático guardado: se aplica al instante");
+    });
+    $("admin-autopilot-defaults").addEventListener("click", async () => {
+      const res = await api.settings({ autopilot: copyTable(AUTOPILOT_DEFAULTS) });
+      if (res && res.settings) {
+        renderAutopilot(res.settings.autopilot, true);
+        ui.toast("Piloto automático de fábrica");
+      }
+    });
   }
   // Calidad de audio (#428, settings.json's `audio`): what the music costs the stream browser's audio thread, and the
   // render load the kiosk measured with it (controller/music-health.ts `render`), next to it.
@@ -426,7 +561,12 @@
     $("admin-audio-load").textContent = audioLoadText(app.state.health && app.state.health.music);
   }
   // Claude › Música: the creative controls, the composer model and the repertoire (settings.json's `music`).
-  const MUSIC_SLIDERS = ["creativity", "repetition", "complexity"];
+  const MUSIC_SLIDERS = ["creativity", "repetition", "complexity", "surprises"];
+  // The composer's numbers (#529): track length, its wait, the hourly cap and the chat window.
+  const MUSIC_NUMBERS = ["trackMinutes", "composerTimeoutSeconds", "maxCompositionsPerHour", "chatWindowMinutes"];
+  // Their factory values (controller/music-settings.ts MUSIC_DEFAULTS), shown when an older section lacks them.
+  const MUSIC_KNOB_DEFAULTS = { surprises: 0.35, trackMinutes: 5, composerTimeoutSeconds: 60, maxCompositionsPerHour: 20, claudeOnlyWithChat: true, chatWindowMinutes: 15 };
+  const showChatWindow = () => ($("admin-music-chatWindowMinutes").disabled = !$("admin-music-claudeOnlyWithChat").checked);
   const showMusicValue = (key) => ($(`admin-music-${key}-value`).textContent = `${Math.round(Number($(`admin-music-${key}`).value) * 100)}%`);
   // The repertoire (#333): replays of well-rated stored tracks; the share only matters in "share" mode.
   const REPERTOIRE_DEFAULTS = { mode: "off", share: 0, minRating: 4, windowHours: 6 };
@@ -436,9 +576,12 @@
   function renderMusic(music, first) {
     if (!music || (!first && $("admin-music-card").contains(document.activeElement))) return;
     for (const key of MUSIC_SLIDERS) {
-      $(`admin-music-${key}`).value = String(music[key]);
+      $(`admin-music-${key}`).value = String(music[key] ?? MUSIC_KNOB_DEFAULTS[key]);
       showMusicValue(key);
     }
+    for (const key of MUSIC_NUMBERS) $(`admin-music-${key}`).value = String(music[key] ?? MUSIC_KNOB_DEFAULTS[key]);
+    $("admin-music-claudeOnlyWithChat").checked = music.claudeOnlyWithChat ?? MUSIC_KNOB_DEFAULTS.claudeOnlyWithChat;
+    showChatWindow();
     $("admin-music-model").value = music.model;
     const rep = music.repertoire || REPERTOIRE_DEFAULTS;
     $("admin-music-repertoire-mode").value = rep.mode;
@@ -537,6 +680,9 @@
   }
   function renderPace() {
     $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
+    // When a block or vote setting reaches the air (#529): the time left in the live block.
+    const label = ui.applyLabel(app.state.block, Date.now());
+    for (const p of document.querySelectorAll("[data-apply-at]")) if (p.textContent !== label) p.textContent = label;
   }
   function renderUsageToday() {
     const t = app.state.usage && app.state.usage.today;
@@ -588,6 +734,7 @@
     });
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
     $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);
+    $("admin-music-claudeOnlyWithChat").addEventListener("change", showChatWindow);
     $("admin-audio-save").addEventListener("click", async () => {
       const res = await api.settings({ audio: audioDraft() });
       if (res && res.settings) ui.toast("Calidad de audio guardada: la escena rehace su audio con ella");
@@ -600,10 +747,13 @@
       }
     });
     $("admin-music-save").addEventListener("click", async () => {
-      const music = Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, Number($(`admin-music-${key}`).value)]));
+      const music = Object.fromEntries([...MUSIC_SLIDERS, ...MUSIC_NUMBERS].map((key) => [key, Number($(`admin-music-${key}`).value)]));
+      music.claudeOnlyWithChat = $("admin-music-claudeOnlyWithChat").checked;
       const res = await api.settings({ music: { ...music, model: $("admin-music-model").value, repertoire: repertoireDraft() } });
       if (res && res.settings) ui.toast("Música guardada: se aplica desde el próximo tema");
     });
+    setupAutopilot();
+    setupKnobs();
     setupAccount();
   }
 
@@ -1524,6 +1674,7 @@
     });
     app.on("tick", () => {
       if (current === "monitor") renderMonitorInfo();
+      if (current === "musica") renderPace();
       if (current === "inicio") {
         const next = [...$("home-cards").querySelectorAll("h2")].find((h) => h.textContent === "Próxima pasada");
         if (next) next.nextElementSibling.lastChild.textContent = app.state.running ? "Decidiendo…" : ui.countdown(app.state.nextAt - Date.now());

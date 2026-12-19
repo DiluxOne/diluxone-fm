@@ -27,11 +27,56 @@
     "control:admin-audio-shaperPoints": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
+    "control:admin-autopilot-add": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-defaults": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-save": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-waves-dawn": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-waves-day": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-waves-dusk": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-waves-night": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-mix-defaults": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-mix-effectsDb": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-mix-musicDb": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-mix-save": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-music-chatWindowMinutes": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
+    "control:admin-music-claudeOnlyWithChat": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
     "control:admin-music-complexity": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
+    "control:admin-music-composerTimeoutSeconds": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
     "control:admin-music-creativity": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+    ],
+    "control:admin-music-maxCompositionsPerHour": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
     ],
     "control:admin-music-model": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -58,6 +103,33 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
+    "control:admin-music-surprises": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
+    "control:admin-music-trackMinutes": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
+    "control:admin-tuning-brainTimeoutSeconds": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-tuning-clearConfidence": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-tuning-defaults": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-tuning-failuresToAutopilot": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-tuning-holdMinutes": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-tuning-save": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin.js:catalogSelect:select": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
     "control:admin.js:loadReviews:button": [
       "C6: Registros' Lo entendió mal saves a case from a recent round, listed in Configuración and deleted there"
     ],
@@ -82,9 +154,15 @@
     "control:admin.js:reviewForm:select": [
       "C6: Registros' Lo entendió mal saves a case from a recent round, listed in Configuración and deleted there"
     ],
+    "control:admin.js:slotRow:\"Quitar\"": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
     "control:admin.js:tableButton:button": [
       "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
       "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+    ],
+    "control:admin.js:time:input": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
     ],
     "control:admin.js:windowRow:\"Desde\"": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",

@@ -1,11 +1,12 @@
 // Validates the messages that arrive through the WebSocket. Anything invalid is dropped whole: validate() returns null.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
-  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel, isNode ? require("./strip-messages.js") : root.FM.stripMessages, isNode ? () => require("./music-timing.js") : () => root.FM.musicTiming);
+  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel, isNode ? require("./strip-messages.js") : root.FM.stripMessages, isNode ? () => require("./music-timing.js") : () => root.FM.musicTiming, isNode ? () => require("./autopilot.js") : () => root.FM.autopilot);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).messages = mod;
-})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel, stripMessages, musicTiming) {
-  // musicTiming(): scene/music-timing.js, which loads after this file in the page, looked up when a message comes.
+})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel, stripMessages, musicTiming, autopilot) {
+  // musicTiming(), autopilot(): scene/music-timing.js and scene/autopilot.js, which load after this file in the page,
+  // looked up when a message comes.
   const GREETINGS_MAX = 20;
   const AUTHOR_MAX = 60;
   const TEXT_MAX = 200;
@@ -207,6 +208,18 @@
       const timing = musicTiming();
       if (!timing || timing.qualityErrors(m.quality).length) return null;
       return { type: "audio", quality: timing.quality(m.quality) };
+    },
+    // The volumes (#529, settings.json's `mix`): two dB numbers from −24 to +6, or nothing.
+    mix(m) {
+      const ok = (v) => typeof v === "number" && Number.isFinite(v) && v >= -24 && v <= 6;
+      if (!ok(m.musicDb) || !ok(m.effectsDb)) return null;
+      return { type: "mix", musicDb: m.musicDb, effectsDb: m.effectsDb };
+    },
+    // The Piloto automático table (#529, scene/autopilot.js): a whole valid table of the catalog's genres, or nothing.
+    autopilot(m) {
+      const pilot = autopilot();
+      if (!pilot || !pilot.validTable(m.table)) return null;
+      return { type: "autopilot", table: JSON.parse(JSON.stringify(m.table)) };
     },
   };
 

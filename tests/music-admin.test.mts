@@ -13,7 +13,7 @@ import { claudeComposer } from "../controller/composer.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
 import { ENGINE_DEFAULTS } from "../controller/engine-settings.ts";
-import { MUSIC_DEFAULTS, musicFromSettings } from "../controller/music-settings.ts";
+import { ADMIN_MUSIC_DEFAULTS, MUSIC_DEFAULTS, musicFromSettings } from "../controller/music-settings.ts";
 import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
 
@@ -67,7 +67,7 @@ test("C1: an admin's music settings are saved, audited with who, and the next co
     const music = { creativity: 0.8, repetition: 0.3, complexity: 0.9, model: "sonnet" };
     const saved = await p.post({ music });
     assert.equal(saved.status, 200, saved.body);
-    assert.deepEqual(JSON.parse(saved.body).settings.music, { ...music, repertoire: MUSIC_DEFAULTS.repertoire });
+    assert.deepEqual(JSON.parse(saved.body).settings.music, { ...ADMIN_MUSIC_DEFAULTS, ...music, repertoire: MUSIC_DEFAULTS.repertoire });
 
     // As control.ts wires it: read on every call, so no restart is needed.
     const settings = () => musicFromSettings(p.controller.store.get().music);
@@ -167,8 +167,8 @@ test("development: the Laboratorio's music re-bases on a saved music change and 
   const { rebaseMusic } = await import("../controller/music-settings.ts");
   const saved = { creativity: 0.7, repetition: 0.4, complexity: 0.6, model: "sonnet" as const };
   const start = musicFromSettings(saved);
-  // The Música tab overrides the creativity and a switch Administración does not tune.
-  const lab = { ...start, creativity: 0.2, surprises: !start.surprises };
+  // The Música tab overrides the creativity and a switch Administración does not tune (who composes).
+  const lab = { ...start, creativity: 0.2, composer: "procedural" as const };
   // Another settings change (the music section the same) keeps the session's overrides.
   assert.deepEqual(rebaseMusic(lab, saved, { ...saved }), lab);
   // A saved music change re-bases the admin keys and keeps the Laboratorio's other switches.
@@ -177,7 +177,7 @@ test("development: the Laboratorio's music re-bases on a saved music change and 
   assert.equal(rebased.creativity, 0.9);
   assert.equal(rebased.model, "haiku");
   assert.equal(rebased.repetition, 0.4);
-  assert.equal(rebased.surprises, lab.surprises);
+  assert.equal(rebased.composer, lab.composer);
   // A file with no music section loads as the defaults.
   const { ADMIN_MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
   assert.deepEqual(rebaseMusic(lab, saved, undefined), { ...lab, ...ADMIN_MUSIC_DEFAULTS });

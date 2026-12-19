@@ -16,7 +16,7 @@ function answerFor(_input: any, change: Record<string, unknown> = {}) {
   return { resolved: [], screen: "Ganaron las olas", chat_reply: "Ganaron las olas, @mar_azul.", ...change };
 }
 
-function setup(brainImpl?: (input: any) => BrainResult | Promise<BrainResult>, options: { maxPerHour?: number; brainTimeoutMs?: number } = {}) {
+function setup(brainImpl?: (input: any) => BrainResult | Promise<BrainResult>, options: { maxPerHour?: number; brainTimeoutMs?: number | (() => number) } = {}) {
   const sent: Sent[] = [];
   const replies: string[] = [];
   const inputs: any[] = [];
@@ -179,6 +179,16 @@ test("when the brain fails or is late, the decision stands with the template rep
   assert.match(late.errors?.[0] || "", /no answer in 30 ms/);
   assert.equal(slow.runner.music.genre, "cumbia");
   assert.deepEqual(slow.replies, ["¡Va cumbia!"]);
+
+  // Ajustes finos (#529): a getter, read on each round, so a change applies at the next one.
+  let wait = 20;
+  const tuned = setup(() => new Promise(() => {}), { brainTimeoutMs: () => wait });
+  tuned.runner.receive(msg("@a", "cumbia!!"));
+  assert.match((await tuned.runner.runRound()).errors?.[0] || "", /no answer in 20 ms/);
+  wait = 40;
+  tuned.advance(600_000);
+  tuned.runner.receive(msg("@b", "reggae!!"));
+  assert.match((await tuned.runner.runRound()).errors?.[0] || "", /no answer in 40 ms/);
 });
 
 test("rounds never overlap: a round waiting for the brain keeps the next one out, and its messages wait", async () => {

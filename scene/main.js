@@ -13,6 +13,8 @@
   const TRACK_MINUTES = 5;
 
   const state = {
+    // The Piloto automático table the controller sent (#529); null runs today's schedule (autopilot.js DEFAULT_TABLE).
+    autopilotTable: null,
     target: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto", genre: "bossa", vibe: "chill", bpm: 84 },
     waves: 0.5,
     bpm: 84,
@@ -221,7 +223,7 @@
 
   function runAutopilot() {
     if (!autopilotActive()) return;
-    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now()));
+    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now()), state.autopilotTable);
     const key = JSON.stringify(proposal);
     if (key === state.lastAutopilot) return;
     state.lastAutopilot = key;
@@ -284,6 +286,16 @@
       onRebuildRequest();
     } else if (m.type === "audio") {
       onAudioQuality(m.quality);
+    } else if (m.type === "mix") {
+      // The volumes an admin set (#529): each ramps over a second, never a jump.
+      if (typeof music.setVolume === "function") music.setVolume(m.musicDb);
+      if (typeof sfx.setVolume === "function") sfx.setVolume(m.effectsDb);
+    } else if (m.type === "autopilot") {
+      // A table that is not one keeps the last good one (or today's): a bad message never stops the music.
+      if (autopilot.validTable(m.table)) {
+        state.autopilotTable = m.table;
+        runAutopilot();
+      }
     } else if (m.type === "next_pass") {
       mirror({ nextPass: String(m.seconds) });
     } else if (m.type === "dev") {
@@ -406,7 +418,7 @@
     state.manual = { estelita: null, music: null };
     state.roundSeen = false;
     state.clock = { hour: null, speed: 1 };
-    applyExternal(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now())));
+    applyExternal(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now()), state.autopilotTable));
     state.track = { number: 0, title: "" };
     nextLocalTrack();
     overlay.tick(Date.now());

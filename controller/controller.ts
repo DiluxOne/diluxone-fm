@@ -276,6 +276,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (mode === "development") for (const message of overrides.replay()) send(message as unknown as SceneMessage);
       send({ type: "messages", items: current.screenMessages.items });
       send({ type: "audio", quality: current.audio });
+      send({ type: "autopilot", table: current.autopilot });
+      send({ type: "mix", ...current.mix });
       for (const message of runner.snapshot()) send(message);
       if (sheetMessage) send(sheetMessage);
       if (libraryOnAir) send(libraryOnAir.message);
@@ -322,6 +324,13 @@ export async function startController(options: ControllerOptions): Promise<Contr
       reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
         options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
       ),
+      // The Piloto automático table the scene runs on its autopilot (#529), so both sides agree.
+      autopilotTable: () => current.autopilot,
+      // Ajustes finos (#529): read on each pass, so a change applies at the next one.
+      clearConfidence: () => current.tuning.clearConfidence,
+      brainTimeoutMs: () => current.tuning.brainTimeoutSeconds * 1000,
+      failuresToAutopilot: () => current.tuning.failuresToAutopilot,
+      holdMinutes: () => current.tuning.holdMinutes,
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
@@ -418,7 +427,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let style: { id: string; genre: string; vibe: string } | null = null;
   // The music the scene is playing: "a mano" in the dev center; else the latest round's, or the autopilot's choice
   // for the hour (on the controller's clock) before the first round, while Claude is off and on autopilot.
-  const decidedMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(clock.now()).music);
+  const decidedMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(clock.now(), current.autopilot).music);
   const currentMusic = () => manualMusic || decidedMusic();
 
   function scheduleTrack() {
@@ -758,7 +767,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const minuteTimer = setInterval(() => {
     const now = Date.now();
     const status = runner.status;
-    const music = status === "normal" ? runner.music : autopilotState(now).music;
+    const music = status === "normal" ? runner.music : autopilotState(now, current.autopilot).music;
     options.usage?.minute({ at: now, genre: music.genre, vibe: music.vibe, brainOn: brain.on, status });
   }, MINUTE_MS);
 
@@ -773,6 +782,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
+    // The Piloto automático table applies live (#529): the scene runs it whenever it is on its autopilot.
+    if (JSON.stringify(next.autopilot) !== JSON.stringify(before.autopilot)) socket.broadcast({ type: "autopilot", table: next.autopilot });
+    // The volumes apply live (#529): the scene ramps to them.
+    if (JSON.stringify(next.mix) !== JSON.stringify(before.mix)) socket.broadcast({ type: "mix", ...next.mix });
     events.emit("settings", next);
   });
 
