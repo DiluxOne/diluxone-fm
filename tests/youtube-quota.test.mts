@@ -410,8 +410,13 @@ test("C3 (#513): a second switch to list never shows the first list's interval b
   // The stream comes back at the re-check, then a second burst sends it to list again.
   clock.advance(15 * 60_000);
   await settle(() => chat!.status().transport === "stream");
+  // The burst's last vote may come only now, if the first stream closed before delivering it: a vote 15 minutes
+  // late would make the pace "active" by chance. A new message, after the whole burst, makes it so for sure.
+  await until(() => got.length === 6, 5000, "the first burst's six votes");
+  fake.inject("@viewer7", "quiero cumbia");
+  await until(() => got.length === 7, 5000, "the new vote over the reopened stream");
   assert.deepEqual(chat.status().reading, { transport: "stream", everyMs: null, reason: null, pace: "active" });
-  for (let i = 7; i <= 40 && atSwitch.length < 2; i++) {
+  for (let i = 8; i <= 40 && atSwitch.length < 2; i++) {
     fake.inject(`@viewer${i}`, "quiero cumbia");
     await settle(() => got.length === i || atSwitch.length >= 2);
   }
