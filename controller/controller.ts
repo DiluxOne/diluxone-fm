@@ -443,9 +443,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const currentMusic = () => manualMusic || decidedMusic();
 
   // The schedule's music, sent to the scenes when it changes (the hour, the block, the dev clock, an approval).
-  // While it is what plays (no vote decided, no music "a mano"), a new genre or vibe starts its track now.
+  // While it is what plays (no vote decided, no music "a mano"), a new genre or vibe starts its track now, unless
+  // the caller starts one itself (`startTrack` false).
   let scheduleSent = JSON.stringify(scheduleMusic());
-  function checkSchedule() {
+  function checkSchedule(startTrack = true) {
     if (closed) return;
     const before = JSON.parse(scheduleSent);
     const music = scheduleMusic();
@@ -455,7 +456,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     scheduleSent = key;
     socket.broadcast({ type: "schedule", music });
     const playing = !manualMusic && !(runner.status === "normal" && runner.decided);
-    if (playing && (before.genre !== music.genre || before.vibe !== music.vibe || (before.style ?? null) !== (music.style ?? null))) void newTrack();
+    if (startTrack && playing && (before.genre !== music.genre || before.vibe !== music.vibe || (before.style ?? null) !== (music.style ?? null))) void newTrack();
   }
 
   function scheduleTrack() {
@@ -967,6 +968,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       openVote(currentMusic());
       socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
       socket.broadcast(runner.vote(block));
+      checkSchedule(false); // the real clock again: the scene hears the hour's music, and the track below plays it
       schedulePass();
       scheduleBlock();
       void newTrack();

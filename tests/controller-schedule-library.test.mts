@@ -3,8 +3,15 @@
 // vote's options all name the genre on air.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createRequire } from "node:module";
-import { libraryTitle, libraryVibe } from "../controller/library.ts";
+import { WebSocket } from "ws";
+import { SimulatedChat } from "../controller/chat.ts";
+import { startController } from "../controller/controller.ts";
+import { Library, libraryTitle, libraryVibe } from "../controller/library.ts";
+import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
 import { radioWith } from "./helpers/vote-radio.mts";
 
 const require = createRequire(import.meta.url);
@@ -53,4 +60,42 @@ test("C5: a block that closes with no vote opens the next vote for the music on 
   const now = Object.fromEntries(vote.fields.map((f: { field: string; onAir: { value: string } }) => [f.field, f.onAir.value]));
   assert.equal(now["music.genre"], music.genre);
   assert.equal(now["music.vibe"], music.vibe);
+});
+
+test("C5: the dev clock moves the schedule the scene hears, and a new stream sends the real hour's back", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-schedule-dev-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeLibrary(dir, ["cumbia", "rock", "pop"].flatMap((g) => ["arriba", "tranqui"].flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
+  const chat = new SimulatedChat();
+  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development", library: new Library({ dir }) });
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
+  const messages: any[] = [];
+  ws.on("message", (data) => messages.push(JSON.parse(String(data))));
+  await new Promise((r) => ws.on("open", r));
+  t.after(() => {
+    controller.setClock(null);
+    ws.terminate();
+    controller.close();
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 60));
+  const schedule = () => messages.filter((m) => m.type === "schedule").at(-1)?.music;
+  const onAir = () => {
+    const { manual, ...music } = controller.music() as { manual: boolean };
+    return music;
+  };
+  await settle();
+  controller.setClock({ hour: 13, speed: 1 });
+  await settle();
+  assert.equal(schedule().vibe, "upbeat");
+  assert.notEqual(schedule().genre, "reggae");
+  assert.deepEqual(schedule(), onAir());
+  controller.setClock({ hour: 23, speed: 1 });
+  await settle();
+  assert.equal(schedule().vibe, "chill", "de noche has no track: tranqui");
+  assert.deepEqual(schedule(), onAir());
+  assert.ok(messages.filter((m) => m.type === "library_track").at(-1).id.startsWith(`${schedule().genre}-tranqui-`), "the track follows the hour");
+  controller.reset();
+  await settle();
+  assert.deepEqual(schedule(), onAir());
 });
