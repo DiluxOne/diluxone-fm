@@ -3,7 +3,8 @@ import os from "node:os";
 import { defineConfig } from "@playwright/test";
 
 const realBrain = process.env.FM_E2E_REAL_BRAIN === "1";
-const MUSIC_SPEC = /music\.spec\.ts$/;
+// The music engine's spec alone: e2e/lab-time-music.spec.ts ends the same way and stays in the suite.
+const MUSIC_SPEC = /(^|[\\/])music\.spec\.ts$/;
 
 // How many spec files run at once: FM_E2E_WORKERS when it is a positive whole number, else three quarters of the
 // cores, at least 2 and at most 4 (3 on CI's 4-vCPU runner).

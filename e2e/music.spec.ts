@@ -73,6 +73,7 @@ async function expectSounds(from: { reports: number; at: number }, genre: string
   await scene.waitForTimeout(HOLD_MS);
 }
 const HOLD_MS = 6_000;
+const FRESH_RUNNER_GENRE = "bossa";
 
 const who = () => lab.locator('[data-who="music"]');
 
@@ -99,6 +100,9 @@ async function freshStream() {
   // The fresh stream's first track plays before the vote: a change measured from a track that never started says
   // nothing about the change.
   await expect.poll(async () => { const last = (await readSamples(scene.mainFrame(), at)).at(-1); return Boolean(last && last.played > 0 && last.db > -70); }, { timeout: 20_000 }).toBe(true);
+  // The track heard may still be the one before the reset, with the fresh stream's first track coming in at its next
+  // bar: held like any change, so the vote's track never waits on a track that is itself arriving.
+  await scene.waitForTimeout(HOLD_MS);
 }
 
 // One viewer's vote through Laboratorio's emulated chat, in the controller's chat before it returns.
@@ -180,7 +184,9 @@ test("C2: a chain of block changes through every genre and back, and one through
   await automatic();
   await freshStream();
   const playing = (await scene.mainFrame().evaluate(() => (window as any).FM.devProbe.genre())).genre;
-  const next = genres.find((g) => g !== playing)!;
+  // Neither the genre the scene plays nor the one a fresh round runner starts on (controller/round.ts `music`, bossa,
+  // while the scene's autopilot plays its own): a vote for that one is "already so" and changes nothing.
+  const next = genres.find((g) => g !== playing && g !== FRESH_RUNNER_GENRE)!;
   await vote("@cambio_de_bloque", `pongan ${next}`);
   const at = await pageNow(scene.mainFrame());
   await lab.getByRole("button", { name: "Fin de bloque ahora" }).click();
