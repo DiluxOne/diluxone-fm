@@ -101,3 +101,24 @@ test("C3: a summer and a winter day, minute by minute, never jump", () => {
   assert.equal(light(13, SUMMER).light, model.PALETTES.day.light);
   assert.equal(light(at("20:15"), SUMMER).sun[2], 0);
 });
+
+test("C4: with no weather reading yet the light uses the default sunrise and sunset, and meets C1 to C3", () => {
+  const DEFAULT = { sunrise: "06:30", sunset: "19:30" };
+  for (const none of [undefined, null, {}]) {
+    for (let i = 0; i < 24 * 4; i++) assert.deepEqual(light(i / 4, none), light(i / 4, DEFAULT), `${JSON.stringify(none)} at ${i / 4} h`);
+  }
+  // C1: 36 and 5 minutes before the default sunrise, no sun, and the light nearer the night's.
+  const early = light(at("05:54"), null);
+  assert.equal(early.sun[2], 0);
+  assert.equal(light(at("06:25"), null).sun[2], 0);
+  const { night, dawn } = model.PALETTES;
+  assert.ok(Math.abs(early.light - night.light) < Math.abs(early.light - dawn.light), `light ${early.light}`);
+  // C2: out of the sea a minute after the sunrise, then higher.
+  const [, y1, a1] = light(at("06:31"), null).sun;
+  const [, y2] = light(at("06:40"), null).sun;
+  const [, y3] = light(at("07:35"), null).sun;
+  assert.ok(a1 > 0 && y1 - SUN_R < HORIZON && y1 + SUN_R > HORIZON, `cut by the horizon: ${y1}`);
+  assert.ok(y2 < y1 && y3 < y2);
+  // C3: the whole default day in small steps.
+  assertSmoothDay(null, "no reading");
+});
