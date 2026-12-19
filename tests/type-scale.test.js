@@ -77,7 +77,7 @@ test("C1: no on-air text in the stylesheet or on the canvas is under 18 px", () 
   const sizes = onAirSizes();
   assert.ok(sizes.length >= 8, "the on-air font sizes");
   for (const [selector, value] of sizes) assert.ok(resolvePx(value) >= FLOOR, `${selector} font-size ${value} is under ${FLOOR}px`);
-  for (const selector of [".weather-line", ".strip .extra", ".bubble", ".live", ".strip", ".ai-note", ".vote", ".vote-head"]) {
+  for (const selector of [".weather-line", ".bubble", ".live", ".strip", ".ai-note", ".vote", ".vote-head"]) {
     assert.ok(resolvePx(declarations(selector)["font-size"]) >= FLOOR, `${selector} is under ${FLOOR}px`);
   }
 

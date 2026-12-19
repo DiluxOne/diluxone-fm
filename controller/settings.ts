@@ -5,7 +5,7 @@ import { VOTE_MODES, type VoteMode } from "./vote-options.ts";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
+import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withPanel, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
@@ -71,7 +71,7 @@ export type SettingsPatch = {
   rounds?: Partial<Settings["rounds"]>;
   blocks?: Partial<Settings["blocks"]>;
   onScreen?: Partial<Settings["onScreen"]>;
-  screenMessages?: ScreenMessages;
+  screenMessages?: Partial<ScreenMessages>;
   moderation?: Partial<Settings["moderation"]>;
   retention?: Partial<Settings["retention"]>;
   review?: Partial<Settings["review"]>;
@@ -142,7 +142,8 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.rounds) Object.assign(out.rounds, pick(p.rounds, Object.keys(RANGES)));
   if (p.blocks) Object.assign(out.blocks, pick(p.blocks, Object.keys(BLOCK_RANGES)));
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
-  if (p.screenMessages) out.screenMessages = p.screenMessages; // the list is replaced whole
+  // The list is replaced whole, and so are the panel's moments and the band's order when the patch has them (#515).
+  if (p.screenMessages) out.screenMessages = { ...base.screenMessages, ...p.screenMessages };
   if (p.moderation) {
     // The dates merge name by name (channel by channel), so a renewal sends only the one it renews.
     const { blockedSince, blockedChannelsSince, ...moderation } = p.moderation;
@@ -431,7 +432,10 @@ export class SettingsStore extends EventEmitter {
         const built = withBuiltIns(short.value);
         // A how-to line still holding its old default gets the new one (#486); an admin's text stays.
         const howto = withHowto(built.value);
-        merged.screenMessages = howto.value;
+        // A list saved before the vote panel's moments and the band's order (#515) gets their defaults (the merge
+        // above already filled them in; what the saved file lacked is what gets saved).
+        const panel = { value: howto.value, added: withPanel(saved?.screenMessages).added };
+        merged.screenMessages = panel.value;
         const check = validateSettings(stampBlocked(merged, this.#now()));
         if (check.ok) {
           this.#current = check.settings;
@@ -443,7 +447,8 @@ export class SettingsStore extends EventEmitter {
           if (retired.dropped.length) options.log?.(`settings: screen message(s) dropped: ${retired.dropped.join(", ")}`);
           if (built.added.length) options.log?.(`settings: screen message(s) added: ${built.added.join(", ")}`);
           if (howto.replaced) options.log?.(`settings: ${howto.replaced} how-to text(s) moved to the new default`);
-          if (reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || dated(check.settings) !== dated(merged)) this.#save();
+          if (panel.added.length) options.log?.(`settings: screen messages' ${panel.added.join(" and ")} added from the defaults`);
+          if (reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged)) this.#save();
         } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);

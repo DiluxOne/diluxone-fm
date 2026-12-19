@@ -2,7 +2,9 @@
 // the help tips, the nap note and custom ones) and, since #443, the radio's activity: what plays, the vote, how to take
 // part, the greeting bubbles, the visits and the reply line. Each has an on/off, how often it comes and how long it
 // stays (seconds or minutes), and a text where it has one (what plays and the vote are built from live data; the
-// greetings, visits and reply have no line to edit). Saved with the rest of the settings (audited) and pushed live to the scene.
+// greetings, visits and reply have no line to edit). Since #515 also the vote panel's moments (when it shows: as a vote
+// opens, after a vote, before the close, with the result; each on or off with its seconds) and the band's order of the
+// activity kinds. Saved with the rest of the settings (audited) and pushed live to the scene.
 // Text from the server goes in with textContent / .value, never innerHTML.
 (function () {
   const ui = window.FMUI;
@@ -40,9 +42,19 @@
   // The same limits as scene/strip-messages.js (tests/simulator-screen-messages.test.js checks they agree).
   const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 36, everySec: [10, 86_400], showSec: [3, 120] };
   const NEW_CUSTOM = { kind: "custom", enabled: true, texts: [""], everySec: 600, showSec: 8 };
+  // The vote panel's moments (#515), the same as scene/vote-panel.js (tests/simulator-screen-messages.test.js checks).
+  const MOMENTS = {
+    open: { label: "Cuando abre la votación", hint: "Sale al abrir cada votación, para que se vea qué se puede elegir." },
+    moved: { label: "Después de un voto", hint: "Sale cada vez que alguien vota y cambia la cuenta." },
+    beforeClose: { label: "Antes de que cierre", hint: "Sale en el último tramo antes de cerrar la votación." },
+    result: { label: "Con el resultado", hint: "Sale cuando se decide qué música sigue, con la cuenta final." },
+  };
+  const SEC_RANGE = { open: [5, 300], moved: [5, 300], beforeClose: [10, 300], result: [5, 300] };
 
   let app = null;
   let draft = [];
+  let panelDraft = null; // the vote panel's moments, or null when the server has none (before #515)
+  let orderDraft = null; // the band's order of activity kinds
   const units = new Map(); // `${id}:${field}` → "s" | "min"
 
   const unitOf = (id, field, sec) => units.get(`${id}:${field}`) || (sec % 60 === 0 ? "min" : "s");
@@ -162,9 +174,68 @@
     return c;
   }
 
+  // "Panel de votación" (#515): per moment a switch and its seconds, and the band's order with up/down buttons.
+  function panelCard() {
+    const box = $("sm-panel");
+    if (!box) return;
+    box.hidden = !panelDraft;
+    if (!panelDraft) return box.replaceChildren();
+    const nodes = [el("h2", "", "Panel de votación"), el("p", "muted", "El panel con las opciones sale solo en estos momentos; el resto del tiempo la votación es una línea más de la franja.")];
+    for (const [key, info] of Object.entries(MOMENTS)) {
+      const m = panelDraft[key];
+      const row = el("div", "form-row");
+      row.dataset.moment = key;
+      const check = el("label", "check");
+      const box2 = el("input");
+      box2.type = "checkbox";
+      box2.checked = m.enabled;
+      box2.dataset.field = "moment-enabled";
+      box2.addEventListener("change", () => {
+        m.enabled = box2.checked;
+      });
+      check.append(box2, el("span", "", info.label));
+      const [s0, s1] = SEC_RANGE[key];
+      const sec = el("input");
+      Object.assign(sec, { type: "number", min: String(s0), max: String(s1), step: "1", value: String(m.sec), id: `sm-panel-${key}-sec` });
+      sec.dataset.field = "moment-sec";
+      sec.addEventListener("input", () => {
+        m.sec = Math.round(Number(sec.value));
+      });
+      const field = el("div", "field");
+      field.append(Object.assign(el("label"), { htmlFor: sec.id, textContent: `Segundos (de ${s0} a ${s1})` }), sec);
+      row.append(check, field, el("p", "muted", info.hint));
+      nodes.push(row);
+    }
+    nodes.push(el("h3", "", "Orden de la franja"), el("p", "muted", "Qué muestra primero la franja cuando no hay otra cosa, y cuál va antes si tocan juntas."));
+    const list = el("ol");
+    list.id = "sm-order";
+    orderDraft.forEach((kind, i) => {
+      const li = el("li", "form-row");
+      li.dataset.kind = kind;
+      li.append(el("span", "", NAMES[kind] || kind));
+      for (const [action, text, to] of [["order-up", "Subir", i - 1], ["order-down", "Bajar", i + 1]]) {
+        const b = el("button", "btn sm", text);
+        b.type = "button";
+        b.dataset.action = action;
+        b.disabled = to < 0 || to >= orderDraft.length;
+        b.setAttribute("aria-label", `${text} ${NAMES[kind] || kind}`);
+        b.addEventListener("click", () => {
+          [orderDraft[i], orderDraft[to]] = [orderDraft[to], orderDraft[i]];
+          render();
+          form.changed(CARD);
+        });
+        li.append(b);
+      }
+      list.append(li);
+    });
+    nodes.push(list);
+    box.replaceChildren(...nodes);
+  }
+
   function render() {
     const list = $("sm-list");
     list.replaceChildren(...draft.map(card));
+    panelCard();
     $("sm-add").disabled = draft.length >= LIMITS.itemsMax;
   }
 
@@ -172,8 +243,11 @@
   // sin guardar." or the last save's time, is the save model's).
   const load = () => form.refresh(CARD);
 
-  async function post(items) {
-    const res = await api.settings({ screenMessages: { items } });
+  // The card's values: the items, and the vote panel's moments and the band's order when the server has them (#515).
+  const values = (sm) => ({ items: sm.items, ...(sm.panel && { panel: sm.panel }), ...(sm.order && { order: sm.order }) });
+
+  async function post(v) {
+    const res = await api.settings({ screenMessages: values(v) });
     return Boolean(res && res.settings);
   }
 
@@ -183,16 +257,24 @@
     $("sm-reset").addEventListener("click", () => units.clear());
     form.register({
       id: CARD, root: $("screen-messages"), save: $("sm-save"), status: $("sm-saved"),
-      read: () => ({ items: draft }),
+      read: () => values({ items: draft, panel: panelDraft, order: orderDraft }),
       fill: (v) => {
         draft = v.items;
+        panelDraft = v.panel || null;
+        orderDraft = v.order || null;
         render();
       },
-      saved: () => (app.state.settings ? { items: app.state.settings.screenMessages.items } : null),
-      // "Valores de fábrica": the factory messages, texts and times, own messages gone; nothing saved until Guardar.
-      defaults: () => (app.state.screenMessageDefaults ? { items: app.state.screenMessageDefaults.items } : null),
+      saved: () => (app.state.settings ? values(app.state.settings.screenMessages) : null),
+      // "Valores de fábrica": the factory messages, texts and times, own messages gone, and the panel's moments and the
+      // band's order where the server has them; nothing saved until Guardar.
+      defaults: () => {
+        const d = app.state.screenMessageDefaults;
+        if (!d) return null;
+        const sm = (app.state.settings && app.state.settings.screenMessages) || {};
+        return values({ items: d.items, panel: sm.panel && d.panel, order: sm.order && d.order });
+      },
       factory: $("sm-reset"),
-      post: (v) => post(v.items),
+      post,
       done: "Mensajes en pantalla guardados",
     });
     $("sm-add").addEventListener("click", () => {

@@ -488,9 +488,19 @@
     "control:screen-messages.js:card:[data-field=enabled]": [
       "C2: Mensajes en pantalla switches a message off and edits a text, kept after a reload and audited"
     ],
+    "control:screen-messages.js:panelCard:[data-action]": [
+      "C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it"
+    ],
+    "control:screen-messages.js:panelCard:[data-field=moment-enabled]": [
+      "C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it"
+    ],
+    "control:screen-messages.js:panelCard:[data-field=moment-sec]": [
+      "C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it"
+    ],
     "control:screen-messages.js:timeField:[data-field]": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
-      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages"
+      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages",
+      "C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it"
     ],
     "control:screen-save": [
       "C2: En pantalla's three categories save with their Guardar, keep after a reload and are audited"
@@ -654,7 +664,7 @@
       "no persistent overlay element covers the sun or the moon without fading out (C2)"
     ],
     "overlay:#mute": [
-      "with the bigger text, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)"
+      "with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)"
     ],
     "overlay:#panel": [
       "production refuses the development operations"
@@ -663,20 +673,21 @@
       "viewers post on YouTube → a round runs → the scene changes → the bot answers once on YouTube (C3)"
     ],
     "overlay:#strip": [
-      "with the bigger text, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)",
-      "C1: every default message shows whole, in at most two lines, at 1280×720"
-    ],
-    "overlay:#strip-extra": [
-      "C1: every default message shows whole, in at most two lines, at 1280×720"
+      "with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)",
+      "C1: every default message shows whole, in one line, at 1280×720"
     ],
     "overlay:#strip-text": [
       "viewers post on YouTube → a round runs → the scene changes → the bot answers once on YouTube (C3)",
-      "C1: every default message shows whole, in at most two lines, at 1280×720"
+      "C1: every default message shows whole, in one line, at 1280×720"
     ],
     "overlay:#vote": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
-      "with the bigger text, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)",
-      "the vote panel and the strip show the numbered options with their live counts and no author (C3)"
+      "with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)",
+      "the vote panel and the strip show the numbered options with their live counts and no author (C3)",
+      "two quiet minutes into the vote the panel is hidden and the vote is the band's line (#515 C1)",
+      "a vote that moves the count brings the panel up for its moment, and it hides after (#515 C2)",
+      "while the panel is up the band carries no vote line, and the panel's one countdown is the controller's close (#515 C3)",
+      "the panel's options are badges with their counts apart and how to vote, and after the close it says the winner with the final counts (#515 C6)"
     ],
     "overlay:#weather-line": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
