@@ -17,7 +17,7 @@ const verdict = (args) => {
 };
 
 test("C2: the bounds are the radio's and the doubled graph's", () => {
-  assert.equal(gate.COSTLIER_FACTOR, 1.6, "a graph costing 1.6 times the real one fails");
+  assert.equal(gate.COSTLIER_FACTOR, 1.4, "a graph costing 1.4 times the real one fails");
   assert.equal(gate.RELATIVE_BOUND, 0.7, "the real graph takes under 70% of the calibration's CPU time");
   assert.equal(gate.SANITY_BUDGET, 0.5, "the real graph takes under 50% of real time");
 });
@@ -55,12 +55,73 @@ test("C2: a real graph at 70% of the calibration or 50% of real time fails", () 
   assert.equal(verdict({ candidate: 0.69, real: 0.69, reference: 1, seconds: 8 }).pass, true);
 });
 
-test("C2: a candidate just under 1.6 times the real graph passes, at 1.6 it fails", () => {
-  assert.equal(verdict({ candidate: 1.59, real: 1, reference: 10, seconds: 8 }).pass, true);
-  assert.equal(verdict({ candidate: 1.6, real: 1, reference: 10, seconds: 8 }).pass, false);
+test("C2: a candidate just under 1.4 times the real graph passes, at 1.4 it fails", () => {
+  assert.equal(verdict({ candidate: 1.39, real: 1, reference: 10, seconds: 8 }).pass, true);
+  assert.equal(verdict({ candidate: 1.4, real: 1, reference: 10, seconds: 8 }).pass, false);
+});
+
+// #557, C1: the five merge queue runs on the organisation's VM (AMD EPYC 7763). In run 50462544921 every try of the
+// real graph was slow (1.450, 1.559 and 1.686 s against about 1.2 s elsewhere) and the doubled graph measured 1.58
+// times the least of them; in runs 50461303985, 50458380337, 50457155580 and 50451862404 it measured 1.97, 2.04, 2.03
+// and 2.09 times a real graph of about 1.2 s. The doubled graph fails in all five, the real graph passes in all five.
+const VM_RUNS = [
+  { run: 50462544921, real: Math.min(1.45, 1.559, 1.686), costlier: 1.58 },
+  { run: 50461303985, real: 1.2, costlier: 1.97 },
+  { run: 50458380337, real: 1.2, costlier: 2.04 },
+  { run: 50457155580, real: 1.2, costlier: 2.03 },
+  { run: 50451862404, real: 1.2, costlier: 2.09 },
+];
+test("C1: the five VM runs fail the doubled graph and pass the real one", () => {
+  // The real graph near 45% of the calibration and well under real time, as the runs measured it: only the
+  // costlier bound is under test here.
+  for (const { run, real, costlier } of VM_RUNS) {
+    const measured = { real, reference: real / 0.45, seconds: 8 };
+    const doubled = verdict({ ...measured, candidate: costlier * real });
+    assert.equal(doubled.pass, false, `run ${run}: the doubled graph passes at ${costlier}: ${JSON.stringify(doubled)}`);
+    assert.match(doubled.reason, /costlier/, `run ${run}`);
+    const own = verdict({ ...measured, candidate: real });
+    assert.equal(own.pass, true, `run ${run}: the real graph fails: ${JSON.stringify(own)}`);
+  }
+});
+
+// #557, C2: a candidate that costs the same as the real graph, or 10% more, is not failed for being costlier, also
+// when the noise seen on the VM (the real side read 21% slow, the candidate not) falls on the candidate instead.
+test("C2: a candidate as costly as the real graph, or 10% more, is not costlier", () => {
+  const measured = { real: 1.2, reference: 1.2 / 0.45, seconds: 8 };
+  for (const factor of [1, 1.1, 1.1 * (1.45 / 1.2)]) {
+    const result = verdict({ ...measured, candidate: factor * measured.real });
+    assert.equal(result.pass, true, `a candidate at ${factor.toFixed(3)} times the real graph fails: ${JSON.stringify(result)}`);
+    assert.doesNotMatch(String(result.reason), /costlier/);
+  }
 });
 
 test("C2: measures that are not positive numbers are refused", () => {
   for (const bad of [{ candidate: 0 }, { real: -1 }, { reference: Number.NaN }, { seconds: undefined }])
     assert.throws(() => verdict({ candidate: 1, real: 1, reference: 2, seconds: 8, ...bad }), /positive/);
+});
+
+// #557, C3 (the maintainer's answer, option 1): when the doubled graph passes the first loaded session, the session
+// runs once more and the check fails only if it passes again. A pure decision over each session's verdict on the
+// doubled graph: the first fails it, so no retry; the first passes and the second fails it; both pass, so the check
+// fails. Never more than two sessions.
+const decide = (verdicts) => {
+  assert.equal(typeof gate.costlierDecision, "function", "tests/helpers/render-gate.js decides whether to run the session again");
+  return gate.costlierDecision(verdicts);
+};
+test("C3: the doubled graph is told apart in the first session, so no retry", () => {
+  assert.deepEqual(decide([{ pass: false }]), { told: true, retry: false });
+});
+test("C3: the first session passes the doubled graph, so it runs once more", () => {
+  assert.deepEqual(decide([{ pass: true }]), { told: null, retry: true });
+});
+test("C3: the first session passes the doubled graph and the second fails it", () => {
+  assert.deepEqual(decide([{ pass: true }, { pass: false }]), { told: true, retry: false });
+});
+test("C3: both sessions pass the doubled graph, so the check fails", () => {
+  assert.deepEqual(decide([{ pass: true }, { pass: true }]), { told: false, retry: false });
+});
+test("C3: the decision takes one or two sessions' verdicts, no more", () => {
+  assert.equal(gate.LOADED_SESSIONS, 2, "at most two loaded sessions");
+  for (const bad of [[], [{ pass: false }, { pass: false }], [{ pass: true }, { pass: true }, { pass: false }], [{}], null])
+    assert.throws(() => decide(bad), RangeError, JSON.stringify(bad));
 });

@@ -188,3 +188,24 @@ test("the simulator pushing to the dev site: its log carries counts and reasons 
   }
   assert.equal(siteLog.filter((l) => l.startsWith("site (development)")).length, 1, "one start line");
 });
+
+// #557: site-landing's C4 hung in its `finally` on a loaded runner, because close() waited on server.close(), which
+// waits for every connection a browser left open (a request half sent, a socket opened ahead and never used).
+test("the dev site's close() ends at once while a browser still holds connections open", async (t) => {
+  const { startDevSite } = await load("scripts/dev-site.mjs");
+  const site = await startDevSite({ dir: tempDir(t), port: 0, log: () => {} });
+  const net = await import("node:net");
+  const open = (send: string) =>
+    new Promise<import("node:net").Socket>((resolve) => {
+      const s = net.connect(site.port, "127.0.0.1", () => {
+        if (send) s.write(send);
+        resolve(s);
+      });
+      s.on("error", () => {});
+    });
+  const sockets = [await open(""), await open("GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\n")];
+  t.after(() => sockets.forEach((s) => s.destroy()));
+  await sleep(100);
+  const closed = await Promise.race([site.close().then(() => "closed"), sleep(3_000).then(() => "still open")]);
+  assert.equal(closed, "closed");
+});

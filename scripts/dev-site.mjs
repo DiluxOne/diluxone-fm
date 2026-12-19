@@ -47,7 +47,13 @@ export async function startDevSite({ dir = DEFAULT_DIR, host = DEFAULT_HOST, por
   const shown = path.relative(ROOT, dir) || dir;
   log(`site (development) on http://${host}:${server.address().port} · data ${shown.startsWith("..") ? dir : shown}`);
   let closed = null;
-  const close = () => (closed ??= new Promise((resolve) => server.close(() => resolve())));
+  // server.close() alone waits for every connection a browser left open (a request half sent, a socket opened
+  // ahead and never used), so a page still loaded kept it from ending (#557): the dev site cuts them all.
+  const close = () =>
+    (closed ??= new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    }));
   return { server, token, port: server.address().port, close };
 }
 

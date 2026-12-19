@@ -118,15 +118,33 @@ test("C4: chat text and authors that go through the radio never reach the site's
   const beachBefore = site.shown().beach.length;
   await sceneEval(scene, () => (window as any).FM.activity.emit({ kind: "person", style: "mate", dir: 1, greets: false }));
   await expect.poll(() => site.shown().beach.slice(beachBefore).some((l: { kind: string }) => l.kind === "person"), { timeout: 5_000 }).toBe(true);
+  // #557: the list is newest first and the scene's own life keeps adding lines, so a later one takes the first row (run
+  // 50472163099 read "Una persona espera para saludar a Estelita" there). The test tells such a later line itself, so
+  // the case is always covered, and looks for the person wherever it is in the list.
+  const personAt = site.shown().beach.length;
+  await sceneEval(scene, () => (window as any).FM.activity.emit({ kind: "greet", phase: "waiting" }));
+  await expect.poll(() => site.shown().beach.slice(personAt).some((l: { kind: string }) => l.kind === "greet"), { timeout: 5_000 }).toBe(true);
   await tab("La playa").click();
-  await expect(page.locator("#beach-body li").first()).toContainText(/Pasa alguien con el mate →|Pasaron varias personas/, { timeout: 5_000 });
-  const beach = await page.evaluate(() => {
-    const w = window as any;
-    const expected = w.FM.groupLog.groupLog(w.FMSite.state().beach, 300).map(w.FM.groupLog.format);
-    const shown = [...document.querySelectorAll("#beach-body li > span")].map((span) => (span.textContent || "").trim());
-    return { expected, shown };
-  });
-  expect(beach.shown, "La playa shows the state's lines grouped, newest first").toEqual(beach.expected);
+  const PERSON = /Pasa alguien con el mate →|Pasaron varias personas/;
+  const GREET = /Una persona espera para saludar a Estelita|Varias personas saludaron a Estelita/;
+  // A person who never reaches the page leaves no such row, and the test fails here (#557, C5: checked by removing the
+  // person's emit above, which fails this line with "element(s) not found").
+  await expect(page.locator("#beach-body li").filter({ hasText: PERSON }).first()).toBeVisible({ timeout: 5_000 });
+  // The page's rows and the state, read at the same moment, until they agree (the page renders after the state).
+  const beachNow = () =>
+    page.evaluate(() => {
+      const w = window as any;
+      const expected = w.FM.groupLog.groupLog(w.FMSite.state().beach, 300).map(w.FM.groupLog.format);
+      const shown = [...document.querySelectorAll("#beach-body li > span")].map((span) => (span.textContent || "").trim());
+      return { expected, shown };
+    });
+  await expect.poll(async () => { const b = await beachNow(); return b.shown.length > 0 && JSON.stringify(b.shown) === JSON.stringify(b.expected); }, { message: "La playa shows the state's lines grouped, newest first", timeout: 5_000 }).toBe(true);
+  const { shown } = await beachNow();
+  const greetRow = shown.findIndex((line) => GREET.test(line));
+  const personRow = shown.findLastIndex((line) => PERSON.test(line));
+  expect(personRow, `the person is in La playa: ${JSON.stringify(shown)}`).toBeGreaterThanOrEqual(0);
+  expect(greetRow, `the later greet is in La playa: ${JSON.stringify(shown)}`).toBeGreaterThanOrEqual(0);
+  expect(greetRow, `the later greet is above the person, newest first: ${JSON.stringify(shown)}`).toBeLessThan(personRow);
 
   // Every tab, hidden or not, and what a reload would get.
   for (const name of ["Cómo funciona", "La playa", "Música", "La IA", "Hoy"]) {
