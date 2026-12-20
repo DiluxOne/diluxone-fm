@@ -109,3 +109,57 @@ test("C2: their heading turns at most at the walker's own turning rate, never ju
     }
   }
 });
+
+// Speeds on the ground (m/s) of e through a pass: each frame's step, its part along the way, and the closest its
+// footprint came to hers (m, below 0 inside it).
+function speeds(b, until = 60) {
+  const { FM, life, her, env, e } = b;
+  const out = { total: [], along: [], gap: Infinity, left: false };
+  for (let t = STEP * 1000, i = 0; i < until / STEP && !out.left; i++, t += STEP * 1000) {
+    const from = FM.space.toGround(e.x, e.y);
+    life.update(STEP, t, env, her);
+    const to = FM.space.toGround(e.x, e.y);
+    const at = FM.space.toGround(her.x, her.y);
+    out.gap = Math.min(out.gap, Math.hypot(to.X - at.X, to.Z - at.Z) - her.r - FM.space.FOOTPRINT.person);
+    if (e.x > 0 && e.x < W) {
+      out.total.push(Math.hypot(to.X - from.X, to.Z - from.Z) / STEP);
+      out.along.push(((to.X - from.X) * e.dir) / STEP);
+    }
+    if (e.dir === 1 ? e.x > W + 60 : e.x < -60) out.left = true;
+  }
+  return out;
+}
+
+test("C3: with a free lane seen from afar a walker passes her at 70% of its pace at least; with none it slows down smoothly, never into her", () => {
+  for (const kind of ["person", "jogger"]) {
+    for (const dir of [1, -1]) {
+      for (const seed of [3, 8, 21]) {
+        for (const dz of [0, 0.25, -0.25]) {
+          const label = `${kind}, dir ${dir}, seed ${seed}, ${dz} m off her row`;
+          const b = walker(kind, dir, seed, { dz });
+          b.her.nudge = (dx, dy) => Object.assign(b.her, { x: b.her.x + dx, y: b.her.y + dy });
+          const pace = b.e.speed * b.FM.estelita.UNIT_M;
+          const r = speeds(b);
+          assert.ok(r.left, `${label}: never got past her`);
+          const slowest = Math.min(...r.total);
+          assert.ok(slowest >= 0.7 * pace, `${label}: slowed to ${((100 * slowest) / pace).toFixed(0)}% of its pace`);
+          assert.ok(r.gap > 0, `${label}: ${(-r.gap).toFixed(2)} m into her`);
+        }
+        // No free lane: the waves at their biggest leave a lane band too narrow to go round her standing in it.
+        const label = `${kind}, dir ${dir}, seed ${seed}, no free lane`;
+        const b = walker(kind, dir, seed, { her: [640, 551] });
+        Object.assign(b.her, { r: b.FM.space.FOOTPRINT.estelita, nudge: (dx, dy) => Object.assign(b.her, { x: b.her.x + dx, y: b.her.y + dy }) });
+        b.env.waves = 1;
+        const pace = b.e.speed * b.FM.estelita.UNIT_M;
+        const r = speeds(b);
+        assert.ok(r.left, `${label}: never got past her`);
+        assert.equal(b.e.turnedBack || 0, 0, `${label}: turned back`);
+        assert.ok(Math.min(...r.along) < 0.5 * pace, `${label}: never slowed down for her`);
+        let jolt = 0;
+        for (let i = 1; i < r.along.length; i++) jolt = Math.max(jolt, Math.abs(r.along[i] - r.along[i - 1]) / STEP);
+        assert.ok(jolt <= 1.5 * pace, `${label}: its pace changed by ${jolt.toFixed(2)} m/s² (pace ${pace.toFixed(2)} m/s)`);
+        assert.ok(r.gap > 0, `${label}: ${(-r.gap).toFixed(2)} m into her`);
+      }
+    }
+  }
+});
