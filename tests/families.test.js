@@ -80,3 +80,60 @@ test("C1: a January afternoon at 25 °C: 1 to 3 groups, at most 8 of their peopl
     assert.ok(seen.ball.size >= 1, `seed ${seed}: nobody played with a ball`);
   }
 });
+
+test("C2: July, night, rain or wind from 40 km/h: nobody goes into the sea, and groups come only when they may", () => {
+  // The plan itself, from the date, the hour, the weather and the period.
+  const { groupPlan } = beach().FM.families;
+  const plan = (iso, weather, period = "day") => groupPlan(new Date(iso), null, weather, period);
+  assert.equal(plan("2027-07-14T18:00:00Z", CLEAR_25).maxGroups, 0, "July");
+  assert.equal(plan("2027-05-14T18:00:00Z", CLEAR_25).maxGroups, 0, "May");
+  assert.equal(plan("2027-01-15T02:00:00Z", CLEAR_25, "night").maxGroups, 0, "night");
+  assert.equal(plan("2027-01-14T22:00:00Z", CLEAR_25, "dusk").maxGroups, 0, "dusk");
+  assert.equal(plan("2027-01-14T22:00:00Z", CLEAR_25, "dusk").leave, true, "at dusk they finish and leave");
+  assert.deepEqual([plan("2027-11-14T18:00:00Z", CLEAR_25).maxGroups, plan("2027-04-14T18:00:00Z", CLEAR_25).maxGroups], [1, 1], "November and April");
+  assert.equal(plan("2027-01-14T18:00:00Z", CLEAR_25).maxGroups, 3, "a January afternoon");
+  assert.equal(plan("2027-01-14T12:00:00Z", CLEAR_25).maxGroups, 2, "a January morning, before 11:00");
+  assert.equal(plan("2027-01-14T18:00:00Z", { ...CLEAR_25, windKmh: 40 }).sea, false, "wind from 40 km/h");
+  assert.equal(plan("2027-01-14T18:00:00Z", { ...CLEAR_25, temperature: 20 }).sea, false, "20 °C");
+  assert.equal(plan("2027-01-14T18:00:00Z", { ...CLEAR_25, temperature: 20 }).maxGroups, 3, "20 °C: they still play on the sand");
+  assert.equal(plan("2027-01-14T18:00:00Z", { ...CLEAR_25, temperature: 16 }).maxGroups, 0, "16 °C");
+  assert.equal(plan("2027-01-14T18:00:00Z", null).sea, true, "with no reading, the date and the hour decide");
+  const rain = plan("2027-01-14T18:00:00Z", { ...CLEAR_25, precipitation: 0.5 });
+  assert.deepEqual([rain.maxGroups, rain.leave, rain.wet], [0, true, true], "rain");
+
+  // The beach as it runs: nobody in the sea, and groups only where the plan brings them.
+  const run = (options, seconds) => {
+    const b = beach(options);
+    const out = { groups: 0, sea: 0, ids: new Set() };
+    b.run(fakeDog(), seconds, 10, () => {
+      const st = b.life.families;
+      for (const g of st.groups) out.ids.add(g.id);
+      out.groups = Math.max(out.groups, st.groups.length);
+      // In the sea: a group that went for it, or anyone deeper than the foam at the edge.
+      for (const g of st.groups) for (const m of g.members) if (g.activity === "sea" || m.depth > 0.15) out.sea++;
+    });
+    out.ids = out.ids.size;
+    return out;
+  };
+  const july = run({ start: at("2027-07-14T18:00:00Z") }, 900);
+  assert.deepEqual([july.ids, july.sea], [0, 0], "July: nobody");
+  const night = run({ start: at("2027-01-15T02:00:00Z"), period: "night" }, 900);
+  assert.deepEqual([night.ids, night.sea], [0, 0], "night: nobody");
+  const rainy = run({ weather: { ...CLEAR_25, precipitation: 0.5 } }, 900);
+  assert.deepEqual([rainy.ids, rainy.sea], [0, 0], "rain: nobody");
+  const windy = run({ weather: { ...CLEAR_25, windKmh: 45 }, seed: 4 }, 1800);
+  assert.ok(windy.ids >= 1, "wind: groups still come to play on the sand");
+  assert.equal(windy.sea, 0, "wind: nobody in the sea");
+  const cool = run({ weather: { ...CLEAR_25, temperature: 20 }, seed: 5 }, 1200);
+  assert.ok(cool.ids >= 1 && cool.sea === 0, `20 °C: ${cool.ids} groups, ${cool.sea} frames in the sea`);
+  const april = run({ start: at("2027-04-14T18:00:00Z"), seed: 6 }, 1800);
+  assert.ok(april.groups <= 1, `April: at most 1 group (${april.groups})`);
+
+  // Rain starting: the ones in the water come out and they all leave.
+  const b = beach({ seed: 2 });
+  b.run(fakeDog(), 600);
+  assert.ok(b.life.families.groups.length >= 1);
+  b.env.weather = { ...CLEAR_25, precipitation: 0.5 };
+  b.run(fakeDog(), 90);
+  assert.equal(b.life.families.groups.length, 0, "after a minute and a half of rain the beach is empty of groups");
+});
