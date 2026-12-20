@@ -54,7 +54,7 @@
   };
   const CAPS = { person: 2, dog: 1, gulls: 1, sanderlings: 1 };
   const LEASH_M = 1.8; // a leash, in meters
-  const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
+  const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "catch", "friend"];
   // Minutes between friends who come to play on their own; never at night.
   const FRIEND_MINUTES = { dawn: [12, 25], day: [6, 14], dusk: [10, 20], night: null };
   const VISITS = ["greet", "play", "treat", "pet"];
