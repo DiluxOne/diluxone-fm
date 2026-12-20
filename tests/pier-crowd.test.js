@@ -108,3 +108,83 @@ test("C2: by day nobody carries a lit lantern, and nobody arriving later is plac
   assert.equal(added.length, 1);
   assert.equal(added[0].state, "walk", "a later one walks in along the deck");
 });
+
+// A night with people fishing, then the weather given: what the pier does over the next hour.
+function weatherTurns(seed, weather) {
+  const { FM, life } = world(seed);
+  const env = { period: "night", hour: 23, waves: 0.4, light: 0.1, weather: CLEAR };
+  let t = 0;
+  for (; t <= 60_000; t += STEP) life.update(STEP / 1000, t, env, dog);
+  const before = FM.pier.fishermen.staying();
+  assert.ok(before >= 2, "people fishing before the weather turns");
+  env.weather = weather;
+  return { FM, life, env, t, before };
+}
+
+test("C3: a storm, wind from 50 km/h or gusts from 70 km/h: everyone reels in and walks off, and nobody comes for the next hour", () => {
+  const cases = {
+    storm: { ...CLEAR, storm: true, precipitation: 0.8, windKmh: 30, gust: 0.4, description: "tormenta" },
+    wind: { ...CLEAR, windKmh: 50, gust: 0.5 },
+    gusts: { ...CLEAR, windKmh: 30, gust: 70 / 90 },
+  };
+  for (const [name, weather] of Object.entries(cases)) {
+    const { FM, life, env, t: from } = weatherTurns(11, weather);
+    let t = from + STEP;
+    life.update(STEP / 1000, t, env, dog);
+    assert.equal(FM.pier.fishermen.staying(), 0, `${name}: everyone is on their way out`);
+    const leaving = FM.pier.fishermen.states();
+    assert.ok(leaving.every((s) => s.leaving && (s.state === "reel" || s.state === "walk")), `${name}: they reel in and walk`);
+    let gone = null;
+    for (t += STEP; t <= from + HOUR; t += STEP) {
+      life.update(STEP / 1000, t, env, dog);
+      assert.equal(FM.pier.fishermen.staying(), 0, `${name}: somebody came back in the storm at ${((t - from) / 60000).toFixed(1)} min`);
+      if (gone === null && FM.pier.fishermen.count() === 0) gone = t;
+    }
+    assert.ok(gone !== null && gone - from < 60_000, `${name}: they are off the pier within a minute`);
+    life.trigger("fisherman"); // not even the dev center's button brings one into a storm
+    life.update(STEP / 1000, (t += STEP), env, dog);
+    assert.equal(FM.pier.fishermen.count(), 0);
+    // It passes: people come back.
+    env.weather = CLEAR;
+    for (const end = t + 20 * 60000; t <= end; t += STEP) life.update(STEP / 1000, t, env, dog);
+    assert.ok(FM.pier.fishermen.staying() >= 1, `${name}: they come back once it passes`);
+  }
+});
+
+test("C3: in rain alone 1 or 2 stay, in a hood and a raincoat, never under an umbrella", () => {
+  for (const seed of [11, 12, 13]) {
+    const rain = { ...CLEAR, precipitation: 0.5, cloud: 1, description: "lluvia" };
+    const { FM, life, env, t: from } = weatherTurns(seed, rain);
+    for (let t = from + STEP; t <= from + HOUR; t += STEP) {
+      life.update(STEP / 1000, t, env, dog);
+      const n = FM.pier.fishermen.staying();
+      assert.ok(n >= 1 && n <= 2, `seed ${seed}: ${n} fishing in the rain at ${((t - from) / 60000).toFixed(1)} min`);
+      if (t % 5000 === 0) {
+        for (const s of FM.pier.fishermen.states().filter((x) => !x.leaving)) {
+          assert.equal(s.look.hat, "hood", "a hood up");
+          assert.equal(s.look.raincoat, true, "a raincoat");
+          assert.equal(s.look.umbrella, null, "never an umbrella");
+        }
+      }
+    }
+  }
+});
+
+test("C3: below 8 °C one fewer at the top, in warm clothes; with no reading the hour alone decides", () => {
+  const FM = load(["pier-crowd.js"]);
+  const PC = FM.pierCrowd;
+  assert.deepEqual([...PC.range("dawn", { ...CLEAR, temperature: 6 }, 1)], [2, 4]);
+  assert.deepEqual([...PC.range("day", { ...CLEAR, temperature: 6 }, 1)], [1, 2]);
+  assert.deepEqual([...PC.range("night", { ...CLEAR, storm: true, temperature: null, description: null }, 1)], [2, 4], "no reading: the hour alone");
+  assert.deepEqual([...PC.range("night", null, 1)], [2, 4]);
+  const { FM: F2, life } = world(5);
+  const env = { period: "night", hour: 3, waves: 0.4, light: 0.1, weather: { ...CLEAR, temperature: 5 } };
+  life.update(1 / 30, 0, env, dog);
+  const st = F2.pier.fishermen.states();
+  assert.ok(st.length >= 2 && st.length <= 3);
+  for (const s of st) {
+    assert.equal(s.look.hat, "beanie");
+    assert.equal(s.look.warm, true);
+    assert.equal(s.look.sleeves, "long");
+  }
+});

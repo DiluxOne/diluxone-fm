@@ -921,6 +921,16 @@
     // How many are on the pier; staying: those not on their way out.
     count: () => crew.length,
     staying: () => staying().length,
+    // Those staying who need it put on what the weather asks: need(look) says who, patch is what changes.
+    dress(need, patch) {
+      let n = 0;
+      for (const f of crew) {
+        if (f.leaving || !f.human.look || !need(f.human.look)) continue;
+        Object.assign(f.human.look, typeof patch === "function" ? patch() : patch);
+        n++;
+      }
+      return n;
+    },
     // How many have their line in the water (casting, waiting or landing a fish).
     fishing: () => crew.filter((f) => !f.leaving && (f.state === "cast" || f.state === "fish" || f.state === "catch")).length,
     // [{ id, state, act, leaving, fishing, X, h, Z, spotZ, heading, screen, scale, caught, look }], one each.

@@ -2022,10 +2022,12 @@
     function fisherLook(w) {
       const PC = FM.pierCrowd;
       const look = { ...FM.human.randomLook(pierRnd, true), shorts: false, sleeves: "long", shoes: "sneakers", hat: pierRnd() < 0.6 ? "cap" : "beanie", umbrella: null };
-      if (PC && PC.cold(w)) Object.assign(look, { hat: "beanie", warm: true });
-      if (PC && PC.wet(w)) Object.assign(look, { hat: "hood", raincoat: true, umbrella: null, top: RAINCOATS[Math.floor(pierRnd() * RAINCOATS.length)] });
+      if (PC && PC.cold(w)) Object.assign(look, WARM);
+      if (PC && PC.wet(w)) Object.assign(look, rainGear());
       return FM.human.create(look);
     }
+    const WARM = { hat: "beanie", warm: true };
+    const rainGear = () => ({ hat: "hood", raincoat: true, umbrella: null, top: RAINCOATS[Math.floor(pierRnd() * RAINCOATS.length)] });
 
     function bringFisherman(t, w) {
       if (!FM.pier.fishermen.arrive(t, fisherLook(w), pierRnd)) return false;
@@ -2057,8 +2059,11 @@
             pierCrowd.wanted = draw();
             pierCrowd.redrawAt = t + minutesMs(20, 40);
           }
-          // In the rain those over the rain's few reel in and go now.
-          if (PC.wet(w)) while (F.staying() > hi && F.leave(t, pierRnd));
+          // In the rain those over the rain's few reel in and go now; whoever stays puts on a hood and a raincoat.
+          if (PC.wet(w)) {
+            while (F.staying() > hi && F.leave(t, pierRnd));
+            F.dress((L) => !L.raincoat, rainGear);
+          } else if (PC.cold(w)) F.dress((L) => !L.warm && !L.raincoat, WARM);
           if (t >= pierCrowd.nextStep) {
             pierCrowd.nextStep = t + minutesMs(3, 8);
             const n = F.staying();
