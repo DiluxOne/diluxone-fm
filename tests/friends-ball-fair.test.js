@@ -5,7 +5,6 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load, seeded, fakeContext } = require("./helpers/scene-sandbox.js");
 
-const FRAME = 1000 / 30;
 const TEMPERS = ["playful", "shy", "hyper", "puppy"];
 
 const longestRun = (wins) => {
@@ -21,17 +20,19 @@ const longestRun = (wins) => {
 // Runs the beach with a friend playing ball; returns the throws' favourites, the fetched winners and what onFrame
 // gathered. force: "her" or "friend", every throw's favourite (set on the session as each throw is drawn).
 // The owner's look (scene/human.js) draws from Math.random: seeded here too, so a run repeats exactly.
-function playBall({ temperament, seed, seconds = 150, force = null, onFrame = null, onFetched = null }) {
+// fps: frames a second of the scene's clock; each moves at most 0.1 s, as scene/main.js steps them, so below 10 fps
+// (a loaded machine) the dogs move slower than the clock runs.
+function playBall({ temperament, seed, seconds = 150, force = null, onFrame = null, onFetched = null, fps = 30 }) {
   const random = Math.random;
   Math.random = seeded(seed * 7 + 1);
   try {
-    return playBallSeeded({ temperament, seed, seconds, force, onFrame, onFetched });
+    return playBallSeeded({ temperament, seed, seconds, force, onFrame, onFetched, fps });
   } finally {
     Math.random = random;
   }
 }
 
-function playBallSeeded({ temperament, seed, seconds, force, onFrame, onFetched }) {
+function playBallSeeded({ temperament, seed, seconds, force, onFrame, onFetched, fps }) {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   const out = { favs: [], wins: [], FM };
   let life = null;
@@ -59,11 +60,12 @@ function playBallSeeded({ temperament, seed, seconds, force, onFrame, onFetched 
   FM.life.setDensity(0);
   const env = { estelita: "watching_sea", waves: 0.5, bpm: 90, light: 1, period: "day", life };
   const ctx = fakeContext();
-  for (let i = 0; i < 30 * seconds; i++) {
-    const t = i * FRAME;
-    if (i === 30) FM.life.trigger("friend", { friend: { temperament, plan: ["ball"] } });
-    dog.update(1 / 30, t, env);
-    life.update(1 / 30, t, env, dog.info());
+  const dt = Math.min(0.1, 1 / fps);
+  for (let i = 0; i < fps * seconds; i++) {
+    const t = (i * 1000) / fps;
+    if (i === fps) FM.life.trigger("friend", { friend: { temperament, plan: ["ball"] } });
+    dog.update(dt, t, env);
+    life.update(dt, t, env, dog.info());
     if (i % 2 === 0) {
       life.draw(ctx, t, env, "back", dog.info().y);
       dog.draw(ctx, t, env);
@@ -156,6 +158,21 @@ test("C2: whoever is the favourite, neither dog jumps, and the carrier's mouth i
       assert.ok(out.wins.every((w) => w === force), `${tag}: ${out.wins.join(",")}`);
       for (const who of ["her", "friend"]) assert.ok(worst[who] <= 1, `${tag}: ${who} moved ${worst[who].toFixed(2)} times its top speed in a frame`);
       for (const d of touches) assert.ok(d !== null && d <= out.FM.ball.TOUCH_PX, `${tag}: the mouth ${d && d.toFixed(1)} px from the ball when it took it`);
+    }
+  }
+});
+
+// The full suite on a loaded runner drew the scene at a few frames a second: the dogs moved 0.1 s a frame while the
+// ball's turns counted the clock, so her favourite turn ran out before her head got down to it, and the friend took
+// three in a row. The turns count the dogs' own time: at 3 frames a second the favourite still brings it back.
+test("C1: at 3 frames a second the drawn favourite still brings the ball back, and nobody wins 3 in a row", () => {
+  for (const temperament of ["playful", "puppy"]) {
+    for (const force of ["her", null]) {
+      const out = playBall({ temperament, seed: 4, seconds: 420, fps: 3, force });
+      const tag = `${temperament}, ${force || "drawn"} favourite`;
+      assert.ok(out.wins.length >= 2, `${tag}: ${out.wins.length} fetches`);
+      assert.deepEqual(out.wins, out.favs.slice(0, out.wins.length), `${tag}: the winners are the favourites`);
+      assert.ok(longestRun(out.wins) <= 2 || force, `${tag}: ${out.wins.join(",")}`);
     }
   }
 });

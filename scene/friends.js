@@ -151,6 +151,7 @@
       temperament: temper, breedKey, name: options.name || null, ownerName: options.owner || null, wake: Boolean(options.wake),
       phase: "arriving", leash: createLeash(), routine: null, done: false, plan: [], owner: null, dog: null, ball: null, stick: null, leaveEarly: false,
       fav: null, ballWins: [], fetches: { her: 0, friend: 0 },
+      moveT: 1, // ms the dogs have moved (each frame's dt, which scene/main.js caps), never 0: the ball's turns count on it
     };
     // options.plan (dev center and tests): the routines to play, in order.
     const asked = Array.isArray(options.plan) ? options.plan.filter((r) => ROUTINES[r] && r !== "hello") : [];
@@ -439,9 +440,18 @@
             // each, until one picks it up (#368). The turns start once the favourite is at it (or it lies there a
             // while without it), and the favourite's first one is twice as long: her head down and her last steps
             // to it take her a couple of seconds.
-            if (b.state !== "ground") r.onGround = 0;
-            else if (!r.onGround && (dist(favAt, ballAt) < BALL_AT_M || t - b.since > 2 * BALL_TURN_MS)) r.onGround = t;
-            const at = r.onGround ? t - r.onGround : 0;
+            // They count on the dogs' own clock (s.moveT): on a loaded machine the frames come slow and each moves
+            // them at most 0.1 s, so turns counted on the scene's clock ran out before her head got down to it.
+            if (r.groundFor !== s.throws || b.state !== "ground") {
+              r.groundFor = s.throws;
+              r.groundAt = 0;
+              r.onGround = 0;
+            }
+            if (b.state === "ground") {
+              if (!r.groundAt) r.groundAt = s.moveT;
+              if (!r.onGround && (dist(favAt, ballAt) < BALL_AT_M || s.moveT - r.groundAt > 2 * BALL_TURN_MS)) r.onGround = s.moveT;
+            }
+            const at = r.onGround ? s.moveT - r.onGround : 0;
             const turn = at < 2 * BALL_TURN_MS ? 0 : 1 + Math.floor((at - 2 * BALL_TURN_MS) / BALL_TURN_MS);
             const wait = (who) => ({ at: who, gait: "trot", still: "stand", face: other });
             if (turn === 0) return pair(go, held);
@@ -553,8 +563,8 @@
               break;
             }
           }
-          // (Counted from when the favourite got to it, #555: the turns start there.)
-          if (b.state === "ground" && !b.carrier && t - Math.max(b.since, r.onGround || 0) > BALL_LEFT_MS) {
+          // (Counted from when the favourite got to it, #555: the turns start there; on the dogs' clock, as they are.)
+          if (b.state === "ground" && !b.carrier && r.groundAt && s.moveT - Math.max(r.groundAt, r.onGround || 0) > BALL_LEFT_MS) {
             b = { ...b, back: true };
             s.ballFront = FM.ball.groundOf(at);
           }
@@ -598,6 +608,7 @@
         s.done = true;
         return;
       }
+      s.moveT += Math.max(0, dt) * 1000;
       const her = G(dogInfo.x, dogInfo.y);
       s.herStill = dogInfo.still;
       s.herAt = her;
