@@ -246,6 +246,7 @@ test("C4: after picking the ball up they stand and turn to the landing spot befo
     const ctx = fakeContext({});
     let was = null;
     let throws = 0;
+    let aimFrom = null;
     for (let i = 0; i < 30 * 120; i++) {
       const t = i * FRAME;
       if (i === 0) FMV.life.interaction({ kind: "play", name: "Ana" });
@@ -255,6 +256,7 @@ test("C4: after picking the ball up they stand and turn to the landing spot befo
       const p = life.entities.find((e) => e.visit);
       const step = v && v.kind === "play" ? v.step : null;
       if (step === "aim") aimed++;
+      if (step === "aim" && was !== "aim") aimFrom = t;
       if (step === "swing" && was !== "swing") {
         swings++;
         if (throws > 0) afterPickup++;
@@ -265,6 +267,8 @@ test("C4: after picking the ball up they stand and turn to the landing spot befo
         assert.ok(p.crouch < 0.05, `throw ${throws} (seed ${seed}): standing (crouch ${p.crouch.toFixed(3)}) when the wind-up begins`);
         assert.ok(off <= 20, `throw ${throws} (seed ${seed}): facing the landing spot within 20°, ${off.toFixed(1)}° off`);
         assert.ok(v.throwK < 0.05, `the wind-up only begins now: throwK ${v.throwK}`);
+        // Never a wait for ever: the aim gives way to the swing within its fallback (1.5 s, then the quicker turn).
+        assert.ok(aimFrom !== null && t - aimFrom <= 3000 + FRAME, `throw ${throws} (seed ${seed}): aimed for ${aimFrom === null ? "?" : Math.round(t - aimFrom)} ms`);
       }
       was = step;
       life.draw(ctx, t, env, "back", d.info().y);
