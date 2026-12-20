@@ -223,6 +223,25 @@ test("C3: a check that finds the video without an active chat looks the broadcas
   assert.equal(fake.stats().calls.broadcasts, 2, "one lookup for it");
 });
 
+// C4: counted from the new broadcast on, with every answer slow, the video lookups too.
+test("C4: a new broadcast while the old chat is still readable is looked up once when the check does not find the old video", LIMIT, async (t) => {
+  const { fake, make } = await setup(t, ["delay"]);
+  const chat = make({ transport: "list", chatCheckMs: 200 });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  fake.delay(150, "list");
+  fake.delay(150, "broadcasts");
+  fake.delay(60, "videos");
+  await new Promise((r) => setTimeout(r, 50)); // a slow read is in flight
+  const before = fake.stats().calls.broadcasts;
+  fake.startBroadcast();
+  const active = fake.stats().liveChatId;
+  await settle(() => chat.status().state === "live" && chat.status().liveChatId === active, 5000);
+  assert.equal(chat.status().liveChatId, active, "the new broadcast's chat");
+  await new Promise((r) => setTimeout(r, 400)); // a second lookup, if any, has arrived by now
+  assert.equal(fake.stats().calls.broadcasts - before, 1, "one lookup for it");
+});
+
 test("C1: a failing videos.list at the lookup falls back to the broadcast's chat id", LIMIT, async (t) => {
   const { fake, make } = await setup(t);
   fake.fail("server-error", 1, "videos");
