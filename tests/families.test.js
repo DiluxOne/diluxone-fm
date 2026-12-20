@@ -137,3 +137,54 @@ test("C2: July, night, rain or wind from 40 km/h: nobody goes into the sea, and 
   b.run(fakeDog(), 90);
   assert.equal(b.life.families.groups.length, 0, "after a minute and a half of rain the beach is empty of groups");
 });
+
+test("C3: in the sea the water covers them by the depth where they stand, nobody jumps, and children stay at knee depth", () => {
+  let children = 0;
+  let deep = 0;
+  let wetOut = 0;
+  for (const seed of [1, 2, 7, 8, 9, 12]) {
+    const b = beach({ seed, density: 0 });
+    const { families } = b.FM;
+    const ctx = fakeContext();
+    const dog = fakeDog();
+    const dt = 1 / 30;
+    const last = new Map();
+    let worstStep = 0;
+    let worstChild = 0;
+    let farChild = 0;
+    let coverOff = 0;
+    b.FM.life.trigger("family_sea");
+    b.run(dog, 700, 30, (t) => {
+      if (Math.round(t / dt / 1000) % 3 === 0) {
+        b.life.draw(ctx, t, b.env, "shadows");
+        b.life.draw(ctx, t, b.env, "back", dog.info().y);
+        b.life.draw(ctx, t, b.env, "front", dog.info().y);
+      }
+      for (const g of b.life.families.groups) {
+        const grown = g.members.filter((m) => !m.child);
+        for (const m of g.members) {
+          const was = last.get(m.id);
+          if (was) worstStep = Math.max(worstStep, Math.hypot(m.X - was.X, m.Z - was.Z) / dt);
+          last.set(m.id, m);
+          // The water line: the depth where they stand, less a jump (more while floating).
+          const depth = families.depthAt(m.x, m.y, t, b.env.waves);
+          coverOff = Math.max(coverOff, Math.abs(m.cover - Math.max(0, depth - m.lift)), Math.abs(m.depth - depth));
+          if (!m.child && m.depth > 0.7) deep++;
+          if (m.wet > 0.5 && m.depth === 0 && g.leaving) wetOut++;
+          if (!m.child) continue;
+          worstChild = Math.max(worstChild, m.depth);
+          if (m.depth > 0.02) farChild = Math.max(farChild, Math.min(...grown.map((a) => Math.hypot(a.X - m.X, a.Z - m.Z))));
+        }
+        if (g.members.some((m) => m.child)) children++;
+      }
+    });
+    assert.ok(coverOff < 1e-9, `seed ${seed}: the water line is off the depth by ${coverOff} m`);
+    assert.ok(worstStep <= families.MAX_STEP_MS + 1e-6, `seed ${seed}: someone moved at ${worstStep.toFixed(2)} m/s in a frame`);
+    assert.ok(worstChild <= families.CHILD_MAX_DEPTH, `seed ${seed}: a child went ${worstChild.toFixed(2)} m deep`);
+    assert.ok(farChild <= families.NEAR_ADULT_M, `seed ${seed}: a child in the water ${farChild.toFixed(2)} m from the nearest adult`);
+    assert.equal(b.life.families.groups.length, 0, `seed ${seed}: they came out and left`);
+  }
+  assert.ok(children > 0, "some groups brought children");
+  assert.ok(deep > 0, "some adults went to the waist or the chest");
+  assert.ok(wetOut > 0, "they came out wet");
+});
