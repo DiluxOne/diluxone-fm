@@ -18,7 +18,8 @@
 //
 // Dev API (for the dev center; no UI here), on the live beach:
 // - FM.life.trigger(kind): kind is one of FM.life.TRIGGERS: "seagulls", "shorebirds", "dog", "person",
-//   "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend". Returns false for an unknown kind.
+//   "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "catch", "friend". Returns false for an
+//   unknown kind. "fisherman" brings one more to the pier; "catch" gives someone fishing a bite.
 // - FM.life.trigger("interaction", { kind, name }): a viewer's visit, kind one of FM.life.VISITS.
 // - FM.life.setDensity(d): 0 (nobody comes) .. 1 (normal) .. 2 (twice as often, one more of each at a time).
 // - FM.life.clear(): everyone leaves the beach at once.
@@ -944,6 +945,7 @@
         } else if (kind === "jogger") spawnPerson(t, env, dogInfo, "jog", false);
         else if (kind === "leash" || kind === "mate" || kind === "chair") spawnPerson(t, env, dogInfo, kind, false);
         else if (kind === "fisherman") forceFisherman(t, env);
+        else if (kind === "catch") forceCatch(t, env);
         else if (kind === "friend" && !friend) spawnFriend(pendingFriend || { friend: {} }, t, env, dogInfo);
       }
       pending.length = 0;
@@ -2073,6 +2075,39 @@
         }
       }
       F.update(dt, t);
+      updateCatches(t);
+    }
+
+    // Catches, for the whole pier: while someone fishes, the next comes 10 to 25 minutes after the last, to one of
+    // those with a line in the water. Estelita glances toward the pier now and then while someone fishes, and
+    // right away on a catch.
+    const PIER_LOOK = Math.atan2(-1, -2.2); // up and to the left of the frame, where the pier is
+    const catches = { next: null, asked: false, glanceAt: 0 };
+    function updateCatches(t) {
+      const F = FM.pier.fishermen;
+      if (!F.fishing()) {
+        catches.next = null;
+        return;
+      }
+      if (catches.next === null) catches.next = t + minutesMs(10, 25);
+      if ((t >= catches.next || catches.asked) && F.catchFish(t, pierRnd)) {
+        catches.next = t + minutesMs(10, 25);
+        catches.asked = false;
+        report({ kind: "catch" });
+        glance(t, 4000);
+      } else if (t >= catches.glanceAt) glance(t, 2500);
+    }
+    function glance(t, ms) {
+      catches.glanceAt = t + minutesMs(2, 5);
+      if (FM.estelita && typeof FM.estelita.glance === "function") FM.estelita.glance(PIER_LOOK, ms);
+    }
+
+    // The dev center's catch: someone fishing feels a bite now (one walks in first if the pier is empty).
+    function forceCatch(t, env) {
+      if (!FM.pier || !FM.pier.fishermen) return false;
+      if (!FM.pier.fishermen.staying()) forceFisherman(t, env);
+      catches.asked = true;
+      return true;
     }
 
     // The dev center's button: one more walks in now (up to what the pier holds).
