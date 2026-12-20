@@ -89,4 +89,27 @@ function panel() {
   return { rule: p, bottom, top: bottom - px(p["max-height"]), left, right: left + px(p["max-width"] || p.width) };
 }
 
-module.exports = { CSS, FRAME, RIGHT_MAX, SAFE, OLD_STRIP, SIZES, ROOT, rule, px, fontSize, strip, band, panel };
+// The longest text each kind of line allows (#564 C2), from the limits that bound it: a stored message at the form's
+// maximum (the AI disclosure, the tips, the nap note, how to take part and the custom ones), Claude's screen line (60,
+// schema/round.schema.json), a track's announcement (its title at 48), what plays with a library track's name at its 40,
+// the vote line at its fitted maximum, a crowd visit naming three people at the 20 characters a name may take, and the
+// reply line. Ordinary words, the way the band shows them.
+function longestLines(stripMessages) {
+  const max = stripMessages.LIMITS.textMax;
+  const fill = (text, n) => text.padEnd(n, " y más").slice(0, n).trimEnd().padEnd(n, ".");
+  const name20 = ["Maximiliano Ezequiel", "Florencia Guadalupe!", "Juan Bautista Gómez."];
+  const vote = { closesAt: 200_000, endsAt: 500_000, fields: [], options: [{ n: 1, label: "Cumbia santafesina", votes: 1234 }, { n: 2, label: "Electrónica", votes: 999 }, { n: 3, label: "Chacarera", votes: 888 }] };
+  return [
+    ["tip", fill("Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés", max)],
+    ["nap", fill("Estelita está de siesta, la radio sigue sola mientras ella duerme panza arriba en la arena", max)],
+    ["howto", fill("Escribí 1, 2 o 3 para elegir la música que sigue, o pedí una onda: tranqui, arriba, de noche", max)],
+    ["round", fill("Estelita corre por la orilla y le ladra a las gaviotas que", 60)],
+    ["track", `♪ Cumbia santafesina de noche · ${fill("Médanos de la medianoche al sur del muelle viejo", 48)}`],
+    ["playing", stripMessages.playingText({ genre: "cumbia", style: "santafesina", vibe: "night" }, fill("Médanos de la medianoche al sur del muelle", 40))],
+    ["vote-line", stripMessages.voteText(vote, 0)],
+    ["visit", `Estelita saluda a ${name20.join(", ")} y 999 más`],
+    ["reply", stripMessages.REPLY_TEXT],
+  ];
+}
+
+module.exports = { CSS, FRAME, RIGHT_MAX, SAFE, OLD_STRIP, SIZES, ROOT, rule, px, fontSize, strip, band, panel, longestLines };

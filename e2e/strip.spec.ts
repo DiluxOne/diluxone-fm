@@ -11,6 +11,7 @@ const ROOT = path.join(__dirname, "..");
 const SCENE = path.join(ROOT, "scene");
 const ORIGIN = "http://scene.e2e";
 const stripMessages = require("../scene/strip-messages.js");
+const { longestLines } = require("../tests/helpers/strip-layout.js");
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".css": "text/css", ".woff2": "font/woff2" };
 
@@ -124,6 +125,32 @@ test("C3: whatever it shows, the strip stays in the bottom-left corner, within t
     expect(shown.textRight, `${text}: the text stays inside the strip`).toBeLessThanOrEqual(shown.right);
     expect(shown.top, `${text}: bottom half`).toBeGreaterThanOrEqual(360);
     expect(shown.bottom, `${text}: on screen`).toBeLessThanOrEqual(720);
+  }
+});
+
+// #564 C2: the longest text each kind allows, at every size of the band, shows whole in at most two lines at 24 px or
+// more, inside the frame and below its middle third (rows 240 to 480), at the bottom and lifted over the vote panel.
+test("C2: the longest text of every kind shows whole in two lines at most, at every size", async ({ page }, testInfo) => {
+  await openScene(page);
+  for (const [size, step] of [["size-normal", 24], ["size-large", 28], ["size-xlarge", 32]] as const) {
+    for (const lifted of ["", " lifted"]) {
+      for (const [kind, text] of longestLines(stripMessages) as [string, string][]) {
+        const shown = await show(page, text, `${kind} ${size}${lifted}`);
+        wholeIn(shown, text, 2);
+        expect(shown.fontSize, `${size} ${kind}`).toBe(step);
+        expect(shown.fontSize).toBeGreaterThanOrEqual(24);
+        expect(shown.left, `${size} ${kind}: left`).toBeGreaterThanOrEqual(0);
+        expect(shown.right, `${size} ${kind}: right edge`).toBeLessThanOrEqual(853);
+        expect(shown.textRight, `${size} ${kind}: the text inside the band`).toBeLessThanOrEqual(shown.right);
+        expect(shown.top, `${size}${lifted} ${kind}: below the middle third`).toBeGreaterThanOrEqual(480);
+        expect(shown.bottom, `${size} ${kind}: inside the frame`).toBeLessThanOrEqual(720);
+        expect(await page.locator("#strip-text").textContent()).toBe(text);
+      }
+    }
+    // The longest vote line, the band at its tallest, as it shows on air.
+    const [, vote] = (longestLines(stripMessages) as [string, string][]).find(([kind]) => kind === "vote-line")!;
+    await show(page, vote, `vote-line ${size}`);
+    await testInfo.attach(`band-longest-${size}.png`, { body: await page.screenshot(), contentType: "image/png" });
   }
 });
 

@@ -4,7 +4,7 @@
 // (#515), never higher than the old strip's top and never in the frame's middle band (rows 240 to 480).
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { FRAME, RIGHT_MAX, ROOT, SIZES, rule, px, fontSize, strip, band, panel, OLD_STRIP } = require("./helpers/strip-layout");
+const { FRAME, RIGHT_MAX, ROOT, SIZES, rule, px, fontSize, strip, band, panel, OLD_STRIP, longestLines } = require("./helpers/strip-layout");
 const stripMessages = require("../scene/strip-messages.js");
 
 const MIDDLE = { top: FRAME.height / 3, bottom: (FRAME.height * 2) / 3 }; // rows 240..480
@@ -40,6 +40,26 @@ test("C1: every kind of line is the band's 28 px default step of the type scale"
   // The box in proportion: its line height and padding in em, so they grow with the size.
   for (const v of rule(".strip").padding.split(/\s+/)) assert.match(v, /^[\d.]+em$/, `padding ${v}`);
   assert.ok(rule(".strip").transition.includes("font-size"), "a size change is interpolated");
+});
+
+// #564 C2: the longest text each kind allows shows whole in at most two lines at every size of the band (24, 28 and 32
+// px, never smaller), inside the left two thirds of the frame and below its middle third, at the bottom and lifted.
+test("C2: the longest text of every kind fits two lines at 24, 28 and 32 px, outside the middle third", () => {
+  const steps = { normal: 24, large: 28, xlarge: 32 };
+  for (const [size, step] of Object.entries(steps)) {
+    assert.equal(fontSize(size), step, `${size} is ${step}px`);
+    assert.ok(fontSize(size) >= 24, "never under 24px");
+    const s = strip(size);
+    assert.ok(s.right <= RIGHT_MAX, `${size}: right edge ${s.right}`);
+    for (const [kind, text] of longestLines(stripMessages)) {
+      assert.ok(text, `${kind} has a longest line`);
+      assert.ok(text.length <= s.twoLines, `${size} ${kind}: "${text}" (${text.length}) > two lines of ${s.oneLine}`);
+    }
+    const two = band(size, 2);
+    assert.ok(two.top >= MIDDLE.bottom, `${size}: two lines' top at y ${two.top}`);
+    assert.ok(two.liftedTop >= MIDDLE.bottom, `${size}: two lifted lines' top at y ${two.liftedTop}`);
+    assert.ok(two.bottom <= FRAME.height, "inside the frame");
+  }
 });
 
 test("C5: the panel takes the bottom slot, never higher than the old strip's top, and the band lifts right above it", () => {
