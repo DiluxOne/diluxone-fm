@@ -27,6 +27,11 @@
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const ease = (k) => k * k * (3 - 2 * k);
   const STAND_HIP = 0.505; // hip height standing, as a share of the height
+  // A jogger's gait by its ground speed (#554): a walk up to JOG_FROM_MS (m/s), a run from JOG_FULL_MS, blended in
+  // between; the pose follows at JOG_RATE (1/s), so it is a walk's within 1 s of slowing to one.
+  const JOG_FROM_MS = 1.6;
+  const JOG_FULL_MS = 2.1;
+  const JOG_RATE = 5;
 
   // ---- greeting gestures ------------------------------------------------------------------------------
 
@@ -264,15 +269,34 @@
     }
 
     // Advance the gait by the ground covered (units/s), or by small steps when turning on the spot (turn: rad/s).
+    // A jogger runs only at a running pace (#554): slowed to a walk (held behind someone) it walks, and runs again
+    // once free. The weight goes from a walk at JOG_FROM_MS to a run at JOG_FULL_MS of ground covered.
     function step(dt, speed, style, turn) {
-      const jog = style === "jog" ? 1 : 0;
+      const ms = speed * FM.estelita.UNIT_M;
+      const jog = style === "jog" ? clamp((ms - JOG_FROM_MS) / (JOG_FULL_MS - JOG_FROM_MS), 0, 1) : 0;
       // Turning on the spot is done in small steps: the turn rate drives the legs like a slow walk.
       const stepping = Math.max(speed, Math.abs(turn || 0) * 0.35 * H);
-      state.jog = lerp(state.jog, jog, 1 - Math.exp(-dt * 4));
+      state.jog = lerp(state.jog, jog, 1 - Math.exp(-dt * JOG_RATE));
       state.walk = lerp(state.walk, clamp(stepping / 40, 0, 1), 1 - Math.exp(-dt * 6));
       const stride = strideFor(stepping);
       if (stepping > 0.01) state.phase = (state.phase + (stepping * dt) / stride) % 1;
       state.speed = stepping;
+      // Each foot's place along the ground (#554): planted, it sweeps back exactly the ground covered, even while
+      // the stride or the duty change with the speed (a jogger slowing to a walk); in the air it swings from where it
+      // lifted off to its next heel strike. legs() draws from these.
+      const duty = lerp(0.6, 0.36, state.jog);
+      const sweep = stride * duty;
+      state.feet = [0, 0.5].map((off, k) => {
+        const q = (state.phase + off) % 1;
+        const was = state.feet && state.feet[k];
+        if (q < duty) {
+          const f = was && was.stance && stepping > 0.01 ? was.f - stepping * dt : was && was.stance ? was.f : sweep / 2 - (sweep * q) / duty;
+          return { f, stance: true };
+        }
+        const from = was && was.stance ? was.f : was ? was.from : -sweep / 2;
+        const u = (q - duty) / (1 - duty);
+        return { f: lerp(from, sweep / 2, ease(u)), from, stance: false };
+      });
     }
 
     function strideFor(speed) {
@@ -300,6 +324,7 @@
       const feet = [0, 0.5].map((off, i) => {
         const side = i === 0 ? 1 : -1;
         let [f, h, pitch, lift] = foot((p + off) % 1, stride, duty, H, jog > 0.5);
+        if (state.feet) f = state.feet[i].f; // where step() keeps it on the ground
         f *= moving;
         h = lerp(0.045 * H, h, moving);
         pitch *= moving;
@@ -1118,6 +1143,8 @@
       // The middle of each palm as last drawn ({ 1: [x, y], -1: [x, y] }, local units).
       get palms() { return state.palms; },
       get phase() { return state.phase; },
+      // How much the gait is a run (0 a walk, 1 a jog): it follows the speed (#554).
+      get jog() { return state.jog; },
       get activity() { return state.act.name; },
       get handsDrawn() { return state.handsDrawn; },
       // The beach chair as last drawn: { inHand, open } (null without one).

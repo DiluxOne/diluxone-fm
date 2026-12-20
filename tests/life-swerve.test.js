@@ -307,3 +307,99 @@ test("C6: the dev center's person_toward sends a walker on her row, who curves r
     }
   }
 });
+
+// A jogger held, frame by frame: its ground speed (m/s) and its gait's jog weight. walkAt: how long (s) after its
+// speed first fell to a walk the weight stayed above 0.1 (null if never slowed); jogsAgain: jogging at the end.
+function jogged(b, until = 60) {
+  const { FM, life, her, env, e } = b;
+  const out = { slowed: false, lag: 0, worstLag: 0, jogsAgain: false, left: false, slowest: Infinity };
+  let since = null;
+  for (let t = STEP * 1000, i = 0; i < until / STEP && !out.left; i++, t += STEP * 1000) {
+    const from = FM.space.toGround(e.x, e.y);
+    life.update(STEP, t, env, her);
+    const to = FM.space.toGround(e.x, e.y);
+    const ms = Math.hypot(to.X - from.X, to.Z - from.Z) / STEP;
+    out.slowest = Math.min(out.slowest, ms);
+    if (ms < 1.5) {
+      out.slowed = true;
+      if (since === null) since = t;
+      if (e.human.jog > 0.1) out.worstLag = Math.max(out.worstLag, (t - since) / 1000);
+    } else if (ms > 1.7) since = null;
+    if (out.slowed && ms > 2.2 && e.human.jog > 0.9) out.jogsAgain = true;
+    if (e.dir === 1 ? e.x > W + 60 : e.x < -60) out.left = true;
+  }
+  return out;
+}
+
+test("C7: a jogger held by Estelita or by someone with a dog walks within 1 s, and jogs again once free", () => {
+  for (const dir of [1, -1]) {
+    for (const seed of [3, 8, 21]) {
+      // Held by her: no free lane round her.
+      {
+        const label = `held by her, dir ${dir}, seed ${seed}`;
+        const b = walker("jogger", dir, seed, { her: [640, 551] });
+        Object.assign(b.her, { r: b.FM.space.FOOTPRINT.estelita, nudge: (dx, dy) => Object.assign(b.her, { x: b.her.x + dx, y: b.her.y + dy }) });
+        b.env.waves = 1;
+        const r = jogged(b);
+        assert.ok(r.left, `${label}: never got past her`);
+        assert.ok(r.slowed, `${label}: never slowed to a walk`);
+        assert.ok(r.worstLag <= 1 + 1e-9, `${label}: still jogging ${r.worstLag.toFixed(2)} s after slowing to a walk`);
+        assert.ok(r.jogsAgain, `${label}: never jogged again`);
+      }
+      // Held by someone walking a dog on the leash ahead of it on its lane, with no room to pass (the swash below,
+      // her asleep far away).
+      {
+        const label = `held by a leashed pair, dir ${dir}, seed ${seed}`;
+        const b = walker("jogger", dir, seed, { her: [dir === 1 ? 1200 : 80, 470] });
+        const { FM, life, env, e } = b;
+        env.waves = 1;
+        FM.life.trigger("leash");
+        life.update(STEP, STEP * 1000, env, b.her);
+        const p = life.entities.find((x) => x.kind === "person" && x !== e);
+        const d = life.entities.find((x) => x.kind === "dog" && x.owner === p);
+        const g = FM.space.toGround(e.x, e.y);
+        const [px, py] = FM.space.fromGround(g.X + dir * 4, g.Z);
+        Object.assign(p, { x: px, y: py, lane: py, dir, heading: dir === 1 ? 0 : Math.PI, avoidY: undefined, vx: p.speed });
+        if (d) Object.assign(d, { x: px - dir * 30, y: Math.min(py + 8, FM.life.LANE_BOTTOM), dir, heading: p.heading, vx: p.speed });
+        const r = jogged(b, 40);
+        if (!r.slowed) continue; // it found its way round them: nothing held it
+        assert.ok(r.worstLag <= 1 + 1e-9, `${label}: still jogging ${r.worstLag.toFixed(2)} s after slowing to a walk`);
+      }
+    }
+  }
+});
+
+test("C7: ten minutes of many joggers on a full beach: no footprints overlap", () => {
+  const FM = load(FILES, { random: seeded(31) });
+  FM.activity = { emit: () => {} };
+  const life = FM.life.create({ random: seeded(17) });
+  const dog = FM.estelita.create({ random: seeded(18) });
+  FM.life.setDensity(2);
+  const states = ["sleeping", "trotting", "watching_sea", "sitting"];
+  const env = { estelita: "sleeping", waves: 0.5, bpm: 84, light: 1, period: "day", life, weather: { precipitation: 0, temperature: 20 } };
+  let worst = 0;
+  let checks = 0;
+  let joggers = 0;
+  for (let i = 0; i < 30 * 60 * 10; i++) {
+    const t = (i * 1000) / 30;
+    if (i % (30 * 60) === 0) env.estelita = states[(i / (30 * 60)) % states.length];
+    if (i % (30 * 6) === 0) FM.life.trigger(i % (30 * 18) === 0 ? "leash" : "jogger");
+    dog.update(STEP, t, env);
+    life.update(STEP, t, env, dog.info());
+    joggers = Math.max(joggers, life.entities.filter((e) => e.kind === "person" && e.style === "jog").length);
+    const bodies = life.obstacles();
+    const me = dog.info();
+    bodies.push({ id: "estelita", x: me.x, y: me.y, r: me.r });
+    for (let a = 0; a < bodies.length; a++) {
+      for (let c = a + 1; c < bodies.length; c++) {
+        const ga = FM.space.toGround(bodies[a].x, bodies[a].y);
+        const gb = FM.space.toGround(bodies[c].x, bodies[c].y);
+        worst = Math.max(worst, bodies[a].r + bodies[c].r - Math.hypot(ga.X - gb.X, ga.Z - gb.Z));
+        checks++;
+      }
+    }
+  }
+  assert.ok(joggers >= 3, `at most ${joggers} joggers at once`);
+  assert.ok(checks > 1000, `pairs checked: ${checks}`);
+  assert.ok(worst < 0.08, `deepest overlap ${worst.toFixed(3)} m`);
+});
