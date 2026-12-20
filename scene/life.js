@@ -2416,12 +2416,13 @@
         const pose = ballPose();
         return { state: ball.state, ...(pose && { x: pose.x, y: pose.y, shadowY: pose.sy, r: pose.r }) };
       },
-      // The dog friend playing with her: { name, breed, temperament, phase, routine, plan }.
+      // The dog friend playing with her: { name, breed, temperament, phase, routine, plan, ball, fetches } (fetches:
+      // how many balls each of them brought back, { her, friend }, #555).
       get friend() {
         if (!friend) return null;
         const b = friend.ballPose();
         const ball = b && { state: b.state, carrier: b.carrier, back: b.back, x: b.x, y: b.y, shadowY: b.sy, r: b.r };
-        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan], ball };
+        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan], ball, fetches: { ...friend.fetches } };
       },
       // How many walk by on their own, 0 to 2 (1 is normal), for the dev center's debug view.
       get density() {

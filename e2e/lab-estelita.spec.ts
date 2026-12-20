@@ -81,6 +81,35 @@ test("C1: each action and game of Estelita shows its busy label and an Actividad
   }
 });
 
+// #555: the ball the friend's owner throws goes to one of them, about evenly and never 3 times in a row to the same
+// one, so within a few throws each brings some back (the debug view counts them, per friend). A friend who goes home
+// (or a scene that reloads and loses the beach) keeps what it counted, and the game is asked for again.
+test("C3: Pelota para los dos: over several throws Estelita brings the ball back some times and the friend others", async () => {
+  test.setTimeout(300_000); // the friend walks in and says hello, then a throw every 10 to 20 s
+  await openTool(page, "Estelita y visitas");
+  await resetStream(page, stack);
+  const button = page.locator("#actions button", { hasText: "Pelota para los dos" });
+  const kept = { her: 0, friend: 0 };
+  let now = { her: 0, friend: 0 };
+  let asked = 0;
+  await expect.poll(async () => {
+    const f = (await sceneState(page)).friend;
+    if (!f || f.phase === "leaving") {
+      kept.her += now.her;
+      kept.friend += now.friend;
+      now = { her: 0, friend: 0 };
+      if (!f && Date.now() - asked > 20_000) {
+        await button.click();
+        asked = Date.now();
+      }
+    } else now = { her: f.fetches.her, friend: f.fetches.friend };
+    const her = kept.her + now.her;
+    const friend = kept.friend + now.friend;
+    // What the friend is doing goes along, so a failure says where the game stood.
+    return `her ${Math.min(her, 1)} friend ${Math.min(friend, 1)} (Estelita ${her}, the friend ${friend}; ${f ? `${f.phase}:${f.routine}, ball ${f.ball ? f.ball.state : "in hand"}` : "no friend"})`;
+  }, { timeout: 270_000, intervals: [2_000] }).toMatch(/^her 1 friend 1 /);
+});
+
 test("C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene", async () => {
   await openTool(page, "Playa y vida");
   // An empty beach first: the friend of the games goes home, so "Un amigo para Estelita" brings a new one.

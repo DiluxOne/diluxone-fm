@@ -55,7 +55,8 @@
   // and waits BALL_WAIT_M beside it, off the favourite's way, until the favourite has it (#555).
   const BALL_MARGIN_M = 0.6;
   const BALL_WAIT_M = 1.8;
-  const BALL_AT_M = 0.9; // the favourite this close to the ball is at it: the turns of #368 may start
+  const BALL_AT_M = 0.9;
+  const DUNE_CLEAR_M = 0.6; // m past the dune's foot the thrown ball lands, at the least // the favourite this close to the ball is at it: the turns of #368 may start
   // The repertoire: how long each routine lasts (s) and the moves in it.
   const ROUTINES = {
     hello: { seconds: [5, 7], moves: ["approach", "nose_to_nose", "play_bow"] },
@@ -200,6 +201,15 @@
         else p = { X: c.X + ((p.X - c.X) / (d || 1)) * reach, Z: c.Z + ((p.Z - c.Z) / (d || 1)) * reach };
       }
       return p;
+    }
+    // Nor the dune by the pier, for the thrown ball (#555): on its slope her mouth does not get down to it (she stands
+    // higher than it lies), so a ball there only ever went to the friend. A spot on it moves along the shore to just
+    // past its foot, on the beach's side.
+    function clearOfDune(p) {
+      const D = FM.beach.DUNE;
+      if (!D || !FM.beach.heightAt || FM.beach.heightAt(p.X, p.Z) <= 0) return p;
+      const dz = (p.Z - D.Z) / D.rz;
+      return { X: D.X + D.rx * Math.sqrt(Math.max(0, 1 - dz * dz)) + DUNE_CLEAR_M, Z: p.Z };
     }
     // The umbrella's pole and shade are no place for the game: a point inside them is pushed out to their edge.
     function clearOfUmbrella(p) {
@@ -462,22 +472,26 @@
     // Where the one who is not the favourite waits for the ball (#555): BALL_WAIT_M from it, on the sand, on its own
     // side of it (so it never walks over the ball to get there) and off the favourite's way to it (at least 60°
     // round the ball from the favourite). Round the ball from there, 30° at a time, where the sand is too narrow;
-    // none that far out: the farthest from the ball.
+    // none that far out or that far round (the ball by the screen's edge): the one farthest round from the
+    // favourite's way.
     function waitSpot(ballAt, favAt, otherAt, t, env) {
       const af = Math.atan2(favAt.Z - ballAt.Z, favAt.X - ballAt.X);
       const diff = angleTo(af, Math.atan2(otherAt.Z - ballAt.Z, otherAt.X - ballAt.X));
       const from = Math.max(Math.PI / 3, Math.abs(diff));
       let far = null;
+      let round = null;
       for (const side of [Math.sign(diff) || 1, -(Math.sign(diff) || 1)]) {
         for (let off = side > 0 === diff >= 0 ? from : Math.PI / 3; off <= Math.PI + 1e-6; off += Math.PI / 6) {
           const a = af + side * off;
           const p = clearOfUmbrella(onSand(ballAt.X + Math.cos(a) * BALL_WAIT_M, ballAt.Z + Math.sin(a) * BALL_WAIT_M, t, env));
-          if (Math.abs(angleTo(af, Math.atan2(p.Z - ballAt.Z, p.X - ballAt.X))) < Math.PI / 3) continue;
+          const away = Math.abs(angleTo(af, Math.atan2(p.Z - ballAt.Z, p.X - ballAt.X)));
+          if (!round || away > round.away) round = { p, away };
+          if (away < Math.PI / 3) continue;
           if (dist(p, ballAt) >= 0.8 * BALL_WAIT_M) return p;
           if (!far || dist(p, ballAt) > dist(far, ballAt)) far = p;
         }
       }
-      return far || toward(ballAt, otherAt, BALL_WAIT_M);
+      return far || round.p;
     }
 
     // ---- the ball of the "ball" routine ----------------------------------------------------------------------
@@ -510,7 +524,7 @@
           // On screen, on dry sand, within a person's throw (scene/ball.js aimThrow), out of the umbrella's shade.
           const bounds = FM.life.throwBounds(env);
           const aim = (g) => FM.ball.aimThrow(ow, g, bounds);
-          const target = aim(clearOfPiles(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 }))));
+          const target = aim(clearOfDune(clearOfPiles(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 })))));
           s.ball = FM.ball.release(owner, target, t, "owner");
           s.fav = drawFavourite(rnd, s.ballWins, temper);
           s.held = false;
@@ -524,12 +538,11 @@
       if (b.state === "ground") {
         const at = FM.ball.pose(b, { dog: b.carrier ? mouthOf(b.carrier) : dogInfo, person: owner, t });
         if (!b.back) {
-          // The favourite's mouth first. A mouth really on it: on it on screen, and the body within reach of it on
-          // the sand (a mouth only crossing it on screen, from a row in front of it or behind it, is not, #555).
+          // The favourite's mouth first. Only a dog reaching down for it takes it (the favourite, or the one whose
+          // turn it is): one waiting for the favourite, or passing by, only crosses it on screen (#555).
           for (const who of s.fav === "friend" ? ["friend", "her"] : ["her", "friend"]) {
-            const m = mouthOf(who);
-            if (dist(G(m.x, m.y), FM.ball.groundOf(at)) > BALL_AT_M) continue;
-            const took = FM.ball.take(b, m, at, t);
+            if (!goals || !goals[who] || !goals[who].pickup) continue;
+            const took = FM.ball.take(b, mouthOf(who), at, t);
             if (took !== b) {
               b = { ...took, carrier: who };
               // Back to the owner, in front of them on the side it came from.
@@ -860,7 +873,9 @@
       if (q && s.herInfo) {
         // After the ball: short of it by her mouth's reach, and her head down to it once it lies on the sand.
         const spot = g.wait ? P(g.at.X, g.at.Z) : FM.estelita.pickupSpot(s.herInfo.x, s.herInfo.y, [q.x, q.sy], FM.estelita.scaleAt(q.sy));
-        return { kind: "visit", friend: true, id: "ball", person: s.dog.id, x: q.x, y: q.sy, spot, gait: g.gait, still: g.still, face: g.wait ? g.face : null, wake: s.wake, ...(g.pickup && { pickup: [q.x, q.y] }) };
+        // Running for it while the friend waits: she goes round the friend like round anyone (#555).
+        const round = s.fav === "her" && goals.friend && goals.friend.wait;
+        return { kind: "visit", friend: true, id: "ball", person: round ? null : s.dog.id, x: q.x, y: q.sy, spot, gait: g.gait, still: g.still, face: g.wait ? g.face : null, wake: s.wake, ...(g.pickup && { pickup: [q.x, q.y] }) };
       }
       return { kind: "visit", friend: true, id: s.dog.id, person: s.dog.id, x: s.dog.x, y: s.dog.y, spot: at, gait: g.gait === "walk" ? "stroll" : g.gait, still: g.still, face, mouth: g.mouth || 0, wake: s.wake };
     }
