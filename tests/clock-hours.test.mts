@@ -116,17 +116,6 @@ test("C2: no test starts a fake clock at the real time", () => {
   assert.deepEqual(offenders, []);
 });
 
-// The controller tests start at a fixed hour and the check above guards it, so every file runs at two hours of a
-// different genre and vibe (18:40, which #566 saw fail, and 12:10), and C1's files at every other hour of the
-// schedule: the same coverage at a fraction of the time next to the parallel unit run.
-const FULL_HOURS = ["18:40", "12:10"];
-
-test("C2: the two full hours have a different genre and vibe", () => {
-  const [a, b] = FULL_HOURS.map((h) => sceneAutopilot.proposal(Number(h.slice(0, 2)) + Number(h.slice(3)) / 60, 0).music);
-  assert.notEqual(a.genre, b.genre);
-  assert.notEqual(a.vibe, b.vibe);
-});
-
 test("C2: a child run that is cut short fails with the reason instead of comparing partial results", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clock-hours-"));
   const file = path.join(dir, "hang.test.mjs");
@@ -140,13 +129,15 @@ test("C2: a child run that is cut short fails with the reason instead of compari
 
 // Runs `files` at every hour two at a time, so the parallel unit run around it is not overloaded, and checks that
 // none fails and all give the same results as the first hour.
-async function sameAtEvery(hours: string[], files: string[]) {
+async function sameAtEvery(t: test.TestContext, hours: string[], files: string[]) {
   const runs = new Map<string, Results>();
   const queue = [...hours];
   await Promise.all(
     [0, 1].map(async () => {
       for (let at = queue.shift(); at; at = queue.shift()) {
+        const started = Date.now();
         const { results, output } = await runAt(at, files);
+        t.diagnostic(`${at}: ${results.size} results in ${Math.round((Date.now() - started) / 1000)} s`);
         assert.ok(results.size > 0, `no test ran at ${at}:\n${output.slice(-2000)}`);
         runs.set(at, results);
       }
@@ -157,13 +148,11 @@ async function sameAtEvery(hours: string[], files: string[]) {
   for (const at of rest) assert.deepEqual([...runs.get(at)!].sort(), [...runs.get(base)!].sort(), `the results at ${at} differ from ${base}'s`);
 }
 
-test("C2: the unit tests that start the controller give the same results at two hours of a different genre and vibe", { timeout: 15 * 60_000 }, async () => {
+// C2 itself: every test file that starts the controller, at an hour of each slot and of each genre a slot alternates,
+// plus the hours #566 saw fail. The timeout covers the run beside the parallel unit run on a loaded runner.
+test("C2: the unit tests that start the controller give the same results at every hour of the schedule", { timeout: 25 * 60_000 }, async (t) => {
   const files = controllerTestFiles();
   assert.ok(files.length >= 20, `found ${files.length} files`);
   for (const f of [...C1_FILES, "tests/vote-options.test.mts"]) assert.ok(files.includes(f), f);
-  await sameAtEvery(FULL_HOURS, files);
-});
-
-test("C2: C1's files give the same results at every hour of the schedule", { timeout: 15 * 60_000 }, async () => {
-  await sameAtEvery(scheduleHours(), C1_FILES);
+  await sameAtEvery(t, scheduleHours(), files);
 });
