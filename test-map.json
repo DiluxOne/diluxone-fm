@@ -3624,6 +3624,7 @@
     {
       "glob": "coverage.config.json",
       "unit": [
+        "tests/changed-coverage.test.mts",
         "tests/ci-workflow.test.mts",
         "tests/suite-speed.test.mts"
       ],
@@ -5963,9 +5964,23 @@
       "e2e": []
     },
     {
+      "glob": "scripts/changed-coverage.mjs",
+      "unit": [
+        "tests/changed-coverage.test.mts"
+      ],
+      "e2e": []
+    },
+    {
       "glob": "scripts/ci-verdict.mjs",
       "unit": [
         "tests/ci-verdict.test.mts"
+      ],
+      "e2e": []
+    },
+    {
+      "glob": "scripts/coverage-report.mjs",
+      "unit": [
+        "tests/changed-coverage.test.mts"
       ],
       "e2e": []
     },
