@@ -701,7 +701,7 @@
     FM.skyWeather.update(dt, t);
     const period = periodNow();
     const P = FM.skyWeather.adjust(palette(period, now));
-    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
+    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, hour: clock.argentinaHour(), life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());
     beach.draw(ctx, P, t, state.waves, { umbrella: false });

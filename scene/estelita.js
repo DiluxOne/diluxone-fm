@@ -1159,7 +1159,11 @@
       focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
       waking: [], wakeDeadline: 0, awakeUntil: 0, standUntil: 0, stroll: null, strollUntil: 0,
       play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null, playMouth: { x: 0, v: 0 }, petted: { x: 0, v: 0 }, sheltered: { x: 0, v: 0 }, touchSide: 1, breathing: { phase: 0, rate: 0.3 },
+      whim: null, whimAmt: { x: 0, v: 0 }, whimTilt: { x: 0, v: 0 }, prop: null,
     };
+    // Her moments on her own (#556, scene/whims.js decides, this file plays them). Without the module, none.
+    const whims = FM.whims || null;
+    const whimClock = whims ? whims.createScheduler({ random: rnd, liveliness: opts.liveliness }) : null;
     const v = {
       hipHeading: dog.heading, shoulderHeading: dog.heading, neckHeading: dog.heading, headHeading: dog.heading,
       neck: ALERT.neck, tail: ALERT.tail, wag: 0, breath: 1, face: null,
@@ -1433,9 +1437,265 @@
       }
     }
 
+    // ---- her whims alone (#556) ----------------------------------------------------------------------------
+    // scene/whims.js says which and when; here each phase sets a goal and a still pose that go through the same
+    // steering, setStill and springs as everything else, so nothing snaps. Anything that comes first (a visit, a
+    // friend, a greeting, the chat's or the Laboratorio's state or action, the rain) ends it: the springs carry
+    // her out of it in WHIM_END_MS before she goes.
+    const PIER_SPOT = [230, 470]; // far away to her left: the pier and its fisherman
+    const IN_PLACE_WHIMS = { dig: 1, roll: 1, stretch: 1, scratch: 1 };
+    const WHIM_STILL = {
+      dig: { start: "bow", dig: "bow", sniff: "stand" },
+      roll: { down: "down", roll: "down", up: "stand", shake: "stand" },
+      stretch: { bow: "bow", down: "down", yawn: "down" },
+      scratch: { sit: "sit", scratch: "sit", end: "sit" },
+      stick: { find: "stand", pick: "stand", toss: "alert", fetch: "stand", carry: "alert", drop: "stand" },
+      gulls: { stalk: "bow", run: "alert", watch: "alert" },
+      joy_run: { start: "bow", run: "alert", end: "stand" },
+      look_far: { walk: "alert", look: "alert", end: "stand" },
+    };
+    // The phases with a pose of their own on top of the still pose (paws scraping, wriggling, a leg up…).
+    const WHIM_FX = { "dig.dig": 1, "roll.roll": 1, "scratch.scratch": 1, "stretch.yawn": 1, "gulls.stalk": 1, "look_far.look": 1 };
+    const WHIM_END_MS = 700;
+    let whimShelter = false; // under the umbrella in the rain, as of the last frame
+    let whimAsked = null; // a whim the Laboratorio asked for, started on the next frame
+
+    function whimPhase() {
+      const W = dog.whim;
+      return W ? whims.WHIMS[W.id].phases[Math.min(W.phase, whims.WHIMS[W.id].phases.length - 1)].id : null;
+    }
+
+    function faceTo(p) {
+      return Math.atan2((p[1] - dog.y) / K, p[0] - dog.x);
+    }
+
+    function startWhim(id, t, env, shelter) {
+      const W = { id, phase: 0, at: t, x0: dog.x, y0: dog.y, state: env.estelita, shelter, ending: false, endAt: 0, arrivedAt: 0, lookAt: null };
+      const g = FM.space.toGround(dog.x, dog.y);
+      const away = (m, dir) => {
+        const p = FM.space.fromGround(g.X + Math.cos(dir) * m, Math.max(1.2, g.Z + Math.sin(dir) * m));
+        return validSpot(p[0], p[1], t, env);
+      };
+      const seen = env.life && env.life.sights ? env.life.sights(dog.x, dog.y) : null;
+      if (id === "stick") {
+        const at = away(1.5 + rnd() * 1.5, rnd() * Math.PI * 2);
+        dog.prop = { kind: rnd() < 0.5 ? "stick" : "shell", x: at[0], y: at[1], ground: at[1], vx: 0, vy: 0, held: false, flying: false, fade: 1, angle: (rnd() - 0.5) * 0.8 };
+        W.carry = away(2 + rnd() * 1.5, rnd() * Math.PI * 2);
+      } else if (id === "gulls") {
+        const gull = seen && seen.gull;
+        const x = gull ? gull[0] : clamp(dog.x + (rnd() - 0.5) * 300, 320, 960);
+        W.target = validSpot(x, gull ? gull[1] : foamAt(x, t, env) + 40, t, env);
+        // The stalk stops a few meters short of them (they take off at 2.5 m, scene/life.js).
+        const gt = FM.space.toGround(W.target[0], W.target[1]);
+        const d = Math.hypot(gt.X - g.X, gt.Z - g.Z);
+        W.stalk = d > 4 ? away(d - 3.5, Math.atan2(gt.Z - g.Z, gt.X - g.X)) : [dog.x, dog.y];
+      } else if (id === "joy_run") {
+        W.spots = [away(3 + rnd() * 2, rnd() * Math.PI * 2), away(2 + rnd() * 2, rnd() * Math.PI * 2), [dog.x, dog.y]];
+        W.i = 0;
+      } else if (id === "look_far") {
+        W.target = seen && seen.person && rnd() < 0.6 ? [seen.person[0], seen.person[1]] : PIER_SPOT;
+        const gt = FM.space.toGround(W.target[0], Math.max(W.target[1], FM.space.HORIZON + 30));
+        W.walk = away(1.2 + rnd(), Math.atan2(gt.Z - g.Z, gt.X - g.X));
+      }
+      dog.whim = W;
+      report({ kind: "estelita_whim", whim: id });
+    }
+
+    // Cut short: what she holds falls to the sand, and the springs bring her out of it.
+    function endWhim(t) {
+      const W = dog.whim;
+      if (!W || W.ending) return;
+      W.ending = true;
+      W.endAt = t + WHIM_END_MS;
+      dropProp();
+    }
+
+    function finishWhim() {
+      const W = dog.whim;
+      dropProp();
+      dog.whim = null;
+      if (W && !IN_PLACE_WHIMS[W.id]) dog.goal = null; // she moved: back to her state from where she is
+    }
+
+    // A prop in her mouth falls from it to the sand below (always on an anchor: her mouth, an arc, the sand).
+    function dropProp() {
+      const P = dog.prop;
+      if (!P || !P.held) return;
+      const m = dog.body && dog.body.mouth;
+      P.held = false;
+      P.flying = true;
+      P.vx = 0;
+      P.vy = 0;
+      if (m) {
+        P.x = m.x;
+        P.y = m.y;
+        P.ground = m.gy;
+      }
+    }
+
+    function stepProp(dt) {
+      const P = dog.prop;
+      if (!P) return;
+      if (P.held && dog.body) {
+        P.x = dog.body.mouth.x;
+        P.y = dog.body.mouth.y;
+        P.ground = dog.body.mouth.gy;
+      } else if (P.flying) {
+        P.vy += 900 * dt;
+        P.x = clamp(P.x + P.vx * dt, 150, 1160);
+        P.y += P.vy * dt;
+        if (P.y >= P.ground) {
+          P.y = P.ground;
+          P.flying = false;
+        }
+      } else if (!dog.whim || dog.whim.id !== "stick") {
+        P.fade -= dt / 20; // left on the sand, it fades after a while
+        if (P.fade <= 0) dog.prop = null;
+      }
+    }
+
+    function stepWhim(t) {
+      const W = dog.whim;
+      if (W.ending) {
+        if (t > W.endAt) finishWhim();
+        return;
+      }
+      const phases = whims.WHIMS[W.id].phases;
+      const ph = phases[W.phase];
+      const elapsed = t - W.at;
+      const there = W.arrivedAt && t - W.arrivedAt > 250;
+      if (W.id === "joy_run" && ph.id === "run" && there && W.i < W.spots.length - 1) {
+        W.i++;
+        W.arrivedAt = 0;
+      }
+      if (W.id === "stick" && ph.id === "toss" && dog.prop && dog.prop.held && elapsed > 450) {
+        // A toss of the head: it flies a meter or so ahead of her and lands on the sand.
+        const P = dog.prop;
+        const ppm = FM.space.ppm(dog.y);
+        P.held = false;
+        P.flying = true;
+        P.vx = Math.cos(dog.heading) * (1.1 + rnd() * 0.6) * ppm;
+        P.vy = -200 - rnd() * 60;
+        P.ground = clamp(P.ground + Math.sin(dog.heading) * 0.3 * ppm * K, FM.space.HORIZON + 60, 676);
+      }
+      const walks = W.id === "gulls" ? ph.id !== "watch" : W.id === "look_far" ? ph.id === "walk" : W.id === "stick" ? ph.id === "find" || ph.id === "carry" : false;
+      const fetched = W.id === "stick" && ph.id === "fetch" && W.arrivedAt && t - W.arrivedAt > 900;
+      if (elapsed < ph.ms && !(walks && there) && !fetched) return;
+      if (W.id === "stick" && (ph.id === "pick" || ph.id === "fetch") && dog.prop) {
+        dog.prop.held = true;
+        dog.prop.flying = false;
+      }
+      if (W.id === "stick" && ph.id === "drop") dropProp();
+      W.phase++;
+      W.at = t;
+      W.arrivedAt = 0;
+      if (W.phase >= phases.length) {
+        finishWhim();
+        return;
+      }
+      if (W.id === "roll" && phases[W.phase].id === "shake") {
+        dog.shake = 1.1; // the sand off her coat (dry: no drops)
+        dog.shakeWet = false;
+      }
+    }
+
+    // Where she goes and how she stands for the phase she is in.
+    function whimGoal(t) {
+      const W = dog.whim;
+      const p = whimPhase();
+      const still = WHIM_STILL[W.id][p] || "stand";
+      const here = { at: [dog.x, dog.y], face: null, gait: "trot", still };
+      W.lookAt = null;
+      if (IN_PLACE_WHIMS[W.id]) return { at: [W.x0, W.y0], face: null, gait: "trot", still };
+      if (W.id === "stick") {
+        const P = dog.prop;
+        if (!P) return here;
+        if (p === "find" || (p === "fetch" && !P.flying)) {
+          const spot = pickupSpot(dog.x, dog.y, [P.x, P.y], scaleAt(P.y));
+          const near = Math.hypot((spot[0] - dog.x) / scaleAt(dog.y), (spot[1] - dog.y) / (K * scaleAt(dog.y))) * UNIT_M;
+          if (near < PICKUP_NEAR_M || W.arrivedAt) dog.picking = [P.x, P.y];
+          return { at: dog.picking ? [dog.x, dog.y] : spot, face: null, gait: p === "fetch" ? "trot" : "stroll", still: "stand" };
+        }
+        if (p === "pick") dog.picking = [P.x, P.y];
+        if (p === "drop" && dog.body) dog.picking = [dog.body.mouth.gx, dog.body.mouth.gy];
+        if (p === "carry") return { at: W.carry, face: null, gait: "trot", still };
+        return here;
+      }
+      if (W.id === "gulls") {
+        if (p === "stalk") return { at: W.stalk, face: null, gait: "stroll", still };
+        if (p === "run") return { at: W.target, face: null, gait: "run", still };
+        W.lookAt = W.target;
+        return here;
+      }
+      if (W.id === "joy_run") return p === "run" ? { at: W.spots[W.i], face: null, gait: "run", still } : here;
+      // look_far
+      if (p === "walk") return { at: W.walk, face: null, gait: "stroll", still };
+      W.lookAt = W.target;
+      return p === "look" ? { ...here, face: faceTo(W.target) } : here;
+    }
+
+    // What comes first takes her from a whim, and when she is free and calm the scheduler may start the next one.
+    function whimTick(dt, t, env, state, interest) {
+      const shelter = Boolean(interest && interest.shelter);
+      whimShelter = shelter;
+      const W = dog.whim;
+      const sleepy = (state === "sleeping" && t > dog.awakeUntil) || (!W && dog.sleepDepth.x > 0.3);
+      const lively = (W && !W.ending && whims.WHIMS[W.id].lively) || state === "trotting" || state === "chasing_foam" || dog.speed > 160;
+      whimClock.tick(dt * 1000, t, sleepy ? "asleep" : lively ? "lively" : "calm");
+      const taken = Boolean(
+        (interest && !interest.shelter && (interest.kind === "greet" || interest.kind === "visit"))
+        || (interest && interest.kind === "dog" && t < dog.approachUntil)
+        || dog.actions.length || dog.waking.length || dog.forced || t < dog.zoomUntil || (dog.stroll && t < dog.strollUntil) || dog.sniffAsked,
+      );
+      if (whimAsked) {
+        const id = whimAsked;
+        whimAsked = null;
+        if (W) finishWhim();
+        if (!(shelter && whims.WHIMS[id].lively)) {
+          // The Laboratorio's button: she drops what she was doing (a walk, a pose) and does it now.
+          dog.forced = null;
+          dog.zoomUntil = 0;
+          dog.strollUntil = 0;
+          if (state === "sleeping" || dog.sleepDepth.x > 0.3) dog.awakeUntil = Math.max(dog.awakeUntil, t + whims.lengthOf(id) + AWAKE_MS);
+          whimClock.started(id, t);
+          startWhim(id, t, env, shelter);
+          return;
+        }
+      }
+      if (W) {
+        if (taken || sleepy || state !== W.state || W.shelter !== shelter) endWhim(t);
+        if (dog.whim) stepWhim(t);
+        return;
+      }
+      const settled = dog.speed < 3 && dog.still.k >= 1 && t - dog.hopAt > 2000 && !dog.play && (!shelter || dog.still.name === "down");
+      const free = !taken && !sleepy && (whims.CALM_STATES.includes(state) || shelter) && settled;
+      const id = whimClock.poll(t, { free, hour: env.hour, period: env.period, rain: shelter, underUmbrella: shelter, exclude: nearSea(t, env, 0.5) ? ["dig", "roll"] : [] });
+      if (id) startWhim(id, t, env, shelter);
+    }
+
+    // The pose of a whim's own phase on top of her pose, by `a` (0..1, on a spring), so it eases in and out.
+    function whimPose(pose, fx, a, t) {
+      if (fx === "dig.dig") {
+        const s = Math.sin(t / 85);
+        return { ...pose, fl: [pose.fl[0] + 7 * s * a, pose.fl[1] + a * (3 + 3 * s)], fr: [pose.fr[0] - 7 * s * a, pose.fr[1] + a * (3 - 3 * s)] };
+      }
+      if (fx === "roll.roll") {
+        const w = (k) => a * (12 + 4 * Math.sin(t / 150 + k));
+        return {
+          ...pose, hip: [pose.hip[0], pose.hip[1] - 6 * a], tilt: pose.tilt + 0.12 * a * Math.sin(t / 380),
+          fl: [pose.fl[0], pose.fl[1] + w(0)], fr: [pose.fr[0], pose.fr[1] + w(1.6)], hl: [pose.hl[0], pose.hl[1] + w(3.1)], hr: [pose.hr[0], pose.hr[1] + w(4.7)],
+        };
+      }
+      if (fx === "scratch.scratch") return { ...pose, hl: [pose.hl[0] + 26 * a, pose.hl[1] + a * (22 + 4 * Math.sin(t / 48))] };
+      if (fx === "gulls.stalk") return { ...pose, hip: [pose.hip[0], pose.hip[1] - 14 * a], ears: pose.ears + 0.1 * a };
+      if (fx === "look_far.look") return { ...pose, ears: pose.ears + 0.1 * a };
+      return pose;
+    }
+
     function update(dt, t, env) {
       const state = env.estelita;
       const asleep = dog.sleepDepth.x > 0.3;
+      if (dog.actions.length && dog.whim) endWhim(t); // an action comes first
       if (dog.actions.length) runActions(t, env);
       if (dog.waking.length) runWaking(t, env);
 
@@ -1469,6 +1729,7 @@
         scheduleBarks(t, 1 + Math.floor(rnd() * 2));
         dog.nextBark = t + 120000 + rnd() * 180000;
       }
+      if (whimClock) whimTick(dt, t, env, state, interest);
 
       // ---- where to go ------------------------------------------------------------------------------
       if (state !== dog.goalState || !dog.goal) {
@@ -1513,6 +1774,8 @@
         goal = playGoal(t, env, scaleAt(dog.y));
       }
       if (state !== "chasing_foam") dog.play = null;
+      const whimGoalNow = dog.whim && !dog.whim.ending ? whimGoal(t) : null;
+      if (whimGoalNow) goal = whimGoalNow;
 
       const s = scaleAt(dog.y);
       const gdx = (goal.at[0] - dog.x) / s;
@@ -1521,6 +1784,7 @@
       const arrived = dist < 5;
       // Settling in front of someone to sit or lie down for them: she already takes the room of a dog sitting.
       dog.settling = Boolean(goal.visit && LOW[goal.still] && dist < 0.6 / UNIT_M);
+      if (whimGoalNow && arrived && dog.speed < 3 && !dog.whim.arrivedAt) dog.whim.arrivedAt = t;
 
       // A goal reached: chasing re-aims with the waves, wandering pauses and picks the next spot.
       if (arrived && goal === dog.goal) {
@@ -1636,6 +1900,14 @@
         const gaitPose = dog.run > 0 ? mixPose(trot(dog.phase, trotStride), gallop(dog.phase, runStride), dog.run) : trot(dog.phase, trotStride);
         pose = mixPose(pose, gaitPose, ease(moving));
       }
+      // A whim's own phase (paws scraping, a leg up to the ear…) eases in and out on a spring; one kind at a time.
+      const fxNow = dog.whim && !dog.whim.ending ? `${dog.whim.id}.${whimPhase()}` : null;
+      if (fxNow && WHIM_FX && WHIM_FX[fxNow] && (dog.whimFx === fxNow || dog.whimAmt.x < 0.02)) dog.whimFx = fxNow;
+      spring(dog.whimAmt, fxNow && dog.whimFx === fxNow ? 1 : 0, dt, 12, 7);
+      const wa = dog.whimFx ? clamp(dog.whimAmt.x, 0, 1.2) : 0;
+      const fx = wa > 0.001 ? dog.whimFx : null;
+      if (fx) pose = whimPose(pose, fx, wa, t);
+      if (fxNow === "dig.sniff" && !nearSea(t, env)) dog.sniffUntil = Math.max(dog.sniffUntil, t + 300); // sniffs the hole
 
       // ---- idle life ----------------------------------------------------------------------------------
       const idle = 1 - moving;
@@ -1650,7 +1922,7 @@
         dog.strollUntil = Math.max(dog.strollUntil, t + SNIFF_MS); // she stays there while she sniffs
         dog.sniffAsked = 0;
       } else if (dog.sniffAsked && t >= dog.sniffAsked) dog.sniffAsked = 0;
-      if (t > dog.nextIdle && idle > 0.9 && !asleep) {
+      if (t > dog.nextIdle && idle > 0.9 && !asleep && !dog.whim) {
         if (dog.still.name === "stand" && rnd() < 0.35) {
           const length = 2200 + rnd() * 1500;
           if (atSea) {
@@ -1667,7 +1939,7 @@
       pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2700) * idle, pose.hip[1] + 0.5 * Math.sin(t / 1900) * idle] };
 
       // Looking at the camera now and then: head turns to the viewer, tilts, holds, goes back.
-      if (!dog.cam && t > dog.nextCam && idle > 0.8 && !asleep && !sniffing && !interest) {
+      if (!dog.cam && t > dog.nextCam && idle > 0.8 && !asleep && !sniffing && !interest && !dog.whim) {
         const toCam = angleTo(dog.heading, Math.PI / 2);
         if (Math.abs(toCam) < 1.75) dog.cam = { start: t, end: t + 2600 + rnd() * 2200, tilt: (rnd() < 0.5 ? -1 : 1) * (0.22 + rnd() * 0.12) };
         dog.nextCam = t + 16000 + rnd() * 26000;
@@ -1774,6 +2046,9 @@
       else if (interest) {
         const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
         headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
+      } else if (dog.whim && dog.whim.lookAt) {
+        const toIt = Math.atan2((dog.whim.lookAt[1] - dog.y) / (K * s), (dog.whim.lookAt[0] - dog.x) / s);
+        headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
       } else if (moving > 0.2 && wantsToMove) headTarget = clamp(angleTo(dog.heading, desiredHeading) * 0.6, -0.6, 0.6);
       else if (t < dog.lookUntil) headTarget = dog.look;
       spring(dog.headTurn, headTarget + dog.snapSide.x * 0.55, dt, 20, 7.5);
@@ -1825,12 +2100,15 @@
       if (!biting && dog.snaps.length) dog.snaps = dog.snaps.filter((sn) => t >= sn.at);
       if (biting) dog.snapBackUntil = t + 800;
       const quick = !sniffing && !picking && (biting || dog.snaps.length > 0 || t < (dog.snapBackUntil || 0));
-      const neckTo = sniffing && !picking ? -1.0 : 0.1 * bark - (low ? NECK_REACH * down : 0);
-      const pitchTo = sniffing && !picking ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - (low ? PITCH_REACH * down : 0);
+      const whimNeck = fx === "dig.dig" ? -0.9 * wa : fx === "gulls.stalk" ? -0.3 * wa : fx === "look_far.look" ? 0.12 * wa : 0;
+      const whimPitch = fx === "dig.dig" ? -0.5 * wa : fx === "scratch.scratch" ? -0.1 * wa : fx === "look_far.look" ? 0.1 * wa : 0;
+      const neckTo = sniffing && !picking ? -1.0 : 0.1 * bark - (low ? NECK_REACH * down : 0) + whimNeck;
+      const pitchTo = sniffing && !picking ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - (low ? PITCH_REACH * down : 0) + whimPitch;
       v.neck = pose.neck + (quick ? follow(dog.neckOff, neckTo, dt, SNAP_RATE) : spring(dog.neckOff, neckTo, dt, low ? 50 : 26, low ? 11 : 8)) + (picking ? 0 : alive * 0.6);
       const pitch = pose.pitch + (quick ? follow(dog.pitchOff, pitchTo, dt, SNAP_RATE * 0.8) : spring(dog.pitchOff, pitchTo, dt, low ? 55 : 30, low ? 12 : 9)) + (picking ? 0 : alive);
       const camTilt = dog.cam && t > dog.cam.start + 700 && t < dog.cam.end - 600 ? dog.cam.tilt : 0;
-      spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt + 0.16 * dog.petted.x * dog.touchSide, dt, 14, 6);
+      const whimRoll = fx === "roll.roll" ? 0.4 * wa * Math.sin(t / 420) : fx === "scratch.scratch" ? 0.3 * wa : 0;
+      spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt + 0.16 * dog.petted.x * dog.touchSide + whimRoll, dt, 14, 6);
 
       if (t > dog.twitchAt) {
         (rnd() < 0.5 ? dog.earNear : dog.earFar).v -= 9;
@@ -1848,11 +2126,12 @@
         dog.blinkAt = t + 2600 + rnd() * 4200;
       }
       const blink = Math.sin(Math.PI * clamp01((t - dog.lastBlink) / 150));
-      const eyelid = Math.max(blink, spring(dog.eyelid, dog.sleepDepth.x > 0.5 ? 1 : 0.6 * dog.petted.x, dt, 6, 4.5));
+      const yawn = fx === "stretch.yawn" ? wa : 0;
+      const eyelid = Math.max(blink, spring(dog.eyelid, dog.sleepDepth.x > 0.5 ? 1 : 0.6 * dog.petted.x, dt, 6, 4.5), 0.5 * yawn);
 
       v.face = {
         heading: v.headHeading, pitch, roll: dog.roll.x, ears: [earNear, earFar], tongue: sniffing || bark > 0.3 ? 0 : pose.tongue * (0.75 + 0.45 * dog.exertion) * (1 - dog.sleepDepth.x),
-        pant, jaw: sniffing ? 0 : pantJaw(pant, dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)) + 9 * dog.playMouth.x, eyelid, widen: 1, speckle: dog.wet,
+        pant, jaw: sniffing ? 0 : pantJaw(pant, dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)) + 9 * dog.playMouth.x + 13 * yawn, eyelid, widen: 1, speckle: dog.wet,
       };
       if (dog.body || picking) placeBody(); // kept current as she moves, once drawn (what rides on her follows)
       if (picking) {
@@ -1863,6 +2142,7 @@
         dog.y += dy;
         if (dx || dy) placeBody();
       }
+      stepProp(dt);
     }
 
     // Where a hand (or the fetch ball) can touch her, on screen, for the pose she has now (the flank toward
@@ -1915,8 +2195,39 @@
       const nose = noseAt(dog.pose, v, v.face.pitch);
       dog.noseScreen = [dog.x + nose[0] * s, gy + nose[1] * s];
       dog.noseToFoam = dog.noseScreen[1] - foamAt(dog.noseScreen[0], t, env); // pixels below the foam line
+      if (dog.prop) drawProp(ctx, dog.prop, env.light);
       if (dog.drops.length) drawDrops(ctx, dog.drops, env.light);
       if (dog.sleepDepth.x > 0.5) drawSnore(ctx, t, dog.x + head[0] * s, gy + (head[1] - 26) * s, (dog.sleepDepth.x - 0.5) * 2, colors);
+    }
+
+    // The stick or shell of a whim: on the sand, in her mouth or in the air between (never floating).
+    function drawProp(ctx, P, light) {
+      const ppm = FM.space.ppm(P.ground);
+      const tint = (c) => (light >= 0.99 ? c : FM.beach.mixColor(c, "#1a2238", (1 - light) * 0.55));
+      ctx.save();
+      ctx.globalAlpha = clamp01(P.fade);
+      ctx.translate(P.x, P.y);
+      if (P.kind === "stick") {
+        ctx.rotate(P.held ? 0.1 : P.angle);
+        ctx.strokeStyle = tint("#7a5a3a");
+        ctx.lineCap = "round";
+        ctx.lineWidth = Math.max(1.5, 0.045 * ppm);
+        ctx.beginPath();
+        ctx.moveTo(-0.18 * ppm, 0);
+        ctx.lineTo(0.18 * ppm, 0);
+        ctx.moveTo(0.05 * ppm, 0);
+        ctx.lineTo(0.11 * ppm, -0.05 * ppm);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = tint("#e9dcc4");
+        ctx.beginPath();
+        ctx.ellipse(0, -0.02 * ppm, 0.05 * ppm, 0.035 * ppm, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = tint("#b9a588");
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     function drawShadow(ctx) {
@@ -1969,7 +2280,23 @@
           headDown: headDown(), atWater: noseNearFoam(AT_WATER_M),
           // Her tail as the springs have it: height (tailPoints' angle), the wag's frequency and the wag.
           tailNow: { height: v.tail, hz: dog.tailHz.x, wag: v.wag },
+          whim: dog.whim ? dog.whim.id : null, whimPhase: dog.whim ? (dog.whim.ending ? "ending" : whimPhase()) : null,
+          prop: dog.prop ? { kind: dog.prop.kind, x: dog.prop.x, y: dog.prop.y, held: dog.prop.held, flying: dog.prop.flying } : null,
         };
+      },
+      // A whim now (the Laboratorio): refused when unknown, or lively in the rain (she stays under the umbrella).
+      whim(id) {
+        if (!whims || typeof id !== "string" || !Object.hasOwn(whims.WHIMS, id)) return { ok: false, reason: "unknown" };
+        if (whimShelter && whims.WHIMS[id].lively) return { ok: false, reason: "rain" };
+        whimAsked = id;
+        return { ok: true };
+      },
+      // How lively she is on her own (Administración): "calm", "normal" or "lively", applied live.
+      setLiveliness(level) {
+        return Boolean(whimClock && whimClock.setLiveliness(level));
+      },
+      get liveliness() {
+        return whimClock ? whimClock.liveliness : null;
       },
     };
     live = api;
@@ -2163,6 +2490,8 @@
     // Pure pieces of the body, for tests.
     breathe, pantJaw, sectionAt, CHEST_CAP,
     act: (action) => Boolean(live && live.act(action)),
+    whim: (id) => (live ? live.whim(id) : { ok: false, reason: "none" }),
+    setLiveliness: (level) => Boolean(live && live.setLiveliness(level)),
     // The numbers tests and frame checks look at (see sample()), for the dog on screen.
     sample: () => (live ? live.sample() : null),
     gait: { paw, advance, trot, gallop },
