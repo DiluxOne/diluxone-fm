@@ -81,3 +81,95 @@ test("C1: the style comes from the distance, the person's own stream varies timi
   const b = FM.human.throwPlan(seeded(7), { distM: 5 });
   assert.deepEqual(a, b, "the same stream gives the same throw");
 });
+
+// ---- C2: the ball's first movement continues the hand's ------------------------------------------------
+
+const FRAME = 1000 / 30;
+const angleBetween = (a, b) => {
+  const d = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
+  return Math.abs(d) * (180 / Math.PI);
+};
+
+// The throwing hand on screen, as drawn for a person standing at (x, y) facing `heading`, at k of the throw.
+function handOnScreen(man, plan, k, x, y, heading) {
+  const o = { heading, ball: true, throwK: k, throwPlan: plan };
+  const yaw = man.legs(o).shoulderYaw;
+  const W = man.arms(o).find((a) => a.side === 1).W;
+  const s = FM.estelita.scaleAt(y);
+  const [px, py] = FM.human.project(W[0], W[1], W[2], heading + yaw);
+  return [x + px * s, y + py * s];
+}
+
+test("C2: released straight from the hand, the ball starts on it and moves the way it moves (both styles)", () => {
+  const FMB = load(["estelita.js", "human.js", "life.js"]);
+  const B = FMB.ball;
+  assert.equal(B.release.length >= 5, true, "FM.ball.release takes the hand's movement (launch)");
+  const K = FMB.estelita.K;
+  for (const style of Object.keys(STYLES)) {
+    for (const plan of plans(style)) {
+      for (const heading of [0, 0.35, -0.35, Math.PI]) {
+        const man = person(1.75, 3);
+        const x = 600;
+        const y = 540;
+        const frameK = FRAME / plan.durMs;
+        const before = handOnScreen(man, plan, plan.release - 2 * frameK, x, y, heading);
+        const hand = handOnScreen(man, plan, plan.release - frameK, x, y, heading);
+        const launch = { x: hand[0] - before[0], y: hand[1] - before[1] };
+        // The landing spot STYLES[style] meters ahead of them, the way they face.
+        const ppm = FMB.space.ppm(y);
+        const spot = [x + Math.cos(heading) * STYLES[style] * ppm, y + Math.sin(heading) * K * STYLES[style] * ppm];
+        const target = FMB.space.toGround(spot[0], spot[1]);
+        const thrower = { x, y, dir: Math.cos(heading) >= 0 ? 1 : -1, hand };
+        const ball = B.release(thrower, target, 0, "p", launch);
+        const first = B.pose(ball, { person: thrower, t: 0 });
+        const next = B.pose(ball, { person: thrower, t: FRAME });
+        const label = `${style} heading ${heading.toFixed(2)}`;
+        assert.ok(Math.hypot(first.x - hand[0], first.y - hand[1]) <= B.TOUCH_PX, `${label}: starts on the hand`);
+        const turn = angleBetween([launch.x, launch.y], [next.x - first.x, next.y - first.y]);
+        assert.ok(turn <= 35, `${label}: its first movement is ${turn.toFixed(1)}° off the hand's`);
+      }
+    }
+  }
+});
+
+test("C2: in a play visit the ball leaves the drawn hand and keeps its movement", () => {
+  const styles = new Set();
+  let throws = 0;
+  for (const seed of [3, 5, 8, 13]) {
+    const FMV = load(["estelita.js", "human.js", "life.js"], { random: seeded(seed + 100) });
+    const life = FMV.life.create({ random: seeded(seed) });
+    const d = FMV.estelita.create({ random: seeded(seed + 1) });
+    FMV.life.setDensity(0);
+    const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+    const ctx = require("./helpers/scene-sandbox.js").fakeContext({});
+    let pending = null;
+    let wasFlying = false;
+    for (let i = 0; i < 30 * 60 && throws < 12; i++) {
+      const t = i * FRAME;
+      if (i === 0) FMV.life.interaction({ kind: "play", name: "Ana" });
+      d.update(1 / 30, t, env);
+      life.update(1 / 30, t, env, d.info());
+      const b = life.ball;
+      const p = life.entities.find((e) => e.visit);
+      const v = life.visiting;
+      if (pending && b && b.x !== undefined) {
+        const turn = angleBetween(pending.launch, [b.x - pending.first[0], b.y - pending.first[1]]);
+        assert.ok(turn <= 35, `${pending.style}: the ball's first movement is ${turn.toFixed(1)}° off the hand's`);
+        pending = null;
+      }
+      const flying = Boolean(b && b.state === "flying");
+      if (flying && !wasFlying && p && p.hand && p.handPrev) {
+        throws++;
+        styles.add(v.style);
+        assert.ok(Math.hypot(b.x - p.hand[0], b.y - p.hand[1]) <= FMV.ball.TOUCH_PX, `the ball starts on the hand: ${b.x},${b.y} vs ${p.hand}`);
+        pending = { first: [b.x, b.y], launch: [p.hand[0] - p.handPrev[0], p.hand[1] - p.handPrev[1]], style: v.style };
+      }
+      wasFlying = flying;
+      life.draw(ctx, t, env, "back", d.info().y);
+      d.draw(ctx, t, env);
+      life.draw(ctx, t, env, "front", d.info().y);
+    }
+  }
+  assert.ok(throws >= 4, `throws seen: ${throws}`);
+  assert.ok([...styles].every((s) => s === "underarm" || s === "overarm"), `styles: ${[...styles]}`);
+});

@@ -73,11 +73,13 @@
       back: [-0.12, 0.13, -0.27], at: [0.18, 0.1, -0.15], end: [0.22, 0.03, 0.02], tangent: [1, 0, 0.7],
       other: [[0.16, -0.13, -0.18], [-0.04, -0.16, -0.27]],
     },
-    // A long throw: from behind and above the shoulder, forward along a nearly flat path, let go in front of the
-    // head moving forward and a little up, the arm then across the body.
+    // A long throw: the arm nearly straight, on an arc around the shoulder from behind and above it, over and
+    // let go in front of the head, moving forward and a little up, then down across the body. `arc`: its radius
+    // (share of H), its angles from straight up (rad, forward +) at the start, the release and the end, how the
+    // swing speeds up to the release (power), and how far out (+) or across (-) the hand goes.
     overarm: {
-      durMs: 1200, release: 0.5, span: 0.38, yaw: [0.55, -0.45], pelvis: [0.3, -0.3], lean: [-0.06, 0.18], hips: [-0.03, 0.05], step: 0.2,
-      back: [-0.2, 0.15, 0.1], at: [0.14, 0.08, 0.07], end: [0.16, -0.05, -0.2], tangent: [1, 0, 0.25],
+      durMs: 1500, release: 0.5, span: 0.5, yaw: [0.55, -0.45], pelvis: [0.3, -0.3], lean: [-0.06, 0.18], hips: [-0.03, 0.05], step: 0.2,
+      arc: { r: 0.25, back: -0.9, at: 0.8, end: 2.6, power: 1.5, out: [0.04, -0.12] },
       other: [[0.22, -0.12, -0.05], [-0.06, -0.17, -0.27]],
     },
   };
@@ -123,6 +125,7 @@
   // the target the hand goes at an even pace up to the release, then slows down smoothly (its speed continuous);
   // across and up it follows a smooth curve whose direction at the release is the style's tangent.
   function swingPoint(S, lift, u) {
+    if (S.arc) return arcPoint(S.arc, lift, u);
     const B = S.back;
     const R = [S.at[0], S.at[1], S.at[2] + lift];
     const F = S.end;
@@ -135,6 +138,23 @@
     const x = u * 2 - 1;
     const n = run / Math.max(1e-3, F[0] - R[0]); // the same speed toward the target at the release, then slowing
     return [R[0] + (F[0] - R[0]) * (1 - Math.pow(1 - x, n)), hermite(R[1], F[1], m[1], F[1] - R[1], x), hermite(R[2], F[2], m[2], F[2] - R[2], x)];
+  }
+
+  // The overarm hand, from the shoulder: on its arc, the angle speeding up to the release and then easing out
+  // (its speed continuous), the hand's height shifted by the person's `lift` most at the release.
+  function arcPoint(A, lift, u) {
+    const run = A.at - A.back;
+    let a;
+    let out;
+    if (u <= 0.5) {
+      a = A.back + run * Math.pow(u * 2, A.power);
+      out = A.out[0];
+    } else {
+      const x = u * 2 - 1;
+      a = hermite(A.at, A.end, run * A.power, 0, x);
+      out = hermite(A.out[0], A.out[1], 0, 0, x);
+    }
+    return [A.r * Math.sin(a), out, A.r * Math.cos(a) + lift * Math.sin(Math.PI * u)];
   }
 
   // The whole body at k (0..1) of a throw: how far the hand is from its rest to the swing (`handK`) and where
@@ -159,7 +179,7 @@
     const stepping = (kk > a && kk < b) || (kk > s1 && kk < 1);
     const stepLift = stepping ? Math.sin(Math.PI * (kk < b ? stepIn : stepOut)) * (kk < b ? 0.05 : 0.03) : 0;
     return {
-      handK, hand, otherK: kk < s0 ? inK : outK, other,
+      handK, hand, fromShoulder: Boolean(S.arc), otherK: kk < s0 ? inK : outK, other,
       shoulderYaw: keyed(kk, [[0, 0], [s0, S.yaw[0]], [s1, S.yaw[1]], [1, 0]]),
       pelvisYaw: keyed(kk, [[0, 0], [s0 - 0.04, S.pelvis[0]], [r, S.pelvis[1]], [s1, S.pelvis[1]], [1, 0]]),
       lean: keyed(kk, [[0, 0], [s0, S.lean[0]], [s1, S.lean[1]], [1, 0]]),
@@ -973,7 +993,9 @@
           const rest = [T[0] * c - T[1] * s, T[0] * s + T[1] * c, T[2]];
           const pt = side === 1 ? tp.hand : tp.other;
           const w = side === 1 ? tp.handK : tp.otherK;
-          const goal = [b.neckBase[0] + pt[0] * H, pt[1] * H, shoulderH + pt[2] * H].map((v, i) => lerp(rest[i], v, w));
+          // From the neck, or (an overarm hand) from the shoulder as it turns.
+          const base = side === 1 && tp.fromShoulder ? [S[0] * c - S[1] * s, S[0] * s + S[1] * c] : [b.neckBase[0], 0];
+          const goal = [base[0] + pt[0] * H, base[1] + pt[1] * H, shoulderH + pt[2] * H].map((v, i) => lerp(rest[i], v, w));
           let local = [goal[0] * c + goal[1] * s, -goal[0] * s + goal[1] * c, goal[2]];
           // Within the arm's reach, so the hand goes where the throw puts it.
           const d = [local[0] - S[0], local[1] - S[1], local[2] - S[2]];

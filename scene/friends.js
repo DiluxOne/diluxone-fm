@@ -427,7 +427,37 @@
     // changes anchor only on contact: thrown from the hand, taken by the first mouth on it, dropped at the
     // owner's feet (back), lifted by the owner's hand on it. Runs after everyone has moved this frame, so the
     // mouths and the hand are where they are drawn.
-    const THROW_MS = 900 + 0.62 * 900; // the wind-up, to the moment the hand lets go (scene/human.js)
+    // The ball in hand a moment, then the owner's throw (#553): the same whole-body throw as a visitor's
+    // (FM.human.throwPlan), its plan drawn from a stream of its own so the beach's luck stays the same, and the
+    // ball let go at the plan's release, mid-swing. The hand lets go RELEASE_MS after the ball is back in it, as
+    // it always did (the game keeps its rhythm): the swing starts as long before that as the plan's release.
+    // Their target is 4 to 7 m off: the plan is made for the middle.
+    const RELEASE_MS = 900 + 0.62 * 900;
+    const OWNER_THROW_M = 5.5;
+    function ownStream(seed) {
+      let x = seed >>> 0;
+      return () => {
+        x = (x + 0x6d2b79f5) >>> 0;
+        let z = x;
+        z = Math.imul(z ^ (z >>> 15), z | 1);
+        z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
+        return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const throwStart = () => s.heldSince + Math.max(0, RELEASE_MS - s.throwPlan.release * s.throwPlan.durMs);
+    function holdBall(t) {
+      s.held = true;
+      s.heldSince = t;
+      s.throwPlan = FM.human.throwPlan(ownStream(Math.imul((s.throws || 0) + 1, 2654435761) ^ Math.floor(t)), { distM: OWNER_THROW_M });
+    }
+    // How far into the throw the owner is (0 before it and once it is over), the ball still in hand until the release.
+    function ownerThrowK(t) {
+      const plan = s.throwPlan;
+      if (!plan) return 0;
+      const k = (t - throwStart()) / plan.durMs;
+      if (k <= 0 || k >= 1) return 0;
+      return s.held ? Math.min(k, plan.release) : k;
+    }
     const DROP_AT_M = 0.65; // a carried ball is dropped with the mouth this close to the owner's feet
     function settleBall(t, env, dogInfo) {
       const r = s.routine;
@@ -440,12 +470,9 @@
         s.held = false;
         return;
       }
-      if (!s.ball && !s.held) {
-        s.held = true; // out of the pocket as the game starts
-        s.heldSince = t;
-      }
+      if (!s.ball && !s.held) holdBall(t); // out of the pocket as the game starts
       if (s.held) {
-        if (t - s.heldSince > THROW_MS && owner.friendState === "standing") {
+        if (t - throwStart() >= s.throwPlan.release * s.throwPlan.durMs && owner.friendState === "standing") {
           const ow = G(owner.x, owner.y);
           const her = G(dogInfo.x, dogInfo.y);
           const away = toward(ow, { X: (her.X + G(fr.x, fr.y).X) / 2, Z: (her.Z + G(fr.x, fr.y).Z) / 2 }, 4 + rnd() * 3);
@@ -453,7 +480,8 @@
           const bounds = FM.life.throwBounds(env);
           const aim = (g) => FM.ball.aimThrow(ow, g, bounds);
           const target = aim(clearOfPiles(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 }))));
-          s.ball = FM.ball.release(owner, target, t, "owner");
+          const launch = owner.hand && owner.handPrev ? { x: owner.hand[0] - owner.handPrev[0], y: owner.hand[1] - owner.handPrev[1] } : null;
+          s.ball = FM.ball.release(owner, target, t, "owner", launch);
           s.held = false;
           s.throws = (s.throws || 0) + 1;
           report({ kind: "friend", phase: "throw" });
@@ -482,8 +510,7 @@
         } else if (s.handOn || !FM.ball.lift(b, owner, at)) {
           s.handOn = false;
           s.ball = null;
-          s.held = true;
-          s.heldSince = t;
+          holdBall(t);
           return;
         }
       } else if (b.state === "carried") {
@@ -592,7 +619,8 @@
         const mid = fr ? { X: (her.X + G(fr.x, fr.y).X) / 2, Z: (her.Z + G(fr.x, fr.y).Z) / 2 } : her;
         p.face = faceFrom(me, mid);
         p.ball = Boolean(s.held);
-        p.throwK = s.held ? clamp((t - s.heldSince - 900) / 900, 0, 1) : 0;
+        p.throwPlan = s.throwPlan || null;
+        p.throwK = ownerThrowK(t);
         // The ball dropped at their feet: they crouch, the hand down to it (or a few steps to it first).
         const q = ballPose();
         let down = s.leash.crouch;

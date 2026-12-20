@@ -39,6 +39,22 @@ test("a throw starts exactly on the hand, rises, lands on the sand and throws a 
   assert.equal(B.step(ball, ball.dur).state, "ground");
 });
 
+test("a throw with the hand's movement rises as steeply as the hand, within bounds; without it, the fixed arc", () => {
+  const target = space.toGround(800, 540);
+  const plain = B.release(person, target, 0, "p1");
+  assert.equal(plain.apex, undefined, "no launch: the arc as before");
+  for (const launch of [{ x: 6, y: -6 }, { x: 8, y: -2 }, { x: 6, y: -9 }]) {
+    const ball = B.release(person, target, 0, "p1", launch);
+    assert.ok(ball.apex >= B.APEX_RANGE_M[0] && ball.apex <= B.APEX_RANGE_M[1], `apex ${ball.apex}`);
+    const first = B.pose(ball, { dog, person, t: 0 });
+    assert.ok(Math.hypot(first.x - 520, first.y - 470) < 0.5, "still leaves the hand");
+    const next = B.pose(ball, { dog, person, t: 5 });
+    const off = Math.abs(Math.atan2(next.y - first.y, next.x - first.x) - Math.atan2(launch.y, launch.x));
+    assert.ok(off < 0.05, `its first movement follows the hand: ${off.toFixed(3)} rad`);
+    assert.equal(B.pose(ball, { dog, person, t: ball.dur }).x, B.pose(plain, { dog, person, t: plain.dur }).x, "and it lands on the same spot");
+  }
+});
+
 test("carried: taken only with the mouth on it, exactly on the mouth; lifted only with the hand on it", () => {
   // The touch rule is FM.ball.take (sand → mouth) and FM.ball.lift (sand → hand), both on TOUCH_PX: their absence
   // fails here on an assertion, not on calling something that is not there.
