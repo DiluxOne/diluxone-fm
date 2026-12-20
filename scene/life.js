@@ -18,7 +18,9 @@
 //
 // Dev API (for the dev center; no UI here), on the live beach:
 // - FM.life.trigger(kind): kind is one of FM.life.TRIGGERS: "seagulls", "shorebirds", "dog", "person",
-//   "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend". Returns false for an unknown kind.
+//   "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend", and a beach group that goes into the
+//   sea, plays ball or plays on the sand right away ("family_sea", "family_ball", "family_sand", scene/families.js,
+//   whatever the date, hour and weather). Returns false for an unknown kind.
 // - FM.life.trigger("interaction", { kind, name }): a viewer's visit, kind one of FM.life.VISITS.
 // - FM.life.setDensity(d): 0 (nobody comes) .. 1 (normal) .. 2 (twice as often, one more of each at a time).
 // - FM.life.clear(): everyone leaves the beach at once.
@@ -53,7 +55,7 @@
   };
   const CAPS = { person: 2, dog: 1, gulls: 1, sanderlings: 1 };
   const LEASH_M = 1.8; // a leash, in meters
-  const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
+  const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend", "family_sea", "family_ball", "family_sand"];
   // Minutes between friends who come to play on their own; never at night.
   const FRIEND_MINUTES = { dawn: [12, 25], day: [6, 14], dusk: [10, 20], night: null };
   const VISITS = ["greet", "play", "treat", "pet"];
@@ -228,6 +230,8 @@
     let friend = null; // a dog friend playing with her (scene/friends.js)
     let pendingFriend = null; // what the dev center asked for the next "friend" trigger
     const announce = opts.announce || null;
+    // Groups who spend a while at the beach in summer (scene/families.js, #577), apart from the walkers' CAPS.
+    const families = FM.families ? FM.families.create({ random: rnd, report }) : null;
 
     function laneY(t, env, x, near, random = rnd) {
       const foam = FM.beach.shoreline(t, env.waves, x);
@@ -460,6 +464,8 @@
       if (u) out.push({ ...u, static: true });
       // The pier's piles on the sand: everyone walks between them, under the deck.
       if (FM.pier && FM.pier.near) for (const p of FM.pier.near()) out.push({ ...p, static: true });
+      // The beach groups on the sand: walkers go round them as round anything that stays put.
+      if (families) out.push(...families.bodies());
       return out;
     }
 
@@ -934,6 +940,7 @@
         else if (kind === "leash" || kind === "mate" || kind === "chair") spawnPerson(t, env, dogInfo, kind, false);
         else if (kind === "fisherman") forceFisherman = t + 180000;
         else if (kind === "friend" && !friend) spawnFriend(pendingFriend || { friend: {} }, t, env, dogInfo);
+        else if (kind.startsWith("family_") && families) families.spawn(kind.slice(7), t, env, dogInfo, familyContext(env, dogInfo));
       }
       pending.length = 0;
     }
@@ -944,6 +951,27 @@
     let frameBodies = []; // everyone's footprint this frame, computed once
     let lastDog = null;
     let lastEnv = null; // the beach's env as of the last update (her interests read the weather from it) // Estelita as of the last update (for the ball in her mouth)
+
+    // What the beach groups need from the rest of the beach: the scene's date (FM.clock, so the dev center's forced
+    // hour applies) and weather, the density, whether a visit, the whole audience or a friend is with her (busy),
+    // who is next to her, and the viewers on their way to her. A visit never waits on them (update, as before).
+    function familyContext(env, dogInfo) {
+      const near = [];
+      const visitors = [];
+      for (const e of entities) {
+        if (e.kind !== "person" && e.kind !== "dog") continue;
+        if (e.visit && e.visit.state !== "leaving") visitors.push({ x: e.x, y: e.y });
+        if (dogInfo && Number.isFinite(dogInfo.x) && ground(e, dogInfo) < 2.5) near.push({ x: e.x, y: e.y });
+      }
+      return {
+        date: FM.clock && FM.clock.now ? FM.clock.now() : null,
+        weather: weatherOf(env),
+        density,
+        busy: Boolean(crowd || friend || group || visitors.length || visits.length),
+        near,
+        visitors,
+      };
+    }
 
     function update(dt, t, env, dogInfo) {
       if (pending.length) runTriggers(t, env, dogInfo);
@@ -999,6 +1027,7 @@
       }
 
       updateFisherman(dt, t, env);
+      if (families) families.update(dt, t, env, dogInfo, familyContext(env, dogInfo));
       frameBodies = obstacles();
       lastDog = dogInfo;
       lastEnv = env;
@@ -2036,6 +2065,9 @@
       }
       let best = null;
       let bestScore = Infinity;
+      // A beach group waiting for her on its way out, the ball of their game or someone in the water: she looks,
+      // and goes to whoever waits to greet her, after the walkers who do.
+      const fam = families ? families.interest(x, y) : null;
       for (const e of entities) {
         if (e.kind === "person" && e.greet && (e.greet.state === "waiting" || e.greet.state === "petting")) {
           const spot = greetSpot(e);
@@ -2064,6 +2096,10 @@
           }
         }
       }
+      if (fam && (fam.kind === "greet" || fam.score < bestScore)) {
+        const { score, ...it } = fam;
+        return it;
+      }
       return best;
     }
 
@@ -2078,9 +2114,11 @@
           if (e.kind === "person") drawPersonShadow(ctx, e);
           else if (e.kind === "dog") e.rig.drawShadow(ctx, e.x, e.y, scaleAt(e.y));
         }
+        if (families) families.drawShadows(ctx);
         return;
       }
       if (layer === "back") {
+        if (families) families.drawGround(ctx, env); // the towels, flat on the sand under everyone
         for (const e of entities) if (e.kind === "gulls" || e.kind === "sanderlings") drawBirds(ctx, e, t, env, (b) => b.state !== "ground");
       }
       const behind = (y) => (layer === "back" ? y < dogY : y >= dogY);
@@ -2093,6 +2131,7 @@
       }
       if (env.palette && FM.beach.drawUmbrella && behind(FM.beach.UMBRELLA[1])) items.push([FM.beach.UMBRELLA[1], () => FM.beach.drawUmbrella(ctx, env.palette)]);
       if (FM.pier && FM.pier.near) for (const pile of FM.pier.near()) if (behind(pile.y)) items.push([pile.y, () => pile.draw(ctx)]);
+      if (families) items.push(...families.items(ctx, t, env, behind));
       const bp = ball && ball.state !== "carried" ? ballPose() : null;
       if (bp && behind(bp.sy)) items.push([bp.sy, () => drawBall(ctx, env)]);
       items.sort((a, b) => a[0] - b[0]);
@@ -2423,6 +2462,10 @@
         const ball = b && { state: b.state, carrier: b.carrier, back: b.back, x: b.x, y: b.y, shadowY: b.sy, r: b.r };
         return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan], ball };
       },
+      // The beach groups (scene/families.js): { people, groups: [{ activity, state, members, ball, … }], departed }.
+      get families() {
+        return families ? families.state : null;
+      },
       // How many walk by on their own, 0 to 2 (1 is normal), for the dev center's debug view.
       get density() {
         return density;
@@ -2430,6 +2473,7 @@
       setDensity(d) {
         density = clamp(Number(d) || 0, 0, 2);
         for (const kind of Object.keys(next)) delete next[kind];
+        if (families) families.reschedule();
       },
       clear() {
         entities.length = 0;
@@ -2438,6 +2482,7 @@
         group = null;
         crowd = null;
         friend = null;
+        if (families) families.clear();
         if (FM.pier) FM.pier.fisherman.clear();
         forceFisherman = 0;
         report({ kind: "clear" });
@@ -2457,6 +2502,10 @@
     },
     get friend() {
       return live ? live.friend : null;
+    },
+    // The beach groups on the beach right now (scene/families.js), for the dev center and the tests.
+    get families() {
+      return live ? live.families : null;
     },
     // How many walkers and dogs the watchdog freed since the page loaded (#368).
     get stuck() {
