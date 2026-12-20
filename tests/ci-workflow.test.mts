@@ -105,7 +105,7 @@ test("coverage needs both suites, merges both raw coverages and applies the same
   assert.match(download, /path: coverage\/raw\//);
   assert.doesNotMatch(download, /\n\s*name:/, "by pattern, not one name");
   assert.doesNotMatch(download, /run-id:/, "only this run's artifacts");
-  assert.match(coverage, /schedule\|workflow_dispatch\) npm run coverage:report -- --scope total ;;/);
+  assert.match(coverage, /push\) npm run coverage:report -- --scope total ;;/);
   assert.match(coverage, /\*\) npm run coverage:report -- --scope changed --selection \.test-selection\/selection\.json ;;/);
   const config = JSON.parse(fs.readFileSync(new URL("../coverage.config.json", import.meta.url), "utf8"));
   assert.deepEqual(config.target, { lines: 90, branches: 87 });

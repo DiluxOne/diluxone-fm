@@ -50,7 +50,7 @@ test("C5: a change to documentation only runs no suite, and test and coverage pa
   assert.match(ci, /\n  e2e:\n    needs: \[current, select\]\n    if: \$\{\{ needs\.current\.outputs\.current == 'true' && needs\.select\.outputs\.e2e == 'true' \}\}\n/);
   assert.match(ci, /run: node scripts\/ci-verdict\.mjs test\n/);
   assert.match(ci, /run: node scripts\/ci-verdict\.mjs coverage\n/);
-  assert.doesNotMatch(ci, /\n  push:/, "no run on every push to main");
+  assert.match(ci, /\n  push:\n    branches: \[main\]\n/, "main keeps its run on every push, every suite and the total, until the nightly run exists");
 });
 
 test("C6: a chosen suite that fails, or a selection that cannot be made, fails test", () => {

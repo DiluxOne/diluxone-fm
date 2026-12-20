@@ -107,18 +107,12 @@ if (a[0] === "issue" && a[1] === "create") { fs.writeFileSync(d + "/open.json", 
   }
 });
 
-test("C8: ci.yml runs the whole regression at night and by hand, and only nightly-report may write the issue", () => {
+// The nightly run itself (a schedule, a run by hand and the permission to open the issue) is a separate request: until
+// it lands, ci.yml keeps its run on every push to main and never calls this script (the maintainer's answer on #570).
+test("C8: until the nightly run exists, ci.yml keeps main's push run and writes no issue", () => {
   const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
-  assert.match(ci, /\n  schedule:\n    - cron: "0 6 \* \* \*"\n  workflow_dispatch:\n/);
-  assert.match(ci, /\*\) node scripts\/test-select\.mjs --everything --out \.test-selection\/selection\.json ;;/);
+  assert.match(ci, /\n  push:\n    branches: \[main\]\n/);
+  assert.doesNotMatch(ci, /\n  schedule:|\n  workflow_dispatch:|nightly-report|nightly-issue|issues: write/);
   assert.match(ci, /\npermissions:\n  contents: read\n\n/);
-  assert.equal(ci.match(/issues: write/g)?.length, 1, "one job may write issues");
-  const job = ci.slice(ci.indexOf("\n  nightly-report:\n"));
-  assert.match(job, /\n    if: \$\{\{ failure\(\) && \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\) && github\.ref == 'refs\/heads\/main' \}\}\n/);
-  assert.match(job, /\n    permissions:\n      contents: read\n      issues: write\n/);
-  assert.match(job, /needs: \[current, select, unit, e2e, test, coverage\]/);
-  assert.match(job, /GH_TOKEN: \$\{\{ github\.token \}\}/);
-  assert.match(job, /run: node scripts\/nightly-issue\.mjs --junit junit --summary coverage\/summary\.json/);
-  assert.doesNotMatch(job, /secrets\./);
-  for (const suite of ["unit", "e2e"]) assert.match(ci, new RegExp(`name: junit-${suite}\\n          path: junit/`), `${suite} keeps its JUnit report`);
+  assert.match(ci, /\*\) node scripts\/test-select\.mjs --everything --out \.test-selection\/selection\.json ;;/, "main runs every suite");
 });
