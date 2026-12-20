@@ -273,3 +273,61 @@ test("C5: of many groups that leave, 40% to 60% greet Estelita first, and all of
   const inside = gone.filter((g) => g.x >= -FM.families.OFF_PX && g.x <= 1280 + FM.families.OFF_PX);
   assert.equal(inside.length, 0, "every group walked out of the frame");
 });
+
+test("C6: with groups on the beach a viewer's visit starts as soon as it does today, and no group covers Estelita", () => {
+  // In front of her (nearer the camera) and across her body on screen.
+  const covering = (FM, m, me) => {
+    const a = FM.space.toGround(m.x, m.y);
+    const h = FM.space.toGround(me.x, me.y);
+    return a.Z < h.Z - 0.15 && Math.abs(m.x - me.x) < 0.15 * m.Hm * FM.space.ppm(m.y) + 0.3 * FM.space.ppm(me.y);
+  };
+  for (const seed of [3, 8]) {
+    const started = {};
+    for (const groups of [false, true]) {
+      const b = beach({ seed, density: groups ? 1 : 0 });
+      const { FM } = b;
+      const estelita = FM.estelita.create({ random: seeded(seed + 1) });
+      const env = Object.assign(b.env, { estelita: "watching_sea", bpm: 84, life: b.life });
+      const dog = { info: () => estelita.info() };
+      const ctx = fakeContext();
+      if (groups) for (const kind of ["family_sea", "family_ball", "family_sand"]) FM.life.trigger(kind);
+      let frame = 0;
+      let asked = null;
+      let cover = 0;
+      let overlap = 0;
+      let most = 0;
+      b.run(dog, 200, 30, (t) => {
+        frame++;
+        estelita.update(1 / 30, t, env);
+        if (frame % 3 === 0) {
+          b.life.draw(ctx, t, env, "back", estelita.info().y);
+          estelita.draw(ctx, t, env);
+          b.life.draw(ctx, t, env, "front", estelita.info().y);
+        }
+        if (frame === 30 * 90) {
+          FM.life.interaction({ kind: "greet", name: "Rogelio" });
+          asked = frame;
+        }
+        if (asked && started[groups] === undefined && b.life.visiting) started[groups] = frame - asked;
+        const me = estelita.info();
+        const st = b.life.families;
+        most = Math.max(most, st.groups.length);
+        for (const g of st.groups) {
+          for (const m of g.members) {
+            if (covering(FM, m, me)) cover++;
+            const a = FM.space.toGround(m.x, m.y);
+            const h = FM.space.toGround(me.x, me.y);
+            overlap = Math.max(overlap, (m.child ? 0.2 : FM.space.FOOTPRINT.person) + me.r - Math.hypot(a.X - h.X, a.Z - h.Z));
+          }
+        }
+      });
+      if (groups) {
+        assert.ok(most >= 3, `seed ${seed}: groups on the beach: ${most}`);
+        assert.equal(cover, 0, `seed ${seed}: a group covered her in ${cover} frames`);
+        assert.ok(overlap < 0.08, `seed ${seed}: a group member overlapped her by ${overlap.toFixed(2)} m`);
+      }
+    }
+    assert.equal(started[true], started[false], `seed ${seed}: the visit started ${started[true]} frames after it was asked with groups, ${started[false]} without`);
+    assert.equal(started[true], 1, `seed ${seed}: it starts on the next frame`);
+  }
+});
