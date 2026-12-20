@@ -525,7 +525,9 @@
       const up = e.climb && e.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
       // Walkers and runners passing by swerve; a visit or a friend's owner walks to their spot by her, as before.
       const swerves = e.kind === "person" && !e.visit && !e.friendSession && !e.detour;
-      const tr = traits(e);
+      // A passer-by looks ahead and walks round as #554 has it; a visit and a friend's owner (or dog) as before.
+      const fresh = !lead.visit && !lead.friendSession;
+      const tr = fresh ? traits(e) : { lookAhead: 2.5, margin: 0 };
       // Round Estelita everyone walking past swerves, a visit or a friend's owner on the way out and a walker on a
       // detour too, and a person with a dog on the leash goes round her with it as one: the lane must be free for
       // both, and they look ahead from whichever is nearer her (#429).
@@ -576,11 +578,12 @@
         if (lane !== null) {
           // Free: walk on, unless the depth still to clear cannot be covered before contact, at the pace in depth of
           // walking turned SWERVE_MAX_RAD toward the lane.
-          const lateral = (need - Math.abs(side)) / Math.max(0.15, pace * Math.sin(SWERVE_MAX_RAD));
+          const lateral = (need - Math.abs(side)) / (fresh ? Math.max(0.15, pace * Math.sin(SWERVE_MAX_RAD)) : 0.6);
           const contact = Math.max(0, ahead - rr - o.r) / closing;
           k = lateral <= contact ? 1 : Math.max(k, contact / lateral);
-          // Seen from afar, the lane round someone (not the pole or the piles) is walked at most a little slower (#554).
-          if (!o.static && (seen || ahead >= need + 1)) k = Math.max(k, FREE_LANE_K);
+          // Seen from afar, the lane round her is walked at most a little slower (#554): she stays put, and walking
+          // there turned toward the lane clears her in time. Round people (who move too) the closing speed rules.
+          if (fresh && o.id === "estelita" && passing && (seen || ahead >= need + 1)) k = Math.max(k, FREE_LANE_K);
           if (o.id === "estelita" && passing) k = Math.max(k, HER_CREEP); // round her, slowed but never stopped (#429)
           shiftZ = lane;
           chosen = { id: o.id, Z: lane, side: lane >= g.Z ? 1 : -1 };
@@ -635,7 +638,7 @@
       if (e.detour) shiftZ = e.detour.Z;
       e.heldBy = heldBy;
       e.heldWhat = what;
-      slow = easeSlow(e, slow, dt);
+      if (fresh) slow = easeSlow(e, slow, dt);
       if (shiftZ !== null) e.avoidY = FM.space.fromGround(me.X, Math.max(1, shiftZ))[1];
       else if (e.avoidY !== undefined && Math.abs(e.y - e.lane) > 0.5) e.avoidY = e.lane;
       else e.avoidY = undefined;
@@ -680,7 +683,7 @@
       // leash, a push back) holds it as much as a body ahead.
       // Turned toward a lane (#554) it still faces its way.
       const off = Math.abs(Math.atan2(Math.sin(e.heading - (e.dir === 1 ? 0 : Math.PI)), Math.cos(e.heading - (e.dir === 1 ? 0 : Math.PI))));
-      const facing = e.climb ? Math.cos(off) > Math.cos(STEP_UP_RAD) - 0.01 : Math.cos(Math.max(0, off - SWERVE_MAX_RAD)) > 0.95;
+      const facing = e.climb ? Math.cos(off) > Math.cos(STEP_UP_RAD) - 0.01 : Math.cos(Math.max(0, off - (e.visit || e.friendSession || (e.owner && e.owner.friendSession) ? 0 : SWERVE_MAX_RAD))) > 0.95;
       const last = e.lastGround;
       e.lastGround = { X: me.X, Z: me.Z, t };
       const stalled = facing && last && t > last.t && Math.hypot(me.X - last.X, me.Z - last.Z) < (STALL_MS * (t - last.t)) / 1000;
@@ -1406,7 +1409,7 @@
         if (p.sitUntil > t) p.sitUntil = t; // in a chair: they get up first (climbPerson waits for it)
       }
       const up = p.climb && p.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
-      const omega = steer(p, up ? upHeading(p.dir) : goal, traits(p).turn, dt);
+      const omega = steer(p, up ? upHeading(p.dir) : goal, passer ? traits(p).turn : 2.4, dt);
       if (p.climb) {
         // A beach chair still on the sand is folded and picked up first: it never slides along with them (#309).
         const chairDown = p.chair && !FM.human.chairPose(p.chair, t).canWalk;
@@ -1418,7 +1421,7 @@
         if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
         return;
       }
-      const aligned = facingWay(p.heading, travel); // walks only once facing its way
+      const aligned = passer ? facingWay(p.heading, travel) : clamp((Math.cos(p.heading - travel) - 0.6) / 0.4, 0, 1); // walks only once facing its way
       speed *= aligned * aligned;
       const dog = dogOf(p);
       speed = leashed(p, dog, speed, dt * s);
@@ -1463,8 +1466,11 @@
     }
 
     // The nearest walker passing by her (a person or a loose dog that wants to walk, not one coming to her), within
-    // NOTICE_M on the ground and not yet a step past her: { x, y, id } on screen, or null. Her head turns to it.
+    // NOTICE_M on the ground and not yet a step past her: { x, y, id, dir } on screen, or null. Her head turns to it,
+    // and walking she pauses a moment for one coming straight at her.
     function nearestPasser(x, y) {
+      // With a friend, a visit or a group on the beach she has someone of her own: they come first.
+      if (friend || group || crowd || entities.some((e) => e.visit)) return null;
       const at = FM.space.toGround(x, y);
       let best = null;
       let bestD = NOTICE_M;
@@ -1474,7 +1480,7 @@
         const g = FM.space.toGround(e.x, e.y);
         const d = Math.hypot(g.X - at.X, g.Z - at.Z);
         if (d < bestD && (at.X - g.X) * e.dir > -1) {
-          best = { x: e.x, y: e.y, id: e.id };
+          best = { x: e.x, y: e.y, id: e.id, dir: e.dir };
           bestD = d;
         }
       }
@@ -1958,6 +1964,7 @@
         d.lane = Math.min(o.y + 8, LANE_BOTTOM);
         // The swash at its feet too: it walks up the beach with its owner (below), never slides.
         if (swashAt(d, env)) d.climb = true;
+        if (d.friendSession && !d.climb) setRow(d, lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2)));
         d.sniff = o.vx < 5;
         d.want = speed;
         // It steps round whoever is in its way (giveWay's avoidY) and stops short of them rather than tread into
@@ -2002,10 +2009,10 @@
       // It walks to the row it keeps (a lane round someone, its person's), facing a little toward it (#554).
       const toHer = Math.atan2((dogInfo.y - d.y) / FM.estelita.K, dogInfo.x - d.x);
       const rowGoal = clamp(d.avoidY !== undefined ? d.avoidY : d.lane, 0, LANE_BOTTOM);
-      const way = wayTo(d, rowGoal);
+      const way = d.friendSession ? (d.dir === 1 ? 0 : Math.PI) : wayTo(d, rowGoal);
       const target = t < d.pauseUntil ? toHer : way;
       const up = d.climb && d.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
-      d.omega = steer(d, up ? upHeading(d.dir) : target, traits(d).turn, dt);
+      d.omega = steer(d, up ? upHeading(d.dir) : target, d.friendSession ? 3.2 : traits(d).turn, dt);
       if (Math.hypot(dogInfo.x - d.x, dogInfo.y - d.y) < 420) look = Math.atan2(Math.sin(toHer - d.heading), Math.cos(toHer - d.heading));
       if (d.climb) {
         // Up the beach with its owner: it walks where it faces, at least a walk and at most a quick step, its
@@ -2016,15 +2023,18 @@
         d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega: 0, heading: d.heading, look, sniff: false, excite: d.excite, bpm: env.bpm });
         return;
       }
-      const aligned = facingWay(d.heading, d.dir === 1 ? 0 : Math.PI);
+      const aligned = d.friendSession ? clamp((Math.cos(d.heading - (d.dir === 1 ? 0 : Math.PI)) - 0.6) / 0.4, 0, 1) : facingWay(d.heading, d.dir === 1 ? 0 : Math.PI);
       speed *= aligned * aligned; // walks only where it faces
       d.vx = lerp(d.vx, speed, 1 - Math.exp(-dt * 4));
       if (speed === 0 && d.vx < 6) d.vx = 0;
       // On the leash the rope bounds the step too: coasting on from a step up the beach (its vx still the climb's),
       // with its person held back, it ran past the rope's length (#391). The ground is covered where it faces; nearly
       // stopped, it steps aside in depth on the spot (#554).
-      walkHeading(d, d.owner, d.vx * aligned * aligned, dt, true);
-      if (d.vx < (d.owner ? SIDESTEP_K : DOG_SIDESTEP_K) * d.speed) setRow(d, lerp(d.y || d.lane, rowGoal, 1 - Math.exp(-dt * 2)));
+      if (d.friendSession) {
+        // A friend's dog on the leash, coming or going: as before #554.
+        d.x = leashX(d, d.owner, d.x + d.dir * d.vx * aligned * aligned * dt * s);
+      } else walkHeading(d, d.owner, d.vx * aligned * aligned, dt, true);
+      if (!d.friendSession && d.vx < (d.owner ? SIDESTEP_K : DOG_SIDESTEP_K) * d.speed) setRow(d, lerp(d.y || d.lane, rowGoal, 1 - Math.exp(-dt * 2)));
       const gait = Math.max(d.vx, covered(from, d) / dt); // small corrections in depth are stepped too
       d.rig.update(dt, t, { speed: gait / d.rig.scale, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
     }
