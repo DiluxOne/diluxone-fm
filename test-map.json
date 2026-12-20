@@ -278,7 +278,8 @@
         "tests/ci-workflow.test.mts",
         "tests/node-version.test.mts",
         "tests/pre-pr-audio-lib.test.mts",
-        "tests/test-first-setup.test.mts"
+        "tests/test-first-setup.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": []
     },
@@ -3551,7 +3552,8 @@
         "tests/e2e-parallel.test.mts",
         "tests/e2e-weather-wait.test.mts",
         "tests/lab-flows.test.mts",
-        "tests/suite-speed.test.mts"
+        "tests/suite-speed.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": [
         "e2e/admin-claude.spec.ts",
@@ -3997,6 +3999,7 @@
         "tests/suite-isolation.test.mts",
         "tests/suite-speed.test.mts",
         "tests/test-prerequisites.test.mts",
+        "tests/test-selection.test.mts",
         "tests/test-timeout.test.mts",
         "tests/vendor.test.js"
       ],
@@ -4006,7 +4009,8 @@
       "glob": "playwright.config.ts",
       "unit": [
         "tests/ci-workflow.test.mts",
-        "tests/e2e-parallel.test.mts"
+        "tests/e2e-parallel.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": []
     },
@@ -4196,6 +4200,7 @@
         "tests/stuck-live-day-7.test.js",
         "tests/stuck-live-day-9.test.js",
         "tests/stuck.test.js",
+        "tests/test-selection.test.mts",
         "tests/test-timeout.test.mts",
         "tests/type-scale.test.js",
         "tests/visits.test.js"
@@ -4240,6 +4245,7 @@
         "tests/stuck-live-day-7.test.js",
         "tests/stuck-live-day-9.test.js",
         "tests/stuck.test.js",
+        "tests/test-selection.test.mts",
         "tests/test-timeout.test.mts",
         "tests/type-scale.test.js",
         "tests/visits.test.js"
@@ -4341,6 +4347,7 @@
         "tests/summary.test.mts",
         "tests/test-ports.test.mts",
         "tests/test-prerequisites.test.mts",
+        "tests/test-selection.test.mts",
         "tests/ticker.test.js",
         "tests/tracks.test.mts",
         "tests/uncovered.test.mts",
@@ -4496,6 +4503,7 @@
         "tests/stuck-live-day-7.test.js",
         "tests/stuck-live-day-9.test.js",
         "tests/stuck.test.js",
+        "tests/test-selection.test.mts",
         "tests/test-timeout.test.mts",
         "tests/type-scale.test.js",
         "tests/visits.test.js"
@@ -4551,6 +4559,7 @@
         "tests/stuck-live-day-7.test.js",
         "tests/stuck-live-day-9.test.js",
         "tests/stuck.test.js",
+        "tests/test-selection.test.mts",
         "tests/test-timeout.test.mts",
         "tests/type-scale.test.js",
         "tests/visits.test.js"
@@ -4657,6 +4666,7 @@
         "tests/summary.test.mts",
         "tests/test-ports.test.mts",
         "tests/test-prerequisites.test.mts",
+        "tests/test-selection.test.mts",
         "tests/test-timeout.test.mts",
         "tests/ticker.test.js",
         "tests/tracks.test.mts",
@@ -4809,6 +4819,7 @@
         "tests/suite-speed.test.mts",
         "tests/summary.test.mts",
         "tests/test-ports.test.mts",
+        "tests/test-selection.test.mts",
         "tests/ticker.test.js",
         "tests/tracks.test.mts",
         "tests/uncovered.test.mts",
@@ -4845,6 +4856,7 @@
         "tests/stuck-live-day-7.test.js",
         "tests/stuck-live-day-9.test.js",
         "tests/stuck.test.js",
+        "tests/test-selection.test.mts",
         "tests/test-timeout.test.mts",
         "tests/type-scale.test.js",
         "tests/visits.test.js"
@@ -4860,6 +4872,7 @@
         "tests/lab-flows.test.mts",
         "tests/overlay-styles.test.js",
         "tests/serve-scene.test.js",
+        "tests/test-selection.test.mts",
         "tests/ticker.test.js",
         "tests/type-scale.test.js",
         "tests/vote-panel.test.js",
@@ -4925,6 +4938,7 @@
         "tests/stuck-live-day-7.test.js",
         "tests/stuck-live-day-9.test.js",
         "tests/stuck.test.js",
+        "tests/test-selection.test.mts",
         "tests/test-timeout.test.mts",
         "tests/type-scale.test.js",
         "tests/visits.test.js"
@@ -5268,6 +5282,7 @@
         "tests/stuck-live-day-7.test.js",
         "tests/stuck-live-day-9.test.js",
         "tests/stuck.test.js",
+        "tests/test-selection.test.mts",
         "tests/test-timeout.test.mts",
         "tests/type-scale.test.js",
         "tests/visits.test.js"
@@ -5344,6 +5359,7 @@
         "tests/suite-speed.test.mts",
         "tests/summary.test.mts",
         "tests/test-ports.test.mts",
+        "tests/test-selection.test.mts",
         "tests/ticker.test.js",
         "tests/tracks.test.mts",
         "tests/uncovered.test.mts",
@@ -5383,6 +5399,7 @@
     {
       "glob": "scene/type-scale.js",
       "unit": [
+        "tests/test-selection.test.mts",
         "tests/type-scale.test.js"
       ],
       "e2e": []
@@ -5849,6 +5866,13 @@
       "e2e": []
     },
     {
+      "glob": "scripts/test-select.mjs",
+      "unit": [
+        "tests/test-selection.test.mts"
+      ],
+      "e2e": []
+    },
+    {
       "glob": "simulator/admin.js",
       "unit": [
         "tests/admin-menu.test.js",
@@ -6130,7 +6154,8 @@
         "tests/site-live-limits.test.mts",
         "tests/site-live.test.mts",
         "tests/site.test.mts",
-        "tests/suite-speed.test.mts"
+        "tests/suite-speed.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": [
         "e2e/site-landing.spec.ts"
@@ -6146,7 +6171,8 @@
         "tests/site-live-limits.test.mts",
         "tests/site-live.test.mts",
         "tests/site.test.mts",
-        "tests/suite-speed.test.mts"
+        "tests/suite-speed.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": []
     },
@@ -6192,7 +6218,8 @@
         "tests/site-stats.test.js",
         "tests/site-tabs.test.js",
         "tests/site-theme.test.js",
-        "tests/site.test.mts"
+        "tests/site.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": [
         "e2e/site-landing.spec.ts",
@@ -6210,7 +6237,8 @@
         "tests/site-stats.test.js",
         "tests/site-tabs.test.js",
         "tests/site-theme.test.js",
-        "tests/site.test.mts"
+        "tests/site.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": [
         "e2e/site-landing.spec.ts",
@@ -6224,7 +6252,8 @@
         "tests/site-history.test.js",
         "tests/site-stat-links.test.js",
         "tests/site-stats-math.test.js",
-        "tests/site.test.mts"
+        "tests/site.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": []
     },
@@ -6234,7 +6263,8 @@
         "tests/site-history.test.js",
         "tests/site-stat-links.test.js",
         "tests/site-tabs.test.js",
-        "tests/site.test.mts"
+        "tests/site.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": [
         "e2e/site-layout.spec.ts",
@@ -6246,7 +6276,8 @@
       "glob": "site/public/theme.js",
       "unit": [
         "tests/site-theme.test.js",
-        "tests/site.test.mts"
+        "tests/site.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": [
         "e2e/site-landing.spec.ts"
@@ -6262,7 +6293,8 @@
         "tests/site-live-limits.test.mts",
         "tests/site-live.test.mts",
         "tests/site.test.mts",
-        "tests/suite-speed.test.mts"
+        "tests/suite-speed.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": []
     },
@@ -6276,7 +6308,8 @@
         "tests/site-live-limits.test.mts",
         "tests/site-live.test.mts",
         "tests/site.test.mts",
-        "tests/suite-speed.test.mts"
+        "tests/suite-speed.test.mts",
+        "tests/test-selection.test.mts"
       ],
       "e2e": [
         "e2e/production.spec.ts",
@@ -6298,7 +6331,15 @@
         "tests/site-live.test.mts",
         "tests/site-state.test.mts",
         "tests/site.test.mts",
-        "tests/suite-speed.test.mts"
+        "tests/suite-speed.test.mts",
+        "tests/test-selection.test.mts"
+      ],
+      "e2e": []
+    },
+    {
+      "glob": "test-map.json",
+      "unit": [
+        "tests/test-selection.test.mts"
       ],
       "e2e": []
     },
@@ -6578,6 +6619,7 @@
         "tests/stuck-live-day-7.test.js",
         "tests/stuck-live-day-9.test.js",
         "tests/stuck.test.js",
+        "tests/test-selection.test.mts",
         "tests/test-timeout.test.mts",
         "tests/type-scale.test.js",
         "tests/visits.test.js"
@@ -6606,7 +6648,8 @@
       "unit": [
         "tests/activity-layout.test.js",
         "tests/screen-messages.test.mts",
-        "tests/strip-layout.test.js"
+        "tests/strip-layout.test.js",
+        "tests/test-selection.test.mts"
       ],
       "e2e": []
     },

@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { E2E_SPEC, UNIT_TEST, globRegExp } from "./test-select.mjs";
+import { E2E_SPEC, UNIT_TEST, globRegExp, mapProblems } from "./test-select.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAP = path.join(ROOT, "test-map.json");
@@ -197,4 +197,25 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     fs.writeFileSync(MAP, next);
     console.log(`test-map.json: ${JSON.parse(next).entries.length} entries`);
   }
+}
+
+// What the map misses (#568 C3): a tracked file of the seven folders that no entry matches, a test it names that does
+// not exist, or an entry that is not well formed.
+export function mapGaps(map, files, exists) {
+  const problems = mapProblems(map);
+  const entries = (map.entries ?? []).map((e) => ({ ...e, re: globRegExp(e.glob) }));
+  for (const f of files) {
+    if (!SOURCE_DIRS.includes(f.split("/")[0])) continue;
+    if (!entries.some((e) => e.re.test(f))) problems.push(`${f} is in no entry of the map`);
+  }
+  const named = (where, list) => {
+    for (const t of list ?? []) if (!exists(t)) problems.push(`${where} names ${t}, which does not exist`);
+  };
+  for (const e of map.entries ?? []) {
+    named(e.glob, e.unit);
+    named(e.glob, e.e2e);
+  }
+  named("smoke", map.smoke?.unit);
+  named("smoke", map.smoke?.e2e);
+  return problems;
 }
