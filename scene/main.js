@@ -97,12 +97,13 @@
   // contract suite and anyone poking at the dev center. Production never defines it.
   function debugState() {
     const e = estelita.info();
+    const ground = (x, y) => (FM.space && FM.space.toGround ? FM.space.toGround(x, y) : {});
     return {
       target: { ...state.target },
       mode: state.mode,
-      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y, ...FM.space.toGround(e.x, e.y) },
+      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y, ...ground(e.x, e.y) },
       // Who walks past (#554): where they are on screen and on the ground (m), and where their body faces.
-      walkers: life.entities.filter((w) => w.kind === "person" && !w.visit && !w.friendSession).map((w) => ({ id: w.id, style: w.style, dir: w.dir, heading: w.heading, x: w.x, y: w.y, ...FM.space.toGround(w.x, w.y) })),
+      walkers: (life.entities || []).filter((w) => w.kind === "person" && !w.visit && !w.friendSession).map((w) => ({ id: w.id, style: w.style, dir: w.dir, heading: w.heading, x: w.x, y: w.y, ...ground(w.x, w.y) })),
       friend: FM.life.friend,
       visiting: FM.life.visiting,
       density: FM.life.density,
