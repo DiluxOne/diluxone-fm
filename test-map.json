@@ -6007,6 +6007,13 @@
       "e2e": []
     },
     {
+      "glob": "scripts/run-selected.mjs",
+      "unit": [
+        "tests/suite-isolation.test.mts"
+      ],
+      "e2e": []
+    },
+    {
       "glob": "scripts/serve-scene.js",
       "unit": [
         "tests/infra.test.mts",
