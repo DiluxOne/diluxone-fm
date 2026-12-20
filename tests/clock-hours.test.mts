@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
@@ -13,17 +14,25 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 type Results = Map<string, string>;
 
-// Runs the files with the process's clock at the Argentina hour `at` (HH:MM); every test's name and result.
-function runAt(at: string, files: string[]): Promise<{ results: Results; output: string }> {
+// Runs the files with the process's clock at the Argentina hour `at` (HH:MM); every test's name and result. A child
+// that is killed or runs out of time fails with the reason, never with the partial results it printed.
+function runAt(at: string, files: string[], timeout = 10 * 60_000): Promise<{ results: Results; output: string }> {
   // The child is a test run of its own, not a part of this one, and adds nothing to the coverage: the same files
   // already run once in the unit run.
   const { NODE_TEST_CONTEXT: _, NODE_V8_COVERAGE: _c, ...env } = process.env;
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     execFile(
       process.execPath,
       ["--test", "--test-concurrency=2", "--import", "./tests/helpers/shift-clock.mjs", "--test-reporter=tap", ...files],
-      { cwd: root, env: { ...env, FM_TEST_CLOCK_AT: at }, maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60_000 },
-      (_err, stdout, stderr) => {
+      { cwd: root, env: { ...env, FM_TEST_CLOCK_AT: at }, maxBuffer: 64 * 1024 * 1024, timeout },
+      (err, stdout, stderr) => {
+        // A failing test only makes the child exit with 1; a signal, a timeout or a full buffer cut the run short.
+        const cut = err && (err.killed || err.signal || typeof err.code !== "number");
+        if (cut) {
+          const why = err.killed ? `killed after ${timeout / 1000} s` : err.signal ? `killed by ${err.signal}` : String(err.code ?? err.message);
+          reject(new Error(`the run at ${at} was cut short (${why}):\n${(String(stdout) + String(stderr)).slice(-2000)}`));
+          return;
+        }
         const results: Results = new Map();
         for (const line of String(stdout).split("\n")) {
           const m = /^(\s*)(not ok|ok) \d+ - (.*?)(?: # (?:SKIP|TODO).*)?$/.exec(line);
@@ -38,12 +47,13 @@ function runAt(at: string, files: string[]): Promise<{ results: Results; output:
   });
 }
 
+const C1_FILES = ["tests/library-onair.test.mts", "tests/tracks.test.mts", "tests/storage.test.mts"];
+
 const failed = (r: Results) => [...r].filter(([, s]) => s === "not ok").map(([k]) => k);
 
 test("C1: library-onair, tracks and storage pass with the process's clock at 18:40, 18:51 and 20:10 in Argentina", { timeout: 10 * 60_000 }, async () => {
-  const files = ["tests/library-onair.test.mts", "tests/tracks.test.mts", "tests/storage.test.mts"];
   for (const at of ["18:40", "18:51", "20:10"]) {
-    const { results, output } = await runAt(at, files);
+    const { results, output } = await runAt(at, C1_FILES);
     assert.ok(results.size > 0, `no test ran at ${at}:\n${output.slice(-2000)}`);
     assert.deepEqual(failed(results), [], `tests failed at ${at}`);
   }
@@ -106,13 +116,32 @@ test("C2: no test starts a fake clock at the real time", () => {
   assert.deepEqual(offenders, []);
 });
 
-test("C2: the unit tests that start the controller give the same results at every hour of the schedule", { timeout: 15 * 60_000 }, async () => {
-  const files = controllerTestFiles();
-  assert.ok(files.length >= 20, `found ${files.length} files`);
-  for (const f of ["tests/library-onair.test.mts", "tests/tracks.test.mts", "tests/storage.test.mts", "tests/vote-options.test.mts"]) assert.ok(files.includes(f), f);
-  const hours = scheduleHours();
+// The controller tests start at a fixed hour and the check above guards it, so every file runs at two hours of a
+// different genre and vibe (18:40, which #566 saw fail, and 12:10), and C1's files at every other hour of the
+// schedule: the same coverage at a fraction of the time next to the parallel unit run.
+const FULL_HOURS = ["18:40", "12:10"];
+
+test("C2: the two full hours have a different genre and vibe", () => {
+  const [a, b] = FULL_HOURS.map((h) => sceneAutopilot.proposal(Number(h.slice(0, 2)) + Number(h.slice(3)) / 60, 0).music);
+  assert.notEqual(a.genre, b.genre);
+  assert.notEqual(a.vibe, b.vibe);
+});
+
+test("C2: a child run that is cut short fails with the reason instead of comparing partial results", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clock-hours-"));
+  const file = path.join(dir, "hang.test.mjs");
+  fs.writeFileSync(file, 'import test from "node:test";\ntest("first", () => {});\ntest("hangs", () => new Promise((r) => setTimeout(r, 60_000)));\n');
+  try {
+    await assert.rejects(runAt("18:40", [file], 3_000), /the run at 18:40 was cut short \(killed after 3 s\)/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Runs `files` at every hour two at a time, so the parallel unit run around it is not overloaded, and checks that
+// none fails and all give the same results as the first hour.
+async function sameAtEvery(hours: string[], files: string[]) {
   const runs = new Map<string, Results>();
-  // Two hours at a time, so the parallel unit run around it is not overloaded.
   const queue = [...hours];
   await Promise.all(
     [0, 1].map(async () => {
@@ -126,4 +155,15 @@ test("C2: the unit tests that start the controller give the same results at ever
   for (const at of hours) assert.deepEqual(failed(runs.get(at)!), [], `tests failed at ${at}`);
   const [base, ...rest] = hours;
   for (const at of rest) assert.deepEqual([...runs.get(at)!].sort(), [...runs.get(base)!].sort(), `the results at ${at} differ from ${base}'s`);
+}
+
+test("C2: the unit tests that start the controller give the same results at two hours of a different genre and vibe", { timeout: 15 * 60_000 }, async () => {
+  const files = controllerTestFiles();
+  assert.ok(files.length >= 20, `found ${files.length} files`);
+  for (const f of [...C1_FILES, "tests/vote-options.test.mts"]) assert.ok(files.includes(f), f);
+  await sameAtEvery(FULL_HOURS, files);
+});
+
+test("C2: C1's files give the same results at every hour of the schedule", { timeout: 15 * 60_000 }, async () => {
+  await sameAtEvery(scheduleHours(), C1_FILES);
 });
