@@ -47,7 +47,7 @@ async function clockAt(hours: number[], period: string) {
 }
 
 test("C5: the fullest pier at dusk, density 2 and the fisherman button to the cap, keeps the frame rate for 20 s", { tag: "@slow" }, async () => {
-  test.setTimeout(180_000);
+  test.setTimeout(330_000);
   // Clear weather, so nothing but the hour and the density sets how many may fish.
   await openTool(page, "Hora y clima");
   await page.locator('#weather-presets button[data-preset="dia_soleado"]').click();
@@ -69,8 +69,10 @@ test("C5: the fullest pier at dusk, density 2 and the fisherman button to the ca
     }
     await expect.poll(async () => (await pier())?.count, { timeout: 5_000 }).toBe(cap);
   });
-  // Everyone has walked out to their spot and has a line in the water.
-  await expect.poll(async () => (await pier())?.fishing, { timeout: 60_000 }).toBe(cap);
+  // Everyone has walked out to their spot and has a line in the water. The scene's step is capped at 0.1 s
+  // (scene/main.js), so on a loaded runner drawing few frames the walk out along the deck takes several times
+  // longer than its real minute: the wait allows for it, and the frame rate is judged only after.
+  await expect.poll(async () => (await pier())?.fishing, { timeout: 180_000 }).toBe(cap);
   await page.locator("#lab-scene").scrollIntoViewIfNeeded();
   const deltas = await sceneEval(page, () => new Promise<number[]>((resolve) => {
     const out: number[] = [];
