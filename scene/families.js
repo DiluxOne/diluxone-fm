@@ -743,7 +743,13 @@
           break;
         case "exit": {
           const cx = g.members.reduce((s, m) => s + m.x, 0) / g.members.length;
-          const side = g.out || (g.out = cx < W / 2 ? -1 : 1);
+          if (!g.out) g.out = cx < W / 2 ? -1 : 1;
+          // Held on their way out for long (the way round taken), they leave by the other side.
+          if (t - g.since > 45000) {
+            g.out = -g.out;
+            g.since = t;
+          }
+          const side = g.out;
           for (const m of g.members) {
             m.crouch = lerp(m.crouch, 0, 1 - Math.exp(-dt * 5));
             m.pet = lerp(m.pet, 0, 1 - Math.exp(-dt * 5));
