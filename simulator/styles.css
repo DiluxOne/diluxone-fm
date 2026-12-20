@@ -1,4 +1,4 @@
-/* DiloFM · control center. One design system for both views:
+/* Dilo Radio · control center. One design system for both views:
    tokens (color, type, space, radius, elevation) → components (button, badge, card, field, switch, segmented,
    table, pager, drawer, toast, split) → layout (top bar, sidebar, one page scroll). */
 
@@ -417,7 +417,7 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
   border-bottom: 1px solid var(--line);
 }
 .brand { font-weight: 800; font-size: var(--fs-lg); white-space: nowrap; }
-.brand .fm { background: var(--accent); padding: 0 6px 2px; border-radius: 5px; margin-left: 2px; }
+.brand .fm { background: var(--accent); padding: 0 6px 2px; border-radius: 5px; margin-left: 2px; text-transform: uppercase; }
 .brand small { font-weight: 500; color: var(--text-3); margin-left: var(--s2); font-size: var(--fs-sm); }
 .env { margin-left: auto; display: flex; align-items: center; gap: var(--s3); }
 .env-tag { padding: var(--s1) var(--s3); border-radius: var(--r1); font-weight: 800; letter-spacing: 0.08em; font-size: var(--fs-md); }
