@@ -82,3 +82,30 @@ test("C1: a walker and a loose dog going round Estelita move on the ground where
     }
   }
 });
+
+test("C2: their heading turns at most at the walker's own turning rate, never jumps, and is back on its way once past her", () => {
+  for (const kind of ["person", "dog"]) {
+    for (const dir of [1, -1]) {
+      for (const seed of [3, 8, 21]) {
+        const label = `${kind}, dir ${dir}, seed ${seed}`;
+        const b = walker(kind, dir, seed);
+        const r = run(b);
+        const rate = b.e.turnRate;
+        assert.ok(Number.isFinite(rate) && rate > 0, `${label}: no turning rate of its own`);
+        assert.ok(rate <= (kind === "dog" ? 3.2 : 2.4), `${label}: turns at ${rate.toFixed(2)} rad/s`);
+        let fastest = 0;
+        for (const f of r.frames) fastest = Math.max(fastest, Math.abs(wrap(f.heading - f.h0)) / STEP);
+        assert.ok(fastest <= rate + 1e-9, `${label}: turned at ${fastest.toFixed(2)} rad/s (its rate ${rate.toFixed(2)})`);
+        // It turned toward a lane at all (a swerve), and once 3 m past her it faces its way again: within the slow
+        // meander of its own lane (a few degrees), never still turned round her.
+        assert.ok(r.frames.some((f) => Math.abs(wrap(f.heading - (dir === 1 ? 0 : Math.PI))) > 5 * DEG), `${label}: never turned toward a lane`);
+        const past = r.frames.filter((f) => (f.X - b.g.X) * dir > 3);
+        assert.ok(past.length > 0, `${label}: never 3 m past her`);
+        for (const f of past) {
+          const off = Math.abs(wrap(f.heading - (dir === 1 ? 0 : Math.PI)));
+          assert.ok(off < 8 * DEG, `${label}: ${((f.X - b.g.X) * dir).toFixed(1)} m past her, still ${(off / DEG).toFixed(1)}° off its way`);
+        }
+      }
+    }
+  }
+});
