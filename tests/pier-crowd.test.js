@@ -69,3 +69,42 @@ test("C1: people fishing do not move in step: their states and what they do diff
   // The pier still draws with them all, by day and at night.
   FM.pier.draw(fakeContext(), { ...FM.beach.PALETTES.night }, 1000, 0.5);
 });
+
+test("C2: a scene that loads at 02:00 in Argentina, clear: the first frame already shows 2 or more fishing, each with a rod and a lantern", () => {
+  const at = new Date("2026-12-20T05:00:00Z"); // 02:00 in Argentina (UTC−3)
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Argentina/Buenos_Aires", hour: "numeric", hourCycle: "h23" }).format(at));
+  assert.equal(hour, 2);
+  for (const seed of [1, 4, 9, 23]) {
+    const { FM, life } = world(seed);
+    const period = FM.weatherModel ? FM.weatherModel.periodAt(hour) : require("../scene/weather-model.js").periodAt(hour);
+    assert.equal(period, "night");
+    const P = { ...FM.beach.PALETTES.night };
+    const env = { period, hour, waves: 0.4, light: P.light, weather: CLEAR };
+    life.update(1 / 30, 0, env, dog);
+    FM.pier.draw(fakeContext(), P, 0, 0.4);
+    const states = FM.pier.fishermen.states();
+    const fishing = states.filter((s) => s.fishing);
+    assert.ok(fishing.length >= 2, `seed ${seed}: ${fishing.length} fishing at the first frame`);
+    assert.ok(fishing.every((s) => s.state === "fish" && s.X === states[0].X), "already at their spots, the line in the water");
+    const drawn = FM.pier.fishermen.drawn;
+    for (const s of fishing) {
+      const d = drawn.find((x) => x.id === s.id);
+      assert.ok(d && d.rod, `fisherman ${s.id} has a rod drawn`);
+      assert.ok(d && d.lantern, `fisherman ${s.id} has a lantern drawn`);
+    }
+  }
+});
+
+test("C2: by day nobody carries a lit lantern, and nobody arriving later is placed: they walk in", () => {
+  const { FM, life } = world(6);
+  const env = { period: "day", hour: 13, waves: 0.4, light: 1, weather: CLEAR };
+  life.update(1 / 30, 0, env, dog);
+  FM.pier.draw(fakeContext(), { ...FM.beach.PALETTES.day }, 0, 0.4);
+  assert.ok(FM.pier.fishermen.drawn.every((d) => d.rod && !d.lantern));
+  const first = new Set(FM.pier.fishermen.states().map((s) => s.id));
+  life.trigger("fisherman");
+  life.update(1 / 30, 1000, env, dog);
+  const added = FM.pier.fishermen.states().filter((s) => !first.has(s.id));
+  assert.equal(added.length, 1);
+  assert.equal(added[0].state, "walk", "a later one walks in along the deck");
+});
