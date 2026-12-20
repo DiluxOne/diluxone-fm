@@ -173,3 +173,59 @@ test("C2: in a play visit the ball leaves the drawn hand and keeps its movement"
   assert.ok(throws >= 4, `throws seen: ${throws}`);
   assert.ok([...styles].every((s) => s === "underarm" || s === "overarm"), `styles: ${[...styles]}`);
 });
+
+// ---- C3: a whole throw, frame by frame ------------------------------------------------------------------
+
+const MAX_JOINT_STEP = 0.12; // the most any joint moves in one frame at 30 fps, as a share of the height
+
+test("C3: a whole throw at 30 fps moves every joint smoothly; the torso turns, the front foot steps, the other arm moves", () => {
+  assert.equal(typeof FM.human.throwPlan, "function", "FM.human.throwPlan");
+  for (const style of Object.keys(STYLES)) {
+    for (const plan of plans(style)) {
+      for (const [i, heightM] of HEIGHTS_M.entries()) {
+        const man = person(heightM, 20 + i);
+        const H = man.look.H;
+        const frames = Math.ceil(plan.durMs / FRAME);
+        const joints = [];
+        const yaws = [];
+        const front = [];
+        const other = [];
+        for (let n = 0; n <= frames; n++) {
+          const k = Math.min(1, (n * FRAME) / plan.durMs);
+          const { legs, arms } = pose(man, plan, k);
+          const at = {};
+          for (const a of arms) for (const name of ["S", "E", "W"]) at[`${name}${a.side}`] = a[name];
+          for (const ft of legs.feet) {
+            const l = ft.side * 0.05 * H;
+            at[`hip${ft.side}`] = [ft.hip[0], l, ft.hip[1]];
+            at[`knee${ft.side}`] = [ft.knee[0], l, ft.knee[1]];
+            at[`ankle${ft.side}`] = [ft.ankle[0], l, ft.ankle[1]];
+          }
+          joints.push(at);
+          yaws.push(legs.shoulderYaw);
+          front.push(legs.feet.find((f) => f.side === -1).f);
+          other.push(arms.find((a) => a.side === -1).W);
+        }
+        const label = `${style} ${heightM} m`;
+        let worst = { step: 0 };
+        for (let n = 1; n < joints.length; n++) {
+          for (const name of Object.keys(joints[n])) {
+            const [a, b] = [joints[n - 1][name], joints[n][name]];
+            const step = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / H;
+            if (step > worst.step) worst = { step, name, n };
+          }
+        }
+        assert.ok(worst.step <= MAX_JOINT_STEP, `${label}: ${worst.name} jumps ${worst.step.toFixed(3)} H at frame ${worst.n}`);
+        assert.ok(Math.max(...yaws) - Math.min(...yaws) >= 0.3, `${label}: the shoulders turn ${(Math.max(...yaws) - Math.min(...yaws)).toFixed(2)} rad`);
+        assert.ok(Math.max(...front) - front[0] >= 0.08 * H, `${label}: the front foot steps ${((Math.max(...front) - front[0]) / H).toFixed(3)} H`);
+        const moved = Math.max(...other.map((w) => Math.hypot(w[0] - other[0][0], w[1] - other[0][1], w[2] - other[0][2])));
+        assert.ok(moved >= 0.1 * H, `${label}: the other arm moves ${(moved / H).toFixed(3)} H`);
+        // It ends where it began: standing, the arms down.
+        for (const name of Object.keys(joints[0])) {
+          const [a, b] = [joints[0][name], joints[joints.length - 1][name]];
+          assert.ok(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < 0.01 * H, `${label}: ${name} back where it started`);
+        }
+      }
+    }
+  }
+});

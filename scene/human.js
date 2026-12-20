@@ -78,7 +78,7 @@
     // (share of H), its angles from straight up (rad, forward +) at the start, the release and the end, how the
     // swing speeds up to the release (power), and how far out (+) or across (-) the hand goes.
     overarm: {
-      durMs: 1500, release: 0.5, span: 0.5, yaw: [0.55, -0.45], pelvis: [0.3, -0.3], lean: [-0.06, 0.18], hips: [-0.03, 0.05], step: 0.2,
+      durMs: 1600, release: 0.6, span: 0.48, yaw: [0.55, -0.45], pelvis: [0.3, -0.3], lean: [-0.06, 0.18], hips: [-0.03, 0.05], step: 0.2,
       arc: { r: 0.25, back: -0.9, at: 0.8, end: 2.6, power: 1.5, out: [0.04, -0.12] },
       other: [[0.22, -0.12, -0.05], [-0.06, -0.17, -0.27]],
     },
@@ -157,6 +157,16 @@
     return [A.r * Math.sin(a), out, A.r * Math.cos(a) + lift * Math.sin(Math.PI * u)];
   }
 
+  // The overarm hand before and after the swing, from the shoulder: the arm goes back and up from hanging to
+  // the wound-up hand (k 0 → 1), and from the follow-through on down to hanging (k 1 → 0), on the same arc.
+  const HANG = [Math.PI - 0.08, 0.31, 0.01]; // the arm hanging: angle, reach, out
+  function arcWind(A, k, after) {
+    const [a0, r0, o0] = after ? [A.end, A.r, A.out[1]] : [2 * Math.PI + A.back, A.r, A.out[0]];
+    const a = lerp(HANG[0], a0, k);
+    const r = lerp(HANG[1], r0, k);
+    return [r * Math.sin(a), lerp(HANG[2], o0, k), r * Math.cos(a)];
+  }
+
   // The whole body at k (0..1) of a throw: how far the hand is from its rest to the swing (`handK`) and where
   // on it (`hand`), the other arm likewise, the pelvis and shoulder yaw, the lean, the front foot's step (share
   // of H forward, and lift) and the weight shift of the hips. Everything eases in and out: at 0 and 1 it is
@@ -170,8 +180,13 @@
     const u = ease(clamp((kk - s0) / (s1 - s0), 0, 1));
     const inK = ease(clamp(kk / s0, 0, 1));
     const outK = 1 - ease(clamp((kk - s1) / (1 - s1), 0, 1));
-    const handK = kk < s0 ? inK : outK;
-    const hand = swingPoint(S, plan.lift || 0, u);
+    let handK = kk < s0 ? inK : outK;
+    let hand = swingPoint(S, plan.lift || 0, u);
+    if (S.arc && (kk < s0 || kk > s1)) {
+      // Along the arc, eased in from (and out to) the hanging arm where the pose starts and ends.
+      hand = arcWind(S.arc, handK, kk > s1);
+      handK = ease(clamp(handK * 2, 0, 1));
+    }
     const other = [0, 1, 2].map((i) => lerp(S.other[0][i], S.other[1][i], u));
     const stepIn = ease(clamp((kk - a) / (b - a), 0, 1));
     const stepOut = ease(clamp((kk - s1) / (1 - s1), 0, 1));
@@ -996,14 +1011,8 @@
           // From the neck, or (an overarm hand) from the shoulder as it turns.
           const base = side === 1 && tp.fromShoulder ? [S[0] * c - S[1] * s, S[0] * s + S[1] * c] : [b.neckBase[0], 0];
           const goal = [base[0] + pt[0] * H, base[1] + pt[1] * H, shoulderH + pt[2] * H].map((v, i) => lerp(rest[i], v, w));
-          let local = [goal[0] * c + goal[1] * s, -goal[0] * s + goal[1] * c, goal[2]];
-          // Within the arm's reach, so the hand goes where the throw puts it.
-          const d = [local[0] - S[0], local[1] - S[1], local[2] - S[2]];
-          const len = Math.hypot(d[0], d[1], d[2]);
-          const most = 0.97 * (upper + fore);
-          if (len > most) local = d.map((v, i) => S[i] + (v * most) / len);
-          T = local;
-          if (side === 1) pole = [-0.2, side * 0.6, -0.5];
+          T = [goal[0] * c + goal[1] * s, -goal[0] * s + goal[1] * c, goal[2]]; // armIK keeps it within reach
+          if (side === 1) pole = [lerp(pole[0], -0.2, w), lerp(pole[1], side * 0.6, w), lerp(pole[2], -0.5, w)]; // eased: the elbow never jumps
         }
 
         // Seated activities.
