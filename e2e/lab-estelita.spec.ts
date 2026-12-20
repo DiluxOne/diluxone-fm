@@ -261,6 +261,11 @@ const WHIMS: Record<string, [string, string]> = {
 test("C5 (#556): each Por su cuenta button makes Estelita do it on the scene, the Actividad feed tells it, with a screenshot of each", async ({}, testInfo) => {
   test.setTimeout(240_000); // eight whims of 5 to 20 s each, on a machine the parallel suite loads
   await openTool(page, "Estelita y visitas");
+  // A free beach first: a visit left by the test before (C6's last one) comes first and ends a whim at once.
+  await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    await expect(stage(page)).toHaveAttribute("data-visit", "");
+  });
   for (const [whim, [label, line]] of Object.entries(WHIMS)) {
     const button = page.locator(`#whims button[data-whim="${whim}"]`);
     await expect(button).toContainText(label);
