@@ -12,9 +12,9 @@
   else (root.FM = root.FM || {}).stripMessages = mod;
 })(typeof self !== "undefined" ? self : this, function (help, catalog, genres) {
   const LIMITS = {
-    // Characters of one message: what the band (scene/styles.css) shows in one line of ordinary text at 1280×720,
-    // about 92 at 18px (#318, #373, #515: the form's longest texts measure 708 to 733px of its 779px). A saved text over
-    // it is shortened on load (controller/settings.ts).
+    // Characters of one message: what the band (scene/styles.css) shows in two lines of ordinary text at 1280×720 at
+    // its largest size, 32px (#318, #373, #515, #564: about 51 characters a line). A saved text over it is shortened on
+    // load (controller/settings.ts).
     textMax: 90,
     textsMax: 60, // lines of the tips item
     itemsMax: 36, // the 9 built-in items and the 27 custom ones the old limit of 30 left room for (#443)
