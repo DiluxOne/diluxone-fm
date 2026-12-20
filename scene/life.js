@@ -63,6 +63,8 @@
   const ARC = [[1.6, 0.3], [2.3, -0.9], [3.0, 0.4], [3.5, -1.1]];
   const VISITS_WAITING = 3; // the scene's own short line; the controller keeps the long one
   const THROWS = 3;
+  const AIM_MS = 1500; // a thrower still turning to the landing spot after this turns the rest quicker (#553)
+  const AIM_OFF = (20 * Math.PI) / 180; // ... and winds up once standing and facing it this closely
   const PICK_REACH_M = 0.5; // how far from their feet a crouched person's hand reaches a ball on the sand
   // Held still (giveWay's speed factor under HELD): a detour round a static obstacle after DETOUR_MS, and
   // turning back after GIVE_UP_MS (SHADE_GIVE_UP_MS under the umbrella).
@@ -1412,18 +1414,28 @@
         } else if (elapsed > (v.kind === "pet" ? 9000 : v.kind === "play" ? 3500 : 7000)) go("bye");
       } else if (v.state === "throw") {
         // Throw past her, along the beach, with the whole body (#553): the landing spot and the plan first (the
-        // style from its distance, the person's own timing), then the swing, the ball leaving the hand at the plan's
-        // release with the hand's movement.
+        // style from its distance, the person's own timing); then they aim (back on their feet and turned to the
+        // spot), then the swing, the ball leaving the hand at the plan's release with the hand's movement.
         if (!v.plan) {
           v.target = throwTarget(p, env, dogInfo);
           v.plan = FM.human.throwPlan(gestureRandom(p, t), { distM: Math.hypot(v.target.X - me.X, v.target.Z - me.Z) });
-          v.step = "swing";
+          v.step = "aim";
           v.stepSince = t;
         }
         const [tx, ty] = FM.space.fromGround(v.target.X, v.target.Z);
         p.face = Math.atan2((ty - p.y) / FM.estelita.K, tx - p.x);
+        if (v.step === "aim") {
+          const off = Math.abs(Math.atan2(Math.sin(p.face - p.heading), Math.cos(p.face - p.heading)));
+          const waited = t - v.stepSince;
+          // Still turning after a while: the rest of the turn, quicker (still smooth); never a wait for ever.
+          if (waited > AIM_MS) steer(p, p.face, 6, dt);
+          if ((p.crouch < 0.05 && off < AIM_OFF) || waited > AIM_MS * 2) {
+            v.step = "swing";
+            v.stepSince = t;
+          }
+        }
         p.throwPlan = v.plan;
-        p.throwK = Math.min(1, (t - v.stepSince) / v.plan.durMs);
+        p.throwK = v.step === "swing" ? Math.min(1, (t - v.stepSince) / v.plan.durMs) : 0;
         if (p.ball && p.throwK >= v.plan.release) {
           p.ball = false;
           throwBall(p, t, v.target);

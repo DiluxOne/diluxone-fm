@@ -229,3 +229,50 @@ test("C3: a whole throw at 30 fps moves every joint smoothly; the torso turns, t
     }
   }
 });
+
+// ---- C4: standing and facing the landing spot before the wind-up ---------------------------------------
+
+test("C4: after picking the ball up they stand and turn to the landing spot before the wind-up begins", () => {
+  const { fakeContext } = require("./helpers/scene-sandbox.js");
+  let swings = 0;
+  let afterPickup = 0;
+  let aimed = 0;
+  for (const seed of [3, 7, 11]) {
+    const FMV = load(["estelita.js", "human.js", "life.js"], { random: seeded(seed + 200) });
+    const life = FMV.life.create({ random: seeded(seed) });
+    const d = FMV.estelita.create({ random: seeded(seed + 1) });
+    FMV.life.setDensity(0);
+    const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+    const ctx = fakeContext({});
+    let was = null;
+    let throws = 0;
+    for (let i = 0; i < 30 * 120; i++) {
+      const t = i * FRAME;
+      if (i === 0) FMV.life.interaction({ kind: "play", name: "Ana" });
+      d.update(1 / 30, t, env);
+      life.update(1 / 30, t, env, d.info());
+      const v = life.visiting;
+      const p = life.entities.find((e) => e.visit);
+      const step = v && v.kind === "play" ? v.step : null;
+      if (step === "aim") aimed++;
+      if (step === "swing" && was !== "swing") {
+        swings++;
+        if (throws > 0) afterPickup++;
+        throws++;
+        const [tx, ty] = FMV.space.fromGround(p.visit.target.X, p.visit.target.Z);
+        const toSpot = Math.atan2((ty - p.y) / FMV.estelita.K, tx - p.x);
+        const off = Math.abs(Math.atan2(Math.sin(toSpot - p.heading), Math.cos(toSpot - p.heading))) * (180 / Math.PI);
+        assert.ok(p.crouch < 0.05, `throw ${throws} (seed ${seed}): standing (crouch ${p.crouch.toFixed(3)}) when the wind-up begins`);
+        assert.ok(off <= 20, `throw ${throws} (seed ${seed}): facing the landing spot within 20°, ${off.toFixed(1)}° off`);
+        assert.ok(v.throwK < 0.05, `the wind-up only begins now: throwK ${v.throwK}`);
+      }
+      was = step;
+      life.draw(ctx, t, env, "back", d.info().y);
+      d.draw(ctx, t, env);
+      life.draw(ctx, t, env, "front", d.info().y);
+    }
+  }
+  assert.ok(swings >= 6, `throws seen: ${swings}`);
+  assert.ok(afterPickup >= 3, `throws right after a pickup: ${afterPickup}`);
+  assert.ok(aimed > 0, "they aim first (the aim step)");
+});
