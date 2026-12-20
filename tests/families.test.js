@@ -331,3 +331,22 @@ test("C6: with groups on the beach a viewer's visit starts as soon as it does to
     assert.equal(started[true], 1, `seed ${seed}: it starts on the next frame`);
   }
 });
+
+test("a ball game starts whoever plays: a group with children gets its ball, each child next to an adult", () => {
+  let withKids = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const b = beach({ seed, density: 0 });
+    b.FM.life.trigger("family_ball");
+    let ballAt = null;
+    let kids = 0;
+    b.run(fakeDog(), 60, 10, (t) => {
+      const g = b.life.families.groups.find((x) => x.activity === "ball");
+      if (!g) return;
+      kids = g.members.filter((m) => m.child).length;
+      if (ballAt === null && g.ball) ballAt = t;
+    });
+    if (kids) withKids++;
+    assert.ok(ballAt !== null, `seed ${seed}: a group with ${kids} children never got its ball in 60 s`);
+  }
+  assert.ok(withKids >= 5, `groups with children checked: ${withKids}`);
+});

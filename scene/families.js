@@ -33,6 +33,7 @@
   const CHILD_SCALE = 0.6; // a child's height, as a share of an adult's
   const NEAR_ADULT_M = 3; // a child is always this close to an adult of their group
   const KEEP_M = 2.3; // farther than this from the nearest adult, a child goes back to them
+  const KID_GAP_M = 1.6; // in a ball game, a child stands this far from the adult beside them (under KEEP_M)
   const CLEAR_M = 3; // a group's spot is this far from Estelita, whoever is next to her, the piles and the umbrella
   const CAMP_GAP_M = 2.5; // and from another group's spot
   const SPEED = { walk: 1.2, run: 2.6, wade: 0.6, follow: 2.9 }; // m/s
@@ -388,19 +389,28 @@
       return { X, Z };
     }
 
-    // Where the players stand: in a line along the water's edge, a child next to the adult who keeps near them.
+    // Where the players stand: in a line along the water's edge, each child right beside the adult who keeps near
+    // them (one on each side), closer than KEEP_M, so nobody has to go back to an adult and the game can start.
     function ballSpots(g, env) {
-      const n = g.members.length;
+      const kids = g.members.filter((m) => m.child);
+      const guard = g.members[0];
+      const others = g.members.filter((m) => m !== guard && !m.child);
+      const line = kids.length ? [kids[0], guard, ...kids.slice(1), ...others] : g.members.slice();
+      const gapAfter = (i) => (line[i].child || line[i + 1].child ? KID_GAP_M : 2.4);
+      const xs = [0];
+      for (let i = 1; i < line.length; i++) xs.push(xs[i - 1] + gapAfter(i - 1));
+      const span = xs[xs.length - 1];
       const Z = Zof(dryLine(env) + 8);
-      const gap = 2.4;
       const row = FM.space.fromGround(0, Z)[1];
       const ppm = FM.space.ppm(row);
       const lo = (EDGE_PX - FM.space.CENTER_X) / ppm;
       const hi = (W - EDGE_PX - FM.space.CENTER_X) / ppm;
-      const span = gap * (n - 1);
       const minX = FM.pier && FM.pier.METERS ? FM.pier.METERS.inner + 2 : lo;
       const cx = clamp(g.camp.X, Math.max(lo, minX) + span / 2, hi - span / 2);
-      return g.members.map((m, i) => ({ X: cx + (i - (n - 1) / 2) * gap, Z: Z + (i % 2 ? 0.5 : 0) }));
+      return g.members.map((m) => {
+        const i = line.indexOf(m);
+        return { X: cx - span / 2 + xs[i], Z: Z + (i % 2 ? 0.5 : 0) };
+      });
     }
 
     function ballStep(g, dt, t, env, dog) {
