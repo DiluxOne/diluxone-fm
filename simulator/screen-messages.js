@@ -4,7 +4,8 @@
 // stays (seconds or minutes), and a text where it has one (what plays and the vote are built from live data; the
 // greetings, visits and reply have no line to edit). Since #515 also the vote panel's moments (when it shows: as a vote
 // opens, after a vote, before the close, with the result; each on or off with its seconds) and the band's order of the
-// activity kinds. Saved with the rest of the settings (audited) and pushed live to the scene.
+// activity kinds, and since #564 the band's text size (Normal, Grande, Muy grande). Saved with the rest of the settings
+// (audited) and pushed live to the scene.
 // Text from the server goes in with textContent / .value, never innerHTML.
 (function () {
   const ui = window.FMUI;
@@ -48,11 +49,18 @@
     result: { label: "Con el resultado", hint: "Sale cuando se decide qué música sigue, con la cuenta final." },
   };
   const SEC_RANGE = { open: [5, 300], moved: [5, 300], beforeClose: [10, 300], result: [5, 300] };
+  // The band's sizes (#564), the same values as scene/strip-messages.js SIZES (tests/simulator-screen-messages.test.js).
+  const SIZES = [
+    ["normal", "Normal"],
+    ["large", "Grande"],
+    ["xlarge", "Muy grande"],
+  ];
 
   let app = null;
   let draft = [];
   let panelDraft = null; // the vote panel's moments, or null when the server has none (before #515)
   let orderDraft = null; // the band's order of activity kinds
+  let sizeDraft = null; // the band's text size, or null when the server has none (before #564)
   let dirty = false;
   let savedAt = null; // when the last save answered; its confirmation stays until the next edit (#410)
   const units = new Map(); // `${id}:${field}` → "s" | "min"
@@ -219,9 +227,31 @@
     box.replaceChildren(...nodes);
   }
 
+  // "Tamaño de la franja" (#564): how big the band's text is on air.
+  function sizeCard() {
+    const box = $("sm-size");
+    if (!box) return;
+    box.hidden = !sizeDraft;
+    if (!sizeDraft) return box.replaceChildren();
+    const select = el("select");
+    Object.assign(select, { id: "sm-size-select" });
+    select.dataset.field = "size";
+    for (const [value, label] of SIZES) select.append(Object.assign(el("option", "", label), { value }));
+    select.value = sizeDraft;
+    select.addEventListener("change", () => {
+      sizeDraft = select.value;
+      dirty = true;
+      note();
+    });
+    const field = el("div", "field");
+    field.append(Object.assign(el("label"), { htmlFor: select.id, textContent: "Tamaño del texto" }), select);
+    box.replaceChildren(el("h2", "", "Tamaño de la franja"), el("p", "muted", "Qué tan grande se ve el texto de la franja de abajo. Grande se lee bien en el reproductor de YouTube con el chat abierto y en el celular. El panel de votación no cambia."), field);
+  }
+
   function render() {
     const list = $("sm-list");
     list.replaceChildren(...draft.map(card));
+    sizeCard();
     panelCard();
     $("sm-add").disabled = draft.length >= LIMITS.itemsMax;
     note();
@@ -233,11 +263,12 @@
     draft = JSON.parse(JSON.stringify(sm.items));
     panelDraft = sm.panel ? JSON.parse(JSON.stringify(sm.panel)) : null;
     orderDraft = sm.order ? sm.order.slice() : null;
+    sizeDraft = sm.size || null;
     render();
   }
 
-  async function save(items, panel = panelDraft, order = orderDraft) {
-    const res = await api.settings({ screenMessages: { items, ...(panel && { panel }), ...(order && { order }) } });
+  async function save(items, panel = panelDraft, order = orderDraft, size = sizeDraft) {
+    const res = await api.settings({ screenMessages: { items, ...(panel && { panel }), ...(order && { order }), ...(size && { size }) } });
     if (res && res.settings) {
       dirty = false;
       savedAt = Date.now();
@@ -245,6 +276,7 @@
       draft = JSON.parse(JSON.stringify(sm.items));
       if (sm.panel) panelDraft = JSON.parse(JSON.stringify(sm.panel));
       if (sm.order) orderDraft = sm.order.slice();
+      if (sm.size) sizeDraft = sm.size;
       render();
       ui.toast("Mensajes en pantalla guardados");
     }
@@ -264,7 +296,7 @@
       if (!window.confirm("Se vuelven a los mensajes, textos y tiempos de fábrica, y se borran los propios. ¿Seguimos?")) return;
       units.clear();
       const d = app.state.screenMessageDefaults;
-      save(d.items, d.panel || panelDraft, d.order || orderDraft);
+      save(d.items, d.panel || panelDraft, d.order || orderDraft, d.size || sizeDraft);
     });
     app.on("settings", load);
     load();

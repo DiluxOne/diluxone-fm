@@ -20,8 +20,11 @@ export type ScreenMessage = {
 export type PanelMoment = { enabled: boolean; sec: number };
 export type PanelMoments = { open: PanelMoment; moved: PanelMoment; beforeClose: PanelMoment; result: PanelMoment };
 export type BandKind = "playing" | "vote" | "howto";
+// The band's text size (#564): normal 24 px, large 28 px (the default), xlarge 32 px.
+export type BandSize = "normal" | "large" | "xlarge";
 // `order`: the activity kinds the band cycles through when nothing else is due, and the order the due ones go first.
-export type ScreenMessages = { items: ScreenMessage[]; panel: PanelMoments; order: BandKind[] };
+export type ScreenMessages = { items: ScreenMessage[]; panel: PanelMoments; order: BandKind[]; size: BandSize };
+const SIZES = stripMessages.SIZES as BandSize[];
 const MOMENTS = votePanel.MOMENTS as (keyof PanelMoments)[];
 const ORDER = stripMessages.ORDER as BandKind[];
 
@@ -40,14 +43,16 @@ export const screenMessageDefaults = (): ScreenMessages => ({
   items: stripMessages.defaults() as ScreenMessage[],
   panel: votePanel.defaults() as PanelMoments,
   order: ORDER.slice(),
+  size: stripMessages.SIZE_DEFAULT as BandSize,
 });
 
-// A list saved before #515 gets the panel's moments and the band's order from the defaults, so the file still loads.
+// A list saved before #515 gets the panel's moments and the band's order from the defaults, and one saved before #564
+// the band's size, so the file still loads.
 // The value is left as it is when it is not a list.
 export function withPanel(value: any): { value: any; added: string[] } {
   if (!Array.isArray(value?.items)) return { value, added: [] };
   const d = screenMessageDefaults();
-  const added = (["panel", "order"] as const).filter((k) => value[k] === undefined);
+  const added = (["panel", "order", "size"] as const).filter((k) => value[k] === undefined);
   if (!added.length) return { value, added };
   return { value: { ...value, ...Object.fromEntries(added.map((k) => [k, d[k]])) }, added };
 }
@@ -179,7 +184,9 @@ export function validateScreenMessages(value: any): string[] {
   // current ones, a file saved before them gets the defaults); a bare list is checked for its items only.
   if (value?.panel !== undefined) validatePanel(value.panel, errors);
   if (value?.order !== undefined) validateOrder(value.order, errors);
-  const extra = Object.keys(value || {}).filter((k) => !["items", "panel", "order"].includes(k));
-  if (extra.length) errors.push(`screenMessages: items, panel and order only (not ${extra.join(", ")})`);
+  // The band's size (#564): one of a closed list.
+  if (value?.size !== undefined && !SIZES.includes(value.size)) errors.push(`screenMessages.size: ${SIZES.slice(0, -1).join(", ")} or ${SIZES.at(-1)}`);
+  const extra = Object.keys(value || {}).filter((k) => !["items", "panel", "order", "size"].includes(k));
+  if (extra.length) errors.push(`screenMessages: items, panel, order and size only (not ${extra.join(", ")})`);
   return errors;
 }

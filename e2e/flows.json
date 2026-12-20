@@ -460,6 +460,9 @@
     "control:screen-messages.js:panelCard:[data-field=moment-sec]": [
       "C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it"
     ],
+    "control:screen-messages.js:sizeCard:[data-field=size]": [
+      "C4 (#564): Mensajes en pantalla sets the band's size, live on the scene, refuses an unknown one and audits it"
+    ],
     "control:screen-messages.js:timeField:[data-field]": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
       "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages",
@@ -633,11 +636,13 @@
     ],
     "overlay:#strip": [
       "with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)",
-      "C1: every default message shows whole, in one line, at 1280×720"
+      "C1: every default message shows whole, in at most two lines, at 1280×720",
+      "C1: every kind of line is 28 px with the default settings"
     ],
     "overlay:#strip-text": [
       "viewers post on YouTube → a round runs → the scene changes → the bot answers once on YouTube (C3)",
-      "C1: every default message shows whole, in one line, at 1280×720"
+      "C1: every default message shows whole, in at most two lines, at 1280×720",
+      "C2: the longest text of every kind shows whole in two lines at most, at every size"
     ],
     "overlay:#vote": [
       "the overlay's text meets the size floors at 1280×720 (C1)",

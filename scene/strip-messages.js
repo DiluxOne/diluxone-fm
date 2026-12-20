@@ -38,6 +38,10 @@
   // The activity kinds that fill the band when nothing else is due, in this order by default (#443), and the order the
   // due ones go first; Administración > Mensajes en pantalla changes it (#515).
   const ORDER = ["playing", "vote", "howto"];
+  // The band's text size (#564): normal 24 px, large 28 px (the default) and extra large 32 px at 1280×720, the steps
+  // `--type-band-normal`, `--type-band` and `--type-band-xl` of scene/styles.css; Mensajes en pantalla sets it.
+  const SIZES = ["normal", "large", "xlarge"];
+  const SIZE_DEFAULT = "large";
 
   // Every distinct tip, in the order the strip used to rotate them.
   function tipTexts() {
@@ -135,5 +139,5 @@
     return fit([`Votación: ${topValues(top, "Votación: ", ` · ${left}`)} · ${left}`]);
   }
 
-  return { LIMITS, KINDS, BUILT_IN, ORDER, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, voteText };
+  return { LIMITS, KINDS, BUILT_IN, ORDER, SIZES, SIZE_DEFAULT, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, voteText };
 });

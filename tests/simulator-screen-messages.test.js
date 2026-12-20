@@ -250,3 +250,26 @@ test("#515 C7: without moments from the server (before #515) the group stays hid
   await settle();
   assert.deepEqual(Object.keys(saved(p)[0].body.screenMessages), ["items"]);
 });
+
+// #564 C4: "Tamaño de la franja": the band's size in plain words (Normal, Grande, Muy grande), the same values as the
+// scene's, saved with the items; hidden when the server has none (before #564).
+test("#564 C4: Tamaño de la franja picks the band's size and Guardar sends it with the items", async () => {
+  const stripMessages = require("../scene/strip-messages.js");
+  const p = await open((body) => ({ settings: { screenMessages: body.screenMessages } }));
+  assert.equal(p.$("sm-size").hidden, true, "no size from the server: hidden");
+  p.app.state.settings.screenMessages = { items: structuredClone(ITEMS), size: "large" };
+  p.handlers.settings();
+  assert.equal(p.$("sm-size").hidden, false);
+  const select = p.document.querySelector('#sm-size [data-field="size"]');
+  assert.deepEqual([...select.options].map((o) => o.value), stripMessages.SIZES);
+  assert.deepEqual([...select.options].map((o) => o.textContent), ["Normal", "Grande", "Muy grande"]);
+  assert.equal(select.value, "large");
+  assert.match(p.$("sm-size").textContent, /Tamaño de la franja/);
+  select.value = "xlarge";
+  p.fire(select, "change");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  p.click(p.$("sm-save"));
+  await settle();
+  assert.equal(saved(p)[0].body.screenMessages.size, "xlarge");
+  assert.equal(p.document.querySelector('#sm-size [data-field="size"]').value, "xlarge", "the saved size stays shown");
+});

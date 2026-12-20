@@ -36,6 +36,14 @@
     let shownKind = null;
     let oneLine = false; // the lifted band held to one line until the panel leaves (#564)
     el.weatherLine.hidden = true; // until the first reading
+    // The band's size (#564): the default until the controller sends its setting.
+    const SIZE_CLASSES = FM.stripMessages.SIZES.map((s) => `size-${s}`);
+    function setSize(size) {
+      if (!FM.stripMessages.SIZES.includes(size)) return;
+      el.strip.classList.remove(...SIZE_CLASSES);
+      el.strip.classList.add(`size-${size}`);
+    }
+    setSize(FM.stripMessages.SIZE_DEFAULT);
 
     function setText(node, text) {
       if (node.textContent !== text) node.textContent = text;
@@ -201,11 +209,13 @@
         strip.nap(on, Date.now());
       },
       // The rotating messages of the control center (Mensajes en pantalla).
-      // Since #515 also the vote panel's moments and the band's order, applied at once.
-      messages(items, now = Date.now(), { panel: moments, order } = {}) {
+      // Since #515 also the vote panel's moments and the band's order, and since #564 the band's size, applied at once
+      // (the size's change is interpolated by the band's transition).
+      messages(items, now = Date.now(), { panel: moments, order, size } = {}) {
         strip.setMessages(items, now);
         if (moments) panel.configure(moments);
         if (order) strip.setOrder(order);
+        if (size) setSize(size);
         greetings.configure(items.find((m) => m.kind === "greetings"));
       },
       tick() {

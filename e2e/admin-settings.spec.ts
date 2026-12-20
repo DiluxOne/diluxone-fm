@@ -488,3 +488,57 @@ test("C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequ
     await scene.close();
   }
 });
+
+// #564 C4: the band's size in Mensajes en pantalla (Normal, Grande, Muy grande): saved, audited, and applied on the scene
+// live (the same socket, no reload); a size the list does not have is refused and nothing is sent.
+test("C4 (#564): Mensajes en pantalla sets the band's size, live on the scene, refuses an unknown one and audits it", async ({ page, browser }) => {
+  const errors = consoleErrors(page);
+  const scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const frames: any[] = [];
+  scene.on("websocket", (ws) => ws.on("framereceived", (f) => {
+    try {
+      const m = JSON.parse(String(f.payload));
+      if (m.type === "messages") frames.push(m);
+    } catch {}
+  }));
+  const bandSize = () => scene.evaluate(() => ({ cls: document.getElementById("strip")!.className, font: parseFloat(getComputedStyle(document.getElementById("strip-text")!).fontSize) }));
+  try {
+    await scene.goto(stack.sceneUrl);
+    await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
+    await expect.poll(() => frames.length).toBeGreaterThan(0);
+    expect(frames.at(-1).size).toBe("large");
+    await expect.poll(async () => (await bandSize()).font).toBe(28);
+
+    let section = await open(page, "al-aire");
+    const select = section.locator('#sm-size [data-field="size"]');
+    await expect(select).toHaveValue("large");
+    await expect(section.locator("#sm-size")).toContainText("Tamaño de la franja");
+    await select.selectOption({ label: "Muy grande" });
+    await expect(section.locator("#sm-saved")).toHaveText("Hay cambios sin guardar.");
+    await section.locator("#sm-save").click();
+    await expect(section.locator("#sm-saved")).toContainText("Guardado", { timeout: 15_000 });
+
+    expect((await settings(stack)).screenMessages.size).toBe("xlarge");
+    await expect.poll(() => frames.at(-1).size).toBe("xlarge");
+    // On the scene at once, interpolated to the extra large step.
+    await expect.poll(async () => (await bandSize()).cls).toMatch(/\bsize-xlarge\b/);
+    await expect.poll(async () => (await bandSize()).font).toBe(32);
+
+    section = await reload(page, "al-aire");
+    await expect(section.locator('#sm-size [data-field="size"]')).toHaveValue("xlarge");
+    await expectAudited(page, "screenMessages");
+    const [entry] = (await audited(stack, "settings.update")).filter((e) => (e.target || "").split(",").includes("screenMessages")).slice(-1);
+    expect(JSON.stringify(entry.details)).toContain("screenMessages");
+
+    // A size the list does not have: refused with its reason, nothing stored, nothing sent.
+    const sent = frames.length;
+    const res = await stack.post("/api/settings", { screenMessages: { size: "huge" } });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.data)).toMatch(/screenMessages\.size: normal, large or xlarge/);
+    expect((await settings(stack)).screenMessages.size).toBe("xlarge");
+    expect(frames.length).toBe(sent);
+    expect(errors).toEqual([]);
+  } finally {
+    await scene.close();
+  }
+});

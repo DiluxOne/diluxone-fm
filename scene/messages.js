@@ -143,6 +143,8 @@
         if (!Array.isArray(m.order) || m.order.length !== kinds.length || !kinds.every((k) => m.order.includes(k))) return null;
         out.order = m.order.slice();
       }
+      // The band's size (#564): one of the known values, anything else ignored (the band keeps its own).
+      if (stripMessages.SIZES.includes(m.size)) out.size = m.size;
       return out;
     },
     track(m) {

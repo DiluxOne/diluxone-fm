@@ -407,3 +407,69 @@ test("#515 C7: the overlay uses a moment's new seconds and the band's new order 
   overlay.update(T0 + 60_000 + 46_000, []);
   assert.ok(!doc.nodes.vote.classList.contains("on"));
 });
+
+// #564 C4: the band's size is a setting of Mensajes en pantalla, one of normal (24 px), large (28 px, the default) and
+// extra large (32 px): validated against that closed list, filled with the default for a file saved before it, saved
+// (and so audited) through the settings route, and sent to the scene in the `messages` message, which applies it live.
+test("#564 C4: the band's size is normal, large or xlarge, large by default, and anything else is refused", () => {
+  const d = screenMessageDefaults();
+  assert.equal(d.size, "large");
+  for (const size of ["normal", "large", "xlarge"]) assert.deepEqual(validateScreenMessages({ ...d, size }), [], size);
+  for (const size of ["huge", "Large", "", 28, null, ["large"]]) {
+    assert.ok(validateScreenMessages({ ...d, size }).some((e) => /screenMessages\.size: normal, large or xlarge/.test(e)), JSON.stringify(size));
+  }
+  // Through the settings: an unknown size is refused whole, the file left as it was.
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { screenMessages: { size: "huge" } } as any)).ok, false);
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { screenMessages: { size: "xlarge" } } as any)).ok, true);
+});
+
+test("#564 C4: a settings file saved before the band's size loads with large, and is saved once with it", () => {
+  const file = tmp();
+  const saved = JSON.parse(JSON.stringify(DEFAULTS));
+  delete saved.screenMessages.size;
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const logs: string[] = [];
+  const store = new SettingsStore({ file, log: (l: string) => logs.push(l) });
+  assert.equal(store.get().screenMessages.size, "large");
+  assert.ok(logs.some((l) => /size added from the defaults/.test(l)), logs.join("\n"));
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).screenMessages.size, "large", "saved with it");
+  // An admin's change applies and stays.
+  assert.equal(store.update({ screenMessages: { size: "normal" } } as any).screenMessages.size, "normal");
+  assert.equal(new SettingsStore({ file }).get().screenMessages.size, "normal");
+});
+
+test("#564 C4: the scene gets the size in the messages message and applies it to the band live", async () => {
+  const messages = (await import("../scene/messages.js")).default;
+  const d = screenMessageDefaults();
+  assert.equal(messages.validate({ type: "messages", items: d.items, size: "xlarge" }).size, "xlarge");
+  // An unknown size is ignored (the band keeps its own), an older controller sends none.
+  for (const size of ["huge", 32, null]) {
+    const m = messages.validate({ type: "messages", items: d.items, size });
+    assert.ok(m, JSON.stringify(size));
+    assert.equal(m.size, undefined);
+  }
+  const { loadBrowser } = (await import("./helpers/browser-module.js")).default;
+  const { fakeDocument } = (await import("./helpers/fake-dom.js")).default;
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "vote.js", "overlay.js"], { requestAnimationFrame: () => {}, setTimeout: () => {} });
+  const doc = fakeDocument(["live", "weather-line", "clock", "strip", "strip-text", "greetings", "vote"]);
+  const overlay = ctx.FM.overlay.create(doc);
+  const band = doc.nodes.strip.classList;
+  assert.ok(band.contains("size-large"), "the default before the controller says");
+  overlay.messages(d.items, Date.now(), { size: "xlarge" });
+  assert.ok(band.contains("size-xlarge") && !band.contains("size-large"));
+  overlay.messages(d.items, Date.now(), { size: "normal" });
+  assert.ok(band.contains("size-normal") && !band.contains("size-xlarge"));
+  overlay.messages(d.items, Date.now(), { size: "huge" });
+  assert.ok(band.contains("size-normal"), "an unknown size is ignored");
+  // A kind change keeps the size.
+  overlay.playing({ genre: "reggae", vibe: "upbeat" });
+  overlay.update(Date.now() + 1000, []);
+  assert.ok(band.contains("size-normal"));
+});
+
+test("#564 C4: the controller sends the size with the messages, on hello and on a change", () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "controller", "controller.ts"), "utf8");
+  const sends = src.match(/type: "messages"[^\n]*/g) || [];
+  assert.equal(sends.length, 2, "on hello and on change");
+  for (const line of sends) assert.match(line, /size: [\w.]+screenMessages\.size/);
+});
