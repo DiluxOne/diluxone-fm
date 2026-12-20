@@ -1,0 +1,9 @@
+{
+  "kind": "depends-seal",
+  "issue": 569,
+  "blocked_by": [
+    "DiluxOne/diluxone-fm#561"
+  ],
+  "why": "migrate",
+  "at": "2026-12-20T19:23:51Z"
+}
