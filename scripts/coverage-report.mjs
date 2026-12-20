@@ -3,7 +3,7 @@
 //   coverage/raw/browser  every page the E2E suite opened (Playwright's V8 JS coverage, e2e/fixtures.ts)
 // Files no test loaded count at 0%. Writes coverage/index.html, coverage/lcov.info, coverage/summary.json and
 // prints one line per file, worst first. npm run coverage runs the tests and this; CI runs it after its tests.
-//   --scope total                          (the default) the gate applies to the TOTAL: the nightly run, by hand
+//   --scope total                          (the default) the gate applies to the TOTAL: the run on main, by hand
 //   --scope changed --selection <file>     the gate applies to the executable lines the change adds or modifies
 //                                          (scripts/changed-coverage.mjs), from the selection scripts/test-select.mjs
 //                                          wrote; with no test chosen it passes, saying no test ran (#568)
@@ -122,7 +122,7 @@ if (scope === "changed") {
   const verdict = changedCoverage(fs.readFileSync(path.join(ROOT, "coverage", "lcov.info"), "utf8"), selection.changedLines ?? {}, config.target, ROOT);
   fs.writeFileSync(path.join(ROOT, "coverage", "changed.json"), `${JSON.stringify({ ...verdict, target: config.target }, null, 2)}\n`);
   console.log(`\n${verdict.report.join("\n")}`);
-  console.log("(the total is gated by the nightly run on main)");
+  console.log("(the total is gated by the run on main)");
   process.exit(verdict.ok || !config.enforce ? 0 : 1);
 }
 

@@ -2226,7 +2226,7 @@
       "glob": "controller/package.json",
       "unit": [],
       "e2e": [],
-      "why": "no test loads it: the smoke set and the nightly regression cover it"
+      "why": "no test loads it: the smoke set and the whole run on main cover it"
     },
     {
       "glob": "controller/paths.ts",
@@ -6377,7 +6377,7 @@
       "glob": "site/package.json",
       "unit": [],
       "e2e": [],
-      "why": "no test loads it: the smoke set and the nightly regression cover it"
+      "why": "no test loads it: the smoke set and the whole run on main cover it"
     },
     {
       "glob": "site/public-feed.schema.json",

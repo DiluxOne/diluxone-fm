@@ -169,7 +169,7 @@ export function deriveEntries(files, hand, opts = {}) {
     if (hit && (hit.unit.size || hit.e2e.size)) {
       entries.push({ glob: f, unit: [...hit.unit].sort(), e2e: [...hit.e2e].sort() });
     } else if (SOURCE_DIRS.includes(f.split("/")[0])) {
-      entries.push({ glob: f, unit: [], e2e: [], why: "no test loads it: the smoke set and the nightly regression cover it" });
+      entries.push({ glob: f, unit: [], e2e: [], why: "no test loads it: the smoke set and the whole run on main cover it" });
     }
   }
   return entries;

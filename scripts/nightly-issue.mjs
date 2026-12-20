@@ -1,6 +1,6 @@
-// The nightly regression's failure in one issue (#568): ci.yml's nightly-report job runs it when the nightly run on
-// main (or a run by hand) fails. It opens the issue labelled nightly-regression, or comments on the open one, naming
-// the failed tests (from the suites' JUnit reports), the total coverage under its targets (coverage/summary.json) and
+// The nightly regression's failure in one issue (#568), for the nightly run on main (or a run by hand) when it fails;
+// that run is a separate request, and until it lands CI does not call this script. It opens the issue labelled
+// nightly-regression, or comments on the open one, naming the failed tests (from the suites' JUnit reports), the total coverage under its targets (coverage/summary.json) and
 // the jobs that did not pass. Only test titles, file paths and figures: never a test's raw output, the environment or
 // a token. gh reads GH_TOKEN and GH_REPO from the environment; every call is an argument array, never a shell.
 //   node scripts/nightly-issue.mjs --junit <dir> --summary <coverage/summary.json>

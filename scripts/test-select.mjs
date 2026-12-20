@@ -4,7 +4,7 @@
 //
 //   node scripts/test-select.mjs --merge-base <rev> [--worktree] [--out <file>]   the change since the merge base with <rev>
 //   node scripts/test-select.mjs --base <rev> [--out <file>]                      the change since <rev> (the merge queue)
-//   node scripts/test-select.mjs --everything [--out <file>]                      every suite (the nightly run, by hand)
+//   node scripts/test-select.mjs --everything [--out <file>]                      every suite (the run on main, by hand)
 //   node scripts/test-select.mjs --outputs <selection.json>                       unit=…, e2e=…, all=… for $GITHUB_OUTPUT
 //
 // Paths are read from git through execFile (argument arrays, never a shell), and only ever leave this script inside

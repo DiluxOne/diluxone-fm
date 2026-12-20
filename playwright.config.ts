@@ -22,7 +22,7 @@ export default defineConfig({
   timeout: realBrain ? 300_000 : 90_000,
   expect: { timeout: realBrain ? 60_000 : 20_000 },
   retries: process.env.CI ? 1 : 0,
-  // FM_JUNIT_DIR (scripts/run-selected.mjs, the CI jobs) adds a JUnit report there: the nightly issue reads it (#568).
+  // FM_JUNIT_DIR (scripts/run-selected.mjs) adds a JUnit report there: scripts/nightly-issue.mjs reads it (#568).
   reporter: [
     ["list"],
     ["html", { open: "never", outputFolder: "playwright-report" }],

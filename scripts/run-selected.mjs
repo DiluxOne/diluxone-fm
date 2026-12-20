@@ -3,7 +3,7 @@
 //   node scripts/run-selected.mjs --suite e2e <selection.json>    the chosen E2E specs, through playwright test
 // With every suite (selection.all) it runs npm test's own commands (read from package.json: the parallel run, then the
 // render tests alone after it) and playwright test whole. A chosen render test (`npm test`'s second run) still runs
-// alone after the parallel run. With FM_JUNIT_DIR set, the suites also write JUnit reports there (the nightly issue
+// alone after the parallel run. With FM_JUNIT_DIR set, the suites also write JUnit reports there (scripts/nightly-issue.mjs
 // reads them). A suite with nothing chosen runs nothing and passes, saying so.
 import fs from "node:fs";
 import path from "node:path";

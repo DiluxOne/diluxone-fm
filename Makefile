@@ -8,7 +8,7 @@
 # (scripts/test-select.mjs over test-map.json), every suite when a path is not in the map: the change is the
 # diff from the merge base with origin/main, with the working tree's uncommitted and untracked files. Then the
 # coverage of the lines the change adds or modifies, by the tests that ran, at coverage.config.json's targets.
-# The whole regression and the total's coverage run once a night on main (ci.yml), or here with `npm run coverage`.
+# The whole regression and the total's coverage run on every push to main (ci.yml), or here with `npm run coverage`.
 
 .PHONY: pre-pr pre-pr-own deps
 
