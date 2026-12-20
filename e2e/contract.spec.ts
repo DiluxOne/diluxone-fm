@@ -31,9 +31,15 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 const scene = (): FrameLocator => page.frameLocator("#lab-scene");
-// The scene's own snapshot (FM.debug.state()), read from inside its iframe once its document said hello.
+// The scene's own snapshot (FM.debug.state()), read from inside its iframe once its document said hello. The hello
+// frame can be seen on the socket a moment before the scene's handler defines FM.debug (after a reload), so the read
+// waits for it instead of failing on undefined.
 async function state(): Promise<any> {
-  return sceneEval(page, () => (window as any).FM.debug.state());
+  let snapshot: any = null;
+  await expect
+    .poll(async () => (snapshot = await sceneEval(page, () => (window as any).FM?.debug?.state() ?? null)) !== null, { timeout: 15_000, intervals: [100, 250, 500] })
+    .toBe(true);
+  return snapshot;
 }
 const dev = (command: Record<string, unknown>) => stack.post("/api/dev", command);
 
