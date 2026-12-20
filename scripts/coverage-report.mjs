@@ -3,14 +3,40 @@
 //   coverage/raw/browser  every page the E2E suite opened (Playwright's V8 JS coverage, e2e/fixtures.ts)
 // Files no test loaded count at 0%. Writes coverage/index.html, coverage/lcov.info, coverage/summary.json and
 // prints one line per file, worst first. npm run coverage runs the tests and this; CI runs it after its tests.
+//   --scope total                          (the default) the gate applies to the TOTAL: the nightly run, by hand
+//   --scope changed --selection <file>     the gate applies to the executable lines the change adds or modifies
+//                                          (scripts/changed-coverage.mjs), from the selection scripts/test-select.mjs
+//                                          wrote; with no test chosen it passes, saying no test ran (#568)
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CoverageReport } from "monocart-coverage-reports";
+import { changedCoverage } from "./changed-coverage.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const config = JSON.parse(fs.readFileSync(path.join(ROOT, "coverage.config.json"), "utf8"));
 const RAW = path.join(ROOT, "coverage", "raw");
+
+const argv = process.argv.slice(2);
+const arg = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+const scope = arg("--scope") ?? "total";
+let selection = null;
+if (!["total", "changed"].includes(scope)) {
+  console.error(`coverage-report: unknown --scope ${scope} (total or changed)`);
+  process.exit(1);
+}
+if (scope === "changed") {
+  const file = arg("--selection");
+  if (!file) {
+    console.error("coverage-report: --scope changed needs --selection <selection.json> (scripts/test-select.mjs --out)");
+    process.exit(1);
+  }
+  selection = JSON.parse(fs.readFileSync(path.resolve(file), "utf8"));
+  if (!selection.all && !selection.unit?.length && !selection.e2e?.length) {
+    console.log("no test ran: the change chose no test, so there is no coverage to gate; the check passes");
+    process.exit(0);
+  }
+}
 
 // "controller/**/*.ts" → a regexp over repo-relative paths.
 const glob = (g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\//g, "(.*/)?").replace(/\*\*/g, ".*").replace(/\*/g, "[^/]*")}$`);
@@ -91,6 +117,14 @@ const totals = { lines: pct(results.summary.lines), branches: pct(results.summar
 console.log(`\nTOTAL   lines ${totals.lines.toFixed(2)}%   branches ${totals.branches.toFixed(2)}%   (${files.length} files)`);
 
 fs.writeFileSync(path.join(ROOT, "coverage", "summary.json"), `${JSON.stringify({ totals, target: config.target, enforce: config.enforce, files }, null, 2)}\n`);
+
+if (scope === "changed") {
+  const verdict = changedCoverage(fs.readFileSync(path.join(ROOT, "coverage", "lcov.info"), "utf8"), selection.changedLines ?? {}, config.target, ROOT);
+  fs.writeFileSync(path.join(ROOT, "coverage", "changed.json"), `${JSON.stringify({ ...verdict, target: config.target }, null, 2)}\n`);
+  console.log(`\n${verdict.report.join("\n")}`);
+  console.log("(the total is gated by the nightly run on main)");
+  process.exit(verdict.ok || !config.enforce ? 0 : 1);
+}
 
 const below = Object.entries(config.target).filter(([k, v]) => totals[k] < v).map(([k, v]) => `${k} ${totals[k].toFixed(2)}% < ${v}%`);
 if (below.length) {

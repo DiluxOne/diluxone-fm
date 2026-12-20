@@ -275,6 +275,7 @@
     {
       "glob": ".github/workflows/ci.yml",
       "unit": [
+        "tests/ci-verdict.test.mts",
         "tests/ci-workflow.test.mts",
         "tests/node-version.test.mts",
         "tests/pre-pr-audio-lib.test.mts",
@@ -5962,6 +5963,13 @@
       "e2e": []
     },
     {
+      "glob": "scripts/ci-verdict.mjs",
+      "unit": [
+        "tests/ci-verdict.test.mts"
+      ],
+      "e2e": []
+    },
+    {
       "glob": "scripts/data-export.mjs",
       "unit": [
         "tests/data-archive.test.mts"
@@ -6025,6 +6033,7 @@
     {
       "glob": "scripts/test-select.mjs",
       "unit": [
+        "tests/ci-verdict.test.mts",
         "tests/test-map.test.mts",
         "tests/test-selection.test.mts"
       ],
@@ -6499,6 +6508,7 @@
     {
       "glob": "test-map.json",
       "unit": [
+        "tests/ci-verdict.test.mts",
         "tests/test-map.test.mts",
         "tests/test-selection.test.mts"
       ],
