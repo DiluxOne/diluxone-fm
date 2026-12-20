@@ -34,3 +34,20 @@ test("C1: a change to the bottom band's text size runs the band's, the type scal
   assert.match(log, /tests\/strip-layout\.test\.js ← scene\/styles\.css/);
   assert.match(log, /e2e\/production\.spec\.ts ← smoke/);
 });
+
+test("C2: a path the map does not have runs every suite, and the log names that path", () => {
+  const sel = selectTests(["scene/styles.css", "infra/not-in-the-map.conf"], map);
+  assert.equal(sel.all, true, "every suite runs");
+  assert.deepEqual(sel.unmapped, [{ path: "infra/not-in-the-map.conf", reason: "not in the map" }]);
+  const log = describeSelection(sel);
+  assert.deepEqual(log, ["unmapped: infra/not-in-the-map.conf → every suite (not in the map)"]);
+  // A path that decides what runs runs everything too, whatever the map says about it.
+  for (const p of ["test-map.json", "scripts/test-select.mjs", "package.json", ".github/workflows/ci.yml", "Makefile", "playwright.config.ts"]) {
+    const decided = selectTests([p], map);
+    assert.equal(decided.all, true, `${p} runs every suite`);
+    assert.match(describeSelection(decided)[0], new RegExp(`^unmapped: ${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} → every suite`));
+  }
+  // A path that cannot be read, or a broken map, is never a selection.
+  assert.throws(() => selectTests(["scene/a\nb.js"], map), /cannot be read/);
+  assert.throws(() => selectTests(["scene/styles.css"], { entries: "x" }), /invalid test map/);
+});
