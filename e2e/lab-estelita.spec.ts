@@ -48,6 +48,9 @@ const LIFE: Record<string, [string, RegExp]> = {
   chair: ["Alguien con reposera", /Pasa alguien con reposera/],
   fisherman: ["Pescador en el muelle", /Llega un pescador al muelle/],
   friend: ["Un amigo para Estelita", /Llega .+ a jugar con Estelita/],
+  family_sea: ["Una familia al mar", /Llega una familia a la playa/],
+  family_ball: ["Pelota en la orilla", /Llega una familia a la playa/],
+  family_sand: ["Chicos en la arena", /Llega una familia a la playa/],
 };
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
