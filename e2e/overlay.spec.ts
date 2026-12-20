@@ -219,7 +219,7 @@ test("with the bigger text, the vote and the band over it showing, no overlay el
     strip.style.transition = before.transition;
     return { out, stripLines };
   }, LONG_STRIP);
-  expect(boxes.stripLines, "the band shows its longest text in one line").toBe(1);
+  expect(boxes.stripLines, "the band shows its longest text in two lines at most (#564)").toBeLessThanOrEqual(2);
   const names = boxes.out.map((b) => b.name);
   for (const required of ["logo", "ai-note", "live", "weather-line", "vote", "mute", "strip"]) expect(names).toContain(required);
 
@@ -240,8 +240,8 @@ test("with the bigger text, the vote and the band over it showing, no overlay el
   }
 });
 
-// #515 C5: the band is one line at 18 px or more, at most half the old strip's 50 px; the vote panel takes the bottom
-// slot, its top never above the old two-line strip's (y 599), and the band lifts right above it while it is up.
+// #515 C5, #564: the band's text is 28 px by default and a long one takes two lines at most; the vote panel takes the
+// bottom slot, its top never above the old two-line strip's (y 599), and the band lifts right above it while it is up.
 // Nothing of either is in rows 240 to 480.
 test("the band is one thin line, the panel sits under it, and neither is in rows 240 to 480 (#515 C5)", async () => {
   const at = await scene.evaluate((longStrip) => {
@@ -272,9 +272,9 @@ test("the band is one thin line, the panel sits under it, and neither is in rows
     strip.style.transition = vote.style.transition = "";
     return { low, lifted, panel, size, lines };
   }, LONG_STRIP);
-  expect(at.size, "the band's text").toBeGreaterThanOrEqual(18);
-  expect(at.lines, "the band's longest text in one line").toBe(1);
-  expect(at.low.h, "the band's height, at most half the old strip's 50 px").toBeLessThanOrEqual(25);
+  expect(at.size, "the band's text, its default step (#564)").toBe(28);
+  expect(at.lines, "the band's longest text in two lines at most").toBeLessThanOrEqual(2);
+  expect(at.low.h, "two lines of 1.25em and their padding").toBeLessThanOrEqual(at.lines * 1.25 * 28 + 0.3 * 28 + 1);
   expect(at.panel.top, "the panel never higher than the old strip's top").toBeGreaterThanOrEqual(599);
   expect(at.panel.bottom, "the panel on screen").toBeLessThanOrEqual(720);
   expect(Math.abs(at.low.bottom - at.panel.bottom), "the band at the very bottom while the panel is hidden").toBeLessThanOrEqual(1);
