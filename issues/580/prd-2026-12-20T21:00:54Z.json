@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 580,
+  "prd_sha256": "87ba3f1b1258d621132aa307765dec655676e69e232fdd756e531e85d703e4fc",
+  "prd": "### Problem\n\nThe unit and E2E suites of `ci.yml` are cut at their 30-minute limit when the shared VM is busy, with no test failing. In the latest 28 runs with suites (read on 2026-12-20) a run that finished took 8 to 25 minutes per suite, and 11 of them had at least one cut at 30. A cut run counts as a failure, so finished changes (#565, #567, #572) cannot go in, and each one held the repository's single CI lane for half an hour for nothing.\n\n### Scope\n\n- The `unit` and `e2e` jobs of `.github/workflows/ci.yml` get a limit of 60 minutes each instead of 30. Every other job keeps the limit it has.\n- The test of the workflow (`tests/ci-workflow.test.mts`) asks for a limit in every job: at most 60 minutes in `unit` and `e2e`, at most 30 in any other.\n- Nothing else in the workflow changes: the same triggers, permissions, jobs, runners, lane and required checks.\n\n### Out of scope\n\n- Running fewer tests per change (#568), which stays the real way to make the suites short.\n- Splitting the suites into parts, or making any test faster.\n- How many autopilot jobs share the VM.\n- The merge queue's 360-minute limit, which is a setting and has room for these.\n\n### Acceptance criteria\n\n- C1: Given `ci.yml`, when its jobs are read, then `unit` and `e2e` have a limit of 60 minutes and every other job has one of 30 minutes or less; a unit test checks it.\n- C2: Given a job of `ci.yml` with no limit, when the workflow's test runs, then it fails and names the job; a unit test checks it.\n- C3: Given this change, when `ci.yml` is compared with main, then its triggers, permissions, concurrency group, runners and job names are the same; the review checks it on the diff.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-20T21:00:54Z",
+  "policy": "DiluxOne/.github@13893e7bda88",
+  "blocked_by": []
+}
