@@ -188,3 +188,54 @@ test("C3: in the sea the water covers them by the depth where they stand, nobody
   assert.ok(deep > 0, "some adults went to the waist or the chest");
   assert.ok(wetOut > 0, "they came out wet");
 });
+
+test("C4: a group's ball is always in a hand, at a foot, rolling, or on an arc with its shadow", () => {
+  const states = new Set();
+  const modes = new Set();
+  let checked = 0;
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const b = beach({ seed, density: 0 });
+    const { FM } = b;
+    const ctx = fakeContext();
+    const dog = fakeDog();
+    const last = new Map();
+    FM.life.trigger("family_ball");
+    b.run(dog, 400, 30, (t) => {
+      b.life.draw(ctx, t, b.env, "back", dog.info().y);
+      b.life.draw(ctx, t, b.env, "front", dog.info().y);
+      for (const g of b.life.families.groups) {
+        const q = g.ball;
+        if (!q) {
+          last.delete(g.id);
+          continue;
+        }
+        modes.add(g.mode);
+        states.add(q.state);
+        checked++;
+        const where = `seed ${seed} at ${Math.round(t)} ms, ${q.state}`;
+        assert.ok(["held", "foot", "rolling", "arc"].includes(q.state), where);
+        const by = g.members.find((m) => m.id === q.by);
+        assert.ok(by, `${where}: whose ball`);
+        const sand = q.sy - q.lift - q.r; // its centre resting on the sand there
+        if (q.state === "held") {
+          const hand = FM.ball.handAnchor(by);
+          assert.ok(Math.hypot(hand.x - q.x, hand.y - q.y) < 1, `${where}: not in the hand`);
+        } else if (q.state === "foot") {
+          const foot = FM.ball.footAnchor(by);
+          const under = FM.space.toGround(q.sx, q.sy);
+          assert.ok(Math.hypot(foot.X - under.X, foot.Z - under.Z) < 1e-6 && Math.abs(q.y - sand) < 1e-6, `${where}: not at the foot`);
+        } else if (q.state === "rolling") {
+          assert.ok(Math.abs(q.y - sand) < 1e-6, `${where}: off the sand`);
+        } else {
+          assert.ok(q.shadow && q.y <= sand + 1e-6, `${where}: an arc with its shadow, above the sand`);
+        }
+        const was = last.get(g.id);
+        if (was) assert.ok(Math.hypot(q.x - was.x, q.y - was.y) < 40, `${where}: the ball jumped ${Math.hypot(q.x - was.x, q.y - was.y).toFixed(1)} px`);
+        last.set(g.id, q);
+      }
+    });
+  }
+  assert.ok(checked > 1000, `frames checked: ${checked}`);
+  assert.deepEqual([...states].sort(), ["arc", "foot", "held", "rolling"], "every kind of moment showed");
+  assert.deepEqual([...modes].sort(), ["kick", "throw"], "they threw it and kicked it");
+});

@@ -48,12 +48,13 @@
     return { x: person.x + (person.dir || 1) * 0.25 * ppm, y: person.y - 1.0 * ppm, row: person.y };
   }
 
-  // The point on the sand where a ball at someone's foot rests, in ground meters { X, Z }: ahead of their feet on the
-  // side they face, person.footM meters (0.22 by default).
+  // The point on the sand where a ball at someone's foot rests, in ground meters { X, Z }: person.footM meters (0.22 by
+  // default) ahead of their feet, the way they face (heading 0 is +X, π/2 toward the camera), so it turns with them.
   function footAnchor(person) {
     const g = FM.space.toGround(person.x, person.y);
-    const side = Math.cos(person.heading || 0) >= 0 ? 1 : -1;
-    return { X: g.X + side * (person.footM === undefined ? 0.22 : person.footM), Z: g.Z };
+    const h = person.heading || 0;
+    const reach = person.footM === undefined ? 0.22 : person.footM;
+    return { X: g.X + Math.cos(h) * reach, Z: g.Z - Math.sin(h) * reach };
   }
 
   // The point on the sand under an anchor ({ x, row }) or a pose ({ sx, sy }), in meters.

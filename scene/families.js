@@ -411,8 +411,9 @@
         if (b && b.chaser === m.id) {
           // Running for a missed ball: their foot to it.
           const at = ballGround(g, t);
-          const s = Math.sign(at.X - m.X) || 1;
-          walk(m, g, at.X - s * m.footM, at.Z, SPEED.run, dt, env, dog);
+          const d = Math.hypot(at.X - m.X, at.Z - m.Z) || 1;
+          walk(m, g, at.X - ((at.X - m.X) / d) * m.footM, at.Z - ((at.Z - m.Z) / d) * m.footM, SPEED.run, dt, env, dog);
+          if (d < m.footM * 2) face(m, at.X, at.Z, dt);
           ready = false;
           return;
         }
