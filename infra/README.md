@@ -81,7 +81,7 @@ The X display is set in one place. `fm-xvfb`, `fm-browser` and `fm-stream` have 
 
 ## Going live on YouTube
 
-The live is the channel's own: `fm-round` finds its chat with `liveBroadcasts.list` (`broadcastStatus=active`), which only returns the authorised channel's broadcasts, so the bot writes as the channel that streams. The channel's name may be any (the owner's personal channel too): the AI disclosure in the chat is the prefix `🤖 DiloFM (IA): ` that starts every reply the bot posts. Your own messages from that channel, without the prefix, show in the control center as yours and never vote.
+The live is the channel's own: `fm-round` finds its chat with `liveBroadcasts.list` (`broadcastStatus=active`), which only returns the authorised channel's broadcasts, so the bot writes as the channel that streams. The channel's name may be any (the owner's personal channel too): the AI disclosure in the chat is the prefix `🤖 Dilo Radio (IA): ` that starts every reply the bot posts. Your own messages from that channel, without the prefix, show in the control center as yours and never vote.
 
 ### 1. The live event, once
 
@@ -92,7 +92,7 @@ In YouTube Studio > Create > Go live > Stream (the live stays the same one for e
 - **Audience: "No, it's not made for kids".**
 - **Visibility**: unlisted for the 4-hour test, public after.
 - **Altered or synthetic content: yes** (the music and the texts are made with AI).
-- **Title**: `DiluxOne FM · radio con IA desde Mar de Ajó`.
+- **Title**: `Dilo Radio · Música y Contenido con IA desde Mar de Ajó`.
 - **Description**, with the AI disclosure and the weather's CC BY attribution, both required:
 
   ```text
@@ -109,7 +109,7 @@ In YouTube Studio > Create > Go live > Stream (the live stays the same one for e
 |---|---|
 | `YT_STREAM_KEY` | the reusable stream key of step 1 |
 | `YT_CLIENT_ID`, `YT_CLIENT_SECRET` | Google Cloud console > APIs & Services: enable "YouTube Data API v3", then Credentials > Create credentials > OAuth client ID, type "Web application", with the authorised redirect URI `https://developers.google.com/oauthplayground` |
-| `YT_REFRESH_TOKEN` | [OAuth 2.0 Playground](https://developers.google.com/oauthplayground): gear icon > "Use your own OAuth credentials" with the client above; scope `https://www.googleapis.com/auth/youtube.force-ssl`; "Authorize APIs" logged in as the channel (choose the DiluxOne FM channel, not your personal one); "Exchange authorization code for tokens"; copy the refresh token |
+| `YT_REFRESH_TOKEN` | [OAuth 2.0 Playground](https://developers.google.com/oauthplayground): gear icon > "Use your own OAuth credentials" with the client above; scope `https://www.googleapis.com/auth/youtube.force-ssl`; "Authorize APIs" logged in as the channel (choose the radio's channel, not your personal one); "Exchange authorization code for tokens"; copy the refresh token |
 | `ANTHROPIC_API_KEY` | console.anthropic.com > API keys. Production pays Claude by API, never with the subscription |
 | `FM_REPO_TOKEN` | github.com > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token: resource owner **DiluxOne**, an expiration (90 days recommended), "Only select repositories" with `DiluxOne/diluxone-fm` alone, and under Repository permissions only **Contents: Read-only** (GitHub adds Metadata: Read-only by itself), nothing else. Before it expires, create a new one and replace the line. Only `provision.sh` reads it, to clone and fetch the private repository; the services never get it (`fm-round` and `fm-stream` unset it) |
 
@@ -131,7 +131,7 @@ If YouTube ends the broadcast while `fm-stream` keeps pushing (it did on 2026-12
 
 1. **On air in 2 minutes (C1).** From the restart of step 3, Studio's live control room shows "Excellent" or "Good" and the preview plays the beach with sound within 2 minutes. Stats for nerds on the watch page say `1280x720@30`.
 2. **4 hours with no cut, CPU under 85% (C2).** Leave it running 4 hours. In Studio > the live > Stream health, there is no "No data" gap and no "stream ended". On the VM, during it, `pidstat -u -h 60 > /tmp/cpu.txt` (package `sysstat`), or `top -b -d 60 -n 240 | grep '^%Cpu' > /tmp/cpu.txt`, and check that the total stays under 85% (each line: 100 − idle).
-3. **The chat moves the scene and the bot answers once (C3).** From another account, write "más olas" in the live chat. At the end of the pass (5 minutes at most) the scene changes (the waves rise, as far as the real weather lets them) and the radio writes one reply in the chat, starting with `🤖 DiloFM (IA): `.
+3. **The chat moves the scene and the bot answers once (C3).** From another account, write "más olas" in the live chat. At the end of the pass (5 minutes at most) the scene changes (the waves rise, as far as the real weather lets them) and the radio writes one reply in the chat, starting with `🤖 Dilo Radio (IA): `.
 4. **It comes back on its own (C4).** `sudo systemctl kill -s KILL fm-stream`; systemd starts it again 5 s later, and the live resumes in Studio within a minute, without touching anything there (`journalctl -u fm-stream` shows the restart).
 5. **No key in the logs (C5).** Replace the placeholders with the values in `secrets.env` without echoing them, then search every service's log:
 
@@ -176,9 +176,9 @@ On the home target, `verify.sh home` runs `keepalive bindings upload ingest disp
 
 Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on there, so a push would start the broadcast): they fail when it is empty or equal to `YT_STREAM_KEY`, and while `fm-stream` is active (its own 3 Mbps would skew the measure), and they push only once **bindings** passed in the same run (run alone, `verify.sh ingest` runs it first); otherwise they print `skipped: bindings failed` and push nothing. A key that no live event uses can still be bound to one in YouTube Studio, which is what **bindings** catches. The key never shows in what they print (`live2/***`).
 
-## Moving DiloFM to another host
+## Moving Dilo Radio to another host
 
-DiloFM keeps everything it must carry to another host (an App Service-like host, a container platform or a VM) in one folder, the data volume `FM_DATA_DIR` (#504): `settings.json`, `diluxone.db` and its WAL, `library/` (the approved tracks and `library.json`), `stats/`, `backups/`, `youtube-chat.json`, and the `bench/` and `eval/` outputs. Nothing else is data: the watchdog's trigger files and Monitor's frame live in the machine's runtime folder `FM_RUN_DIR` (`/run/diluxone`), and the secrets come from the environment (`/etc/diluxone/secrets.env` on the VM and at home), never from the volume.
+Dilo Radio keeps everything it must carry to another host (an App Service-like host, a container platform or a VM) in one folder, the data volume `FM_DATA_DIR` (#504): `settings.json`, `diluxone.db` and its WAL, `library/` (the approved tracks and `library.json`), `stats/`, `backups/`, `youtube-chat.json`, and the `bench/` and `eval/` outputs. Nothing else is data: the watchdog's trigger files and Monitor's frame live in the machine's runtime folder `FM_RUN_DIR` (`/run/diluxone`), and the secrets come from the environment (`/etc/diluxone/secrets.env` on the VM and at home), never from the volume.
 
 **What the volume must support.** Block storage (a disk attached to the host) is the safe choice. A file share works only with POSIX locks (NFS with working locks, an SMB/Azure Files share mounted with locks that hold): SQLite in WAL mode needs them, and a share whose locking is fake corrupts the database later. The controller checks it on every start: it refuses a folder that is missing, read-only or where a short SQLite probe cannot lock and write its WAL, with the reason in one log line (`{"dataDir":"refused",...}`), and exits 1. It never creates a folder `FM_DATA_DIR` names, so mount the volume first.
 

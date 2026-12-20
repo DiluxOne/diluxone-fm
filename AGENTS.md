@@ -1,4 +1,4 @@
-# AGENTS.md · DiloFM
+# AGENTS.md · Dilo Radio
 
 <!-- dx:org:start (kept in step by DiluxOne/.github, scripts/sync-repos.py; edit it there) -->
 ## The organisation's rules (the same in every DiluxOne repository)
@@ -111,7 +111,7 @@ Permanent rules of this repository. Every new instruction from Dilo about how th
 
 ## Context
 
-DiloFM (formerly DiluxOne FM; the repository, the units and the identifiers keep the old name) is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn with code, with generative music made with Tone.js and Estelita, Dilo's dog, as the main character. The chat votes live: the music changes per 30-minute block by count, the waves and Estelita at each 5-minute pass, and Claude reads what the counting could not and writes the texts.
+Dilo Radio (formerly DiloFM and DiluxOne FM, #578; the repository, the units and the identifiers keep the old name), with the line "Música y Contenido con IA" under its name, is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn with code, with generative music made with Tone.js and Estelita, Dilo's dog, as the main character. The chat votes live: the music changes per 30-minute block by count, the waves and Estelita at each 5-minute pass, and Claude reads what the counting could not and writes the texts.
 
 ## Language
 
@@ -206,7 +206,7 @@ DiloFM (formerly DiluxOne FM; the repository, the units and the identifiers keep
 - The control center goes through the admin guard (`controller/admin-guard.ts`) first, always: in production a valid Cloudflare Access JWT on every request on the VM, or an allowed Tailscale login from `tailscale serve` on the home target, and in both modes security headers, size and rate limits, CSRF checks and the audit of every change with who made it. No route may skip it; the production control server refuses to start without it, or with a bad identity configuration (an unknown source, Tailscale with no login allowed, or both sources at once).
 - The emergency door opens only with `FM_ALLOW_LOCAL_UNTIL` (an ISO time at most 4 hours ahead; never the old `FM_ALLOW_LOCAL=1`), closes by itself at that time, records a `high` `local_door_open` event at start and shows on Inicio. In development the guard answers only to `Host` `127.0.0.1:<port>` or `localhost:<port>` (421 otherwise), and the scene's WebSocket refuses a browser `Origin` that is not the scene's or the control center's own.
 - Secrets only in `/etc/diluxone/secrets.env` (mode 600). Never in the repo or in logs.
-- One data volume (#504): everything the radio keeps across hosts lives under `FM_DATA_DIR` and nowhere else, its path built only through `controller/paths.ts` (no module names `/var/lib/diluxone`); the files of the running machine (the watchdog's trigger files, the on-air frame) live under `FM_RUN_DIR` (`/run/diluxone`), never on the volume; secrets are never on the volume or in an archive. The controller refuses to start on a data folder that is missing, read-only or fails the SQLite probe (`controller/data-dir.ts`), and `npm run data:export` / `data:import` move the volume (`controller/data-archive.ts`, `infra/README.md`, "Moving DiloFM to another host").
+- One data volume (#504): everything the radio keeps across hosts lives under `FM_DATA_DIR` and nowhere else, its path built only through `controller/paths.ts` (no module names `/var/lib/diluxone`); the files of the running machine (the watchdog's trigger files, the on-air frame) live under `FM_RUN_DIR` (`/run/diluxone`), never on the volume; secrets are never on the volume or in an archive. The controller refuses to start on a data folder that is missing, read-only or fails the SQLite probe (`controller/data-dir.ts`), and `npm run data:export` / `data:import` move the volume (`controller/data-archive.ts`, `infra/README.md`, "Moving Dilo Radio to another host").
 - The `diluxone` service user has no sudo.
 
 ## Way of working

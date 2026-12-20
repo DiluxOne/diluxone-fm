@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `npm run data:import -- <file>` (#504): restores an archive of `data:export` into FM_DATA_DIR (data/dev in
 // development), which must be empty or missing; anything else is refused with exit 1. Secrets are set on the new
-// host, never taken from the archive. infra/README.md, "Moving DiloFM to another host".
+// host, never taken from the archive. infra/README.md, "Moving Dilo Radio to another host".
 import path from "node:path";
 import { importData } from "../controller/data-archive.ts";
 import { dataDir } from "../controller/paths.ts";
