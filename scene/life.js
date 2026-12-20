@@ -2055,6 +2055,7 @@
         }
         if (hi === 0) {
           pierCrowd.wanted = 0;
+          catches.asked = false;
           if (F.staying()) F.leaveAll(t);
         } else {
           if (t >= pierCrowd.redrawAt || pierCrowd.wanted < lo || pierCrowd.wanted > hi) {
@@ -2113,6 +2114,7 @@
     // The dev center's button: one more walks in now (up to what the pier holds).
     function forceFisherman(t, env) {
       if (!FM.pier || !FM.pier.fishermen) return false;
+      if (FM.pierCrowd && FM.pierCrowd.stormy(weatherOf(env))) return false; // nobody walks out into a storm
       pierCrowd.placed = true;
       const ok = bringFisherman(t, weatherOf(env));
       pierCrowd.wanted = Math.max(pierCrowd.wanted, FM.pier.fishermen.staying());

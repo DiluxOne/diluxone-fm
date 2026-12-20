@@ -479,7 +479,7 @@
   function make(t, human, rnd, spotZ) {
     return {
       id: nextFisher++, human, rnd, spotZ, state: "walk", path: arrivalPath(spotZ), seg: 0, pos: [FISH_X, M.deck, ENTER_Z], heading: -Math.PI / 2,
-      since: t, stateAt: t, nextCast: 0, act: "hold", actUntil: 0, sit: 0, seat: rnd() < 0.5 ? "bucket" : "stool", caught: 0, leaving: false,
+      since: t, stateAt: t, nextCast: 0, act: "hold", actUntil: 0, sit: 0, lean: 0, seat: rnd() < 0.5 ? "bucket" : "stool", caught: 0, leaving: false,
     };
   }
 
@@ -592,6 +592,8 @@
   function updateOne(f, dt, t) {
     const units = (m) => m / FM.estelita.UNIT_M;
     f.sit = lerp(f.sit, f.state === "fish" && f.act === "sit" ? 1 : 0, 1 - Math.exp(-dt * 3));
+    // The rod's butt eases between the hand and the rail, never jumps.
+    f.lean = lerp(f.lean, holding(f) ? 0 : 1, 1 - Math.exp(-dt * 3));
     if (f.state === "walk") {
       const a = f.path[f.seg];
       const b = f.path[f.seg + 1];
@@ -783,7 +785,7 @@
     const [fx, fy] = project(X, h, Z);
     const H = f.human.look.H;
     const atSpot = f.state !== "walk";
-    const hands = holding(f);
+    const hands = f.lean < 0.5;
     if (atSpot) drawGear(ctx, C, f);
     if (lit) drawLantern(ctx, C, f);
 
@@ -805,7 +807,10 @@
       const dir = Math.cos(f.heading) >= 0 ? -1 : 1;
       tip = [hx + dir * 0.25 * H * s, hy - 1.15 * H * s];
     }
-    if (T && !hands) butt = project(M.inner - 0.35, M.deck + 0.05, f.spotZ + 0.25);
+    if (T && f.lean > 0.01) {
+      const rail = project(M.inner - 0.35, M.deck + 0.05, f.spotZ + 0.25);
+      butt = [lerp(hx, rail[0], f.lean), lerp(hy, rail[1], f.lean)];
+    }
     ctx.strokeStyle = C.tone(0.5, "#2b2622");
     ctx.lineWidth = Math.max(0.8, 0.025 * ppmAt(Z));
     ctx.lineCap = "round";
