@@ -1577,6 +1577,8 @@
         P.vx = Math.cos(dog.heading) * (1.1 + rnd() * 0.6) * ppm;
         P.vy = -200 - rnd() * 60;
         P.ground = clamp(P.ground + Math.sin(dog.heading) * 0.3 * ppm * K, FM.space.HORIZON + 60, 676);
+        // Never onto the sand under the overlay cards (she would follow it there): the other way instead.
+        if (inNoStop(P.x + P.vx * 0.6, P.ground)) P.vx = -P.vx;
       }
       const walks = W.id === "gulls" ? ph.id !== "watch" : W.id === "look_far" ? ph.id === "walk" : W.id === "stick" ? ph.id === "find" || ph.id === "carry" : false;
       const fetched = W.id === "stick" && ph.id === "fetch" && W.arrivedAt && t - W.arrivedAt > 900;
