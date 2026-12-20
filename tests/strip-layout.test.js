@@ -6,6 +6,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { FRAME, RIGHT_MAX, ROOT, SIZES, rule, px, fontSize, strip, band, panel, OLD_STRIP, longestLines } = require("./helpers/strip-layout");
 const stripMessages = require("../scene/strip-messages.js");
+const { loadBrowser } = require("./helpers/browser-module.js");
+const { fakeDocument } = require("./helpers/fake-dom.js");
 
 const MIDDLE = { top: FRAME.height / 3, bottom: (FRAME.height * 2) / 3 }; // rows 240..480
 
@@ -102,4 +104,65 @@ test("C3: the band stays in the bottom-left corner, right edge within the left t
   assert.equal(top.right, "var(--safe)");
   assert.equal(top.top, "14px");
   assert.equal(top.left, undefined);
+});
+
+// #564 C3: while the vote panel is up the band lifts right above it, at every size and in two lines, never over the
+// panel (top y 599 at its tallest) and never into rows 240 to 480; the panel keeps its place and sizes.
+test("C3: the lifted band at every size sits between row 480 and the panel's top", () => {
+  const p = panel();
+  assert.equal(p.top, 599, "the panel keeps its place");
+  assert.equal(rule(".vote")["font-size"], "var(--type-body)", "the panel keeps its sizes");
+  for (const size of Object.keys(SIZES)) {
+    for (const lines of [1, 2]) {
+      const b = band(size, lines);
+      assert.ok(b.liftedBottom <= p.top, `${size}, ${lines} line(s): the lifted band's bottom y ${b.liftedBottom} over the panel's top ${p.top}`);
+      assert.ok(b.liftedTop >= MIDDLE.bottom, `${size}, ${lines} line(s): the lifted band's top y ${b.liftedTop}`);
+    }
+  }
+  // The one-line fallback: one line, never cut (a text that does not fit waits for the panel to leave).
+  const one = rule(".strip.one-line #strip-text");
+  assert.ok(one, "the band has a one-line rule");
+  assert.equal(one["white-space"], "nowrap");
+});
+
+// The guard the maintainer asked for (#564): if the lifted band would reach row 480 while the panel is up, it shows one
+// line until the panel leaves, and a line that does not fit one waits rather than being cut.
+test("C3: a lifted band that would reach row 480 shows one line until the panel leaves", () => {
+  const T0 = Date.UTC(2026, 11, 20, 12);
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "vote.js", "overlay.js"], {
+    requestAnimationFrame: () => {},
+    setTimeout: () => {},
+  });
+  const doc = fakeDocument(["live", "weather-line", "clock", "strip", "strip-text", "greetings", "vote"]);
+  const overlay = ctx.FM.overlay.create(doc);
+  const { strip: band, "strip-text": text } = doc.nodes;
+  overlay.messages(stripMessages.defaults().map((m) => (m.id === "playing" ? m : { ...m, enabled: false })), T0);
+  overlay.playing({ genre: "reggae", vibe: "upbeat" });
+  const options = [1, 2, 3].map((n) => ({ n, value: ["cumbia", "rock", "pop"][n - 1], label: ["Cumbia", "Rock", "Pop"][n - 1], votes: 0 }));
+  const vote = { type: "vote", endsAt: T0 + 30 * 60_000, closesAt: T0 + 25 * 60_000, fields: [], options };
+  // Room to spare: two lines, the panel up.
+  Object.assign(band, { offsetLeft: 48, offsetTop: 503, offsetWidth: 700, offsetHeight: 90 });
+  Object.assign(text, { scrollWidth: 600, clientWidth: 640 });
+  overlay.vote(vote, T0);
+  overlay.update(T0 + 100, []);
+  assert.ok(band.classList.contains("lifted"), "the panel is up and the band over it");
+  assert.ok(band.classList.contains("on"));
+  assert.ok(!band.classList.contains("one-line"), "two lines while they stay below row 480");
+  // Two lines that would reach row 480: one line, kept while the panel stays up even once it measures lower.
+  Object.assign(band, { offsetTop: 470, offsetHeight: 123 });
+  overlay.update(T0 + 200, []);
+  assert.ok(band.classList.contains("one-line"), "one line");
+  assert.ok(band.classList.contains("on"), "the line fits one line, so it shows");
+  Object.assign(band, { offsetTop: 548, offsetHeight: 45 });
+  overlay.update(T0 + 300, []);
+  assert.ok(band.classList.contains("one-line"), "until the panel leaves");
+  // A line that does not fit one line waits, whole, rather than show cut.
+  Object.assign(text, { scrollWidth: 900, clientWidth: 750 });
+  overlay.update(T0 + 400, []);
+  assert.ok(!band.classList.contains("on"), "a longer line waits for the panel to leave");
+  // The panel leaves (its opening moment is 15 s): the band is back at the bottom, in two lines when it needs them.
+  overlay.update(T0 + 60_000, []);
+  assert.ok(!band.classList.contains("lifted"));
+  assert.ok(!band.classList.contains("one-line"), "two lines again once the panel leaves");
+  assert.ok(band.classList.contains("on"));
 });

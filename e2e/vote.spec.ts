@@ -217,6 +217,64 @@ test.describe("the closed vote on air", () => {
     await scene.evaluate(() => document.getElementById("vote-closed")!.remove());
   });
 
+  // #564 C3: with the panel up the band (28 px, in two lines for a long line) sits right above it, never over it and
+  // never into rows 240 to 480, and each one fades while it would cover Estelita. The scene's own page with its frame
+  // loop paused and an overlay of its own, so what is read is what that overlay set, in one step.
+  test("the band lifted over the panel does not overlap it, and both fade over Estelita (#564 C3)", async ({ browser }, testInfo) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    try {
+      await page.goto(stack.sceneUrl);
+      await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
+      await page.evaluate(() => {
+        (window as any).requestAnimationFrame = () => 0;
+        for (const id of ["strip", "vote"]) document.getElementById(id)!.style.transition = "none";
+      });
+      const read = (text: string) =>
+        page.evaluate((text) => {
+          const FM = (window as any).FM;
+          const now = Date.now();
+          const overlay = FM.overlay.create(document);
+          overlay.messages(FM.stripMessages.defaults().map((m: any) => (["visits", "playing"].includes(m.id) ? m : { ...m, enabled: false })), now);
+          overlay.playing({ genre: "reggae", vibe: "upbeat" });
+          const options = [1, 2, 3].map((n) => ({ n, value: ["cumbia", "rock", "pop"][n - 1], label: ["Cumbia", "Rock", "Pop"][n - 1], votes: n }));
+          overlay.vote(FM.messages.validate({ type: "vote", endsAt: now + 30 * 60_000, closesAt: now + 25 * 60_000, fields: [], options, result: null, decidedAt: null }), now);
+          if (text) overlay.visit(text);
+          const stage = document.getElementById("stage")!.getBoundingClientRect();
+          const r = (id: string) => {
+            const b = document.getElementById(id)!.getBoundingClientRect();
+            return { x: b.left - stage.left, y: b.top - stage.top, w: b.width, h: b.height, top: b.top - stage.top, bottom: b.bottom - stage.top };
+          };
+          const cls = (id: string) => document.getElementById(id)!.className;
+          overlay.update(now + 50, []);
+          const band = r("strip");
+          const panel = r("vote");
+          const clear = { band: cls("strip"), panel: cls("vote"), font: parseFloat(getComputedStyle(document.getElementById("strip-text")!).fontSize) };
+          // Estelita right under the band, then right under the panel.
+          overlay.update(now + 100, [{ x: band.x + 40, y: band.y + 4, w: 120, h: 40 }]);
+          const overBand = cls("strip");
+          overlay.update(now + 150, [{ x: panel.x + 40, y: panel.y + 4, w: 120, h: 40 }]);
+          const overPanel = cls("vote");
+          return { band, panel, clear, overBand, overPanel };
+        }, text);
+      for (const text of ["", "Estelita saluda a Maximiliano Ezequiel, Florencia Guadalupe, Juan Bautista Gómez y 999 más"]) {
+        const seen = await read(text);
+        expect(seen.clear.panel, "the panel is up").toMatch(/\bon\b/);
+        expect(seen.clear.band, "the band shows, lifted").toMatch(/\bon\b.*\blifted\b|\blifted\b.*\bon\b/);
+        expect(seen.clear.font, "the band's default size").toBe(28);
+        expect(seen.band.bottom, "the band right above the panel, not over it").toBeLessThanOrEqual(seen.panel.top);
+        expect(seen.panel.top, "the panel keeps its place").toBeGreaterThanOrEqual(599);
+        expect(seen.band.top, "the band below the middle third").toBeGreaterThanOrEqual(480);
+        expect(seen.clear.band).not.toMatch(/dodge/);
+        expect(seen.clear.panel).not.toMatch(/dodge/);
+        expect(seen.overBand, "the band fades over Estelita").toMatch(/\bdodge\b/);
+        expect(seen.overPanel, "the panel fades over Estelita").toMatch(/\bdodge\b/);
+      }
+      await testInfo.attach("band-over-panel.png", { body: await page.screenshot(), contentType: "image/png" });
+    } finally {
+      await page.close();
+    }
+  });
+
   test("Votación de la música in Administración switches the next vote to the open one, and back (C5)", async ({ page }) => {
     await page.goto(`${stack.controlUrl}/#/musica`);
     const select = page.locator("#vote-mode");

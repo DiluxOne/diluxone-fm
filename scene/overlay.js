@@ -12,6 +12,8 @@
   // positions (the vote panel is `.vote`), which would move the strip.
   const STRIP_CLASS = { playing: "playing", vote: "vote-line", howto: "howto" };
   const STRIP_KINDS = ["round", "track", "tip", "nap", "visit", "reply", "playing", "vote-line", "howto"];
+  // The frame's middle third ends at row 480 of 720: the band lifted over the vote panel never reaches it (#564).
+  const MIDDLE_BOTTOM = 480;
 
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
@@ -32,6 +34,7 @@
     const bubbles = new Map(); // key → node on screen
     let music = null;
     let shownKind = null;
+    let oneLine = false; // the lifted band held to one line until the panel leaves (#564)
     el.weatherLine.hidden = true; // until the first reading
 
     function setText(node, text) {
@@ -81,6 +84,16 @@
       renderStrip(now);
       el.strip.classList.toggle("lifted", up);
       if (vote) vote.show(up);
+      guardLifted(up);
+    }
+
+    // #564: while the panel is up, a band whose two lines would reach row 480 shows one line until the panel leaves,
+    // and a line that does not fit one waits (it is never cut or shrunk) while the rotation goes on.
+    function guardLifted(up) {
+      if (!up) oneLine = false;
+      else if (!oneLine && el.strip.classList.contains("on") && box(el.strip).y < MIDDLE_BOTTOM) oneLine = true;
+      el.strip.classList.toggle("one-line", oneLine);
+      if (oneLine && el.stripText.scrollWidth > el.stripText.clientWidth) el.strip.classList.remove("on");
     }
 
     function bubble(key, build) {
