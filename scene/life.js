@@ -1730,6 +1730,8 @@
       const base = { kind: "visit", id: p.id, person: p.id, x: p.x, y: p.y, wake: true, gait: "trot" };
       if (v.state === "leaving") return null;
       if (v.state === "walking") return { ...base, spot: [x, y], still: "sit" };
+      // The wind-up (#553): ready, she looks at the ball in their hand until it leaves.
+      if (v.state === "throw" && p.ball && p.hand) return { ...base, id: "ball", x: p.hand[0], y: p.hand[1], spot: greetSpot(p), still: "alert" };
       if (v.state === "throw" || v.state === "fetch" || v.state === "pickup" || v.state === "collect") {
         if (ball && (ball.state === "flying" || (ball.state === "ground" && v.state === "fetch"))) {
           // Run to where it lands (the spot on the sand under it while it flies), and pick it up with her mouth.
@@ -2492,6 +2494,10 @@
     },
     get friend() {
       return live ? live.friend : null;
+    },
+    // The fetch ball when it is not in a hand ({ state, x, y, shadowY, r }), for the dev center.
+    get ball() {
+      return live ? live.ball : null;
     },
     // How many walkers and dogs the watchdog freed since the page loaded (#368).
     get stuck() {
