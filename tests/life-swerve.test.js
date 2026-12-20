@@ -242,3 +242,44 @@ test("C4: a person passing within 2.5 m of Estelita awake looks at her and she a
     }
   }
 });
+
+test("C5: walking her way, Estelita pauses a moment for someone coming straight at her, and walks on", () => {
+  let checked = 0;
+  for (const seed of [2, 5, 11, 17]) {
+    const FM = load(FILES, { random: seeded(seed + 7919) });
+    FM.activity = { emit: () => {} };
+    const life = FM.life.create({ random: seeded(seed) });
+    const dog = FM.estelita.create({ random: seeded(seed + 1) });
+    FM.life.setDensity(0);
+    const env = { estelita: "trotting", waves: 0.5, bpm: 90, light: 1, period: "day", life, weather: { precipitation: 0, temperature: 20 } };
+    let t = 0;
+    let e = null;
+    let paused = false;
+    let walkedOn = false;
+    let placedAt = 0;
+    for (; t < 90000 && !walkedOn; t += STEP * 1000) {
+      dog.update(STEP, t, env);
+      const her = dog.info();
+      life.update(STEP, t, env, her);
+      if (!e && t > 3000 && her.speed > 40 && Math.abs(Math.cos(her.heading)) > 0.95 && her.x > 300 && her.x < 980) {
+        // Someone on her row 2 m ahead of her, walking toward her.
+        FM.life.trigger("person");
+        life.update(STEP, t, env, her);
+        e = life.entities.find((x) => x.kind === "person");
+        const g = FM.space.toGround(her.x, her.y);
+        const way = Math.cos(her.heading) > 0 ? 1 : -1;
+        const [x, y] = FM.space.fromGround(g.X + way * 2, g.Z);
+        Object.assign(e, { x, y, lane: y, dir: -way, heading: way === 1 ? Math.PI : 0, avoidY: undefined, vx: e.speed });
+        placedAt = t;
+        continue;
+      }
+      if (e && !paused && t - placedAt < 1500 && her.speed < 5) paused = true;
+      if (paused && her.speed > 40) walkedOn = true;
+    }
+    if (!e) continue;
+    checked++;
+    assert.ok(paused, `seed ${seed}: never paused for someone coming straight at her`);
+    assert.ok(walkedOn, `seed ${seed}: never walked on after the pause`);
+  }
+  assert.ok(checked >= 2, `only ${checked} meetings set up`);
+});
