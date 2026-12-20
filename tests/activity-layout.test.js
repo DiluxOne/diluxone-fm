@@ -24,7 +24,7 @@ test("C6: the band sits at the bottom left, within the left two thirds and below
 });
 
 test("C6: every activity line fits the band in two lines at its largest size", () => {
-  const { twoLines: oneLine } = strip("xlarge");
+  const { twoLines } = strip("xlarge");
   const vote = { closesAt: 200_000, endsAt: 500_000, fields: [{ field: "music.genre", values: [{ label: "cumbia santafesina", votes: 120 }, { label: "electrónica", votes: 99 }, { label: "chacarera", votes: 88 }] }] };
   const lines = [
     ...stripMessages.HOWTO,
@@ -33,10 +33,10 @@ test("C6: every activity line fits the band in two lines at its largest size", (
     stripMessages.playingText({ genre: "cumbia", style: "santafesina", vibe: "night" }),
   ];
   for (const line of lines) {
-    assert.ok(line && line.length <= oneLine, `"${line}" (${line && line.length}) > ${oneLine}`);
+    assert.ok(line && line.length <= twoLines, `"${line}" (${line && line.length}) > ${twoLines}`);
     assert.ok(line.length <= stripMessages.LIMITS.textMax);
   }
-  for (const line of stripMessages.HOWTO) assert.ok(line.length <= oneLine, `how-to "${line}" takes one line`);
+  for (const line of stripMessages.HOWTO) assert.ok(line.length <= twoLines, `how-to "${line}" takes two lines at most`);
 });
 
 test("C6: the greeting bubbles sit at the bottom right, outside the middle columns and below the middle band", () => {
