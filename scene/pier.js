@@ -1,5 +1,5 @@
 // The Mar de Ajó fishing pier (opened in 1936, 270 m of reinforced concrete, the longest in La Costa) and the
-// fisherman on it. Everything is built in meters and projected with the shared camera (scene/space.js): a tall
+// people fishing on it. Everything is built in meters and projected with the shared camera (scene/space.js): a tall
 // deck on square piles topped with cap blocks, running straight out to sea along the left edge of the frame.
 // Its landward start is out of the frame, so the beach (and whoever walks on it) passes under the deck, between
 // the piles: the piles standing on the sand are sorted by depth with the figures (FM.pier.near), and are
@@ -9,9 +9,9 @@
 // level, Z away from the camera. The camera sits CAMERA_HEIGHT_M above the sand at X = 0, Z = 0, below the
 // deck: we see its underside, its beams and the near rail, like from the beach.
 //
-// Drawing: the static structure is rendered into two offscreen layers (behind and in front of the fisherman)
+// Drawing: the static structure is rendered into two offscreen layers (behind and in front of the fishermen)
 // and redrawn only when the light, the fog or the wetness change; every frame only adds the water at the
-// piles, the near piles, the lamps' glow and the fisherman.
+// piles, the near piles, the lamps' glow and the people fishing with their lanterns.
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const { FOCAL: F, HORIZON: HZ, CAMERA_HEIGHT_M: CAM } = FM.space;
@@ -435,13 +435,23 @@
   });
   const VISIBLE_NEAR = NEAR_PILES.filter((p) => p.x + (M.pile * F) / p.Z > 0);
 
-  // ---- the fisherman --------------------------------------------------------------------------------------
+  // ---- the people fishing ---------------------------------------------------------------------------------
 
+  // Several people fish at once (#576), each at their own spot along the near rail, with their own look, their
+  // own timers (so they never move in step) and a small loop of what they do while they wait for a bite.
   const WALK = 1.1; // m/s
-  const ENTER_Z = 6; // he comes walking along the deck from here, out of the frame above the top-left corner
+  const ENTER_Z = 6; // they come walking along the deck from here, out of the frame above the top-left corner
   const FISH_HEADING = -0.35; // facing the near rail and the sea, a little toward the camera
   const CAST_MS = 2600;
   const REEL_MS = 1600;
+  const CATCH_MS = 7000; // the rod bends, they reel in, and lift the fish over the rail into the bucket
+  // The spots along the rail, in the stretch we see; each a little off its mark, never closer than 2.2 m.
+  const SLOTS = [22, 25, 28, 31, 34, 37, 40];
+  const JITTER_M = 0.4;
+  const MAX_FISHERS = (FM.pierCrowd && FM.pierCrowd.MAX) || 6;
+  // What they do while they wait, and how long each lasts.
+  const ACTS = ["hold", "hold", "lean", "look", "sit", "chat", "mate"];
+  const ACT_MS = [12000, 45000];
   const smooth = (k) => k * k * (3 - 2 * k);
   const lerp = (a, b, k) => a + (b - a) * k;
   const lerp3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
@@ -453,54 +463,145 @@
     ];
   }
 
-  let fisher = null;
+  const crew = []; // everyone on the pier, leaving ones included, until they are out of the frame
+  let nextFisher = 1;
+  let drawn = []; // what the last draw painted for each of them: { id, rod, lantern }
 
+  // A free spot: one of the rail's marks nobody holds (whoever is leaving keeps theirs until gone).
+  function freeSpot(rnd) {
+    const free = SLOTS.filter((z) => crew.every((f) => Math.abs(f.spotZ - z) > 1.5));
+    if (!free.length) return null;
+    return free[Math.min(free.length - 1, Math.floor(rnd() * free.length))] + (rnd() - 0.5) * 2 * JITTER_M;
+  }
+
+  const staying = () => crew.filter((f) => !f.leaving);
+
+  function make(t, human, rnd, spotZ) {
+    return {
+      id: nextFisher++, human, rnd, spotZ, state: "walk", path: arrivalPath(spotZ), seg: 0, pos: [FISH_X, M.deck, ENTER_Z], heading: -Math.PI / 2,
+      since: t, stateAt: t, nextCast: 0, act: "hold", actUntil: 0, sit: 0, seat: rnd() < 0.5 ? "bucket" : "stool", caught: 0, leaving: false,
+    };
+  }
+
+  // One more walks in along the deck to a free spot. False when the pier is full.
   function arrive(t, human, random) {
-    if (fisher) return false;
     const rnd = random || Math.random;
-    const spotZ = 24 + rnd() * 14;
-    const path = arrivalPath(spotZ);
-    fisher = { human, rnd, state: "walk", path, seg: 0, pos: path[0].slice(), heading: -Math.PI / 2, spotZ, since: t, castAt: 0, nextCast: 0 };
+    if (staying().length >= MAX_FISHERS) return false;
+    const spotZ = freeSpot(rnd);
+    if (spotZ === null) return false;
+    crew.push(make(t, human, rnd, spotZ));
     return true;
   }
 
-  // He reels in, turns around and walks back the way he came.
-  function leave(t) {
-    if (!fisher || fisher.leaving) return;
-    fisher.leaving = true;
-    if (fisher.state === "walk") startReturn();
+  // One who was already there when the scene loaded: at the spot, the line in the water.
+  function place(t, human, random) {
+    const rnd = random || Math.random;
+    if (staying().length >= MAX_FISHERS) return false;
+    const spotZ = freeSpot(rnd);
+    if (spotZ === null) return false;
+    const f = make(t, human, rnd, spotZ);
+    f.pos = [FISH_X, M.deck, spotZ];
+    f.path = arrivalPath(spotZ);
+    f.seg = 1;
+    f.heading = FISH_HEADING;
+    f.state = "fish";
+    f.stateAt = t - 5000; // the splash is long gone
+    f.nextCast = t + 20000 + rnd() * 70000;
+    pickAct(f, t);
+    crew.push(f);
+    return true;
+  }
+
+  // Reel in, turn around and walk back the way they came.
+  function leaveOne(f, t) {
+    if (!f || f.leaving) return false;
+    f.leaving = true;
+    if (f.state === "walk") startReturn(f);
     else {
-      fisher.state = "reel";
-      fisher.stateAt = t;
+      f.state = "reel";
+      f.stateAt = t;
     }
+    return true;
   }
 
-  // Back along the way he came, from wherever he is: the waypoints he has reached, in reverse.
-  function startReturn() {
-    const p = fisher.pos;
-    const reached = fisher.path.slice(0, fisher.seg + 1).reverse();
-    fisher.path = [p.slice(), ...reached.filter((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) > 0.01)];
-    fisher.seg = 0;
-    fisher.state = "walk";
+  // One of those staying goes: the one whose id is given, or a random one (drawn with the random function given).
+  function leave(t, which) {
+    const here = staying();
+    if (!here.length) return false;
+    const rnd = typeof which === "function" ? which : Math.random;
+    const f = typeof which === "number" ? here.find((x) => x.id === which) : here[Math.min(here.length - 1, Math.floor(rnd() * here.length))];
+    return leaveOne(f, t);
   }
 
-  function update(dt, t) {
-    const f = fisher;
-    if (!f) return;
+  function leaveAll(t) {
+    let n = 0;
+    for (const f of crew) if (leaveOne(f, t)) n++;
+    return n;
+  }
+
+  // Back along the way they came, from wherever they are: the waypoints they have reached, in reverse.
+  function startReturn(f) {
+    const p = f.pos;
+    const reached = f.path.slice(0, f.seg + 1).reverse();
+    f.path = [p.slice(), ...reached.filter((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) > 0.01)];
+    f.seg = 0;
+    f.state = "walk";
+  }
+
+  // Someone fishing feels a bite. False when nobody has a line in the water.
+  function catchFish(t, random) {
+    const rnd = random || Math.random;
+    let pool = crew.filter((f) => !f.leaving && f.state === "fish");
+    if (!pool.length) pool = crew.filter((f) => !f.leaving && f.state === "cast");
+    if (!pool.length) return false;
+    const f = pool[Math.min(pool.length - 1, Math.floor(rnd() * pool.length))];
+    f.state = "catch";
+    f.stateAt = t;
+    f.act = "hold";
+    return true;
+  }
+
+  // The neighbour along the rail, within chatting distance.
+  function neighbour(f) {
+    let best = null;
+    for (const o of crew) {
+      if (o === f || o.leaving || o.state === "walk") continue;
+      const d = Math.abs(o.spotZ - f.spotZ);
+      if (d < 5 && (!best || d < Math.abs(best.spotZ - f.spotZ))) best = o;
+    }
+    return best;
+  }
+
+  function pickAct(f, t) {
+    let act = ACTS[Math.floor(f.rnd() * ACTS.length)];
+    if (act === "chat" && !neighbour(f)) act = "look";
+    f.act = act;
+    f.actUntil = t + ACT_MS[0] + f.rnd() * (ACT_MS[1] - ACT_MS[0]);
+  }
+
+  // Where they face while they wait: the sea, a little further out when they look at it, or the neighbour.
+  function wantHeading(f) {
+    if (f.act === "chat") {
+      const o = neighbour(f);
+      if (o) return o.spotZ > f.spotZ ? -1.25 : 0.55;
+    }
+    if (f.act === "look") return FISH_HEADING - 0.2;
+    return FISH_HEADING;
+  }
+
+  function updateOne(f, dt, t) {
     const units = (m) => m / FM.estelita.UNIT_M;
+    f.sit = lerp(f.sit, f.state === "fish" && f.act === "sit" ? 1 : 0, 1 - Math.exp(-dt * 3));
     if (f.state === "walk") {
       const a = f.path[f.seg];
       const b = f.path[f.seg + 1];
       if (!b) {
-        if (f.leaving) {
-          fisher = null;
-          return;
-        }
+        if (f.leaving) return false;
         f.state = "turn";
         f.stateAt = t;
         f.from = f.heading;
         f.human.step(dt, 0, "walk", 0);
-        return;
+        return true;
       }
       const total = Math.hypot(b[0] - a[0], b[2] - a[2], b[1] - a[1]);
       const done = Math.hypot(f.pos[0] - a[0], f.pos[2] - a[2], f.pos[1] - a[1]) + WALK * dt;
@@ -519,22 +620,44 @@
         f.stateAt = t;
       }
     } else if (f.state === "cast") {
-      f.human.step(dt, 0, "walk", 0);
+      const before = f.heading;
+      f.heading = turnToward(f.heading, FISH_HEADING, dt * 2);
+      f.human.step(dt, 0, "walk", dt > 0 ? (f.heading - before) / dt : 0);
       if (t - f.stateAt > CAST_MS) {
         f.state = "fish";
         f.stateAt = t;
         f.nextCast = t + 40000 + f.rnd() * 50000;
+        pickAct(f, t);
       }
     } else if (f.state === "fish") {
-      f.human.step(dt, 0, "walk", 0);
-      if (t > f.nextCast) {
+      if (t > f.actUntil) pickAct(f, t);
+      const before = f.heading;
+      f.heading = turnToward(f.heading, wantHeading(f), dt * 1.2);
+      f.human.step(dt, 0, "walk", dt > 0 ? (f.heading - before) / dt : 0);
+      // Time to cast again: whoever sits gets up first.
+      if (t > f.nextCast && f.sit < 0.05) {
+        f.state = "cast";
+        f.stateAt = t;
+        f.act = "hold";
+      } else if (t > f.nextCast && f.act === "sit") f.act = "hold";
+    } else if (f.state === "catch") {
+      const before = f.heading;
+      f.heading = turnToward(f.heading, FISH_HEADING, dt * 2);
+      f.human.step(dt, 0, "walk", dt > 0 ? (f.heading - before) / dt : 0);
+      if (t - f.stateAt > CATCH_MS) {
+        f.caught++;
         f.state = "cast";
         f.stateAt = t;
       }
     } else if (f.state === "reel") {
       f.human.step(dt, 0, "walk", 0);
-      if (t - f.stateAt > REEL_MS) startReturn();
+      if (t - f.stateAt > REEL_MS) startReturn(f);
     }
+    return true;
+  }
+
+  function update(dt, t) {
+    for (let i = crew.length - 1; i >= 0; i--) if (!updateOne(crew[i], dt, t)) crew.splice(i, 1);
   }
 
   function turnToward(a, b, max) {
@@ -544,7 +667,12 @@
     return a + Math.max(-max, Math.min(max, d));
   }
 
-  // Rod tip and sinker in world meters for the moment.
+  // Where things stand on the deck beside them: the bucket for the fish, the seat, the lantern.
+  const bucketAt = (f) => [f.pos[0] - 0.55, M.deck, f.spotZ - 0.5];
+  const lanternAt = (f) => [f.pos[0] + 0.45, M.deck, f.spotZ + 0.55];
+  const holding = (f) => !(f.state === "fish" && (f.act === "lean" || f.act === "chat" || f.act === "mate"));
+
+  // Rod tip and sinker in world meters for the moment; bend: how far the rod bows (a bite), fish: on the hook.
   function tackle(f, t) {
     const [X, h, Z] = f.pos;
     const rest = [X + 2.1, h + 2.2, Z + 0.7];
@@ -568,53 +696,137 @@
       const tip = lerp3(rest, [X + 0.4, h + 2.5, Z + 0.2], smooth(k));
       return { tip, sinker: lerp3(sink, [tip[0], tip[1] - 0.4, tip[2]], smooth(k)), flying: k > 0 };
     }
+    if (f.state === "catch") {
+      const k = Math.min(1, (t - f.stateAt) / CATCH_MS);
+      const up = [X + 0.6, h + 2.7, Z + 0.3];
+      if (k < 0.3) {
+        // The bite: the tip dips and shakes, the float is pulled under.
+        const tug = Math.abs(Math.sin(t * 0.012));
+        const tip = [rest[0], rest[1] - 0.35 - 0.25 * tug, rest[2]];
+        return { tip, sinker: sink, flying: true, bend: 0.5 + 0.4 * tug };
+      }
+      if (k < 0.65) {
+        const u = smooth((k - 0.3) / 0.35);
+        const tip = lerp3([rest[0], rest[1] - 0.4, rest[2]], up, u);
+        return { tip, sinker: lerp3(sink, [tip[0], tip[1] - 0.6, tip[2]], u), flying: true, bend: 0.6 * (1 - u) + 0.25, fish: true };
+      }
+      // Over the rail and into the bucket.
+      const u = smooth((k - 0.65) / 0.35);
+      const b = bucketAt(f);
+      const tip = lerp3(up, [b[0] + 0.2, h + 1.6, b[2]], u);
+      return { tip, sinker: [tip[0], Math.max(b[1] + 0.35, tip[1] - 0.6), tip[2]], flying: true, bend: 0.2, fish: true };
+    }
     if (f.state === "fish") {
-      rest[1] += Math.sin(t * 0.0011) * 0.04;
+      rest[1] += Math.sin(t * 0.0011 + f.id * 1.7) * 0.04;
       return { tip: rest, sinker: sink, splashAge: t - f.stateAt };
     }
     return null;
   }
 
-  function drawFisherman(ctx, C, P, t, waves) {
-    const f = fisher;
-    if (!f) return;
+  // The bucket beside them, and the seat (an upturned bucket or a folding stool) when they sit.
+  function drawGear(ctx, C, f) {
+    const s = ppmAt(f.spotZ);
+    const [bx, by] = project(...bucketAt(f));
+    const w = 0.32 * s;
+    const hgt = 0.36 * s;
+    ctx.fillStyle = C.tone(0.8, "#4f6d7a");
+    ctx.fillRect(bx - w / 2, by - hgt, w, hgt);
+    ctx.fillStyle = C.tone(0.6, "#33474f");
+    ctx.fillRect(bx - w / 2, by - hgt, w, Math.max(0.6, 0.05 * s));
+    if (f.sit < 0.05) return;
+    const [sx, sy] = project(f.pos[0] - 0.05, M.deck, f.spotZ - 0.1);
+    const seatH = 0.45 * s;
+    ctx.globalAlpha = Math.min(1, f.sit * 1.5);
+    if (f.seat === "bucket") {
+      ctx.fillStyle = C.tone(0.75, "#c9b458");
+      ctx.fillRect(sx - 0.18 * s, sy - seatH, 0.36 * s, seatH);
+    } else {
+      ctx.strokeStyle = C.tone(0.55, "#3c3f44");
+      ctx.lineWidth = Math.max(0.7, 0.04 * s);
+      line(ctx, [sx - 0.18 * s, sy], [sx + 0.18 * s, sy - seatH]);
+      line(ctx, [sx + 0.18 * s, sy], [sx - 0.18 * s, sy - seatH]);
+      ctx.fillStyle = C.tone(0.7, "#2f5d8a");
+      ctx.fillRect(sx - 0.2 * s, sy - seatH - 0.04 * s, 0.4 * s, Math.max(0.8, 0.06 * s));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // A small lantern on the deck: a warm dot (its glow is drawn with the lamps').
+  function drawLantern(ctx, C, f) {
+    const s = ppmAt(f.spotZ);
+    const [x, y] = project(...lanternAt(f));
+    ctx.fillStyle = C.tone(0.6, "#2a2a2a");
+    ctx.fillRect(x - 0.07 * s, y - 0.22 * s, 0.14 * s, 0.22 * s);
+    ctx.fillStyle = `rgba(255,214,140,${0.6 + 0.4 * C.lampOn})`;
+    ctx.beginPath();
+    ctx.arc(x, y - 0.12 * s, Math.max(0.9, 0.06 * s), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // A small silver fish hanging from the line.
+  function drawFish(ctx, C, at, Z, t) {
+    const s = ppmAt(Z);
+    const wiggle = Math.sin(t * 0.03) * 0.5;
+    ctx.save();
+    ctx.translate(at[0], at[1] + 0.1 * s);
+    ctx.rotate(Math.PI / 2 + wiggle * 0.4);
+    ctx.fillStyle = C.tone(1, "#d9e2e8");
+    ctx.beginPath();
+    ctx.ellipse(0, 0, Math.max(1.4, 0.13 * s), Math.max(0.6, 0.045 * s), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawOne(ctx, C, P, t, waves, f, lit) {
     const [X, h, Z] = f.pos;
     const s = ppmAt(Z) * FM.estelita.UNIT_M;
     const [fx, fy] = project(X, h, Z);
     const H = f.human.look.H;
-    const fishing = f.state !== "walk";
+    const atSpot = f.state !== "walk";
+    const hands = holding(f);
+    if (atSpot) drawGear(ctx, C, f);
+    if (lit) drawLantern(ctx, C, f);
 
     ctx.save();
     ctx.translate(fx, fy);
     ctx.scale(s, s);
-    f.human.draw(ctx, { heading: f.heading, light: C.light, holdOut: true });
+    f.human.draw(ctx, { heading: f.heading, light: Math.max(C.light, lit ? 0.45 : 0), holdOut: hands, sit: f.sit, prop: f.state === "fish" && f.act === "mate" ? "mate" : null });
     ctx.restore();
     const hand = f.human.hand || [0.1 * H, -0.5 * H];
     const hx = fx + hand[0] * s;
     const hy = fy + hand[1] * s;
 
-    // The rod: carried upright while he walks, then cast over the near rail and held out over the water.
-    const T = fishing ? tackle(f, t) : null;
+    // The rod: carried upright while they walk, held out over the water or leaning on the rail while they wait.
+    const T = atSpot ? tackle(f, t) : null;
     let tip;
+    let butt = [hx, hy];
     if (T) tip = project(...T.tip);
     else {
       const dir = Math.cos(f.heading) >= 0 ? -1 : 1;
       tip = [hx + dir * 0.25 * H * s, hy - 1.15 * H * s];
     }
+    if (T && !hands) butt = project(M.inner - 0.35, M.deck + 0.05, f.spotZ + 0.25);
     ctx.strokeStyle = C.tone(0.5, "#2b2622");
     ctx.lineWidth = Math.max(0.8, 0.025 * ppmAt(Z));
     ctx.lineCap = "round";
-    line(ctx, [hx, hy], tip);
+    if (T && T.bend) {
+      // The rod bows toward the water under the fish's pull.
+      ctx.beginPath();
+      ctx.moveTo(butt[0], butt[1]);
+      ctx.quadraticCurveTo(lerp(butt[0], tip[0], 0.7), lerp(butt[1], tip[1], 0.25) - T.bend * 0.2 * ppmAt(Z), tip[0], tip[1]);
+      ctx.stroke();
+    } else line(ctx, butt, tip);
     ctx.lineCap = "butt";
     if (!T) return;
     const sk = project(...T.sinker);
-    ctx.strokeStyle = `rgba(235,238,240,${0.25 + 0.3 * C.light})`;
+    ctx.strokeStyle = `rgba(235,238,240,${0.25 + 0.3 * Math.max(C.light, lit ? 0.4 : 0)})`;
     ctx.lineWidth = 0.7;
     ctx.beginPath();
     ctx.moveTo(tip[0], tip[1]);
     const sag = T.flying ? 0 : 0.6 * ppmAt(f.spotZ);
     ctx.quadraticCurveTo((tip[0] + sk[0]) / 2, Math.max(tip[1], sk[1]) + sag * 0.4, sk[0], sk[1]);
     ctx.stroke();
+    if (T.fish) drawFish(ctx, C, sk, Math.min(Z + 8, T.sinker[2]), t);
     // A small splash where the sinker lands, then a float bobbing on the swell.
     const age = T.splashAge !== undefined ? T.splashAge : -1;
     const ps = ppmAt(f.spotZ + 8);
@@ -635,10 +847,50 @@
     }
   }
 
+  // Far ones first, so a nearer one stands in front.
+  function drawFishermen(ctx, C, P, t, waves) {
+    const lit = C.lampOn > 0.05;
+    const out = [];
+    const order = crew.slice().sort((a, b) => b.pos[2] - a.pos[2]);
+    for (const f of order) {
+      drawOne(ctx, C, P, t, waves, f, lit);
+      out.push({ id: f.id, rod: true, lantern: lit });
+    }
+    drawn = out;
+  }
+
+  // The lanterns' soft glow, with the lamps'.
+  function drawLanternGlow(ctx, C) {
+    if (C.lampOn < 0.05 || !crew.length) return;
+    const prev = ctx.globalCompositeOperation;
+    ctx.globalCompositeOperation = "lighter";
+    for (const f of crew) {
+      const s = ppmAt(f.spotZ);
+      const [x, y] = project(...lanternAt(f));
+      const r = Math.max(4, 1.3 * s);
+      const g = ctx.createRadialGradient(x, y - 0.12 * s, 0, x, y - 0.12 * s, r);
+      g.addColorStop(0, `rgba(255,200,120,${0.45 * C.lampOn})`);
+      g.addColorStop(1, "rgba(255,200,120,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - 0.12 * s - r, 2 * r, 2 * r);
+    }
+    ctx.globalCompositeOperation = prev;
+  }
+
+  function stateOf(f) {
+    const [X, h, Z] = f.pos;
+    const L = f.human.look || {};
+    return {
+      id: f.id, state: f.state, act: f.state === "fish" ? f.act : null, leaving: Boolean(f.leaving), fishing: !f.leaving && ["cast", "fish", "catch"].includes(f.state),
+      X, h, Z, spotZ: f.spotZ, heading: f.heading, screen: project(X, h, Z), scale: ppmAt(Z), caught: f.caught,
+      look: { hat: L.hat || "none", raincoat: Boolean(L.raincoat), umbrella: L.umbrella || null, warm: Boolean(L.warm), sleeves: L.sleeves },
+    };
+  }
+
   // ---- public ---------------------------------------------------------------------------------------------
 
-  // The pier behind the figures: water at the piles, the structure, the fisherman behind the near rail, the
-  // lamps. The piles on the sand come later, sorted with the figures (near).
+  // The pier behind the figures: water at the piles, the structure, the people fishing behind the near rail,
+  // the lamps and their lanterns. The piles on the sand come later, sorted with the figures (near).
   function draw(ctx, P, t, waves) {
     const C = layers(P, t);
     frame.C = C;
@@ -648,10 +900,36 @@
     drawWater(ctx, P, C, t, waves);
     drawReflections(ctx, C, t);
     paintLayer(ctx, "back", C);
-    drawFisherman(ctx, C, P, t, waves);
+    drawFishermen(ctx, C, P, t, waves);
     paintLayer(ctx, "front", C);
     drawLights(ctx, C);
+    drawLanternGlow(ctx, C);
   }
+
+  const fishermen = {
+    MAX: MAX_FISHERS,
+    arrive,
+    place,
+    leave,
+    leaveAll,
+    catchFish,
+    update,
+    clear() {
+      crew.length = 0;
+      drawn = [];
+    },
+    // How many are on the pier; staying: those not on their way out.
+    count: () => crew.length,
+    staying: () => staying().length,
+    // How many have their line in the water (casting, waiting or landing a fish).
+    fishing: () => crew.filter((f) => !f.leaving && (f.state === "cast" || f.state === "fish" || f.state === "catch")).length,
+    // [{ id, state, act, leaving, fishing, X, h, Z, spotZ, heading, screen, scale, caught, look }], one each.
+    states: () => crew.map(stateOf),
+    // What the last draw painted for each: [{ id, rod, lantern }].
+    get drawn() {
+      return drawn.slice();
+    },
+  };
 
   FM.pier = {
     METERS: M,
@@ -663,21 +941,19 @@
     drawShade,
     // The piles standing on the sand in the frame: [{ id, x, y, r, X, Z, draw(ctx) }].
     near: () => VISIBLE_NEAR,
+    fishermen,
+    // The one-fisherman view older code reads: arrive brings one more, leave sends everyone off, state is the first's.
     fisherman: {
       arrive,
-      leave,
+      leave: leaveAll,
       update,
-      clear() {
-        fisher = null;
-      },
+      clear: fishermen.clear,
       get present() {
-        return Boolean(fisher);
+        return crew.length > 0;
       },
       // { state, leaving, X, h, Z, heading, screen: [x, y] } or null.
       get state() {
-        if (!fisher) return null;
-        const [X, h, Z] = fisher.pos;
-        return { state: fisher.state, leaving: Boolean(fisher.leaving), X, h, Z, heading: fisher.heading, screen: project(X, h, Z), scale: ppmAt(Z) };
+        return crew.length ? stateOf(crew[0]) : null;
       },
     },
   };

@@ -73,7 +73,9 @@ function load(files, options = {}) {
     run(path.join(__dirname, "..", "..", "scene", "beach.js"), sandbox);
   }
   // The beach's life brings Estelita's dog friends (scene/friends.js), loaded before it as in index.html.
-  const list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", "ball.js", f] : [f])) : files;
+  let list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", "ball.js", f] : [f])) : files;
+  // The pier asks the planner of its crowd (scene/pier-crowd.js), loaded before it as in index.html (#576).
+  if (list.includes("pier.js") && !list.includes("pier-crowd.js")) list = list.flatMap((f) => (f === "pier.js" ? ["pier-crowd.js", f] : [f]));
   for (const file of list) {
     run(path.join(__dirname, "..", "..", "scene", file), sandbox);
   }
