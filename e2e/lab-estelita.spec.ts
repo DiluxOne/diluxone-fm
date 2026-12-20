@@ -85,7 +85,10 @@ test("C1: each action and game of Estelita shows its busy label and an Actividad
 // one, so within a few throws each brings some back (the debug view counts them, per friend). A friend who goes home
 // (or a scene that reloads and loses the beach) keeps what it counted, and the game is asked for again.
 test("C3: Pelota para los dos: over several throws Estelita brings the ball back some times and the friend others", async () => {
-  test.setTimeout(300_000); // the friend walks in and says hello, then a throw every 10 to 20 s
+  // The friend walks in and says hello, then a throw every 10 to 20 s: about a minute and a half on an idle machine.
+  // The scene's clock steps at most 250 ms a frame (scene/beach.js), so on a loaded one (the whole suite on a busy
+  // runner) its game runs slower than real time: the budget leaves room for that.
+  test.setTimeout(600_000);
   await openTool(page, "Estelita y visitas");
   await resetStream(page, stack);
   const button = page.locator("#actions button", { hasText: "Pelota para los dos" });
@@ -107,7 +110,7 @@ test("C3: Pelota para los dos: over several throws Estelita brings the ball back
     const friend = kept.friend + now.friend;
     // What the friend is doing goes along, so a failure says where the game stood.
     return `her ${Math.min(her, 1)} friend ${Math.min(friend, 1)} (Estelita ${her}, the friend ${friend}; ${f ? `${f.phase}:${f.routine}, ball ${f.ball ? f.ball.state : "in hand"}` : "no friend"})`;
-  }, { timeout: 270_000, intervals: [2_000] }).toMatch(/^her 1 friend 1 /);
+  }, { timeout: 570_000, intervals: [2_000] }).toMatch(/^her 1 friend 1 /);
 });
 
 test("C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene", async () => {
