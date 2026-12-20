@@ -1,7 +1,14 @@
 # Unit tests and the end-to-end suite (fake YouTube, fake brain) on every pull request, in the merge queue and on main, as
 # two jobs at the same time ("unit" and "e2e", issue #483), recording coverage on the way (Node's for the unit tests and
-# the stack's processes, Chromium's for every page); the "coverage" job merges both over all source and applies the
-# gate in coverage.config.json.
+# the stack's processes, Chromium's for every page); the "coverage" job merges both and applies the gate in
+# coverage.config.json.
+# Each change runs the tests of what it touches (#568): the "select" job reads the change's paths (the merge base with
+# the base on a pull request, the group's base sha in the merge queue) and chooses, through scripts/test-select.mjs over
+# test-map.json, the unit tests and E2E specs that cover them plus the smoke set, or every suite when a path is not in
+# the map; its log names each chosen test with the path behind it, or the path that ran everything. A suite with
+# nothing chosen does not run (a documentation-only change runs none). On a push to main every suite runs, and the
+# coverage gate applies to the total; on a pull request and in the merge queue it applies to the executable lines the
+# change adds or modifies. "test" and "coverage", the required checks, always report (scripts/ci-verdict.mjs).
 # Self-contained: the repository is not on the organization's pipeline yet. Its jobs run on the organization's
 # runners (DX_RUNNER_HEAVY, as every private repository; GitHub's ubuntu-24.04 when it is not set).
 # One lane (issue #547): two runs at once overload the shared VM, so every run of this repository, from a pull request,
@@ -73,9 +80,51 @@ jobs:
           echo "event $EVENT, ref $ref, expected ${want:-the ref to exist}, found ${tip:-nothing}: current=$current"
           echo "current=$current" >> "$GITHUB_OUTPUT"
 
-  unit:
+  # The tests this run chooses (#568), written to selection.json for the suites and the coverage gate. The bases come
+  # from the event through the environment, never interpolated into the shell. A base git cannot read or an invalid map
+  # fails this job, and then the check "test" fails.
+  select:
     needs: current
     if: ${{ needs.current.outputs.current == 'true' }}
+    runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
+    timeout-minutes: 5
+    outputs:
+      unit: ${{ steps.choose.outputs.unit }}
+      e2e: ${{ steps.choose.outputs.e2e }}
+      all: ${{ steps.choose.outputs.all }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Choose the tests of what the change touches
+        id: choose
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          case "$EVENT" in
+            pull_request) node scripts/test-select.mjs --merge-base "$PR_BASE" --out .test-selection/selection.json ;;
+            merge_group) node scripts/test-select.mjs --base "$QUEUE_BASE" --out .test-selection/selection.json ;;
+            *) node scripts/test-select.mjs --everything --out .test-selection/selection.json ;;
+          esac
+          node scripts/test-select.mjs --outputs .test-selection/selection.json >> "$GITHUB_OUTPUT"
+
+      - name: Keep the selection for the suites and the coverage gate
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-selection
+          path: .test-selection/
+          retention-days: 3
+
+  unit:
+    needs: [current, select]
+    if: ${{ needs.current.outputs.current == 'true' && needs.select.outputs.unit == 'true' }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 30
     steps:
@@ -94,8 +143,14 @@ jobs:
       - name: PipeWire client library for node-web-audio-api
         run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libpipewire-0.3-0t64
 
+      - name: The tests the select job chose
+        uses: actions/download-artifact@v8
+        with:
+          name: test-selection
+          path: .test-selection/
+
       - name: Unit tests
-        run: npm test
+        run: node scripts/run-selected.mjs --suite unit .test-selection/selection.json
         env:
           NODE_V8_COVERAGE: coverage/raw/node
 
@@ -108,8 +163,8 @@ jobs:
           retention-days: 3
 
   e2e:
-    needs: current
-    if: ${{ needs.current.outputs.current == 'true' }}
+    needs: [current, select]
+    if: ${{ needs.current.outputs.current == 'true' && needs.select.outputs.e2e == 'true' }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 30
     steps:
@@ -126,8 +181,14 @@ jobs:
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
 
+      - name: The tests the select job chose
+        uses: actions/download-artifact@v8
+        with:
+          name: test-selection
+          path: .test-selection/
+
       - name: End-to-end suite
-        run: npm run e2e
+        run: node scripts/run-selected.mjs --suite e2e .test-selection/selection.json
         env:
           COVERAGE: "1"
           NODE_V8_COVERAGE: coverage/raw/node
@@ -152,27 +213,34 @@ jobs:
           path: coverage/raw/
           retention-days: 3
 
-  # The check branch protection and the merge queue require under the name "test": it passes only when both suites did.
+  # The check branch protection and the merge queue require under the name "test": it passes only when the selection was
+  # made and every suite it chose passed; a suite it did not choose must have been skipped (scripts/ci-verdict.mjs).
   # With coverage, it stands down only when current says the commit is outdated (nothing merges that commit); when
   # current itself fails, it runs and fails.
   test:
-    needs: [current, unit, e2e]
+    needs: [current, select, unit, e2e]
     if: ${{ !cancelled() && needs.current.outputs.current != 'false' }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 5
     steps:
-      - name: Both suites passed
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: The selection was made and every chosen suite passed
         env:
+          SELECT: ${{ needs.select.result }}
           UNIT: ${{ needs.unit.result }}
           E2E: ${{ needs.e2e.result }}
-        run: |
-          echo "unit: $UNIT, e2e: $E2E"
-          if [ "$UNIT" != "success" ] || [ "$E2E" != "success" ]; then
-            exit 1
-          fi
+          WANT_UNIT: ${{ needs.select.outputs.unit }}
+          WANT_E2E: ${{ needs.select.outputs.e2e }}
+        run: node scripts/ci-verdict.mjs test
 
+  # With no suite chosen (a documentation-only change) it passes saying "no test ran"; a selection that failed fails it.
   coverage:
-    needs: [current, unit, e2e]
+    needs: [current, select, unit, e2e]
     if: ${{ !cancelled() && needs.current.outputs.current != 'false' }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 10
@@ -184,21 +252,49 @@ jobs:
           node-version: 26
           cache: npm
 
-      - run: npm ci --ignore-scripts
-      - run: npm rebuild better-sqlite3
+      - name: Whether any test ran to measure
+        id: verdict
+        env:
+          SELECT: ${{ needs.select.result }}
+          UNIT: ${{ needs.unit.result }}
+          E2E: ${{ needs.e2e.result }}
+          WANT_UNIT: ${{ needs.select.outputs.unit }}
+          WANT_E2E: ${{ needs.select.outputs.e2e }}
+        run: node scripts/ci-verdict.mjs coverage
+
+      - if: ${{ steps.verdict.outputs.measure == 'true' }}
+        run: npm ci --ignore-scripts
+      - if: ${{ steps.verdict.outputs.measure == 'true' }}
+        run: npm rebuild better-sqlite3
+
+      - name: The tests the select job chose
+        if: ${{ steps.verdict.outputs.measure == 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: test-selection
+          path: .test-selection/
 
       - name: Merge both suites' raw coverage
+        if: ${{ steps.verdict.outputs.measure == 'true' }}
         uses: actions/download-artifact@v8
         with:
           pattern: coverage-raw-*
           merge-multiple: true
           path: coverage/raw/
 
-      - name: Coverage over all source, and the gate
-        run: npm run coverage:report
+      # On main the total (every suite ran); on a pull request and in the merge queue the lines the change adds or modifies.
+      - name: Coverage, and the gate
+        if: ${{ steps.verdict.outputs.measure == 'true' }}
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          case "$EVENT" in
+            push) npm run coverage:report -- --scope total ;;
+            *) npm run coverage:report -- --scope changed --selection .test-selection/selection.json ;;
+          esac
 
       - name: Upload the coverage report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.verdict.outputs.measure == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report
