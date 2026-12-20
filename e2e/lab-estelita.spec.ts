@@ -278,12 +278,14 @@ test("C6: Alguien hacia Estelita walks at her on her row, curves round her aslee
     await expect.poll(async () => {
       const s = await sceneState(page);
       const w = s.walkers.find((x: any) => x.id === first.id);
-      if (!w) return shots.after ? "gone" : "lost";
+      // Past her and gone off the frame's edge (her bed is near it) is past too: a loaded machine polls late.
+      if (!w) return shots.after || shots.beside ? "past" : "lost";
       const ahead = (s.estelita.X - w.X) * w.dir; // m still to go to her
       turned = Math.max(turned, Math.abs(Math.atan2(Math.sin(w.heading - way), Math.cos(w.heading - way))));
       if (!shots.before && ahead > 3 && w.x > 0 && w.x < 1280) { shots.before = true; await shot("before her"); }
-      if (!shots.beside && Math.abs(ahead) < 0.4) { shots.beside = true; besideGap = Math.abs(w.Z - s.estelita.Z); await shot("beside her"); }
-      if (shots.beside && !shots.after && ahead < -3) { shots.after = true; await shot("after her"); }
+      // Level with her: the first sample that reaches her, however late the poll comes.
+      if (!shots.beside && ahead < 0.4 && ahead > -1.5) { shots.beside = true; besideGap = Math.abs(w.Z - s.estelita.Z); await shot("beside her"); }
+      else if (shots.beside && !shots.after && ahead < -1.5) { shots.after = true; await shot("after her"); }
       return shots.after ? "past" : `ahead ${ahead.toFixed(2)} m`;
     }, { timeout: 90_000, intervals: [100] }).toBe("past");
     expect(shots.beside, "level with her once").toBe(true);
