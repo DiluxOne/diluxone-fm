@@ -2257,6 +2257,7 @@
       info() {
         return {
           x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3, sheltered: dog.sheltered.x, wet: dog.wet, drops: dog.drops.length,
+          whim: dog.whim && !dog.whim.ending ? dog.whim.id : null, // a moment of her own, if she is in one (#556)
           r: (LOW[dog.still.name] && dog.still.k > 0.5) || dog.settling ? FOOTPRINT_LOW : FOOTPRINT, // sitting or lying she is compact
           head: dog.headScreen ? [dog.headScreen[0], dog.headScreen[1]] : [dog.x, dog.y],
           get body() { return dog.body || null; }, // always the last drawn one, so what rides on her follows exactly

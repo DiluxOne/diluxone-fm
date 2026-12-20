@@ -245,3 +245,33 @@ test("C6: three visits from the visit buttons: one walks in, the other two wait 
     await expect(line).toContainText("Esperando: nadie");
   });
 });
+
+// Her moments on her own (#556): the line each one tells (scene/activity.js, the same as the public beach log).
+const WHIMS: Record<string, [string, string]> = {
+  dig: ["Cavar un pozo", "Estelita cava un pozo en la arena"],
+  roll: ["Revolcarse", "Estelita se revuelca en la arena"],
+  stretch: ["Estirarse y bostezar", "Estelita se estira y bosteza"],
+  scratch: ["Rascarse una oreja", "Estelita se rasca una oreja"],
+  stick: ["Palito o caracol", "Estelita encontró un palito y juega con él"],
+  gulls: ["Correr a las gaviotas", "Estelita corre a las gaviotas"],
+  joy_run: ["Correr de alegría", "Estelita corre de alegría"],
+  look_far: ["Mirar a lo lejos", "Estelita se queda mirando a lo lejos"],
+};
+
+test("C5 (#556): each Por su cuenta button makes Estelita do it on the scene, the Actividad feed tells it, with a screenshot of each", async ({}, testInfo) => {
+  await openTool(page, "Estelita y visitas");
+  for (const [whim, [label, line]] of Object.entries(WHIMS)) {
+    const button = page.locator(`#whims button[data-whim="${whim}"]`);
+    await expect(button).toContainText(label);
+    await sceneStep(page, async () => {
+      await button.click();
+      await expect(button).toHaveClass(/busy/);
+      await expectActivity(page, new RegExp(escape(line)));
+      // She is doing it on the scene.
+      await expect.poll(async () => (await sceneState(page)).estelita.whim, { timeout: 5_000 }).toBe(whim);
+    });
+    await page.waitForTimeout(1500);
+    await expect(stage(page)).toHaveAttribute("data-connected", "true");
+    await testInfo.attach(`whim-${whim}.png`, { body: await page.locator("#lab-scene").screenshot(), contentType: "image/png" });
+  }
+});

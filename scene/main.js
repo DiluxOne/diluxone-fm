@@ -100,7 +100,7 @@
     return {
       target: { ...state.target },
       mode: state.mode,
-      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y },
+      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y, ...(e.whim && { whim: e.whim }) },
       friend: FM.life.friend,
       visiting: FM.life.visiting,
       density: FM.life.density,
@@ -322,6 +322,11 @@
     const scene = (s) => ({ waves: t.waves, estelita: t.estelita, time_of_day: t.time_of_day, ...s });
     const tune = (s) => ({ genre: t.genre, ...(t.style && (!s.genre || s.genre === t.genre) && { style: t.style }), vibe: t.vibe, bpm: t.bpm, ...s });
     if (m.command === "estelita_act") FM.estelita.act(m.action);
+    else if (m.command === "estelita_whim") {
+      // A moment of her own, now (#556); in the rain she stays under the umbrella, and the feed says why.
+      const done = FM.estelita.whim(m.whim);
+      if (!done || !done.ok) FM.activity.emit({ kind: "estelita_whim_skipped", whim: m.whim, reason: done && done.reason });
+    }
     else if (m.command === "estelita_state") pinState(m.state);
     else if (m.command === "life") FM.life.trigger(m.kind);
     else if (m.command === "friend_routine") {
@@ -380,7 +385,7 @@
     sendToController({
       type: "scene_state",
       // Her pose right now, so the dev center can say "está durmiendo: la despierto y …" before you click.
-      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still },
+      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still, ...(FM.life && FM.life.sheltering && { sheltering: true }) },
       music: { manual: Boolean(state.manual.music), genre: t.genre, ...playingStyle(), vibe: t.vibe, bpm: t.bpm },
       clock: { forced: state.clock.hour !== null || state.clock.speed !== 1, hour: state.clock.hour, speed: state.clock.speed },
       mode: state.mode,
