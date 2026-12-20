@@ -96,7 +96,8 @@ export type SceneMessage =
   | { type: "hello"; mode: "development" | "production" }
   | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
-  | { type: "audio"; quality: AudioQuality }; // the Audio quality setting, to every scene (#428)
+  | { type: "audio"; quality: AudioQuality } // the Audio quality setting, to every scene (#428)
+  | { type: "liveliness"; level: "calm" | "normal" | "lively" }; // how lively Estelita is on her own, to every scene (#556)
 
 export type RoundReport = {
   at: number;

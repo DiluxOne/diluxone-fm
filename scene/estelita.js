@@ -2492,6 +2492,7 @@
     act: (action) => Boolean(live && live.act(action)),
     whim: (id) => (live ? live.whim(id) : { ok: false, reason: "none" }),
     setLiveliness: (level) => Boolean(live && live.setLiveliness(level)),
+    liveliness: () => (live ? live.liveliness : null),
     // The numbers tests and frame checks look at (see sample()), for the dog on screen.
     sample: () => (live ? live.sample() : null),
     gait: { paw, advance, trot, gallop },

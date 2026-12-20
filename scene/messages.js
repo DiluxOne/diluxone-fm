@@ -253,7 +253,13 @@
       if (!timing || timing.qualityErrors(m.quality).length) return null;
       return { type: "audio", quality: timing.quality(m.quality) };
     },
+    // How lively Estelita is on her own (#556, scene/whims.js): one of the three levels, or nothing.
+    liveliness(m) {
+      return LIVELINESS.includes(m.level) ? { type: "liveliness", level: m.level } : null;
+    },
   };
+
+  const LIVELINESS = ["calm", "normal", "lively"];
 
   function validate(m) {
     if (!isObject(m) || !Object.hasOwn(validators, m.type)) return null;

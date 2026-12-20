@@ -396,6 +396,7 @@
     }
     renderBlocks(s.blocks);
     renderVote(s.vote);
+    if (s.estelita) $("estelita-liveliness").value = s.estelita.liveliness;
     if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
     if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
@@ -582,6 +583,15 @@
       $(id).addEventListener("change", (e) => api.settings({ blocks: { [key]: Number(e.target.value) } }));
     }
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
+    // Estelita sola (#556): how lively she is on her own, applied live.
+    $("estelita-liveliness").addEventListener("change", async (e) => {
+      const res = await api.settings({ estelita: { liveliness: e.target.value } });
+      if (res && res.settings) {
+        const said = { calm: "tranquila", normal: "normal", lively: "animada" }[res.settings.estelita.liveliness];
+        $("estelita-liveliness-saved").textContent = `Guardado a las ${ui.clockTime(Date.now())}: Estelita ${said}.`;
+        ui.toast(`Estelita sola: ${said}`);
+      }
+    });
     $("vote-mode").addEventListener("change", async (e) => {
       const res = await api.settings({ vote: { mode: e.target.value } });
       if (res && res.settings) ui.toast(e.target.value === "closed" ? "Votación cerrada desde la próxima" : "Votación abierta desde la próxima");

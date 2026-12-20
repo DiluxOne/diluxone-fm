@@ -172,6 +172,9 @@
     "control:density": [
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
     ],
+    "control:estelita-liveliness": [
+      "C4 (#556): Al aire sets how lively Estelita is on her own, live on the scene, kept after a reload and audited"
+    ],
     "control:hour": [
       "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
     ],

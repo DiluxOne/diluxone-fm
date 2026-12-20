@@ -284,6 +284,8 @@
       onRebuildRequest();
     } else if (m.type === "audio") {
       onAudioQuality(m.quality);
+    } else if (m.type === "liveliness") {
+      estelita.setLiveliness(m.level); // her next whim comes at the new pace (#556)
     } else if (m.type === "next_pass") {
       mirror({ nextPass: String(m.seconds) });
     } else if (m.type === "dev") {
