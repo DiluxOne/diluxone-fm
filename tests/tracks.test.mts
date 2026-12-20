@@ -16,6 +16,7 @@ import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { handleRecords } from "../controller/records-api.ts";
 import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
+import { fakeClock, TEST_START } from "./helpers/fake-clock.mts";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
@@ -116,34 +117,6 @@ test("C1: GET /api/tracks pages newest first, and GET /api/tracks/<id>/sheet giv
   }
 });
 
-// A clock the test moves by hand: the pass and block timers run on it.
-function fakeClock(start: number) {
-  let now = start;
-  let id = 0;
-  const timers: { at: number; fn: () => void; id: number }[] = [];
-  return {
-    now: () => now,
-    setTimeout: (fn: () => void, ms: number) => (timers.push({ at: now + ms, fn, id: ++id }), id),
-    clearTimeout: (h: unknown) => {
-      const i = timers.findIndex((t) => t.id === h);
-      if (i >= 0) timers.splice(i, 1);
-    },
-    async advance(ms: number) {
-      const end = now + ms;
-      for (;;) {
-        timers.sort((a, b) => a.at - b.at);
-        const t = timers[0];
-        if (!t || t.at > end) break;
-        timers.shift();
-        now = t.at;
-        t.fn();
-        await new Promise((r) => setImmediate(r));
-      }
-      now = end;
-      await new Promise((r) => setTimeout(r, 30));
-    },
-  };
-}
 
 // The real composer over a brain that writes a valid sheet, with the usage the engine reports.
 function composer(seen: unknown[] = []) {
@@ -160,7 +133,7 @@ function composer(seen: unknown[] = []) {
 test("C1: each track the controller puts on air is kept, with the block, the vote as counts, the brief, engine, model and cost", async () => {
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(TEST_START);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({
     chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, storage, composer: composer(),

@@ -18,6 +18,7 @@ import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { Storage } from "../controller/storage.ts";
 import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { fakeClock, TEST_START } from "./helpers/fake-clock.mts";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
@@ -92,33 +93,6 @@ test("the bucket of the music on air: the genre (a style but the first) and the 
 
 // ---- the controller: the block plays the library, or composes below the threshold --------------------------------
 
-function fakeClock(start: number) {
-  let now = start;
-  let id = 0;
-  const timers: { at: number; fn: () => void; id: number }[] = [];
-  return {
-    now: () => now,
-    setTimeout: (fn: () => void, ms: number) => (timers.push({ at: now + ms, fn, id: ++id }), id),
-    clearTimeout: (h: unknown) => {
-      const i = timers.findIndex((t) => t.id === h);
-      if (i >= 0) timers.splice(i, 1);
-    },
-    async advance(ms: number) {
-      const end = now + ms;
-      for (;;) {
-        timers.sort((a, b) => a.at - b.at);
-        const t = timers[0];
-        if (!t || t.at > end) break;
-        timers.shift();
-        now = t.at;
-        t.fn();
-        await new Promise((r) => setImmediate(r));
-      }
-      now = end;
-      await new Promise((r) => setTimeout(r, 30));
-    },
-  };
-}
 
 function listen(port: number): Promise<{ messages: any[]; close: () => void }> {
   return new Promise((resolve) => {
@@ -158,7 +132,7 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   const library = jazzLibrary(t, approved, named);
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(TEST_START);
   const calls: { genre: string; vibe: string }[] = [];
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
@@ -250,7 +224,7 @@ test("C3: a block that leaves the library composes, and no library track follows
 test("C3: minApproved is a live setting: lowered to 5, the same bucket plays the library", async (t) => {
   const library = jazzLibrary(t, 5);
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(TEST_START);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
   const calls: { genre: string; vibe: string }[] = [];

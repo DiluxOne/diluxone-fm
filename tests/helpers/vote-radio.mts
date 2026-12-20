@@ -9,33 +9,7 @@ import { startController } from "../../controller/controller.ts";
 import { Library } from "../../controller/library.ts";
 import { SettingsStore } from "../../controller/settings.ts";
 import { libraryTrack, writeLibrary } from "./library-fixtures.mjs";
-function fakeClock(start: number) {
-  let now = start;
-  let id = 0;
-  const timers: { at: number; fn: () => void; id: number }[] = [];
-  return {
-    now: () => now,
-    setTimeout: (fn: () => void, ms: number) => (timers.push({ at: now + ms, fn, id: ++id }), id),
-    clearTimeout: (h: unknown) => {
-      const i = timers.findIndex((t) => t.id === h);
-      if (i >= 0) timers.splice(i, 1);
-    },
-    async advance(ms: number) {
-      const end = now + ms;
-      for (;;) {
-        timers.sort((a, b) => a.at - b.at);
-        const t = timers[0];
-        if (!t || t.at > end) break;
-        timers.shift();
-        now = t.at;
-        t.fn();
-        await new Promise((r) => setImmediate(r));
-      }
-      now = end;
-      await new Promise((r) => setTimeout(r, 30));
-    },
-  };
-}
+import { fakeClock, TEST_START } from "./fake-clock.mts";
 
 // A library with six approved tracks of each genre in every vibe.
 function libraryOf(t: { after: (fn: () => void) => void }, genres: string[]) {
@@ -47,7 +21,7 @@ function libraryOf(t: { after: (fn: () => void) => void }, genres: string[]) {
 
 export async function radioWith(t: { after: (fn: () => void) => void }, genres: string[], settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } })) {
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(TEST_START);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres) });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
