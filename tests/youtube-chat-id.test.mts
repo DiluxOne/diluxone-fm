@@ -32,7 +32,7 @@ function chatFor(fake: Fake, extra: Record<string, unknown> = {}) {
 // a test that fails, on the code before #395 too, fails on its assertion and never leaves a server open. The controls
 // it uses (splitting the broadcast's chat id from the video's, switching the active id, the viewer count) go with the
 // fake's videos.list route: their absence fails an assertion.
-type Controls = "splitBroadcastChat" | "switchActiveChat" | "setViewers" | "hideActiveChat";
+type Controls = "splitBroadcastChat" | "switchActiveChat" | "setViewers" | "hideActiveChat" | "delay";
 
 async function setup(t: { after: (fn: () => Promise<void> | void) => void }, controls: Controls[] = [], fakeOptions: Record<string, unknown> = {}) {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 20, ...fakeOptions });
@@ -201,6 +201,25 @@ test("C2: a check that finds the video without an active chat looks the broadcas
   const active = fake.stats().liveChatId;
   await settle(() => chat.status().state === "live" && chat.status().liveChatId === active);
   assert.equal(chat.status().liveChatId, active, "the new broadcast's chat");
+  assert.equal(fake.stats().calls.broadcasts, 2, "one lookup for it");
+});
+
+// #566: on a loaded machine a read is still waiting on liveChatMessages.list when the check forgets the chat; that
+// read ends at once and its tick looked the broadcast up again while the first lookup was still waiting. Slowed
+// answers make the overlap happen every time.
+test("C3: a check that finds the video without an active chat looks the broadcast up again, with answers slowed as on a loaded machine", LIMIT, async (t) => {
+  const { fake, make } = await setup(t, ["delay"]);
+  const chat = make({ transport: "list", chatCheckMs: 200 });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  fake.delay(150, "list");
+  fake.delay(150, "broadcasts");
+  await new Promise((r) => setTimeout(r, 50)); // a slow read is in flight
+  fake.startBroadcast();
+  const active = fake.stats().liveChatId;
+  await settle(() => chat.status().state === "live" && chat.status().liveChatId === active, 5000);
+  assert.equal(chat.status().liveChatId, active, "the new broadcast's chat");
+  await new Promise((r) => setTimeout(r, 400)); // a second lookup, if any, has arrived by now
   assert.equal(fake.stats().calls.broadcasts, 2, "one lookup for it");
 });
 
