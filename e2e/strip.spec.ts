@@ -168,3 +168,34 @@ test("C4: the playing line with a library track's name shows whole", async ({ pa
     expect(await page.locator("#strip-text").textContent()).toBe(text);
   }
 });
+
+// #564 C5: YouTube's player with the chat open shows the stream at about 640×360. The scene scaled to half, as main.js
+// scales the stage to a smaller window, with "Suena: reggae arriba" on the band: its text is 14 px or more there. The
+// capture is kept with the report and in the test's output folder.
+test("C5: at 640×360 the band's \"Suena: reggae arriba\" is 14 px or more", async ({ page }, testInfo) => {
+  await openScene(page);
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.addStyleTag({ content: "#stage { transform: translate(-50%, -50%) scale(0.5); }" });
+  const text = stripMessages.playingText({ genre: "reggae", vibe: "upbeat" });
+  expect(text).toBe("Suena: reggae arriba");
+  const seen = await page.evaluate((text) => {
+    const strip = document.getElementById("strip")!;
+    const t = document.getElementById("strip-text")!;
+    t.textContent = text;
+    strip.className = "strip on playing size-large";
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const box = t.getBoundingClientRect();
+    return { scale: stage.width / 1280, font: parseFloat(getComputedStyle(t).fontSize), stage: { w: stage.width, h: stage.height }, height: box.height, bottom: box.bottom, right: box.right };
+  }, text);
+  expect(seen.stage).toEqual({ w: 640, h: 360 });
+  expect(seen.font).toBe(28);
+  expect(seen.font * seen.scale, "the font size in the 640×360 capture").toBeGreaterThanOrEqual(14);
+  expect(seen.height, "one line, its box at least the font size high").toBeGreaterThanOrEqual(14);
+  expect(seen.bottom).toBeLessThanOrEqual(360);
+  expect(seen.right).toBeLessThanOrEqual(640);
+  const shot = await page.screenshot();
+  const file = testInfo.outputPath("band-640x360.png");
+  fs.writeFileSync(file, shot);
+  await testInfo.attach("band-640x360.png", { body: shot, contentType: "image/png" });
+  expect([shot.readUInt32BE(16), shot.readUInt32BE(20)], "a 640×360 capture").toEqual([640, 360]);
+});
