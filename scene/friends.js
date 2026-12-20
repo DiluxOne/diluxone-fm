@@ -33,12 +33,29 @@
   const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
+  // ballEdge: how much the temper tilts Estelita's chance to get the thrown ball (#555): a puppy gets there later,
+  // a hyper dog earlier.
   const TEMPERAMENTS = {
-    playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [30, 45] },
-    shy: { speed: 0.85, weights: { chase: 1, bows: 3, wrestle: 0.5, tug: 1, foam: 2, ball: 1.5 }, routines: [2, 4], rest: [40, 60] },
-    hyper: { speed: 1.1, weights: { chase: 4, bows: 1, wrestle: 2, tug: 2, foam: 3, ball: 3 }, routines: [4, 6], rest: [20, 30] },
-    puppy: { speed: 0.8, size: 0.6, weights: { chase: 2, bows: 4, wrestle: 2, tug: 3, foam: 1, ball: 1 }, routines: [3, 4], rest: [35, 50] },
+    playful: { speed: 1, ballEdge: 0, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [30, 45] },
+    shy: { speed: 0.85, ballEdge: 0, weights: { chase: 1, bows: 3, wrestle: 0.5, tug: 1, foam: 2, ball: 1.5 }, routines: [2, 4], rest: [40, 60] },
+    hyper: { speed: 1.1, ballEdge: -0.08, weights: { chase: 4, bows: 1, wrestle: 2, tug: 2, foam: 3, ball: 3 }, routines: [4, 6], rest: [20, 30] },
+    puppy: { speed: 0.8, ballEdge: 0.08, size: 0.6, weights: { chase: 2, bows: 4, wrestle: 2, tug: 3, foam: 1, ball: 1 }, routines: [3, 4], rest: [35, 50] },
   };
+  // The thrown ball's favourite (#555): "her" or "friend", about even, tilted by the friend's temper, and never the
+  // same one more than 2 throws in a row (history: the winners so far, oldest first). Pure: the session draws it
+  // from its own stream at each throw.
+  const BALL_STREAK = 2;
+  function drawFavourite(rnd, history, temper) {
+    const last = history.slice(-BALL_STREAK);
+    if (last.length === BALL_STREAK && last.every((w) => w === last[0])) return last[0] === "her" ? "friend" : "her";
+    const edge = (TEMPERAMENTS[temper] && TEMPERAMENTS[temper].ballEdge) || 0;
+    return rnd() < 0.5 + edge ? "her" : "friend";
+  }
+  // The one who is not the favourite trots while it is not this much (m) farther from the ball than the favourite,
+  // and waits BALL_WAIT_M beside it, off the favourite's way, until the favourite has it (#555).
+  const BALL_MARGIN_M = 0.6;
+  const BALL_WAIT_M = 1.8;
+  const BALL_AT_M = 0.9; // the favourite this close to the ball is at it: the turns of #368 may start
   // The repertoire: how long each routine lasts (s) and the moves in it.
   const ROUTINES = {
     hello: { seconds: [5, 7], moves: ["approach", "nose_to_nose", "play_bow"] },
@@ -132,6 +149,7 @@
     const s = {
       temperament: temper, breedKey, name: options.name || null, ownerName: options.owner || null, wake: Boolean(options.wake),
       phase: "arriving", leash: createLeash(), routine: null, done: false, plan: [], owner: null, dog: null, ball: null, stick: null, leaveEarly: false,
+      fav: null, ballWins: [], fetches: { her: 0, friend: 0 },
     };
     // options.plan (dev center and tests): the routines to play, in order.
     const asked = Array.isArray(options.plan) ? options.plan.filter((r) => ROUTINES[r] && r !== "hello") : [];
@@ -382,7 +400,9 @@
         }
         case "ball": {
           // The person throws; both race for it; whoever's mouth gets to it first brings it back with the other
-          // one alongside and drops it at the person's feet, and the person picks it up (scene/ball.js).
+          // one alongside and drops it at the person's feet, and the person picks it up (scene/ball.js). The
+          // throw's favourite (s.fav, #555) runs for it; the other one trots while it is not well behind, and
+          // waits BALL_WAIT_M beside the ball, facing it, until the favourite has it.
           const b = s.ball;
           if (!b) {
             const wait = (who) => ({ at: who, gait: "run", still: "alert", face: other });
@@ -390,15 +410,32 @@
           }
           if (!b.back && b.state !== "carried") {
             // To where it lands, stopping short of it by the mouth's reach; on the sand, the head goes down to it.
-            const go = { at: { X: b.X, Z: b.Z }, approach: true, pickup: b.state === "ground", gait: "run", still: "stand", face: null };
-            // Both at it on the sand and neither mouth gets it (each in the other's way): they take turns, the
-            // friend stepping back first and then she, BALL_TURN_MS each, until one picks it up (#368).
+            const ballAt = { X: b.X, Z: b.Z };
+            const go = { at: ballAt, approach: true, pickup: b.state === "ground", gait: "run", still: "stand", face: null };
+            const fav = s.fav === "friend" ? "friend" : "her";
+            const favAt = fav === "her" ? her : fr;
+            const otherAt = fav === "her" ? fr : her;
+            const pair = (f, o) => (fav === "her" ? { her: f, friend: o } : { friend: f, her: o });
+            const behind = dist(otherAt, ballAt) - dist(favAt, ballAt);
+            // Its waiting spot: beside the ball, across the favourite's way to it, on its own side; kept once the
+            // favourite is close, so it does not swing round the ball while the favourite reaches down to it.
+            if (r.waitFor !== s.throws || b.state !== "ground" || dist(favAt, ballAt) > 2 * BALL_WAIT_M) {
+              r.waitSpot = waitSpot(ballAt, favAt, otherAt, t, env);
+              r.waitFor = s.throws;
+            }
+            const spot = r.waitSpot;
+            const held = { at: spot, approach: true, pickup: false, wait: true, gait: behind < BALL_MARGIN_M ? "trot" : "run", still: "alert", face: faceFrom(spot, ballAt) };
+            // Both at it on the sand and neither mouth gets it (each in the other's way): they take turns, BALL_TURN_MS
+            // each, until one picks it up (#368). The turns start once the favourite is at it (or it lies there a
+            // while without it), and the favourite's first one is twice as long: her head down and her last steps
+            // to it take her a couple of seconds.
             if (b.state !== "ground") r.onGround = 0;
-            else if (!r.onGround) r.onGround = t;
-            const turn = r.onGround ? Math.floor((t - r.onGround) / BALL_TURN_MS) : 0;
+            else if (!r.onGround && (dist(favAt, ballAt) < BALL_AT_M || t - b.since > 2 * BALL_TURN_MS)) r.onGround = t;
+            const at = r.onGround ? t - r.onGround : 0;
+            const turn = at < 2 * BALL_TURN_MS ? 0 : 1 + Math.floor((at - 2 * BALL_TURN_MS) / BALL_TURN_MS);
             const wait = (who) => ({ at: who, gait: "trot", still: "stand", face: other });
-            if (turn === 0) return { her: go, friend: go };
-            return turn % 2 ? { her: go, friend: wait(fr) } : { her: wait(her), friend: go };
+            if (turn === 0) return pair(go, held);
+            return turn % 2 ? pair(wait(favAt), go) : pair(go, wait(otherAt));
           }
           const carrier = b.carrier === "her" ? her : fr;
           // Dropped at the owner's feet: it steps back a little, out of the owner's way, for the next throw.
@@ -420,6 +457,27 @@
           };
         }
       }
+    }
+
+    // Where the one who is not the favourite waits for the ball (#555): BALL_WAIT_M from it, on the sand, on its own
+    // side of it (so it never walks over the ball to get there) and off the favourite's way to it (at least 60°
+    // round the ball from the favourite). Round the ball from there, 30° at a time, where the sand is too narrow;
+    // none that far out: the farthest from the ball.
+    function waitSpot(ballAt, favAt, otherAt, t, env) {
+      const af = Math.atan2(favAt.Z - ballAt.Z, favAt.X - ballAt.X);
+      const diff = angleTo(af, Math.atan2(otherAt.Z - ballAt.Z, otherAt.X - ballAt.X));
+      const from = Math.max(Math.PI / 3, Math.abs(diff));
+      let far = null;
+      for (const side of [Math.sign(diff) || 1, -(Math.sign(diff) || 1)]) {
+        for (let off = side > 0 === diff >= 0 ? from : Math.PI / 3; off <= Math.PI + 1e-6; off += Math.PI / 6) {
+          const a = af + side * off;
+          const p = clearOfUmbrella(onSand(ballAt.X + Math.cos(a) * BALL_WAIT_M, ballAt.Z + Math.sin(a) * BALL_WAIT_M, t, env));
+          if (Math.abs(angleTo(af, Math.atan2(p.Z - ballAt.Z, p.X - ballAt.X))) < Math.PI / 3) continue;
+          if (dist(p, ballAt) >= 0.8 * BALL_WAIT_M) return p;
+          if (!far || dist(p, ballAt) > dist(far, ballAt)) far = p;
+        }
+      }
+      return far || toward(ballAt, otherAt, BALL_WAIT_M);
     }
 
     // ---- the ball of the "ball" routine ----------------------------------------------------------------------
@@ -454,6 +512,7 @@
           const aim = (g) => FM.ball.aimThrow(ow, g, bounds);
           const target = aim(clearOfPiles(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 }))));
           s.ball = FM.ball.release(owner, target, t, "owner");
+          s.fav = drawFavourite(rnd, s.ballWins, temper);
           s.held = false;
           s.throws = (s.throws || 0) + 1;
           report({ kind: "friend", phase: "throw" });
@@ -465,17 +524,24 @@
       if (b.state === "ground") {
         const at = FM.ball.pose(b, { dog: b.carrier ? mouthOf(b.carrier) : dogInfo, person: owner, t });
         if (!b.back) {
-          for (const who of ["her", "friend"]) {
-            const took = FM.ball.take(b, mouthOf(who), at, t);
+          // The favourite's mouth first. A mouth really on it: on it on screen, and the body within reach of it on
+          // the sand (a mouth only crossing it on screen, from a row in front of it or behind it, is not, #555).
+          for (const who of s.fav === "friend" ? ["friend", "her"] : ["her", "friend"]) {
+            const m = mouthOf(who);
+            if (dist(G(m.x, m.y), FM.ball.groundOf(at)) > BALL_AT_M) continue;
+            const took = FM.ball.take(b, m, at, t);
             if (took !== b) {
               b = { ...took, carrier: who };
               // Back to the owner, in front of them on the side it came from.
               s.ballFront = toward(G(owner.x, owner.y), FM.ball.groundOf(at), 0.9);
+              s.ballWins.push(who);
+              s.fetches[who]++;
               report({ kind: "friend", phase: "fetched", by: who });
               break;
             }
           }
-          if (b.state === "ground" && !b.carrier && t - b.since > BALL_LEFT_MS) {
+          // (Counted from when the favourite got to it, #555: the turns start there.)
+          if (b.state === "ground" && !b.carrier && t - Math.max(b.since, r.onGround || 0) > BALL_LEFT_MS) {
             b = { ...b, back: true };
             s.ballFront = FM.ball.groundOf(at);
           }
@@ -694,7 +760,7 @@
         const q = g.approach ? ballPose() : null;
         if (q) {
           // Short of the ball by its mouth's reach; there, it stops and reaches down to it.
-          at = FM.estelita.pickupSpot(d.x, d.y, [q.x, q.sy], sc, d.rig.pickupAhead(FM.estelita.scaleAt(q.sy)));
+          at = g.wait ? P(g.at.X, g.at.Z) : FM.estelita.pickupSpot(d.x, d.y, [q.x, q.sy], sc, d.rig.pickupAhead(FM.estelita.scaleAt(q.sy)));
           far = dist(me, G(at[0], at[1]));
           if (g.pickup && (far < FM.estelita.PICKUP_NEAR_M || (d.picking && far < 2 * FM.estelita.PICKUP_NEAR_M))) {
             pickup = [q.x, q.y];
@@ -793,8 +859,8 @@
       const q = g.approach ? ballPose() : null;
       if (q && s.herInfo) {
         // After the ball: short of it by her mouth's reach, and her head down to it once it lies on the sand.
-        const spot = FM.estelita.pickupSpot(s.herInfo.x, s.herInfo.y, [q.x, q.sy], FM.estelita.scaleAt(q.sy));
-        return { kind: "visit", friend: true, id: "ball", person: s.dog.id, x: q.x, y: q.sy, spot, gait: g.gait, still: g.still, face: null, wake: s.wake, ...(g.pickup && { pickup: [q.x, q.y] }) };
+        const spot = g.wait ? P(g.at.X, g.at.Z) : FM.estelita.pickupSpot(s.herInfo.x, s.herInfo.y, [q.x, q.sy], FM.estelita.scaleAt(q.sy));
+        return { kind: "visit", friend: true, id: "ball", person: s.dog.id, x: q.x, y: q.sy, spot, gait: g.gait, still: g.still, face: g.wait ? g.face : null, wake: s.wake, ...(g.pickup && { pickup: [q.x, q.y] }) };
       }
       return { kind: "visit", friend: true, id: s.dog.id, person: s.dog.id, x: s.dog.x, y: s.dog.y, spot: at, gait: g.gait === "walk" ? "stroll" : g.gait, still: g.still, face, mouth: g.mouth || 0, wake: s.wake };
     }
@@ -848,5 +914,5 @@
     return Object.assign(s, { update, settleBall, ballPose, updateOwner, updateDog, interest, draw, breed, playNow, unstick });
   }
 
-  FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS };
+  FM.friends = { createSession, createLeash, leashStep, drawFavourite, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS };
 })(typeof self !== "undefined" ? self : this);

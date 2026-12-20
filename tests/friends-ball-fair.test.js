@@ -1,0 +1,116 @@
+// #555: the ball a person throws for Estelita and a dog friend goes to one of them, about evenly, and never to the
+// same one more than 2 throws in a row. Each throw has a favourite drawn from the session's own random stream, and
+// the favourite wins by how they run (it runs, the other trots and waits short of the ball), never by a jump.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { load, seeded, fakeContext } = require("./helpers/scene-sandbox.js");
+
+const FRAME = 1000 / 30;
+const TEMPERS = ["playful", "shy", "hyper", "puppy"];
+
+const longestRun = (wins) => {
+  let best = 0;
+  let run = 0;
+  wins.forEach((w, i) => {
+    run = i && w === wins[i - 1] ? run + 1 : 1;
+    best = Math.max(best, run);
+  });
+  return best;
+};
+
+// Runs the beach with a friend playing ball; returns the throws' favourites, the fetched winners and what onFrame
+// gathered. force: "her" or "friend", every throw's favourite (set on the session as each throw is drawn).
+// The owner's look (scene/human.js) draws from Math.random: seeded here too, so a run repeats exactly.
+function playBall({ temperament, seed, seconds = 150, force = null, onFrame = null, onFetched = null }) {
+  const random = Math.random;
+  Math.random = seeded(seed * 7 + 1);
+  try {
+    return playBallSeeded({ temperament, seed, seconds, force, onFrame, onFetched });
+  } finally {
+    Math.random = random;
+  }
+}
+
+function playBallSeeded({ temperament, seed, seconds, force, onFrame, onFetched }) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const out = { favs: [], wins: [], FM };
+  let life = null;
+  const session = () => {
+    const e = life && life.entities.find((x) => x.kind === "dog" && x.friendSession);
+    return e ? e.friendSession : null;
+  };
+  FM.activity = {
+    emit: (e) => {
+      if (e.kind !== "friend") return;
+      const s = session();
+      if (e.phase === "throw" && s) {
+        if (force) s.fav = force;
+        out.favs.push(s.fav);
+      }
+      if (e.phase === "fetched") {
+        out.wins.push(e.by);
+        if (onFetched) onFetched({ FM, by: e.by, s, life });
+      }
+    },
+  };
+  life = FM.life.create({ random: seeded(seed) });
+  const dog = FM.estelita.create({ random: seeded(seed + 1) });
+  FM.life.setDensity(0);
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 90, light: 1, period: "day", life };
+  const ctx = fakeContext();
+  for (let i = 0; i < 30 * seconds; i++) {
+    const t = i * FRAME;
+    if (i === 30) FM.life.trigger("friend", { friend: { temperament, plan: ["ball"] } });
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    if (i % 2 === 0) {
+      life.draw(ctx, t, env, "back", dog.info().y);
+      dog.draw(ctx, t, env);
+      life.draw(ctx, t, env, "front", dog.info().y);
+    }
+    const f = life.friend;
+    if (onFrame) onFrame({ FM, t, her: dog.info(), friend: life.entities.find((e) => e.kind === "dog" && e.friendSession && !e.leashed), routine: f && f.phase === "play" ? f.routine : null, ball: f && f.ball });
+  }
+  return out;
+}
+
+test("C1: 200 throws per temper: Estelita wins 35% to 65%, never 3 in a row", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const { drawFavourite } = FM.friends;
+  assert.equal(typeof drawFavourite, "function", "drawFavourite is exported on FM.friends");
+  for (const temper of TEMPERS) {
+    for (const seed of [1, 2, 3]) {
+      const rnd = seeded(seed * 97 + temper.length);
+      const wins = [];
+      for (let i = 0; i < 200; i++) wins.push(drawFavourite(rnd, wins, temper));
+      assert.ok(wins.every((w) => w === "her" || w === "friend"), wins.join(","));
+      const share = wins.filter((w) => w === "her").length / wins.length;
+      assert.ok(share >= 0.35 && share <= 0.65, `${temper} seed ${seed}: Estelita wins ${(share * 100).toFixed(0)}%`);
+      assert.ok(longestRun(wins) <= 2, `${temper} seed ${seed}: ${longestRun(wins)} in a row`);
+    }
+  }
+  // The temper tilts it a little: a puppy gets there later, a hyper dog earlier.
+  const shareOf = (temper) => {
+    const rnd = seeded(7);
+    const wins = [];
+    for (let i = 0; i < 4000; i++) wins.push(drawFavourite(rnd, wins, temper));
+    return wins.filter((w) => w === "her").length / wins.length;
+  };
+  assert.ok(shareOf("puppy") > shareOf("playful") && shareOf("playful") > shareOf("hyper"), `puppy ${shareOf("puppy")}, playful ${shareOf("playful")}, hyper ${shareOf("hyper")}`);
+});
+
+test("C1: on the beach the drawn favourite brings the ball back, and nobody wins 3 in a row", () => {
+  let her = 0;
+  let friend = 0;
+  for (const temperament of TEMPERS) {
+    for (const seed of [3, 8]) {
+      const out = playBall({ temperament, seed });
+      assert.ok(out.wins.length >= 2, `${temperament} seed ${seed}: ${out.wins.length} fetches`);
+      assert.deepEqual(out.wins, out.favs.slice(0, out.wins.length), `${temperament} seed ${seed}: the winners are the favourites`);
+      assert.ok(longestRun(out.wins) <= 2, `${temperament} seed ${seed}: ${out.wins.join(",")}`);
+      her += out.wins.filter((w) => w === "her").length;
+      friend += out.wins.filter((w) => w === "friend").length;
+    }
+  }
+  assert.ok(her > 0 && friend > 0, `Estelita ${her}, the friend ${friend}`);
+});
