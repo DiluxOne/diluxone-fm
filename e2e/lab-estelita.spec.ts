@@ -2,7 +2,7 @@
 // Actividad line) and its effect reaches the scene, read from what the scene says (#stage, FM.debug), never pixels.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { activityLines, expectActivity, openLab, openTool, resetStream, sceneState, sceneStep, stage } from "./helpers/lab";
+import { activityLines, expectActivity, openLab, openTool, resetStream, sceneEval, sceneState, sceneStep, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -270,7 +270,11 @@ test("C5 (#556): each Por su cuenta button makes Estelita do it on the scene, th
       // She is doing it on the scene.
       await expect.poll(async () => (await sceneState(page)).estelita.whim, { timeout: 5_000 }).toBe(whim);
     });
-    await page.waitForTimeout(1500);
+    // The shot once she is past its start (in the middle of it, or already done with it).
+    await expect.poll(() => sceneEval(page, (id) => {
+      const s = (window as any).FM.estelita.sample();
+      return s.whim !== id || s.whimPhase !== (window as any).FM.whims.WHIMS[id].phases[0].id;
+    }, whim), { timeout: 10_000 }).toBe(true);
     await expect(stage(page)).toHaveAttribute("data-connected", "true");
     await testInfo.attach(`whim-${whim}.png`, { body: await page.locator("#lab-scene").screenshot(), contentType: "image/png" });
   }
