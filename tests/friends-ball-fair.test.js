@@ -35,6 +35,7 @@ function playBallSeeded({ temperament, seed, seconds, force, onFrame, onFetched 
   const FM = load(["estelita.js", "human.js", "life.js"]);
   const out = { favs: [], wins: [], FM };
   let life = null;
+  let dog = null;
   const session = () => {
     const e = life && life.entities.find((x) => x.kind === "dog" && x.friendSession);
     return e ? e.friendSession : null;
@@ -49,12 +50,12 @@ function playBallSeeded({ temperament, seed, seconds, force, onFrame, onFetched 
       }
       if (e.phase === "fetched") {
         out.wins.push(e.by);
-        if (onFetched) onFetched({ FM, by: e.by, s, life });
+        if (onFetched) onFetched({ FM, by: e.by, her: dog.info(), friend: life.entities.find((x) => x.kind === "dog" && x.friendSession && !x.leashed) });
       }
     },
   };
   life = FM.life.create({ random: seeded(seed) });
-  const dog = FM.estelita.create({ random: seeded(seed + 1) });
+  dog = FM.estelita.create({ random: seeded(seed + 1) });
   FM.life.setDensity(0);
   const env = { estelita: "watching_sea", waves: 0.5, bpm: 90, light: 1, period: "day", life };
   const ctx = fakeContext();
@@ -113,4 +114,48 @@ test("C1: on the beach the drawn favourite brings the ball back, and nobody wins
     }
   }
   assert.ok(her > 0 && friend > 0, `Estelita ${her}, the friend ${friend}`);
+});
+
+test("C2: whoever is the favourite, neither dog jumps, and the carrier's mouth is on the ball when it takes it", () => {
+  for (const force of ["her", "friend"]) {
+    for (const temperament of ["playful", "puppy"]) {
+      let last = null;
+      const worst = { her: 0, friend: 0 };
+      let ballAt = null; // the ball on the sand, as it was drawn last frame
+      const touches = [];
+      const out = playBall({
+        temperament,
+        seed: 5,
+        seconds: 120,
+        force,
+        onFrame: ({ FM, her, friend, routine, ball }) => {
+          ballAt = ball && ball.state === "ground" ? { x: ball.x, y: ball.y } : ballAt;
+          if (routine !== "ball" || !friend) {
+            last = null;
+            return;
+          }
+          const now = { her: [her.x, her.y], friend: [friend.x, friend.y] };
+          if (last) {
+            // The most a frame allows: her run (scene/estelita.js) or the friend's, for its temper, at that row, with
+            // room for the last steps of a pickup and a step back from her.
+            const top = { her: 400 * FM.estelita.UNIT_M, friend: FM.friends.GAIT_MS.run * FM.friends.TEMPERAMENTS[temperament].speed };
+            for (const who of ["her", "friend"]) {
+              const step = Math.hypot(now[who][0] - last[who][0], (now[who][1] - last[who][1]) / FM.estelita.K) / FM.space.ppm(now[who][1]);
+              worst[who] = Math.max(worst[who], step / ((top[who] + 1.2) / 30));
+            }
+          }
+          last = now;
+        },
+        onFetched: ({ FM, by, her, friend }) => {
+          const mouth = FM.ball.mouthAnchor(by === "her" ? her : friend);
+          touches.push(ballAt ? Math.hypot(mouth.x - ballAt.x, mouth.y - ballAt.y) : null);
+        },
+      });
+      const tag = `${force} favourite, ${temperament}`;
+      assert.ok(out.wins.length >= 2, `${tag}: ${out.wins.length} fetches`);
+      assert.ok(out.wins.every((w) => w === force), `${tag}: ${out.wins.join(",")}`);
+      for (const who of ["her", "friend"]) assert.ok(worst[who] <= 1, `${tag}: ${who} moved ${worst[who].toFixed(2)} times its top speed in a frame`);
+      for (const d of touches) assert.ok(d !== null && d <= out.FM.ball.TOUCH_PX, `${tag}: the mouth ${d && d.toFixed(1)} px from the ball when it took it`);
+    }
+  }
 });
