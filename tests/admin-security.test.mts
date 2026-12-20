@@ -5,7 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import { createAccessVerifier } from "../controller/access.ts";
 import { createAdminGuard, localDoorUntil } from "../controller/admin-guard.ts";
-import { BOT_PREFIX, SimulatedChat, stripBotPrefix, withBotPrefix } from "../controller/chat.ts";
+import { BOT_PREFIX, LEGACY_BOT_PREFIXES, SimulatedChat, hasBotPrefix, stripBotPrefix, withBotPrefix } from "../controller/chat.ts";
 import { nearlySame } from "../controller/reply.ts";
 import { markBot, startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
@@ -603,6 +603,28 @@ test("a line from the radio's channel with the old prefix is the bot's; from ano
   assert.equal(withBotPrefix(old.text), `${BOT_PREFIX}Ganaron las olas.`);
   assert.equal(stripBotPrefix(old.text), "Ganaron las olas.");
   assert.equal(nearlySame(old.text, `${BOT_PREFIX}Ganaron las olas.`), true, "an old reply still counts against a near-repeat");
+});
+
+// #578: the radio is Dilo Radio. Every reply starts with "🤖 Dilo Radio (IA): " and stays within YouTube's 200 code
+// points; a line from the radio's own channel with either old prefix (DiloFM, DiluxOne FM) is still the bot's, the
+// same from a viewer's channel is a viewer's, and an old prefix is never written.
+test("C3 (#578): replies start with \"🤖 Dilo Radio (IA): \" within 200 code points, and both old prefixes stay the bot's", () => {
+  assert.equal(BOT_PREFIX, "🤖 Dilo Radio (IA): ");
+  assert.deepEqual([...LEGACY_BOT_PREFIXES], ["🤖 DiloFM (IA): ", "🤖 DiluxOne FM (IA): "]);
+  const long = withBotPrefix("Ganaron las olas y la cumbia ".repeat(20));
+  assert.ok(long.startsWith("🤖 Dilo Radio (IA): "), long);
+  assert.ok([...long].length <= 200, `${[...long].length} code points`);
+  assert.ok([...long].length > 190, "the cut keeps nearly all the room");
+  assert.equal(withBotPrefix("Ganaron las olas."), "🤖 Dilo Radio (IA): Ganaron las olas.");
+  const radio = "UC-radio";
+  for (const prefix of ["🤖 DiloFM (IA): ", "🤖 DiluxOne FM (IA): ", "🤖 Dilo Radio (IA): "]) {
+    const line = { id: "1", author: "Pablo Ariel Di Loreto", channel: radio, text: `${prefix}Ganaron las olas.`, at: Date.now() };
+    assert.equal(markBot(line, radio).bot, true, `${prefix} from the radio's channel`);
+    assert.notEqual(markBot({ ...line, channel: "UC-viewer" }, radio).bot, true, `${prefix} from a viewer's channel`);
+    assert.equal(hasBotPrefix(line.text), true);
+    assert.equal(stripBotPrefix(line.text), "Ganaron las olas.");
+    assert.equal(withBotPrefix(line.text), "🤖 Dilo Radio (IA): Ganaron las olas.", "an old prefix is never written");
+  }
 });
 
 // ---- development: only our own Host (F-07) --------------------------------------------------------------------

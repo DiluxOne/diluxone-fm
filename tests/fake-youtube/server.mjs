@@ -16,7 +16,7 @@ import protoLoader from "@grpc/proto-loader";
 const COSTS = { broadcasts: 1, videos: 1, list: 5, insert: 20, stream: 5, streamResponse: 5, liveStreams: 1, broadcastInsert: 50, bind: 50, videoUpdate: 50 };
 const BOT_CHANNEL = "UC-diluxone-fm";
 // The radio's channel is named like the bot (infra/README.md): its replies show in the chat under this name.
-const BOT_NAME = "DiloFM (IA)";
+const BOT_NAME = "Dilo Radio (IA)";
 const RECENT = 20; // what a stream opened without a pageToken sends first: the most recent messages
 const PROTO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "controller", "stream_list.proto");
 
@@ -431,8 +431,9 @@ export function startFakeYouTube(options = {}) {
         return apiError(res, 400, "parseError");
       }
       const s = body && body.snippet;
+      // YouTube's 200-character limit, counted in code points as docs/SPEC.md 4.4 says (the bot's emoji is one).
       const text = s && s.textMessageDetails && s.textMessageDetails.messageText;
-      if (!s || s.type !== "textMessageEvent" || typeof text !== "string" || !text || text.length > 200) return apiError(res, 400, "invalidValue");
+      if (!s || s.type !== "textMessageEvent" || typeof text !== "string" || !text || [...text].length > 200) return apiError(res, 400, "invalidValue");
       const chat = state.chats.get(s.liveChatId);
       if (!chat) return apiError(res, 404, "liveChatNotFound");
       if (chat.ended) return apiError(res, 403, "liveChatEnded");

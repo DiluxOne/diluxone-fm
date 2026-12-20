@@ -56,7 +56,7 @@ test("streams new messages as they arrive, skipping the backlog and its own repl
   await chat.send("Ganaron las olas, @mar_azul.");
   fake.inject("@nico", "gracias");
   await until(() => got.length === 3);
-  assert.ok(!got.some((m) => m.author === "DiloFM (IA)"));
+  assert.ok(!got.some((m) => m.author === "Dilo Radio (IA)"));
   // One stream, no polling: 5 units for the connection, not 5 per poll.
   assert.equal(fake.stats().calls.stream, 1);
   assert.equal(fake.stats().calls.list, 0);

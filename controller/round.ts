@@ -525,7 +525,7 @@ export class RoundRunner extends EventEmitter {
   }
 
   // The greetings' checks: the filter, then on screen the screen line's (one with a link, an artist or a promotion
-  // stays off), and one from an author named like the radio ("DiloFM (IA)", the old "DiluxOne FM (IA)",
+  // stays off), and one from an author named like the radio ("Dilo Radio (IA)", the old "DiloFM (IA)" and "DiluxOne FM (IA)",
   // "Moderador") never goes on screen: it would read as the radio speaking.
   // A viewer already in `greeted` (taken since the last pass) is a `repeat`; the ones accepted join it.
   #checkGreetings(greeting: ChatMessage[], policy: RoundPolicy, greeted: Set<string>): { accepted: ChatMessage[]; dropped: Dropped[] } {
