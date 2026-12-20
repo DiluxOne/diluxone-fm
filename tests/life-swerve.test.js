@@ -283,3 +283,27 @@ test("C5: walking her way, Estelita pauses a moment for someone coming straight 
   }
   assert.ok(checked >= 2, `only ${checked} meetings set up`);
 });
+
+test("C6: the dev center's person_toward sends a walker on her row, who curves round her and goes on", () => {
+  for (const seed of [3, 8, 21]) {
+    for (const hy of [520, 545]) {
+      const label = `seed ${seed}, her row ${hy}`;
+      const b = beach(seed, 640, hy, true);
+      const { FM, life, her, env } = b;
+      assert.ok(FM.life.TRIGGERS.includes("person_toward"), "person_toward is a life kind");
+      assert.equal(FM.life.trigger("person_toward"), true);
+      life.update(STEP, 0, env, her);
+      const e = life.entities.find((x) => x.kind === "person");
+      assert.ok(e, `${label}: nobody came`);
+      assert.equal(e.style, "walk", `${label}: not a walker`);
+      const g = FM.space.toGround(her.x, her.y);
+      assert.ok(Math.abs(FM.space.toGround(e.x, e.lane).Z - g.Z) < 0.2, `${label}: its lane is not her row`);
+      const dir = e.dir;
+      const r = run({ ...b, e, g });
+      assert.ok(r.left, `${label}: never went on past her`);
+      const level = r.frames.filter((f) => Math.abs(f.X - g.X) < 0.2);
+      assert.ok(level.length > 0 && level.every((f) => Math.abs(f.Z - g.Z) > 0.4), `${label}: walked through her`);
+      assert.ok(r.frames.some((f) => Math.abs(wrap(f.heading - (dir === 1 ? 0 : Math.PI))) > 5 * DEG), `${label}: never curved`);
+    }
+  }
+});

@@ -47,6 +47,7 @@
     shorebirds: ["Chorlitos", "Una bandada corre con la espuma en la orilla."],
     dog: ["Un perro suelto", "Entra un perro por un costado; a veces se acerca a olerla."],
     person: ["Alguien caminando", "Una persona cruza la playa de un lado al otro."],
+    person_toward: ["Alguien hacia Estelita", "Una persona camina derecho hacia ella y la rodea."],
     person_greets: ["Alguien que saluda a Estelita", "Se acerca, espera y la acaricia si ella va."],
     jogger: ["Alguien corriendo", "Pasa alguien trotando por la orilla."],
     leash: ["Alguien con su perro", "Pasea un perro con correa."],

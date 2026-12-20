@@ -10,7 +10,7 @@
 })(typeof self !== "undefined" ? self : this, function (catalog) {
   // Kept in step with FM.estelita.ACTIONS and FM.life.TRIGGERS by tests/dev.test.js.
   const ESTELITA_ACTIONS = ["bark", "look_at_camera", "head_tilt", "shake", "sniff", "sit", "lie_down", "zoomies", "wander"];
-  const LIFE_KINDS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
+  const LIFE_KINDS = ["seagulls", "shorebirds", "dog", "person", "person_toward", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
   const SPEED_MAX = 360;
   const PLAY_STATE = "playing_with_friend";
   // Kept in step with FM.friends.ROUTINES by tests/dev.test.js (the ones the dev center can start).

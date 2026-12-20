@@ -41,6 +41,7 @@ const LIFE: Record<string, [string, RegExp]> = {
   shorebirds: ["Chorlitos", /Llegan chorlitos/],
   dog: ["Un perro suelto", /Pasa un perro suelto/],
   person: ["Alguien caminando", /Pasa alguien caminando/],
+  person_toward: ["Alguien hacia Estelita", /Pasa alguien caminando/],
   person_greets: ["Alguien que saluda a Estelita", /Viene alguien a saludar a Estelita/],
   jogger: ["Alguien corriendo", /Pasa alguien corriendo/],
   leash: ["Alguien con su perro", /Pasa alguien con su perro/],
@@ -244,4 +245,51 @@ test("C6: three visits from the visit buttons: one walks in, the other two wait 
     await expect(line).toContainText("Ahora en la playa: Caro la acaricia");
     await expect(line).toContainText("Esperando: nadie");
   });
+});
+
+test("C6: Alguien hacia Estelita walks at her on her row, curves round her asleep and goes on, with screenshots before, beside and after her", async ({}, testInfo) => {
+  test.setTimeout(180_000); // she walks to her bed and falls asleep first, then someone walks the beach past her
+  const shot = async (name: string) => testInfo.attach(name, { body: await page.locator("#lab-scene").screenshot(), contentType: "image/png" });
+  await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    await openTool(page, "Playa y vida");
+    await page.locator("#density").fill("0");
+    await expect.poll(async () => (await sceneState(page)).density, { timeout: 5_000 }).toBe(0);
+    // Asleep in her bed, on the walkers' lane band: the others go round her (#554).
+    await openTool(page, "Estelita y visitas");
+    await page.locator('[data-who="estelita"] [data-mode="manual"]').click();
+    await page.locator('#states button[data-value="sleeping"]').click();
+    await expect(stage(page)).toHaveAttribute("data-estelita", "sleeping", { timeout: 5_000 });
+    await expect.poll(async () => (await sceneState(page)).estelita.asleep, { timeout: 90_000 }).toBe(true);
+    await openTool(page, "Playa y vida");
+    await page.locator("#clear").click();
+    await expect.poll(async () => (await sceneState(page)).walkers.length, { timeout: 5_000 }).toBe(0);
+    await page.locator("#kinds button", { hasText: "Alguien hacia Estelita" }).click();
+    await expectActivity(page, /Pasa alguien caminando/);
+    await expect.poll(async () => (await sceneState(page)).walkers.length, { timeout: 5_000 }).toBe(1);
+    const first = (await sceneState(page)).walkers[0];
+    const her = (await sceneState(page)).estelita;
+    // On her row, coming at her.
+    expect(Math.abs(first.Z - her.Z), "the walker's row is hers").toBeLessThan(0.3);
+    const way = first.dir === 1 ? 0 : Math.PI;
+    const shots = { before: false, beside: false, after: false };
+    let turned = 0;
+    let besideGap = Infinity;
+    await expect.poll(async () => {
+      const s = await sceneState(page);
+      const w = s.walkers.find((x: any) => x.id === first.id);
+      if (!w) return shots.after ? "gone" : "lost";
+      const ahead = (s.estelita.X - w.X) * w.dir; // m still to go to her
+      turned = Math.max(turned, Math.abs(Math.atan2(Math.sin(w.heading - way), Math.cos(w.heading - way))));
+      if (!shots.before && ahead > 3 && w.x > 0 && w.x < 1280) { shots.before = true; await shot("before her"); }
+      if (!shots.beside && Math.abs(ahead) < 0.4) { shots.beside = true; besideGap = Math.abs(w.Z - s.estelita.Z); await shot("beside her"); }
+      if (shots.beside && !shots.after && ahead < -3) { shots.after = true; await shot("after her"); }
+      return shots.after ? "past" : `ahead ${ahead.toFixed(2)} m`;
+    }, { timeout: 90_000, intervals: [100] }).toBe("past");
+    expect(shots.beside, "level with her once").toBe(true);
+    expect(besideGap, "beside her, off her row: it went round her").toBeGreaterThan(0.4);
+    expect(turned, "its body turned toward the lane round her").toBeGreaterThan(5 * Math.PI / 180);
+  });
+  await openTool(page, "Estelita y visitas");
+  await page.locator('[data-who="estelita"] [data-mode="auto"]').click();
 });

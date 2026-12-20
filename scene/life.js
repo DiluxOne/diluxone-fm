@@ -18,7 +18,8 @@
 //
 // Dev API (for the dev center; no UI here), on the live beach:
 // - FM.life.trigger(kind): kind is one of FM.life.TRIGGERS: "seagulls", "shorebirds", "dog", "person",
-//   "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend". Returns false for an unknown kind.
+//   "person_toward", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend". Returns false for an
+//   unknown kind. "person_toward" (development only, #554) is a walker on Estelita's own row, to watch them meet.
 // - FM.life.trigger("interaction", { kind, name }): a viewer's visit, kind one of FM.life.VISITS.
 // - FM.life.setDensity(d): 0 (nobody comes) .. 1 (normal) .. 2 (twice as often, one more of each at a time).
 // - FM.life.clear(): everyone leaves the beach at once.
@@ -53,7 +54,7 @@
   };
   const CAPS = { person: 2, dog: 1, gulls: 1, sanderlings: 1 };
   const LEASH_M = 1.8; // a leash, in meters
-  const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
+  const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_toward", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
   // Minutes between friends who come to play on their own; never at night.
   const FRIEND_MINUTES = { dawn: [12, 25], day: [6, 14], dusk: [10, 20], night: null };
   const VISITS = ["greet", "play", "treat", "pet"];
@@ -256,7 +257,8 @@
 
     // ---- spawning -------------------------------------------------------------------------------------
 
-    function spawnPerson(t, env, dogInfo, forced, greets) {
+    // toward (the dev center's person_toward, #554): a walker on her own row, with no redraw away from her.
+    function spawnPerson(t, env, dogInfo, forced, greets, toward) {
       const dir = rnd() < 0.5 ? 1 : -1;
       const night = env.period === "night";
       const r = rnd();
@@ -267,12 +269,14 @@
       // row of the lane band nearest the last draw; with none free, the last draw stays (#429). The draws after the
       // first come from a stream of their own (gestureRandom's), so the beach's other chances stay as they were.
       let lane = dryRow(env, laneY(t, env, 640, style === "jog"));
+      const onHer = toward && dogInfo && Number.isFinite(dogInfo.y);
+      if (onHer) lane = dryRow(env, dogInfo.y);
       let redraw = null;
-      for (let i = 1; i < LANE_DRAWS && throughHer(lane, style === "leash", dogInfo); i++) {
+      for (let i = 1; !onHer && i < LANE_DRAWS && throughHer(lane, style === "leash", dogInfo); i++) {
         redraw = redraw || gestureRandom({ id: nextId }, t);
         lane = dryRow(env, laneY(t, env, 640, style === "jog", redraw));
       }
-      if (throughHer(lane, style === "leash", dogInfo)) lane = freeRow(env, lane, style === "leash", dogInfo);
+      if (!onHer && throughHer(lane, style === "leash", dogInfo)) lane = freeRow(env, lane, style === "leash", dogInfo);
       const person = {
         kind: "person", id: nextId++, x, y: 0, lane, dir, style,
         speed: units((ms[0] + rnd() * (ms[1] - ms[0])) * (raining(weatherOf(env)) ? 1.45 : 1)), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
@@ -962,6 +966,7 @@
         else if (kind === "shorebirds") spawnBirds("sanderlings", t, env, dogInfo);
         else if (kind === "dog") entities.push(makeDog(t, env));
         else if (kind === "person") spawnPerson(t, env, dogInfo, "walk", false);
+        else if (kind === "person_toward") spawnPerson(t, env, dogInfo, "walk", false, true);
         else if (kind === "person_greets") {
           lastGreet = -1e9;
           spawnPerson(t, env, dogInfo, "walk", true);
