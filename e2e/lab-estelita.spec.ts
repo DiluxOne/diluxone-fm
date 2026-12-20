@@ -259,6 +259,7 @@ const WHIMS: Record<string, [string, string]> = {
 };
 
 test("C5 (#556): each Por su cuenta button makes Estelita do it on the scene, the Actividad feed tells it, with a screenshot of each", async ({}, testInfo) => {
+  test.setTimeout(240_000); // eight whims of 5 to 20 s each, on a machine the parallel suite loads
   await openTool(page, "Estelita y visitas");
   for (const [whim, [label, line]] of Object.entries(WHIMS)) {
     const button = page.locator(`#whims button[data-whim="${whim}"]`);
@@ -266,9 +267,10 @@ test("C5 (#556): each Por su cuenta button makes Estelita do it on the scene, th
     await sceneStep(page, async () => {
       await button.click();
       await expect(button).toHaveClass(/busy/);
-      await expectActivity(page, new RegExp(escape(line)));
-      // She is doing it on the scene.
-      await expect.poll(async () => (await sceneState(page)).estelita.whim, { timeout: 5_000 }).toBe(whim);
+      // She is doing it on the scene: read there first, since the feed's line goes through the controller and,
+      // on a loaded machine, can arrive after a short whim (scratch, about 5 s) is already over.
+      await expect.poll(async () => (await sceneState(page)).estelita.whim, { timeout: 10_000, intervals: [100, 250] }).toBe(whim);
+      await expectActivity(page, new RegExp(escape(line)), 10_000);
     });
     // The shot once she is past its start (in the middle of it, or already done with it).
     await expect.poll(() => sceneEval(page, (id) => {
