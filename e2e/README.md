@@ -24,9 +24,9 @@
   - The "Ronda ahora" button.
 - **Retention** (`retention.spec.ts`): a production radio started over old data. Request labels derived from the chat and older than 30 days are pruned from the daily summary; counts stay. The security-events part is `test.fixme` until #56 persists them.
 - **Overlay** (`overlay.spec.ts`): the scene at 1280×720 with the weather line and the live vote showing at once (#320).
-  - The computed font sizes meet the floors that read on a phone: logo 50px, "radio con IA" 24px, the live pill 22px, the weather and attribution line 18px, the vote's labels and counts 24px. The pill's top is at most 20px from the frame's top, and the weather line sits under "radio con IA" at the top left (#430).
+  - The computed font sizes meet the floors that read on a phone: logo 50px, "Música y Contenido con IA" 24px, the live pill 22px, the weather and attribution line 18px, the vote's labels and counts 24px. The pill's top is at most 20px from the frame's top, and the weather line sits under the pill at the top right (#430).
   - No two overlay elements overlap (the dev-only mute button included) and none of the corner ones crosses the screen's horizontal middle.
-  - "radio con IA" and the Open-Meteo attribution show at 0.85 opacity or more.
+  - "Música y Contenido con IA" and the Open-Meteo attribution show at 0.85 opacity or more.
   - Over every position the sun and the moon can take, no persistent element covers their disc without fading out (#430).
   - It attaches a screenshot of the overlay for the maintainer's review.
 - **Public site layout** (`site-layout.spec.ts`): the public page (`site/server.mjs`'s `createSite` on plain HTTP at 127.0.0.1, no stack, fed by `site-feed.ts`) with its sections in five text tabs (#477): at 360 and 1366 px the tabs stay inside the row, which wraps at 360 px and never scrolls sideways, each tab opens its one panel, underlined, with no sideways scroll, an old `#vote`-style link opens the tab that holds it and the arrow keys move between tabs, the assets come from the site's own origin and the computed colours pass WCAG AA in light and dark.

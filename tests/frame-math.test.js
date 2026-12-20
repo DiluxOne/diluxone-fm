@@ -88,10 +88,10 @@ test("C2 (#430): skyDiscs boxes each visible disc with its margin, and none for 
   assert.deepEqual(plain(frameMath.skyDiscs({ light: 1 })), [], "a palette with no sun or moon");
 });
 
-// The stylesheet's boxes of what is never faded (the logo and "Radio con IA", the top left's only lines since #435),
-// sized generously: the logo at 6em, "Radio con IA" at 0.6em a character. The real boxes are measured in
+// The stylesheet's boxes of what is never faded (the logo and the line under it, the top left's only lines since #435),
+// sized generously: the logo "Dilo RADIO" at 9em (#578), "Música y Contenido con IA" at 0.6em for each of its 25 characters. The real boxes are measured in
 // e2e/overlay.spec.ts.
-test("C2 (#430): the logo and \"Radio con IA\" never overlap the sun or the moon", () => {
+test("C2 (#430): the logo and \"Música y Contenido con IA\" never overlap the sun or the moon", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const css = fs.readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -119,9 +119,13 @@ test("C2 (#430): the logo and \"Radio con IA\" never overlap the sun or the moon
     const scaled = /^var\((--[\w-]+)\)$/.exec(v);
     return num(scaled ? rule(":root")[scaled[1]] : v);
   };
+  const LINE = "Música y Contenido con IA";
+  assert.equal(LINE.length, 25);
+  const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
+  assert.ok(html.includes(`<div class="ai-note">${LINE}</div>`), "the scene's line is the one sized here");
   const boxes = {
-    logo: { x: safe, y: top(".logo"), w: 6 * font(".logo"), h: 1.2 * font(".logo") },
-    "Radio con IA": { x: safe, y: top(".ai-note"), w: 12 * 0.6 * font(".ai-note"), h: 1.2 * font(".ai-note") },
+    logo: { x: safe, y: top(".logo"), w: 9 * font(".logo"), h: 1.2 * font(".logo") },
+    "Música y Contenido con IA": { x: safe, y: top(".ai-note"), w: LINE.length * 0.6 * font(".ai-note"), h: 1.2 * font(".ai-note") },
   };
   assert.equal(typeof frameMath.skyDiscs, "function", "frameMath.skyDiscs");
   const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
