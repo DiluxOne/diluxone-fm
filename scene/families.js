@@ -45,6 +45,7 @@
   const HIGH = [12, 1, 2, 3];
   const LOW = [11, 4];
   const ACTIVITIES = ["sea", "ball", "sand"];
+  const MIN_SIZE = { sea: 1, ball: 2, sand: 2 }; // the fewest an activity takes (two players; a child and an adult)
   const GREET_WAIT_MS = 25000;
   const PET_MS = 3500;
   const WAVE_MS = 2200;
@@ -225,7 +226,10 @@
     // A group comes in for an activity, or null when there is no room (people or spot). forced: asked for by hand.
     function spawn(t, env, dog, ctx, activity, forced) {
       const present = forced ? groups.filter((g) => !g.leaving) : groups;
-      const room = MAX_PEOPLE - count(present);
+      // A group asked for by hand leaves room for a smallest group (2) in each group slot still free, so the next
+      // buttons fit in the 8 too.
+      const reserve = forced ? 2 * Math.max(0, MAX_GROUPS - present.length - 1) : 0;
+      const room = Math.max(MAX_PEOPLE - count(present) - reserve, Math.min(MIN_SIZE[activity], MAX_PEOPLE - count(present)));
       const comp = compose(activity, room);
       if (!comp) return null;
       const camp = campSpot(env, dog, ctx, forced);

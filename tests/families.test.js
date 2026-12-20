@@ -350,3 +350,24 @@ test("a ball game starts whoever plays: a group with children gets its ball, eac
   }
   assert.ok(withKids >= 5, `groups with children checked: ${withKids}`);
 });
+
+test("groups asked for by hand, one after the other, keep to 8 people of the groups on the beach", () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const b = beach({ seed, density: 0 });
+    let most = 0;
+    let groups = 0;
+    for (const kind of ["family_sea", "family_ball", "family_sand"]) {
+      b.FM.life.trigger(kind);
+      b.run(fakeDog(), 1, 10, () => {
+        const st = b.life.families;
+        most = Math.max(most, st.people);
+        groups = Math.max(groups, st.groups.filter((g) => !g.leaving).length);
+      });
+    }
+    b.run(fakeDog(), 30, 10, () => {
+      most = Math.max(most, b.life.families.people);
+    });
+    assert.equal(groups, 3, `seed ${seed}: the three groups asked for stay`);
+    assert.ok(most <= 8, `seed ${seed}: ${most} people of the groups at once`);
+  }
+});
