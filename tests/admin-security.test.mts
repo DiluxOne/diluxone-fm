@@ -463,7 +463,9 @@ test("C3 #392: production: the monitor frame and its status refuse without a val
   const MARK = "on-air-picture-bytes";
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(MARK), Buffer.from([0xff, 0xd9])]);
   fs.writeFileSync(file, jpeg);
-  // The guard's clock is the test's fixed NOW; the frame's age is read against the real clock.
+  // The guard's clock is the test's fixed NOW; the frame's age is read against the process's clock, which stamps it
+  // (a run with its clock moved, tests/helpers/shift-clock.mjs, #566, still sees a frame written now).
+  fs.utimesSync(file, new Date(), new Date());
   const p = await production({ onAirFrame: file });
   try {
     const stranger = { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" };
