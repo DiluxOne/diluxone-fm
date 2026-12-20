@@ -58,7 +58,7 @@ const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padSt
 // One hour of each genre of each slot of the schedule, read from the schedule itself: it samples the music every
 // 10 minutes from the start of a slot (where the vibe changes) around the day, a slot being a run of one vibe, and
 // takes 10 minutes into the first run of each of its genres. Plus the hours #566 saw fail.
-export function scheduleHours(): string[] {
+function scheduleHours(): string[] {
   const at = (m: number) => sceneAutopilot.proposal((m % 1440) / 60, 0).music as { genre: string; vibe: string };
   const first = Array.from({ length: 144 }, (_, i) => i * 10).find((m) => at(m).vibe !== at(m - 10 + 1440).vibe) ?? 0;
   const seen = new Set<string>();
@@ -70,7 +70,8 @@ export function scheduleHours(): string[] {
     const key = `${slot}:${vibe}:${genre}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    assert.deepEqual(at(m + 10), { ...at(m + 10), genre, vibe }, `the run of ${genre} at ${hhmm(m)} lasts more than 10 minutes`);
+    const next = at(m + 10);
+    assert.ok(next.genre === genre && next.vibe === vibe, `the run of ${genre} at ${hhmm(m)} lasts more than 10 minutes`);
     hours.push(hhmm(m + 10));
   }
   for (const h of ["18:40", "18:51", "20:10"]) if (!hours.includes(h)) hours.push(h);
