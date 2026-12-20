@@ -55,8 +55,8 @@
   // and waits BALL_WAIT_M beside it, off the favourite's way, until the favourite has it (#555).
   const BALL_MARGIN_M = 0.6;
   const BALL_WAIT_M = 1.8;
-  const BALL_AT_M = 0.9;
-  const DUNE_CLEAR_M = 0.6; // m past the dune's foot the thrown ball lands, at the least // the favourite this close to the ball is at it: the turns of #368 may start
+  const BALL_AT_M = 0.9; // the favourite this close to the ball is at it: the turns of #368 may start
+  const DUNE_CLEAR_M = 0.6; // m past the dune's foot the thrown ball lands, at the least
   // The repertoire: how long each routine lasts (s) and the moves in it.
   const ROUTINES = {
     hello: { seconds: [5, 7], moves: ["approach", "nose_to_nose", "play_bow"] },
@@ -409,7 +409,7 @@
           return r.lead === "friend" ? { her: chase, friend: lead } : { her: lead, friend: chase };
         }
         case "ball": {
-          // The person throws; both race for it; whoever's mouth gets to it first brings it back with the other
+          // The person throws; both go for it; whoever's mouth takes it brings it back with the other
           // one alongside and drops it at the person's feet, and the person picks it up (scene/ball.js). The
           // throw's favourite (s.fav, #555) runs for it; the other one trots while it is not well behind, and
           // waits BALL_WAIT_M beside the ball, facing it, until the favourite has it.
@@ -496,7 +496,7 @@
 
     // ---- the ball of the "ball" routine ----------------------------------------------------------------------
     // The same ball as a visitor's (scene/ball.js): s.ball is null while it is in the owner's hand (s.held) and
-    // changes anchor only on contact: thrown from the hand, taken by the first mouth on it, dropped at the
+    // changes anchor only on contact: thrown from the hand, taken by the first mouth reaching down to it, dropped at the
     // owner's feet (back), lifted by the owner's hand on it. Runs after everyone has moved this frame, so the
     // mouths and the hand are where they are drawn.
     const THROW_MS = 900 + 0.62 * 900; // the wind-up, to the moment the hand lets go (scene/human.js)
