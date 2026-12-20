@@ -1,10 +1,10 @@
 // The bottom band shows every message whole (#318): no text cut with an ellipsis, a width bounded to the left two
-// thirds of the frame. Since #515 it is a thin band of one line at the type scale's smallest on-air size (18 px at
-// 1280×720), at most half the old two-line strip's height, and the vote panel takes the bottom slot under it only at
-// its moments, never higher than the old strip's top and never in the frame's middle band (rows 240 to 480).
+// thirds of the frame. Since #564 its text is its own step of the type scale, 28 px at 1280×720 by default (24 or 32
+// px by its setting), a longer text in two lines, and the vote panel takes the bottom slot under it only at its moments
+// (#515), never higher than the old strip's top and never in the frame's middle band (rows 240 to 480).
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { FRAME, RIGHT_MAX, rule, px, strip, band, panel, OLD_STRIP } = require("./helpers/strip-layout");
+const { FRAME, RIGHT_MAX, ROOT, SIZES, rule, px, fontSize, strip, band, panel, OLD_STRIP } = require("./helpers/strip-layout");
 const stripMessages = require("../scene/strip-messages.js");
 
 const MIDDLE = { top: FRAME.height / 3, bottom: (FRAME.height * 2) / 3 }; // rows 240..480
@@ -12,7 +12,7 @@ const MIDDLE = { top: FRAME.height / 3, bottom: (FRAME.height * 2) / 3 }; // row
 test("C1: the band never cuts its text with an ellipsis", () => {
   const s = rule(".strip");
   assert.equal(s["box-sizing"], "border-box", "max-width counts the padding and the border");
-  assert.match(s["line-height"] || "", /^\d+px$/, "a fixed line height, so one line has a definite height");
+  assert.match(s["line-height"] || "", /^[\d.]+em$/, "a line height in proportion to the size, so one line has a definite height");
   const text = rule(".strip #strip-text");
   assert.ok(text, "the text has its own rule");
   assert.notEqual(text["text-overflow"], "ellipsis");
@@ -20,17 +20,26 @@ test("C1: the band never cuts its text with an ellipsis", () => {
   assert.equal(rule(".strip .extra"), null, "no second countdown on the band (#515)");
 });
 
-test("C5: the band is one line at 18 px or more, at most half the old two-line strip's height", () => {
-  const b = band();
-  assert.ok(b.fontSize >= 18, `the band's text is ${b.fontSize}px`);
-  assert.equal(rule(".strip")["font-size"], "var(--type-small)", "the type scale's smallest on-air size");
-  assert.ok(b.height <= OLD_STRIP.height / 2, `the band is ${b.height}px high, over half of ${OLD_STRIP.height}px`);
-  // One line holds the form's longest text, and every default message.
-  const s = strip();
-  assert.ok(s.oneLine >= stripMessages.LIMITS.textMax, `one line holds ${s.oneLine} characters, under ${stripMessages.LIMITS.textMax}`);
-  for (const item of stripMessages.defaults()) {
-    for (const text of item.texts) assert.ok(text.length <= s.oneLine, `${item.id}: "${text}" (${text.length}) > ${s.oneLine}`);
+// #564 C1: every kind of line the band shows (what plays, the vote, how to take part, the visits, the reply line, the
+// AI disclosure, the tips, the nap note, the custom messages and Claude's line) uses the band's one size rule: 28 px
+// by default, from the type scale; a kind changes only its accent and weight.
+const KIND_CLASSES = ["round", "track", "tip", "nap", "visit", "reply", "playing", "vote-line", "howto"];
+
+test("C1: every kind of line is the band's 28 px default step of the type scale", () => {
+  assert.equal(ROOT["--type-band"], "28px", "the band's default step");
+  assert.equal(rule(".strip")["font-size"], "var(--type-band)");
+  assert.equal(rule(`.strip.${SIZES.large}`)["font-size"], "var(--type-band)", "large is the default");
+  assert.equal(fontSize(), 28);
+  for (const kind of KIND_CLASSES) {
+    for (const selector of [`.strip.${kind}`, `.strip.${kind} #strip-text`]) {
+      const r = rule(selector);
+      assert.ok(!r || r["font-size"] === undefined, `${selector} keeps the band's size`);
+    }
   }
+  for (const k of ["font-size", "line-height"]) assert.equal(rule(".strip #strip-text")[k], undefined, `the text inherits the band's ${k}`);
+  // The box in proportion: its line height and padding in em, so they grow with the size.
+  for (const v of rule(".strip").padding.split(/\s+/)) assert.match(v, /^[\d.]+em$/, `padding ${v}`);
+  assert.ok(rule(".strip").transition.includes("font-size"), "a size change is interpolated");
 });
 
 test("C5: the panel takes the bottom slot, never higher than the old strip's top, and the band lifts right above it", () => {

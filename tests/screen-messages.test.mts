@@ -46,13 +46,13 @@ test("text shape: length limit, no empty text, no line breaks, one text except f
   assert.ok(errors({ texts: [] }).length);
 });
 
-test("C2: a custom text is limited to what the band shows in one line, and that length is accepted", async () => {
+test("C2: a custom text is limited to what the band shows in two lines at its largest size, and that length is accepted", async () => {
   const { strip } = (await import("./helpers/strip-layout.js")).default;
-  const { oneLine } = strip();
-  // The maintainer set the limit at 90 (#373) and kept it for #515's one-line band at 18px, where one line of ordinary
-  // text holds about 92 characters (e2e/strip.spec.ts renders the worst cases).
+  const { twoLines } = strip("xlarge");
+  // The maintainer set the limit at 90 (#373) and kept it for #564's band, where two lines of ordinary text at its
+  // largest size, 32px, hold about 100 characters (e2e/strip.spec.ts renders the worst cases).
   assert.equal(SCREEN_LIMITS.textMax, 90);
-  assert.ok(SCREEN_LIMITS.textMax <= oneLine, `${SCREEN_LIMITS.textMax} fits one line of ${oneLine}`);
+  assert.ok(SCREEN_LIMITS.textMax <= twoLines, `${SCREEN_LIMITS.textMax} fits two lines of ${twoLines}`);
   assert.equal(SCREEN_LIMITS.textMax % 10, 0, "a round number");
   const errors = (text: string) => validateScreenMessages(withItem(custom({ texts: [text] })));
   const sentence = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés escuchar esta noche, che";

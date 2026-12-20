@@ -3,7 +3,7 @@
 // columns x 427 to 853 for anything outside the strip (the strip itself reaches x 853, the left two thirds).
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { FRAME, RIGHT_MAX, SAFE, rule, px, strip } = require("./helpers/strip-layout");
+const { FRAME, RIGHT_MAX, SAFE, SIZES, rule, px, strip, band } = require("./helpers/strip-layout");
 const { loadBrowser } = require("./helpers/browser-module.js");
 const { fakeDocument } = require("./helpers/fake-dom.js");
 const stripMessages = require("../scene/strip-messages.js");
@@ -16,15 +16,15 @@ test("C6: the band sits at the bottom left, within the left two thirds and below
   const s = strip();
   assert.equal(s.left, SAFE);
   assert.ok(s.right <= RIGHT_MAX, `right edge ${s.right}`);
-  // #515: one line, lifted over the vote panel while it is up; a rare text that wraps to two still stays below.
-  const pad = s.rule.padding.split(/\s+/).map(px);
-  const tallest = 2 * px(s.rule["line-height"]) + pad[0] + pad[2];
-  const top = FRAME.height - px(rule(".strip.lifted").bottom) - tallest;
-  assert.ok(top >= BAND.bottom, `the band's top at y ${top}`);
+  // #515, #564: lifted over the vote panel while it is up; a text that wraps to two still stays below, at every size.
+  for (const size of Object.keys(SIZES)) {
+    const top = band(size, 2).liftedTop;
+    assert.ok(top >= BAND.bottom, `${size}: the band's top at y ${top}`);
+  }
 });
 
-test("C6: every activity line fits the band in one line", () => {
-  const { oneLine } = strip();
+test("C6: every activity line fits the band in two lines at its largest size", () => {
+  const { twoLines: oneLine } = strip("xlarge");
   const vote = { closesAt: 200_000, endsAt: 500_000, fields: [{ field: "music.genre", values: [{ label: "cumbia santafesina", votes: 120 }, { label: "electrónica", votes: 99 }, { label: "chacarera", votes: 88 }] }] };
   const lines = [
     ...stripMessages.HOWTO,

@@ -1,4 +1,5 @@
-// The bottom band shows every message whole (#318), on one line at 18 px since #515, rendered: the scene's own index.html and styles.css in Chromium
+// The bottom band shows every message whole (#318), at 28 px by default since #564 (24 or 32 px by its setting), in at
+// most two lines, rendered: the scene's own index.html and styles.css in Chromium
 // at 1280×720 with the real Figtree font. The scene's scripts are left out (served empty) so nothing else writes in
 // the strip while each text is put in it the way scene/overlay.js does (textContent; the vote's is the one countdown on
 // air, #515). For each text it checks that nothing is cut, how many lines it takes, and where the strip sits.
@@ -26,7 +27,7 @@ async function openScene(page: Page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-type Shown = { scrollW: number; clientW: number; scrollH: number; clientH: number; ellipsis: string; lineHeight: number; left: number; right: number; top: number; bottom: number; textRight: number; font: boolean };
+type Shown = { scrollW: number; clientW: number; scrollH: number; clientH: number; ellipsis: string; lineHeight: number; fontSize: number; left: number; right: number; top: number; bottom: number; textRight: number; font: boolean };
 
 async function show(page: Page, text: string, kind: string): Promise<Shown> {
   return page.evaluate(
@@ -41,7 +42,7 @@ async function show(page: Page, text: string, kind: string): Promise<Shown> {
       const css = getComputedStyle(t);
       return {
         scrollW: t.scrollWidth, clientW: t.clientWidth, scrollH: t.scrollHeight, clientH: t.clientHeight,
-        ellipsis: css.textOverflow, lineHeight: parseFloat(getComputedStyle(strip).lineHeight),
+        ellipsis: css.textOverflow, lineHeight: parseFloat(getComputedStyle(strip).lineHeight), fontSize: parseFloat(css.fontSize),
         left: box.left - stage.left, right: box.right - stage.left, top: box.top - stage.top, bottom: box.bottom - stage.top,
         textRight: Math.max(t.getBoundingClientRect().right, t.getBoundingClientRect().left + t.scrollWidth) - stage.left,
         font: document.fonts.check(`600 18px Figtree`),
@@ -59,16 +60,40 @@ function wholeIn(shown: Shown, text: string, lines: number) {
   expect(Math.round(shown.clientH / shown.lineHeight), `${text}: lines`).toBeLessThanOrEqual(lines);
 }
 
-// #515: the band is one line at 18 px, and every default message fits it.
-test("C1: every default message shows whole, in one line, at 1280×720", async ({ page }) => {
+// #564 C1: with the default settings every kind of line the band shows is 28 px at 1280×720: Claude's line, a track,
+// the AI disclosure, the tips and the custom messages (`tip`), the nap note, a visit, the reply line, what plays, the
+// vote and how to take part.
+const KIND_LINES: [string, string][] = [
+  ["round", "Estelita corre por la orilla"],
+  ["track", "♪ Cumbia tranqui · Brisa en la rambla"],
+  ["tip", stripMessages.defaults()[0].texts[0]],
+  ["tip", "Gracias por acompañarnos desde Mar de Ajó"],
+  ["nap", "Estelita está de siesta · la radio sigue sola"],
+  ["visit", "Alguien del chat saludó a Estelita"],
+  ["reply", stripMessages.REPLY_TEXT],
+  ["playing", "Suena: reggae arriba"],
+  ["vote-line", "Votación: [1] Cumbia 4 votos · [2] Rock 2 votos · [3] Pop 0 votos · cierra en 3:12"],
+  ["howto", stripMessages.HOWTO[0]],
+];
+
+test("C1: every kind of line is 28 px with the default settings", async ({ page }) => {
   await openScene(page);
-  const kinds: Record<string, string> = { ai: "tip", tips: "tip", nap: "nap" };
-  for (const item of stripMessages.defaults()) {
-    for (const text of item.texts) wholeIn(await show(page, text, kinds[item.kind]), text, 1);
+  for (const [kind, text] of KIND_LINES) {
+    const shown = await show(page, text, kind);
+    expect(shown.fontSize, `${kind}: "${text}"`).toBe(28);
+    wholeIn(shown, text, 2);
   }
 });
 
-test("C2: a custom message at the form's maximum length shows whole, in one line", async ({ page }) => {
+test("C1: every default message shows whole, in at most two lines, at 1280×720", async ({ page }) => {
+  await openScene(page);
+  const kinds: Record<string, string> = { ai: "tip", tips: "tip", nap: "nap" };
+  for (const item of stripMessages.defaults()) {
+    for (const text of item.texts) wholeIn(await show(page, text, kinds[item.kind]), text, 2);
+  }
+});
+
+test("C2: a custom message at the form's maximum length shows whole, in at most two lines", async ({ page }) => {
   await openScene(page);
   const max = stripMessages.LIMITS.textMax;
   const texts = [
@@ -78,7 +103,7 @@ test("C2: a custom message at the form's maximum length shows whole, in one line
   for (const text of texts) {
     expect(text.length).toBe(max);
     // A message from the control center rotates as a tip, and the nap note's weight is the heavier one: try both.
-    for (const kind of ["tip", "nap"]) wholeIn(await show(page, text, kind), text, 1);
+    for (const kind of ["tip", "nap"]) wholeIn(await show(page, text, kind), text, 2);
   }
 });
 
@@ -103,7 +128,7 @@ test("C3: whatever it shows, the strip stays in the bottom-left corner, within t
 });
 
 // #501: a library track's "Suena:" line carries its name after the template; the longest template with a name at its
-// 40-character maximum still shows whole, in one line, inside the band's corner.
+// 40-character maximum still shows whole, in at most two lines (#564), inside the band's corner.
 test("C4: the playing line with a library track's name shows whole", async ({ page }) => {
   await openScene(page);
   const named = stripMessages.playingText({ genre: "pop", vibe: "chill" }, "Brisa en la rambla");
@@ -111,7 +136,7 @@ test("C4: the playing line with a library track's name shows whole", async ({ pa
   const longest = stripMessages.playingText({ genre: "cumbia", style: "santafesina", vibe: "night" }, "Médanos de la medianoche al sur del muelle".slice(0, 40));
   for (const text of [named, longest]) {
     const shown = await show(page, text, "playing");
-    wholeIn(shown, text, 1);
+    wholeIn(shown, text, 2);
     expect(shown.right, `${text}: right edge`).toBeLessThanOrEqual(853);
     expect(await page.locator("#strip-text").textContent()).toBe(text);
   }
