@@ -1,5 +1,6 @@
-// CI runs the unit tests and the end-to-end suite as two jobs at the same time (issue #483), the coverage job
-// merges both raw coverages, and the check names branch protection expects keep reporting.
+// CI runs the unit tests and the end-to-end suite as two jobs at the same time (issue #483), each the tests the
+// "select" job chose for the change (#568), the coverage job merges both raw coverages, and the check names branch
+// protection expects keep reporting.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -56,22 +57,25 @@ test("unit and e2e are separate jobs with no needs between them (C1)", () => {
   assert.ok(!needs(e2e).includes("unit"), "e2e does not wait for unit");
 });
 
-test("unit runs npm test with Node's coverage and not the e2e suite (C1)", () => {
+const UNIT_RUN = /\n?\s*run: node scripts\/run-selected\.mjs --suite unit \.test-selection\/selection\.json\s*\n/;
+const E2E_RUN = /run: node scripts\/run-selected\.mjs --suite e2e \.test-selection\/selection\.json\s*\n/;
+
+test("unit runs the chosen unit tests with Node's coverage and not the e2e suite (C1)", () => {
   const unit = job("unit");
-  const run = steps(unit).find((s) => /\n?\s*run: npm test\s*\n/.test(s));
-  assert.ok(run, "unit runs npm test");
+  const run = steps(unit).find((s) => UNIT_RUN.test(s));
+  assert.ok(run, "unit runs the chosen unit tests");
   assert.match(run, /NODE_V8_COVERAGE: coverage\/raw\/node/);
-  assert.doesNotMatch(unit, /npm run e2e|playwright/);
+  assert.doesNotMatch(unit, /npm run e2e|playwright|--suite e2e/);
 });
 
-test("e2e installs Chromium and runs npm run e2e with coverage (C1)", () => {
+test("e2e installs Chromium and runs the chosen specs with coverage (C1)", () => {
   const e2e = job("e2e");
   assert.match(e2e, /run: npx playwright install --with-deps chromium/);
-  const run = steps(e2e).find((s) => /run: npm run e2e\s*\n/.test(s));
-  assert.ok(run, "e2e runs npm run e2e");
+  const run = steps(e2e).find((s) => E2E_RUN.test(s));
+  assert.ok(run, "e2e runs the chosen specs");
   assert.match(run, /COVERAGE: "1"/);
   assert.match(run, /NODE_V8_COVERAGE: coverage\/raw\/node/);
-  assert.doesNotMatch(e2e, /run: npm test/);
+  assert.doesNotMatch(e2e, /run: npm test|--suite unit/);
 });
 
 test("each suite uploads its raw coverage under its own name, e2e also the Playwright report (C1)", () => {
@@ -92,16 +96,17 @@ test("each suite uploads its raw coverage under its own name, e2e also the Playw
 
 test("coverage needs both suites, merges both raw coverages and applies the same gate (C1)", () => {
   const coverage = job("coverage");
-  assert.deepEqual(needs(coverage).sort(), ["current", "e2e", "unit"]);
+  assert.deepEqual(needs(coverage).sort(), ["current", "e2e", "select", "unit"]);
   assert.match(coverage, /\n    if: \$\{\{ !cancelled\(\) && /);
-  const download = steps(coverage).find((s) => /uses: actions\/download-artifact@/.test(s));
+  const download = steps(coverage).find((s) => /uses: actions\/download-artifact@/.test(s) && /coverage-raw-/.test(s));
   assert.ok(download, "coverage downloads the artifacts");
   assert.match(download, /pattern: coverage-raw-\*/);
   assert.match(download, /merge-multiple: true/);
   assert.match(download, /path: coverage\/raw\//);
   assert.doesNotMatch(download, /\n\s*name:/, "by pattern, not one name");
   assert.doesNotMatch(download, /run-id:/, "only this run's artifacts");
-  assert.match(coverage, /run: npm run coverage:report/);
+  assert.match(coverage, /schedule\|workflow_dispatch\) npm run coverage:report -- --scope total ;;/);
+  assert.match(coverage, /\*\) npm run coverage:report -- --scope changed --selection \.test-selection\/selection\.json ;;/);
   const config = JSON.parse(fs.readFileSync(new URL("../coverage.config.json", import.meta.url), "utf8"));
   assert.deepEqual(config.target, { lines: 90, branches: 87 });
   assert.equal(config.enforce, true);
@@ -117,9 +122,9 @@ test("every job has a timeout of at most 30 minutes (C2)", () => {
   }
 });
 
-test("npm test and npm run e2e each run once, whole, with nothing skipped (C2)", () => {
-  assert.equal(ci.match(/\brun: npm test\s*\n/g)?.length, 1, "npm test runs once");
-  assert.equal(ci.match(/\brun: npm run e2e\s*\n/g)?.length, 1, "npm run e2e runs once");
+test("each suite runs once, through the selection, with nothing filtered inside it (C2, #568)", () => {
+  assert.equal(ci.match(/\brun: node scripts\/run-selected\.mjs --suite unit /g)?.length, 1, "the unit tests run once");
+  assert.equal(ci.match(/\brun: node scripts\/run-selected\.mjs --suite e2e /g)?.length, 1, "the E2E specs run once");
   assert.doesNotMatch(ci, /--grep|--shard|--test-name-pattern|--test-skip-pattern|continue-on-error|\bskip\b/);
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(
@@ -129,29 +134,16 @@ test("npm test and npm run e2e each run once, whole, with nothing skipped (C2)",
   assert.equal(pkg.scripts.e2e, "playwright test");
 });
 
-test("the required checks test and coverage still report, test only when both suites passed (C3)", () => {
+test("the required checks test and coverage still report, test through the verdict of the chosen suites (C3, #568)", () => {
   job("coverage");
   const gate = job("test");
-  assert.deepEqual(needs(gate).sort(), ["current", "e2e", "unit"]);
+  assert.deepEqual(needs(gate).sort(), ["current", "e2e", "select", "unit"]);
   assert.match(gate, /\n    if: \$\{\{ !cancelled\(\) && /);
-  assert.doesNotMatch(gate, /actions\/checkout|secrets\./, "it checks out nothing and reads no secret");
-  assert.match(gate, /needs\.unit\.result/);
-  assert.match(gate, /needs\.e2e\.result/);
-  const run = gate.match(/\n\s*run: \|\n([\s\S]*)$/)?.[1] ?? "";
-  assert.match(run, /exit 1/, "it fails when a suite did not pass");
-  // The step's own logic, run in a shell for each pair of results: only success and success pass.
-  const script = run.replace(/^ {10}/gm, "");
-  for (const [unit, e2e, ok] of [
-    ["success", "success", true],
-    ["failure", "success", false],
-    ["success", "cancelled", false],
-    ["skipped", "success", false],
-    ["success", "failure", false],
-  ] as const) {
-    const env = { ...process.env, UNIT: unit, E2E: e2e };
-    const result = spawnSync("bash", ["-e", "-c", script], { env, encoding: "utf8" });
-    assert.equal(result.status === 0, ok, `unit ${unit}, e2e ${e2e}`);
+  assert.doesNotMatch(gate, /secrets\./, "it reads no secret");
+  for (const name of ["SELECT: \\$\\{\\{ needs\\.select\\.result", "UNIT: \\$\\{\\{ needs\\.unit\\.result", "E2E: \\$\\{\\{ needs\\.e2e\\.result", "WANT_UNIT: \\$\\{\\{ needs\\.select\\.outputs\\.unit", "WANT_E2E: \\$\\{\\{ needs\\.select\\.outputs\\.e2e"]) {
+    assert.match(gate, new RegExp(name));
   }
+  assert.match(gate, /run: node scripts\/ci-verdict\.mjs test\s*\n/);
 });
 
 test("#495 C1: unit installs the PipeWire client library node-web-audio-api 2.3.x loads, before npm test, and only unit does", () => {
@@ -159,13 +151,13 @@ test("#495 C1: unit installs the PipeWire client library node-web-audio-api 2.3.
   assert.match(pkg.devDependencies["node-web-audio-api"], /^\^?2\.3\.\d+$/, "node-web-audio-api is 2.3.x");
   const unitSteps = steps(job("unit"));
   const install = unitSteps.findIndex((s) => /\brun: .*apt-get install\b.*\blibpipewire-0\.3-0(t64)?\b/.test(s));
-  const run = unitSteps.findIndex((s) => /\n?\s*run: npm test\s*\n/.test(s));
+  const run = unitSteps.findIndex((s) => UNIT_RUN.test(s));
   assert.ok(install >= 0, "unit installs libpipewire-0.3-0 through apt-get");
   assert.ok(install < run, "the library is installed before npm test");
   const step = unitSteps[install];
   assert.match(step, /sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libpipewire-0\.3-0t64/);
   assert.doesNotMatch(step, /https?:\/\/|secrets\.|\$\{\{/, "nothing fetched by URL, no secret, no expression in the shell");
-  for (const name of ["e2e", "coverage"]) assert.doesNotMatch(job(name), /pipewire/, `${name} does not install it`);
+  for (const name of ["e2e", "coverage", "select"]) assert.doesNotMatch(job(name), /pipewire/, `${name} does not install it`);
   assert.match(ci, /\npermissions:\s*\n\s+contents: read\s*\n/, "the workflow's permissions stay read-only");
 });
 
@@ -198,7 +190,7 @@ function laneProblems(text: string): string[] {
     const block = all.get(name);
     if (!block) { problems.push(`no ${name} job`); continue; }
     if (!needs(block).includes("current")) problems.push(`${name} does not need current`);
-    if (!/\n    if: \$\{\{ needs\.current\.outputs\.current == 'true' \}\}\s*\n/.test(block)) problems.push(`${name} does not run only when current`);
+    if (!/\n    if: \$\{\{ needs\.current\.outputs\.current == 'true'( && needs\.select\.outputs\.(unit|e2e) == 'true')? \}\}\s*\n/.test(block)) problems.push(`${name} does not run only when current`);
   }
   return problems;
 }
@@ -211,7 +203,7 @@ test("#547 C1: one fixed concurrency group with a queue, no job's own lane, the 
 test("#547 C1: test and coverage need current and stand down only when it says the commit is outdated", () => {
   for (const name of ["test", "coverage"]) {
     const block = job(name);
-    assert.deepEqual(needs(block).sort(), ["current", "e2e", "unit"], `${name}'s needs`);
+    assert.deepEqual(needs(block).sort(), ["current", "e2e", "select", "unit"], `${name}'s needs`);
     assert.match(block, /\n    if: \$\{\{ !cancelled\(\) && needs\.current\.outputs\.current != 'false' \}\}\s*\n/, `${name}'s if`);
   }
 });
@@ -297,7 +289,7 @@ test("#547 C3: altered copies of ci.yml that let two runs go at once or cancel t
     "no queue: max": ci.replace(queue, ""),
     "a single pending slot": ci.replace(queue, "  queue: single\n"),
     "a job with its own lane": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n      cancel-in-progress: true\n"),
-    "unit not gated on current": ci.replace(/\n  unit:\n    needs: current\n    if: .*\n/, "\n  unit:\n"),
+    "unit not gated on current": ci.replace(/\n  unit:\n    needs: \[current, select\]\n    if: .*\n/, "\n  unit:\n"),
     // The base's lane.
     "the base": ci.replace(`${group}${queue}`, "  group: ci-${{ github.ref }}\n  cancel-in-progress: true\n"),
   };
@@ -312,8 +304,8 @@ test("#547 C3: altered copies of ci.yml that let two runs go at once or cancel t
 });
 
 test("#549 C1: the e2e job runs Playwright on 2 workers, whatever the runner's cores", () => {
-  const run = steps(job("e2e")).find((s) => /run: npm run e2e\s*\n/.test(s));
-  assert.ok(run, "e2e runs npm run e2e");
+  const run = steps(job("e2e")).find((s) => E2E_RUN.test(s));
+  assert.ok(run, "e2e runs the chosen specs");
   const asked = run.match(/\n\s*FM_E2E_WORKERS:\s*"?(\d+)"?\s*(\n|$)/)?.[1];
   assert.equal(asked, "2", "the End-to-end suite step sets FM_E2E_WORKERS: \"2\"");
   assert.equal(e2eWorkers({ FM_E2E_WORKERS: asked }, 8), 2, "on 8 cores the config resolves to 2 workers");

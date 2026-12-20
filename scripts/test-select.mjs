@@ -5,7 +5,7 @@
 //   node scripts/test-select.mjs --merge-base <rev> [--worktree] [--out <file>]   the change since the merge base with <rev>
 //   node scripts/test-select.mjs --base <rev> [--out <file>]                      the change since <rev> (the merge queue)
 //   node scripts/test-select.mjs --everything [--out <file>]                      every suite (the nightly run, by hand)
-//   node scripts/test-select.mjs --outputs <selection.json>                       unit=…, e2e=…, all=…, head=… for $GITHUB_OUTPUT
+//   node scripts/test-select.mjs --outputs <selection.json>                       unit=…, e2e=…, all=… for $GITHUB_OUTPUT
 //
 // Paths are read from git through execFile (argument arrays, never a shell), and only ever leave this script inside
 // the written selection.json. A git failure, a missing base or an invalid map exits non-zero, so the `test` check fails.
@@ -208,11 +208,10 @@ function parseArgs(argv) {
   return args;
 }
 
-// The selection's values for $GITHUB_OUTPUT: only true/false and a commit sha, never a path.
+// The selection's values for $GITHUB_OUTPUT: only true or false, never a path.
 export function outputs(selection) {
   const want = selection.all ? { unit: true, e2e: true } : { unit: selection.unit.length > 0, e2e: selection.e2e.length > 0 };
-  const head = /^[0-9a-f]{40}$/.test(selection.head ?? "") ? selection.head : "";
-  return `unit=${want.unit}\ne2e=${want.e2e}\nall=${Boolean(selection.all)}\nhead=${head}\n`;
+  return `unit=${want.unit}\ne2e=${want.e2e}\nall=${Boolean(selection.all)}\n`;
 }
 
 export async function main(argv, { cwd = process.cwd(), log = console.log } = {}) {

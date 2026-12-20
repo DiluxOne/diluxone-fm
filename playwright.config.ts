@@ -1,5 +1,6 @@
 // End-to-end suite (npm run e2e): the whole radio on an emulated YouTube stream. See e2e/README.md.
 import os from "node:os";
+import path from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const realBrain = process.env.FM_E2E_REAL_BRAIN === "1";
@@ -21,7 +22,12 @@ export default defineConfig({
   timeout: realBrain ? 300_000 : 90_000,
   expect: { timeout: realBrain ? 60_000 : 20_000 },
   retries: process.env.CI ? 1 : 0,
-  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
+  // FM_JUNIT_DIR (scripts/run-selected.mjs, the CI jobs) adds a JUnit report there: the nightly issue reads it (#568).
+  reporter: [
+    ["list"],
+    ["html", { open: "never", outputFolder: "playwright-report" }],
+    ...(process.env.FM_JUNIT_DIR ? [["junit", { outputFile: path.join(process.env.FM_JUNIT_DIR, "e2e.xml") }] as ["junit", { outputFile: string }]] : []),
+  ],
   outputDir: "test-results",
   use: {
     browserName: "chromium",
