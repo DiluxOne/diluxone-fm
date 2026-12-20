@@ -52,3 +52,40 @@ test("C5: a change to documentation only runs no suite, and test and coverage pa
   assert.match(ci, /run: node scripts\/ci-verdict\.mjs coverage\n/);
   assert.doesNotMatch(ci, /\n  push:/, "no run on every push to main");
 });
+
+test("C6: a chosen suite that fails, or a selection that cannot be made, fails test", () => {
+  const ok = { select: "success", unit: "success", e2e: "success", wanted: { unit: true, e2e: true } };
+  assert.equal(testVerdict(ok).ok, true);
+  assert.equal(testVerdict({ ...ok, e2e: "skipped", wanted: { unit: true, e2e: false } }).ok, true, "a suite not chosen passes");
+  for (const [name, jobs] of Object.entries({
+    "unit failed": { ...ok, unit: "failure" },
+    "e2e cancelled": { ...ok, e2e: "cancelled" },
+    "a chosen suite skipped": { ...ok, unit: "skipped" },
+    "the selection failed": { select: "failure", unit: "skipped", e2e: "skipped", wanted: { unit: false, e2e: false } },
+    "the selection skipped": { select: "skipped", unit: "skipped", e2e: "skipped", wanted: { unit: false, e2e: false } },
+    "a suite ran that was not chosen and failed": { ...ok, e2e: "failure", wanted: { unit: true, e2e: false } },
+  })) {
+    const v = testVerdict(jobs);
+    assert.equal(v.ok, false, name);
+    assert.ok(v.lines.length > 0, `${name}: it says why`);
+  }
+  assert.equal(coverageVerdict({ select: "failure", unit: "skipped", e2e: "skipped", wanted: { unit: false, e2e: false } }).ok, false);
+  const failed = cli("test", { SELECT: "success", UNIT: "failure", E2E: "success", WANT_UNIT: "true", WANT_E2E: "true" });
+  assert.equal(failed.status, 1);
+  assert.match(failed.log, /unit: failure/);
+  const noSelection = cli("test", { SELECT: "failure", UNIT: "skipped", E2E: "skipped", WANT_UNIT: "", WANT_E2E: "" });
+  assert.equal(noSelection.status, 1);
+  assert.match(noSelection.log, /selection/);
+  assert.equal(cli("coverage", { SELECT: "failure", UNIT: "skipped", E2E: "skipped", WANT_UNIT: "", WANT_E2E: "" }).status, 1);
+  // A selection that cannot be made fails the select job: a broken map, a base git cannot read.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bad-map-"));
+  fs.writeFileSync(path.join(dir, "map.json"), JSON.stringify({ entries: [{ glob: "x", unit: ["nope"], e2e: [] }], smoke: { unit: [], e2e: [] } }));
+  const select = (args: string[]) => spawnSync(process.execPath, [path.join(ROOT, "scripts/test-select.mjs"), ...args], { cwd: ROOT, encoding: "utf8" });
+  const bad = select(["--base", "HEAD", "--map", path.join(dir, "map.json")]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /test selection failed: invalid test map/);
+  const noBase = select(["--base", "0123456789abcdef0123456789abcdef01234567"]);
+  assert.equal(noBase.status, 1);
+  assert.match(noBase.stderr, /cannot be read/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
