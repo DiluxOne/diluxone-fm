@@ -1,6 +1,6 @@
 # End-to-end suite
 
-`npm run e2e` boots the whole radio on an emulated YouTube stream and drives it from a real Chromium with Playwright. It runs on every pull request and on `main` (`.github/workflows/ci.yml`), which uploads the HTML report and the screenshots as the `playwright-report` artifact.
+`npm run e2e` boots the whole radio on an emulated YouTube stream and drives it from a real Chromium with Playwright. On a pull request, in the merge queue and in `make pre-pr` only the specs of what the change touches run, with the smoke set (`production.spec.ts`, `admin-menu.spec.ts`): `test-map.json` maps each path to its specs, a flow's renderer to the specs `flows.json` lists for it, and `stack.ts`, `fixtures.ts` and `helpers/` to every spec; a path the map does not have runs them all (#568). The whole suite runs every night on `main` and by hand (`.github/workflows/ci.yml`), which uploads the HTML report and the screenshots as the `playwright-report` artifact, and a JUnit report for the nightly issue.
 
 ## What runs
 

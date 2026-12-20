@@ -277,6 +277,7 @@
       "unit": [
         "tests/ci-verdict.test.mts",
         "tests/ci-workflow.test.mts",
+        "tests/nightly-issue.test.mts",
         "tests/node-version.test.mts",
         "tests/pre-pr-audio-lib.test.mts",
         "tests/test-first-setup.test.mts",
@@ -3667,6 +3668,7 @@
         "tests/e2e-parallel.test.mts",
         "tests/e2e-weather-wait.test.mts",
         "tests/lab-flows.test.mts",
+        "tests/nightly-issue.test.mts",
         "tests/suite-isolation.test.mts",
         "tests/suite-speed.test.mts",
         "tests/test-selection.test.mts"
@@ -4432,6 +4434,7 @@
         "tests/music-timing.test.js",
         "tests/music-tone-shaping.test.js",
         "tests/music.test.js",
+        "tests/nightly-issue.test.mts",
         "tests/on-air-level.test.mts",
         "tests/onair-frame.test.mts",
         "tests/public-feed-isolation.test.mts",
@@ -4751,6 +4754,7 @@
         "tests/music-tone-shaping.test.js",
         "tests/music.test.js",
         "tests/names.test.mts",
+        "tests/nightly-issue.test.mts",
         "tests/on-air-level.test.mts",
         "tests/onair-frame.test.mts",
         "tests/public-feed-isolation.test.mts",
@@ -4918,6 +4922,7 @@
         "tests/music-admin.test.mts",
         "tests/music-health.test.mts",
         "tests/music-rebuild.test.mts",
+        "tests/nightly-issue.test.mts",
         "tests/onair-frame.test.mts",
         "tests/public-feed-isolation.test.mts",
         "tests/public-feed.test.mts",
@@ -5461,6 +5466,7 @@
         "tests/music-admin.test.mts",
         "tests/music-health.test.mts",
         "tests/music-rebuild.test.mts",
+        "tests/nightly-issue.test.mts",
         "tests/onair-frame.test.mts",
         "tests/public-feed-isolation.test.mts",
         "tests/public-feed.test.mts",
@@ -6019,6 +6025,13 @@
       "glob": "scripts/library-name.mjs",
       "unit": [
         "tests/library-naming-cli.test.mts"
+      ],
+      "e2e": []
+    },
+    {
+      "glob": "scripts/nightly-issue.mjs",
+      "unit": [
+        "tests/nightly-issue.test.mts"
       ],
       "e2e": []
     },
@@ -6833,6 +6846,7 @@
       "glob": "tests/helpers/strip-layout.js",
       "unit": [
         "tests/activity-layout.test.js",
+        "tests/nightly-issue.test.mts",
         "tests/screen-messages.test.mts",
         "tests/strip-layout.test.js",
         "tests/test-selection.test.mts"
