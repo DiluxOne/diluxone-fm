@@ -3,7 +3,7 @@
 // (scene/main.js), inside Laboratorio's scene iframe.
 import { test, expect, type Page, type FrameLocator } from "@playwright/test";
 import { startStack, type Stack } from "./stack";
-import { resetStream, sceneEval, watchScene } from "./helpers/lab";
+import { resetStream, sceneEval, sceneStep, watchScene } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -52,14 +52,18 @@ test("FM.debug.state() exists in development and is read-only data", async () =>
 });
 
 test("#132: a friend's 'pelea cara a cara' wakes Estelita up and they play", async () => {
-  await putToSleep();
-  // Laboratorio · Estelita y visitas · "pelea cara a cara" sends this.
-  await dev({ command: "estelita_state", state: "auto" });
-  await dev({ command: "friend_routine", routine: "wrestle" });
-  // The friend comes and starts the routine… (off its leash once another loose dog has passed, #368)
-  await expect.poll(async () => (await state()).friend?.routine, { timeout: 60_000, intervals: [500] }).toBe("wrestle");
-  // …and Estelita must be awake for it, within a few seconds.
-  await expect.poll(async () => (await state()).estelita.asleep, { timeout: 10_000, intervals: [500] }).toBe(false);
+  // A scene that reloads in the middle (its music watchdog does under load) loses the friend with its document, and
+  // a routine is a one-shot command: the step starts over on the new one.
+  await sceneStep(page, async () => {
+    await putToSleep();
+    // Laboratorio · Estelita y visitas · "pelea cara a cara" sends this.
+    await dev({ command: "estelita_state", state: "auto" });
+    await dev({ command: "friend_routine", routine: "wrestle" });
+    // The friend comes and starts the routine… (off its leash once another loose dog has passed, #368)
+    await expect.poll(async () => (await state()).friend?.routine, { timeout: 60_000, intervals: [500] }).toBe("wrestle");
+    // …and Estelita must be awake for it, within a few seconds.
+    await expect.poll(async () => (await state()).estelita.asleep, { timeout: 10_000, intervals: [500] }).toBe(false);
+  });
 });
 
 // ---- The contract table ---------------------------------------------------------------------------------------
