@@ -239,3 +239,37 @@ test("C4: a group's ball is always in a hand, at a foot, rolling, or on an arc w
   assert.deepEqual([...states].sort(), ["arc", "foot", "held", "rolling"], "every kind of moment showed");
   assert.deepEqual([...modes].sort(), ["kick", "throw"], "they threw it and kicked it");
 });
+
+test("C5: of many groups that leave, 40% to 60% greet Estelita first, and all of them walk out of the frame", () => {
+  const FM = load(["estelita.js", "human.js", "ball.js", "families.js"]);
+  // Short stays, so 400 groups come and go in a few simulated hours; the rest is as on the beach.
+  const families = FM.families.create({ random: seeded(11), stayS: [20, 40] });
+  const env = { period: "day", waves: 0.5, light: 1 };
+  const her = { x: 640, y: 600, asleep: false, r: 0.42 };
+  const ctx = { date: new Date(JANUARY_15H), weather: CLEAR_25, density: 1, busy: false, near: [], visitors: [] };
+  const dt = 0.1;
+  let t = 0;
+  let spawned = 0;
+  while (families.state.departed.length < 400 && t < 10 * HOUR) {
+    t += dt * 1000;
+    if (families.groups.length < 3 && spawned < 400) spawned += families.spawn(FM.families.ACTIVITIES[spawned % 3], t, env, her, ctx) ? 1 : 0;
+    families.update(dt, t, env, her, ctx);
+    // She goes to whoever waits to greet her.
+    const it = families.interest(her.x, her.y);
+    if (it && it.kind === "greet") {
+      const dx = it.spot[0] - her.x;
+      const dy = it.spot[1] - her.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 1) {
+        her.x += (dx / d) * Math.min(d, 12);
+        her.y += (dy / d) * Math.min(d, 12);
+      }
+    }
+  }
+  const gone = families.state.departed;
+  assert.equal(gone.length, 400, `groups that left: ${gone.length}`);
+  const greeted = gone.filter((g) => g.greeted).length / gone.length;
+  assert.ok(greeted >= 0.4 && greeted <= 0.6, `${(greeted * 100).toFixed(1)}% greeted her first`);
+  const inside = gone.filter((g) => g.x >= -FM.families.OFF_PX && g.x <= 1280 + FM.families.OFF_PX);
+  assert.equal(inside.length, 0, "every group walked out of the frame");
+});
