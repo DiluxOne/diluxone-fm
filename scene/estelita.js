@@ -1455,6 +1455,10 @@
         }
       }
       dog.focus = interest;
+      // #554: someone walking past close by (scene/life.js nearestPasser): awake and on her feet or sitting, she
+      // turns her head and ears to them; asleep or lying down, she does not move.
+      const passer = !asleep && !(LOW[dog.still.name] >= LOW.down) && env.life && env.life.nearestPasser ? env.life.nearestPasser(dog.x, dog.y) : null;
+      dog.passer = passer;
       // The flank toward whoever is with her (for where a hand touches her).
       if (interest && interest.x !== undefined) {
         const dx = interest.x - dog.x;
@@ -1771,7 +1775,10 @@
 
       let headTarget = 0;
       if (dog.cam) headTarget = clamp(angleTo(v.shoulderHeading, Math.PI / 2), -1.5, 1.5);
-      else if (interest) {
+      else if (passer && !(interest && (interest.kind === "greet" || interest.kind === "visit"))) {
+        const toThem = Math.atan2((passer.y - dog.y) / (K * s), (passer.x - dog.x) / s);
+        headTarget = clamp(angleTo(v.shoulderHeading, toThem), -1.2, 1.2);
+      } else if (interest) {
         const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
         headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
       } else if (moving > 0.2 && wantsToMove) headTarget = clamp(angleTo(dog.heading, desiredHeading) * 0.6, -0.6, 0.6);
@@ -1836,7 +1843,7 @@
         (rnd() < 0.5 ? dog.earNear : dog.earFar).v -= 9;
         dog.twitchAt = t + 1800 + rnd() * 4200;
       }
-      const earTarget = Math.max(0.15, pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x - 0.3 * dog.petted.x - 0.55 * dog.sheltered.x);
+      const earTarget = Math.max(0.15, pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x + (dog.passer ? 0.08 : 0) - 0.3 * dog.petted.x - 0.55 * dog.sheltered.x);
       const earNear = spring(dog.earNear, earTarget, dt, 70, 9);
       const earFar = spring(dog.earFar, earTarget, dt, 70, 9);
 

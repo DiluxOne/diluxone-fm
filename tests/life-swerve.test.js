@@ -163,3 +163,82 @@ test("C3: with a free lane seen from afar a walker passes her at 70% of its pace
     }
   }
 });
+
+// The real Estelita (scene/estelita.js) in state, standing on the sandbox beach, and a walker of kind on her row
+// (dz m off it) coming from the side opposite dir. Runs `settle` seconds first (to fall asleep, say).
+function withHer(state, kind, dir, seed, settle, dz = 0.6) {
+  const FM = load(FILES, { random: seeded(seed + 7919) });
+  FM.activity = { emit: () => {} };
+  const life = FM.life.create({ random: seeded(seed) });
+  const dog = FM.estelita.create({ random: seeded(seed + 1) });
+  FM.life.setDensity(0);
+  const env = { estelita: state, waves: 0.5, bpm: 90, light: 1, period: "day", life, weather: { precipitation: 0, temperature: 20 } };
+  let t = 0;
+  for (; t < settle * 1000; t += STEP * 1000) {
+    if (t < 1000) dog.info().nudge(640 - dog.info().x, 540 - dog.info().y); // on the open sand, in the lane band
+    dog.update(STEP, t, env);
+    life.update(STEP, t, env, dog.info());
+  }
+  FM.life.trigger(kind);
+  dog.update(STEP, t, env);
+  life.update(STEP, (t += STEP * 1000), env, dog.info());
+  const e = life.entities.find((x) => x.kind === (kind === "dog" ? "dog" : "person"));
+  const her = dog.info();
+  const g = FM.space.toGround(her.x, her.y);
+  const [x, y] = FM.space.fromGround(g.X - dir * 6, g.Z + dz);
+  Object.assign(e, { x, y, lane: y, dir, heading: dir === 1 ? 0 : Math.PI, avoidY: undefined, vx: e.speed });
+  return { FM, life, dog, env, e, t };
+}
+
+test("C4: a person passing within 2.5 m of Estelita awake looks at her and she at them; asleep, she does not move", () => {
+  for (const dir of [1, -1]) {
+    for (const seed of [4, 9]) {
+      const label = `dir ${dir}, seed ${seed}`;
+      // Awake, sitting on the sand: their heads turn to each other while they are close.
+      {
+        const { FM, life, dog, env, e, t: t0 } = withHer("sitting", "person", dir, seed, 3);
+        let theirs = 0;
+        let hers = 0;
+        let close = 0;
+        let lookedFar = 0;
+        for (let t = t0; t < t0 + 20000 && !e.gone; t += STEP * 1000) {
+          dog.update(STEP, t, env);
+          const her = dog.info();
+          life.update(STEP, t, env, her);
+          const a = FM.space.toGround(e.x, e.y);
+          const b = FM.space.toGround(her.x, her.y);
+          const d = Math.hypot(a.X - b.X, a.Z - b.Z);
+          const toHer = Math.atan2((her.y - e.y) / FM.estelita.K, her.x - e.x);
+          const toThem = Math.atan2((e.y - her.y) / FM.estelita.K, e.x - her.x);
+          if (d < 2.5 && (b.X - a.X) * e.dir > 0.5) {
+            close++;
+            // Their head, against where she is: nearer than their body faces.
+            const head = e.heading + (e.lookTurn || 0);
+            if (Math.abs(wrap(toHer - head)) < Math.abs(wrap(toHer - e.heading)) - 0.1) theirs++;
+            if (Math.abs(wrap(toThem - her.headHeading)) < Math.abs(wrap(toThem - her.heading)) - 0.1) hers++;
+          }
+          if (d > 4 && Math.abs(e.lookTurn || 0) > 0.05) lookedFar++;
+        }
+        assert.ok(close > 10, `${label}: never passed close by her`);
+        assert.ok(theirs > close / 3, `${label}: they looked at her ${theirs} of ${close} close frames`);
+        assert.ok(hers > close / 3, `${label}: she looked at them ${hers} of ${close} close frames`);
+        assert.ok(Math.abs(e.lookTurn || 0) <= 1.1 + 1e-9, `${label}: head turned ${e.lookTurn} rad`);
+        assert.equal(lookedFar, 0, `${label}: looked round at her from afar`);
+      }
+      // Asleep: her head stays where it is while they pass.
+      {
+        const { FM, life, dog, env, e, t: t0 } = withHer("sleeping", "person", dir, seed, 40);
+        assert.ok(dog.info().asleep, `${label}: she is not asleep`);
+        const heads = [];
+        for (let t = t0; t < t0 + 20000 && !e.gone; t += STEP * 1000) {
+          dog.update(STEP, t, env);
+          life.update(STEP, t, env, dog.info());
+          heads.push(dog.info().headHeading - dog.info().heading);
+        }
+        const moved = Math.max(...heads) - Math.min(...heads);
+        assert.ok(moved < 0.1, `${label}: asleep, her head turned ${moved.toFixed(2)} rad`);
+        assert.equal(life.nearestPasser ? 0 : 1, 0, "the beach tells her who passes");
+      }
+    }
+  }
+});

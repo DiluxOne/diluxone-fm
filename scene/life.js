@@ -104,6 +104,9 @@
   const DOG_SIDESTEP_K = 0.25; // a loose dog creeping round her (HER_CREEP) walks there
   // A free lane seen from afar: the walker goes round at FREE_LANE_K of its pace at least, never braking hard.
   const FREE_LANE_K = 0.7;
+  // Passing her awake within NOTICE_M (m), a person looks at her, the head at most LOOK_MAX (rad) off the body.
+  const NOTICE_M = 2.5;
+  const LOOK_MAX = 1.1;
   // The swash reaching a walker's feet (#310): more than STEP_UP_M seaward of the row they must keep, they walk
   // up the beach, turned STEP_UP_RAD off the shore line toward the camera, at a walk up to a quick step.
   const STEP_UP_M = 0.25;
@@ -1347,6 +1350,7 @@
       const gp = FM.space.toGround(p.x, p.y);
       const gd = FM.space.toGround(dogInfo.x, dogInfo.y);
       p.dogNear = !dogInfo.asleep && Math.hypot(gp.X - gd.X, gp.Z - gd.Z) < 4;
+      notice(p, dt, t, dogInfo, Math.hypot(gp.X - gd.X, gp.Z - gd.Z));
       // Chair: stop, sit a while with the mate, go on.
       if (p.sitAt !== null && Math.abs(p.x - p.sitAt) < 6 && !p.sitUntil) {
         if (underShade(p)) p.sitAt += p.dir * 40; // not under the umbrella: a little further on
@@ -1436,6 +1440,45 @@
       // The legs keep pace with the ground covered, small corrections in depth included.
       p.human.step(dt, Math.max(p.vx, covered(from, p) / dt), p.style, omega);
       if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
+    }
+
+    // A passer-by notices her (#554): within NOTICE_M of her awake, their head turns to her (lookTurn, never more
+    // than LOOK_MAX off their body), and back once past; some (their own trait) give her a short wave or a nod as
+    // they pass. A visit, a greeting or a friend's owner has its own ways with her.
+    function notice(p, dt, t, dogInfo, dist) {
+      const passer = !p.visit && !p.friendSession && !(p.greet && p.greet.state !== "done") && !(p.sit > 0.5);
+      const near = passer && !dogInfo.asleep && dist < NOTICE_M && Number.isFinite(dogInfo.x);
+      let to = 0;
+      if (near) {
+        const toHer = Math.atan2((dogInfo.y - p.y) / FM.estelita.K, dogInfo.x - p.x);
+        to = clamp(Math.atan2(Math.sin(toHer - p.heading), Math.cos(toHer - p.heading)), -LOOK_MAX, LOOK_MAX);
+      }
+      p.lookTurn = lerp(p.lookTurn || 0, to, 1 - Math.exp(-dt * 4));
+      if (!passer) return;
+      // The wave once per pass, as a greeting's short gesture (greetWave: its own little stream).
+      const key = near && traits(p).greets && (!p.waved || p.gesture) ? "pass" : null;
+      const wave = greetWave(p, t, key, false);
+      if (p.gesture) p.waved = true;
+      p.wave = lerp(p.wave || 0, wave, 1 - Math.exp(-dt * 5));
+    }
+
+    // The nearest walker passing by her (a person or a loose dog that wants to walk, not one coming to her), within
+    // NOTICE_M on the ground and not yet a step past her: { x, y, id } on screen, or null. Her head turns to it.
+    function nearestPasser(x, y) {
+      const at = FM.space.toGround(x, y);
+      let best = null;
+      let bestD = NOTICE_M;
+      for (const e of entities) {
+        if ((e.kind !== "person" && !(e.kind === "dog" && !e.leashed && !e.friendSession)) || !((e.want || 0) > 0)) continue;
+        if (e.visit || e.friendSession || (e.greet && e.greet.state !== "done")) continue;
+        const g = FM.space.toGround(e.x, e.y);
+        const d = Math.hypot(g.X - at.X, g.Z - at.Z);
+        if (d < bestD && (at.X - g.X) * e.dir > -1) {
+          best = { x: e.x, y: e.y, id: e.id };
+          bestD = d;
+        }
+      }
+      return best;
     }
 
     // ---- visits ---------------------------------------------------------------------------------------
@@ -2227,7 +2270,7 @@
       const chair = p.prop === "chair" ? FM.human.chairPose(p.chair, t) : null;
       p.human.draw(ctx, {
         chairInHand: chair ? chair.inHand : undefined, chairOpen: chair ? chair.open : undefined,
-        heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, gesture: p.gesture || p.lastGesture || null, sit: p.sit, pet: p.pet,
+        heading: p.heading, lookTurn: p.lookTurn || 0, light: env.light, crouch: p.crouch, wave: p.wave, gesture: p.gesture || p.lastGesture || null, sit: p.sit, pet: p.pet,
         waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash" && (!p.friendSession || p.friendState !== "standing"), dogNear: p.dogNear,
         offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, clap: p.clap || 0,
         reach: p.touch ? p.touch.local : null, pick: p.pickK > 0.01 && p.pickAt ? p.pickAt : null, pickK: p.pickK || 0,
@@ -2441,7 +2484,7 @@
     }
 
     const api = {
-      update, draw, interest, obstacles, entities,
+      update, draw, interest, nearestPasser, obstacles, entities,
       // How many the watchdog freed since the page loaded (a count; the scene reports it to the controller).
       get stuck() {
         return stuck;
