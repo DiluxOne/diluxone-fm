@@ -77,7 +77,8 @@ const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padSt
 
 // One hour of each genre of each slot of the schedule, read from the schedule itself: it samples the music every
 // 10 minutes from the start of a slot (where the vibe changes) around the day, a slot being a run of one vibe, and
-// takes 10 minutes into the first run of each of its genres. Plus the hours #566 saw fail.
+// takes 10 minutes into the first run of each of its genres. The hours #566 saw fail (18:40, 18:51, 20:10) are C1's,
+// which runs the files that failed there; 18:40 is jazz's own hour too.
 function scheduleHours(): string[] {
   const at = (m: number) => sceneAutopilot.proposal((m % 1440) / 60, 0).music as { genre: string; vibe: string };
   const first = Array.from({ length: 144 }, (_, i) => i * 10).find((m) => at(m).vibe !== at(m - 10 + 1440).vibe) ?? 0;
@@ -94,7 +95,6 @@ function scheduleHours(): string[] {
     assert.ok(next.genre === genre && next.vibe === vibe, `the run of ${genre} at ${hhmm(m)} lasts more than 10 minutes`);
     hours.push(hhmm(m + 10));
   }
-  for (const h of ["18:40", "18:51", "20:10"]) if (!hours.includes(h)) hours.push(h);
   return hours;
 }
 
@@ -109,9 +109,9 @@ function controllerTestFiles(): string[] {
     .sort();
 }
 
-test("C2: the schedule's hours are one of each genre of each slot, and the hours #566 saw fail", () => {
+test("C2: the schedule's hours are one of each genre of each slot", () => {
   const hours = scheduleHours();
-  for (const h of ["06:10", "07:10", "12:10", "13:10", "18:40", "18:51", "19:10", "20:10", "21:10"]) assert.ok(hours.includes(h), `${h} in ${hours}`);
+  assert.deepEqual([...hours].sort(), ["06:10", "07:10", "12:10", "13:10", "18:40", "19:10", "20:40", "21:10"]);
   const genresAt = new Set(hours.map((h) => sceneAutopilot.proposal(Number(h.slice(0, 2)) + Number(h.slice(3)) / 60, 0).music.genre));
   assert.deepEqual([...genresAt].sort(), ["bossa", "cumbia", "electronic", "jazz", "lofi", "reggae"]);
 });
@@ -156,13 +156,14 @@ test("C2: an hour's run loads all its files in one process", async () => {
   }
 });
 
-// Runs `files` at every hour four at a time (a child in one process mostly waits on its tests' timers, about a third
-// of a core), and checks that none fails and all give the same results as the first hour.
+// Runs `files` at every hour two at a time (a child in one process mostly waits on its tests' timers, about a third of
+// a core; more at once loaded the runner the unit and E2E jobs share past their time, #566), and checks that none
+// fails and all give the same results as the first hour.
 async function sameAtEvery(t: test.TestContext, hours: string[], files: string[]) {
   const runs = new Map<string, Results>();
   const queue = [...hours];
   await Promise.all(
-    [0, 1, 2, 3].map(async () => {
+    [0, 1].map(async () => {
       for (let at = queue.shift(); at; at = queue.shift()) {
         const started = Date.now();
         const { results, output } = await runAt(at, files);
@@ -177,8 +178,8 @@ async function sameAtEvery(t: test.TestContext, hours: string[], files: string[]
   for (const at of rest) assert.deepEqual([...runs.get(at)!].sort(), [...runs.get(base)!].sort(), `the results at ${at} differ from ${base}'s`);
 }
 
-// C2 itself: every test file that starts the controller, at an hour of each slot and of each genre a slot alternates,
-// plus the hours #566 saw fail. The timeout covers the run beside the parallel unit run on a loaded runner.
+// C2 itself: every test file that starts the controller, at an hour of each slot and of each genre a slot alternates.
+// The timeout covers the run beside the parallel unit run on a loaded runner.
 test("C2: the unit tests that start the controller give the same results at every hour of the schedule", { timeout: 15 * 60_000 }, async (t) => {
   const files = controllerTestFiles();
   assert.ok(files.length >= 20, `found ${files.length} files`);
