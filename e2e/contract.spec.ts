@@ -53,7 +53,18 @@ test("FM.debug.state() exists in development and is read-only data", async () =>
 
 test("#132: a friend's 'pelea cara a cara' wakes Estelita up and they play", async () => {
   // A scene that reloads in the middle (its music watchdog does under load) loses the friend with its document, and
-  // a routine is a one-shot command: the step starts over on the new one.
+  // a routine is a one-shot command: the step starts over on the new one. Its waits take up to 70 s, so the test has
+  // room for one restart; muted (held across a reload, #465) so the music watchdog of a loaded runner stays quiet.
+  test.setTimeout(240_000);
+  await dev({ command: "mute", muted: true });
+  try {
+    await friendWakesHer();
+  } finally {
+    await dev({ command: "mute", muted: false });
+  }
+});
+
+async function friendWakesHer() {
   await sceneStep(page, async () => {
     await putToSleep();
     // Laboratorio · Estelita y visitas · "pelea cara a cara" sends this.
@@ -64,7 +75,7 @@ test("#132: a friend's 'pelea cara a cara' wakes Estelita up and they play", asy
     // …and Estelita must be awake for it, within a few seconds.
     await expect.poll(async () => (await state()).estelita.asleep, { timeout: 10_000, intervals: [500] }).toBe(false);
   });
-});
+}
 
 // ---- The contract table ---------------------------------------------------------------------------------------
 // One stack, many checks: every Laboratorio control (what the page's buttons send to /api/dev and friends) and
