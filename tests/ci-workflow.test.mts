@@ -94,6 +94,13 @@ test("each suite uploads its raw coverage under its own name, e2e also the Playw
   assert.doesNotMatch(ci, /name: coverage-raw\s*\n/, "the old single artifact name is gone");
 });
 
+test("the selection's upload keeps its hidden folder, so every job can download it (#568)", () => {
+  const upload = uploadStep(job("select"), "test-selection");
+  assert.ok(upload, "select uploads test-selection");
+  assert.match(upload, /path: \.test-selection\/\s*\n/);
+  assert.match(upload, /\n\s*include-hidden-files: true\s*\n/, "upload-artifact skips a hidden folder unless asked");
+});
+
 test("coverage needs both suites, merges both raw coverages and applies the same gate (C1)", () => {
   const coverage = job("coverage");
   assert.deepEqual(needs(coverage).sort(), ["current", "e2e", "select", "unit"]);
