@@ -107,14 +107,32 @@ test("coverage needs both suites, merges both raw coverages and applies the same
   assert.equal(config.enforce, true);
 });
 
-test("every job has a timeout of at most 30 minutes (C2)", () => {
+// #580: the suites' jobs may run up to 60 minutes, every other job up to 30, and every job has a limit.
+const SUITE_JOBS = new Set(["unit", "e2e"]);
+
+function timeoutMinutes(block: string): number | undefined {
+  const minutes = block.match(/\n    timeout-minutes:\s*(\d+)\s*(\n|$)/)?.[1];
+  return minutes === undefined ? undefined : Number(minutes);
+}
+
+// One message per job with no limit or with one over its bound, each naming its job.
+function timeoutProblems(text: string): string[] {
+  const problems: string[] = [];
+  for (const [name, block] of jobs(text)) {
+    const minutes = timeoutMinutes(block);
+    if (minutes === undefined) problems.push(`${name} has no timeout-minutes`);
+    else if (SUITE_JOBS.has(name) && minutes > 60) problems.push(`${name}'s timeout ${minutes} is over 60`);
+    else if (!SUITE_JOBS.has(name) && minutes > 30) problems.push(`${name}'s timeout ${minutes} is over 30`);
+  }
+  return problems;
+}
+
+test("#580 C1: unit and e2e have a limit of 60 minutes, every other job one of 30 or less", () => {
   const all = jobs(ci);
   assert.ok(all.size >= 3, "ci.yml has its jobs");
-  for (const [name, block] of all) {
-    const minutes = block.match(/\n    timeout-minutes:\s*(\d+)\s*\n/)?.[1];
-    assert.ok(minutes, `${name} has a timeout-minutes`);
-    assert.ok(Number(minutes) <= 30, `${name}'s timeout ${minutes} is at most 30`);
-  }
+  assert.equal(timeoutMinutes(job("unit")), 60, "unit's timeout-minutes is 60");
+  assert.equal(timeoutMinutes(job("e2e")), 60, "e2e's timeout-minutes is 60");
+  assert.deepEqual(timeoutProblems(ci), []);
 });
 
 test("npm test and npm run e2e each run once, whole, with nothing skipped (C2)", () => {
