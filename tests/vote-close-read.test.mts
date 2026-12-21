@@ -119,3 +119,42 @@ test("C3: while the close waits for its read, a vote written after the close wai
   assert.deepEqual(genre(runner), [["reggae", 1], ["jazz", 1]]);
   assert.equal(runner.vote({ endsAt: 0, closesAt: 0 }).result!.value, "cumbia", "the closed vote kept its own count");
 });
+
+test("the close's read: a drain with the stream open, nothing without a chat or quota, and a failure resolves all the same", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 3_600_000 });
+  t.after(() => fake.close());
+  const lines: string[] = [];
+  const base = { ...fake.credentials, apiBase: fake.apiBase, tokenUrl: fake.tokenUrl, quotaPerDay: 1_000_000, log: (l: string) => lines.push(l) };
+  // Not started: no chat, no call.
+  await new YouTubeChat({ ...base, transport: "list" }).readNow();
+  assert.equal(fake.stats().calls.list, 0);
+  // The stream open: what it pushed is already delivered, and the read makes no call.
+  const got: string[] = [];
+  const stream = new YouTubeChat({ ...base, transport: "stream", grpcTarget: fake.grpcTarget, grpcInsecure: true });
+  stream.start((m) => got.push(m.text));
+  t.after(() => stream.stop());
+  await until(() => stream.status().state === "live");
+  fake.inject("dilo", "2");
+  await until(() => got.includes("2"));
+  await stream.readNow();
+  stream.stop();
+  assert.equal(fake.stats().calls.list, 0, "no list call with the stream open");
+  // List polling: a failed read resolves, and says so in the log without any chat text.
+  const list = new YouTubeChat({ ...base, transport: "list" });
+  list.start(() => {});
+  t.after(() => list.stop());
+  await until(() => list.status().state === "live");
+  fake.fail("server-error");
+  const calls = fake.stats().calls.list;
+  await list.readNow();
+  assert.equal(fake.stats().calls.list - calls, 1);
+  assert.ok(lines.some((l) => l.startsWith("youtube: the close's read failed")));
+  // No quota left after the replies still to come: no call.
+  const poor = new YouTubeChat({ ...base, transport: "list", quotaPerDay: 30 });
+  poor.start(() => {});
+  t.after(() => poor.stop());
+  await until(() => poor.status().state === "live");
+  const before = fake.stats().calls.list;
+  await poor.readNow();
+  assert.equal(fake.stats().calls.list, before, "the reply reserve keeps the read out");
+});
