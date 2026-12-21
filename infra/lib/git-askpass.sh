@@ -9,6 +9,7 @@ write_askpass() {
   local dir="$1" file
   # The secrets file's path in single quotes for sh, any quote in it escaped.
   file="'${R//\'/\'\\\'\'}$SECRETS'"
+  # shellcheck disable=SC2016 # the helper's own $1, written as it is
   printf '%s\n' \
     '#!/bin/sh' \
     'case "$1" in' \

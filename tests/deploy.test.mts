@@ -279,3 +279,15 @@ test("C3: provision.sh by hand pins any ref but main, releases with main or none
   assert.equal(busy.status, 1);
   assert.match(busy.stderr, /fm-deploy\.lock/);
 });
+
+test("C1: a link the service user planted as the status file is replaced, never followed", (t) => {
+  const s = radio(t);
+  const target = path.join(s.dir, "root-owned.txt");
+  fs.writeFileSync(target, "keep\n");
+  fs.symlinkSync(target, path.join(s.root, "run/diluxone/deploy-status.json"));
+  assert.equal(s.deploy().status, 0);
+  assert.equal(fs.readFileSync(target, "utf8"), "keep\n");
+  assert.ok(!fs.lstatSync(path.join(s.root, "run/diluxone/deploy-status.json")).isSymbolicLink());
+  assert.equal(s.status().result, "deployed");
+  assert.deepEqual(fs.readdirSync(path.join(s.root, "run")).filter((f) => f.startsWith(".fm-deploy-status")), [], "no temporary file left");
+});

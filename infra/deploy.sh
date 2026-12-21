@@ -11,7 +11,7 @@
 # Root never reads what the controller wrote: it reads only its own files in /etc/diluxone, the root-owned repo,
 # systemctl, the frame's mtime (fm-stream's ffmpeg writes it, read without following a link) and ffmpeg's measure of
 # the sound. It writes FM_RUN_DIR/deploy-status.json (commits, a commit's subject, times, a result word and the pin)
-# for Inicio, through a new file and a rename, so a link planted there is replaced, never followed. It logs to
+# for Inicio, as a new file in root's /run renamed into place, so a link planted there is replaced, never followed. It logs to
 # journald through stdout: commits, steps, durations and results, never a token. FM_PROVISION_ROOT points it at
 # another root (tests); every command comes from PATH. infra/README.md, "Deploys".
 set -euo pipefail
@@ -251,7 +251,7 @@ check_music() {
 
 # The 10 minutes: passes once every check holds for IN_A_ROW readings in a row; fails when the readings end first.
 health_window() {
-  local i in_a_row=0 good
+  local i in_a_row=0 good said
   for ((i = 1; i <= READINGS; i++)); do
     sleep "$PAUSE"
     SAID=()
@@ -260,7 +260,8 @@ health_window() {
     check_frame || good=0
     check_music || good=0
     if [[ "$good" == 1 ]]; then in_a_row=$((in_a_row + 1)); else in_a_row=0; fi
-    log "health $i/$READINGS: $(IFS=,; echo "${SAID[*]}" | sed 's/,/, /g')"
+    said="$(printf '%s, ' "${SAID[@]}")"
+    log "health $i/$READINGS: ${said%, }"
     if ((in_a_row >= IN_A_ROW)); then
       log "health: on air for $IN_A_ROW readings in a row"
       return 0
@@ -287,7 +288,9 @@ finish() {
     log "no $RUN: the status for Inicio is not written"
     return 0
   fi
-  tmp="$(mktemp "$R$RUN/.deploy-status.XXXXXX")"
+  # Written in root's own /run (the same filesystem), then renamed into the service user's folder: root never opens
+  # a path there that diluxone could swap for a link in between.
+  tmp="$(mktemp "$R${RUN%/*}/.fm-deploy-status.XXXXXX")"
   jq -n \
     --arg result "$result" \
     --arg commit "${commit:0:7}" \
@@ -296,7 +299,10 @@ finish() {
     --arg deployedAt "$deployed_at" \
     --arg checkedAt "$(now_iso)" \
     --arg hold "$HOLD_REF" \
-    '{result: $result, commit: $commit, previous: (if $previous == "" then null else $previous end), title: $title[0:120], deployedAt: (if $deployedAt == "" then null else $deployedAt end), checkedAt: $checkedAt, hold: (if $hold == "" then null else $hold end)}' >"$tmp"
+    '{result: $result, commit: $commit, previous: (if $previous == "" then null else $previous end), title: $title[0:120], deployedAt: (if $deployedAt == "" then null else $deployedAt end), checkedAt: $checkedAt, hold: (if $hold == "" then null else $hold end)}' >"$tmp" || {
+    rm -f "$tmp"
+    fail "the status for Inicio could not be written"
+  }
   chmod 644 "$tmp"
   mv -fT "$tmp" "$R$STATUS"
 }
