@@ -9,28 +9,8 @@
   const SHORE = 468; // mean foam line; the waves move it
   const DRY = 590; // where the dry sand starts
 
-  const PALETTES = {
-    dawn: {
-      skyTop: "#5b6fa8", skyBottom: "#f7c49a", sea: "#46677e", seaNear: "#7d9aa0",
-      foam: "#fff3e6", wetSand: "#b9a080", sand: "#e6cca2", dune: "#dcc094", grass: "#80884e",
-      sun: [930, 268, 1], moon: [990, 118, 0], stars: 0.15, glow: "#ffd9a8", light: 0.85,
-    },
-    day: {
-      skyTop: "#4f9bd3", skyBottom: "#cfe8f2", sea: "#2f6f7a", seaNear: "#5f9c98",
-      foam: "#ffffff", wetSand: "#bba27a", sand: "#ead3a6", dune: "#e2c592", grass: "#7a8c46",
-      sun: [560, 96, 1], moon: [1010, 196, 0], stars: 0, glow: "#fff6d8", light: 1,
-    },
-    dusk: {
-      skyTop: "#3a3f78", skyBottom: "#f2a07a", sea: "#3a4f69", seaNear: "#6f7684",
-      foam: "#ffe9de", wetSand: "#9f8670", sand: "#cfae86", dune: "#c7a57c", grass: "#62693c",
-      sun: [560, 96, 0], moon: [1010, 196, 0.55], stars: 0.25, glow: "#ffd2b8", light: 0.7,
-    },
-    night: {
-      skyTop: "#081430", skyBottom: "#22365c", sea: "#122633", seaNear: "#20384a",
-      foam: "#c9d8e6", wetSand: "#4f4a45", sand: "#6e6555", dune: "#655c4c", grass: "#3a4530",
-      sun: [930, 268, 0], moon: [990, 118, 1], stars: 1, glow: "#e8eefc", light: 0.42,
-    },
-  };
+  // The times of day's palettes live with the daylight that mixes them (scene/weather-model.js, loaded before).
+  const PALETTES = FM.weatherModel.PALETTES;
 
   // Every frame mixes and shades the same few palette colours: each is parsed once (#407). The arrays are shared,
   // read only; the cache starts over past a few hundred colours (a slow dusk mixes new ones all the time).
@@ -210,6 +190,14 @@
     const diffuse = 1 - smooth(0.5, 0.8, sky.veil);
     const [sx, sy, sun] = P.sun;
     const sa = sun * disk;
+    // At the sunrise the disc comes out of the sea (#558): the halo and the disc are drawn only above the horizon.
+    const rising = (sun * diffuse > 0.01 || sa > 0.01) && sy + 160 > HORIZON;
+    if (rising) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, W, HORIZON);
+      ctx.clip();
+    }
     if (sun * diffuse > 0.01) {
       const halo = ctx.createRadialGradient(sx, sy, 10, sx, sy, 160);
       halo.addColorStop(0, rgba(P.glow, 0.55 * sun * diffuse));
@@ -225,6 +213,7 @@
       ctx.fill();
       ctx.globalAlpha = 1;
     }
+    if (rising) ctx.restore();
     const [mx, my, moon] = P.moon;
     const ma = moon * disk;
     if (moon * diffuse > 0.01) {

@@ -336,17 +336,21 @@
       if (m.time_of_day !== undefined) s.time_of_day = m.time_of_day;
       apply({ scene: scene(s) });
       if (m.time_of_day !== undefined) {
-        palette(periodNow(), Date.now());
+        paletteNow(Date.now());
         mirrorSettled(Date.now());
       }
     } else if (m.command === "clock") {
+      const before = JSON.stringify(paletteTarget());
       clock.setFake(m.hour === null && m.speed === 1 ? null : { hour: m.hour, speed: m.speed });
       state.clock = { hour: m.hour, speed: m.speed };
       state.lastAutopilot = "";
       overlay.tick(Date.now());
       runAutopilot();
-      // The fade starts now, not at the next frame painted: an offscreen page may paint none for a while.
-      palette(periodNow(), Date.now());
+      // The fade starts now, not at the next frame painted: an offscreen page may paint none for a while; when the
+      // clock's jump moves "auto"'s light, it fades from what was drawn to the new hour's. A speed-only change, or a
+      // clock under a fixed time of day, leaves the light (and the settled fade) as it was.
+      if (JSON.stringify(paletteTarget()) !== before) palette.restart(Date.now());
+      paletteNow(Date.now());
       mirrorSettled(Date.now());
       FM.activity.emit({ kind: "clock", hour: m.hour, speed: m.speed });
     } else if (m.command === "music") {
@@ -657,6 +661,17 @@
   }
 
   const palette = FM.frameMath.paletteFader({ PALETTES: beach.PALETTES, mixPalette: beach.mixPalette, fadeMs: PALETTE_FADE_MS });
+  // "auto" draws the light of the real sun every frame (#558, FM.weatherModel.daylightAt): it moves minute by minute
+  // from the hour and today's sunrise and sunset. A fixed time of day from the dev center draws its own palette.
+  function paletteTarget() {
+    const t = state.target.time_of_day;
+    return t === "auto" ? FM.weatherModel.daylightAt(clock.argentinaHour(), FM.skyWeather.sun()) : beach.PALETTES[t];
+  }
+  function paletteNow(now) {
+    return palette(state.target.time_of_day, now, paletteTarget());
+  }
+  // Development only (#558): whether the sun drawn last is up (over 0.01 and its top above the horizon), for the E2E.
+  let sunShown = false;
 
   // Development only (#454): whether the hour's palette fade and the weather's easing are done, on #stage, so the E2E
   // suite waits on the scene instead of a fixed time. Written only when a value changes; production carries neither.
@@ -665,10 +680,12 @@
     if (!devMode) {
       delete d.paletteSettled;
       delete d.weatherSettled;
+      delete d.sunShown;
       return;
     }
     const paletteSettled = String(palette.settled(now));
     const weatherSettled = String(FM.skyWeather.settled());
+    if (d.sunShown !== String(sunShown)) d.sunShown = String(sunShown);
     if (d.paletteSettled !== paletteSettled) d.paletteSettled = paletteSettled;
     if (d.weatherSettled !== weatherSettled) d.weatherSettled = weatherSettled;
   }
@@ -700,7 +717,8 @@
 
     FM.skyWeather.update(dt, t);
     const period = periodNow();
-    const P = FM.skyWeather.adjust(palette(period, now));
+    const P = FM.skyWeather.adjust(paletteNow(now));
+    sunShown = Array.isArray(P.sun) && P.sun[2] > 0.01 && P.sun[1] - FM.frameMath.SUN_R < beach.HORIZON;
     const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());

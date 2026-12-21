@@ -68,6 +68,8 @@ function load(files, options = {}) {
   };
   // Every scene module sizes things through the shared perspective.
   run(path.join(__dirname, "..", "..", "scene", "space.js"), sandbox);
+  // scene/beach.js reads the palettes of scene/weather-model.js, loaded before it as in index.html.
+  if (options.beach || (files.includes("beach.js") && !files.includes("weather-model.js"))) run(path.join(__dirname, "..", "..", "scene", "weather-model.js"), sandbox);
   if (options.beach) {
     delete sandbox.FM.beach;
     run(path.join(__dirname, "..", "..", "scene", "beach.js"), sandbox);

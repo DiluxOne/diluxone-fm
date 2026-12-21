@@ -147,3 +147,34 @@ test("the fade is settled before any period and exactly fadeMs after a change by
   palette("dusk", 2200);
   assert.equal(palette.settled(2200), true);
 });
+
+test("#558: \"auto\" fades to the moving palette it is given, and a clock jump fades from what was drawn last", () => {
+  const palette = fader();
+  const a = { name: "auto at 04:49" };
+  const b = { name: "auto a minute later" };
+  assert.deepEqual(palette("auto", 0, a), { from: a, to: a, k: 1 }, "the first frame starts on its target");
+  assert.deepEqual(palette("auto", 60, b), { from: a, to: b, k: 1 }, "the same key follows its moving target");
+  // A fixed time of day, then back to "auto": the fade runs from where it was to the target of the moment.
+  palette("day", 100);
+  const seen = palette("auto", 600, b); // the frame that sees "auto" still paints toward the day
+  assert.equal(seen.to, PALETTES.day);
+  const next = palette("auto", 850, b);
+  assert.equal(next.from, seen);
+  assert.equal(next.to, b);
+  assert.equal(next.k, smooth(0.25));
+  // The clock jumps under "auto": the fade restarts from the last palette drawn, toward the new hour's.
+  const c = { name: "auto at 05:40" };
+  palette("auto", 5000, b);
+  const drawn = palette("auto", 5000, b);
+  palette.restart(5000);
+  assert.equal(palette.settled(5000), false, "a clock jump starts a fade");
+  const mid = palette("auto", 5500, c);
+  assert.equal(mid.from, drawn);
+  assert.equal(mid.to, c);
+  assert.equal(mid.k, 0.5);
+  assert.equal(palette.settled(6000), true);
+  // Nothing drawn yet: nothing to restart from.
+  const fresh = fader();
+  fresh.restart(0);
+  assert.equal(fresh.settled(0), true);
+});

@@ -75,6 +75,27 @@ test("C1: each weather field simulates at once and reaches the scene within 5 s,
   await expect(page.locator("#lab-badges")).not.toContainText("Clima: simulado");
 });
 
+test("#558 C5: with the sunrise at 05:25 the fake clock at 04:49 shows no sun, and at 05:40 the sun over the sea", async () => {
+  // A clear simulated sky with the sunrise at 05:25, and the radio's clock set to the minute (the Laboratorio's slider
+  // moves by half hours; this is the same /api/dev command its "Ir a esta hora" sends).
+  await stack.post("/api/weather", { temperature: 20, description: "despejado", code: 0, cloud: 0, sunrise: "05:25", sunset: "20:15" });
+  await expect.poll(async () => (await sceneReading(page))?.sunrise, { timeout: 5_000 }).toBe("05:25");
+  const sunAt = async (hour: number) => {
+    await stack.post("/api/dev", { command: "clock", hour, speed: 1 });
+    await expect.poll(async () => (await sceneState(page)).clock.hour, { timeout: 5_000 }).toBe(hour);
+    await expect(stage(page)).toHaveAttribute("data-palette-settled", "true", { timeout: 60_000 }); // a 12 s fade
+  };
+  try {
+    await sunAt(4 + 49 / 60);
+    await expect(stage(page)).toHaveAttribute("data-sun-shown", "false", { timeout: 10_000 });
+    await sunAt(5 + 40 / 60);
+    await expect(stage(page)).toHaveAttribute("data-sun-shown", "true", { timeout: 10_000 });
+  } finally {
+    await stack.post("/api/dev", { command: "clock", hour: null, speed: 1 });
+    await stack.post("/api/weather", { real: true });
+  }
+});
+
 test("C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back", async () => {
   const reports = () => musicStates(page);
   await openTool(page, "Música");

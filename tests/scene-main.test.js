@@ -331,6 +331,18 @@ test("a clock or time-of-day command starts the palette fade when it arrives, ev
   assert.equal(drawn().k, 1);
 });
 
+// The fake clock moves the hour, and the hour "auto"'s light (#558): a clock command changes the light only when
+// its hour does, as the real clock and daylightAt do.
+function followClock(s, hour) {
+  const c = { hour };
+  s.FM.clock.argentinaHour = () => c.hour;
+  s.FM.clock.setFake = (o) => {
+    if (o && typeof o.hour === "number") c.hour = o.hour;
+  };
+  s.FM.weatherModel.periodAt = (h) => (h >= 6 && h < 20 ? "day" : "night");
+  return c;
+}
+
 // #454: development mirrors when the palette fade and the weather easing are done, so the E2E suite waits on them
 // instead of a fixed time; production carries neither attribute.
 test("C3 (#454): the settled attributes are development only, and turn false the moment a new hour or weather arrives", () => {
@@ -344,13 +356,11 @@ test("C3 (#454): the settled attributes are development only, and turn false the
   assert.equal("weatherSettled" in prod.stage, false);
 
   const s = connected();
-  let period = "night";
-  s.FM.weatherModel.periodAt = () => period;
+  followClock(s, 2);
   s.frames(20);
   assert.equal(s.stage.paletteSettled, "true");
   assert.equal(s.stage.weatherSettled, "true");
   // A new hour: false at once, before any frame, and true again only once the fade is done.
-  period = "day";
   dev(s, "clock", { hour: 13, speed: 1 });
   assert.equal(s.stage.paletteSettled, "false", "the clock change marks the palette unsettled in the same step");
   s.frames(30);
@@ -373,6 +383,31 @@ test("C3 (#454): the settled attributes are development only, and turn false the
   s.link.onMessage({ type: "hello", mode: "production" });
   assert.equal("paletteSettled" in s.stage, false);
   assert.equal("weatherSettled" in s.stage, false);
+});
+
+// #558 review: a clock command restarts the fade only when it moves "auto"'s light; a speed-only change, or any
+// clock under a fixed time of day, keeps the palette settled.
+test("a clock command that does not change the light leaves the palette settled", () => {
+  const s = connected();
+  followClock(s, 2);
+  s.frames(20);
+  assert.equal(s.stage.paletteSettled, "true");
+  dev(s, "clock", { hour: null, speed: 10 });
+  assert.equal(s.stage.paletteSettled, "true", "only the speed changed: the light is the same");
+  dev(s, "scene", { time_of_day: "day" });
+  s.time.now += 13_000;
+  s.time.perf += 13_000;
+  s.frames(10);
+  assert.equal(s.stage.paletteSettled, "true");
+  dev(s, "clock", { hour: 13, speed: 1 });
+  assert.equal(s.stage.paletteSettled, "true", "a fixed time of day draws its own palette whatever the clock");
+  dev(s, "scene", { time_of_day: "auto" });
+  s.time.now += 13_000;
+  s.time.perf += 13_000;
+  s.frames(10);
+  assert.equal(s.stage.paletteSettled, "true");
+  dev(s, "clock", { hour: 2, speed: 1 });
+  assert.equal(s.stage.paletteSettled, "false", "a new hour under auto still fades");
 });
 
 // #465: a scene that reloads while the dev center holds the clock gets it back from the controller's replay,
@@ -633,7 +668,7 @@ test("the sky fades between periods: auto follows the real daylight, a forced ti
   const [[first]] = s.named("beach.draw").map((c) => c.slice(1));
   assert.equal(first.from.name, "day");
   assert.equal(first.k, 1);
-  assert.equal(s.named("weatherModel.periodAt").length, 1);
+  assert.equal(s.named("weatherModel.daylightAt").length, 1, "auto draws the real daylight");
   dev(s, "scene", { time_of_day: "night" });
   s.clear();
   s.frames(1, 40); // the fade started with the command: the next frame is already on its way to the night
@@ -643,6 +678,7 @@ test("the sky fades between periods: auto follows the real daylight, a forced ti
   assert.equal(draws[1].to.name, "night");
   assert.ok(draws[0].k > 0 && draws[0].k < draws[1].k && draws[1].k < 1);
   assert.equal(s.named("weatherModel.periodAt").length, 0);
+  assert.equal(s.named("weatherModel.daylightAt").length, 0);
   s.frames(400);
   assert.equal(s.named("beach.draw").at(-1)[1].k, 1);
 });
@@ -820,4 +856,54 @@ test("the socket's report carries the music's state and the beach log in every m
   s.FM.activity.emit({ kind: "fisherman" });
   s.advance(2000);
   assert.deepEqual(plain(socket.sent.filter((m) => m.type !== "music_state")), [{ type: "beach_log", kind: "fisherman", text: "Llega un pescador al muelle" }]);
+});
+
+// #558: development mirrors whether the sun drawn is up (its top above the horizon), for the E2E; production does not.
+test("#558: data-sun-shown says whether the drawn sun is over the sea line, in development only", () => {
+  for (const mode of ["development", "production"]) {
+    const s = connected(mode);
+    let sun = [930, 326, 0]; // before the sunrise: under the sea, unseen
+    s.FM.weatherModel.daylightAt = () => ({ name: "auto", light: 0.5, sun });
+    s.frames(20);
+    if (mode === "production") {
+      assert.equal("sunShown" in s.stage, false, "production writes nothing");
+      continue;
+    }
+    assert.equal(s.stage.sunShown, "false");
+    sun = [930, 320, 1]; // mostly under the sea, its top 6 px above the line
+    s.frames(20);
+    assert.equal(s.stage.sunShown, "true");
+    sun = [930, 330, 1]; // all under the sea
+    s.frames(20);
+    assert.equal(s.stage.sunShown, "false");
+    sun = [700, 150, 1];
+    s.frames(20);
+    assert.equal(s.stage.sunShown, "true");
+  }
+});
+
+// #558 C5, the same flow as e2e/lab-time-music.spec.ts without a browser: the dev center's fake clock set to the
+// minute, the real daylight (scene/weather-model.js daylightAt) with today's sunrise at 05:25, and what the scene
+// draws read from data-sun-shown once the fade is done: no sun at 04:49, the sun over the sea at 05:40.
+test("#558 C5: with the sunrise at 05:25 the fake clock at 04:49 shows no sun, and at 05:40 the sun over the sea", () => {
+  const { daylightAt } = require("../scene/weather-model.js");
+  const s = connected();
+  followClock(s, 12);
+  Object.assign(s.FM.skyWeather.sun(), { sunrise: "05:25", sunset: "20:15" });
+  s.FM.weatherModel.daylightAt = daylightAt;
+  const drawnSun = () => s.named("beach.draw").at(-1)[1].to.sun;
+  const sunAt = (hour) => {
+    dev(s, "clock", { hour, speed: 1 });
+    s.time.now += 13_000; // past the 12 s fade
+    s.time.perf += 13_000;
+    s.frames(10);
+    assert.equal(s.stage.paletteSettled, "true", `the fade to ${hour} is done`);
+  };
+  sunAt(4 + 49 / 60);
+  assert.equal(s.stage.sunShown, "false", "no sun 36 minutes before the sunrise");
+  sunAt(5 + 40 / 60);
+  assert.equal(s.stage.sunShown, "true", "the sun is up 15 minutes after the sunrise");
+  const [x, y] = drawnSun();
+  assert.ok(x > 640, `over the sea (the coast faces east): x ${x}`);
+  assert.ok(y - 34 < 292, `its top above the sea line: y ${y}`);
 });

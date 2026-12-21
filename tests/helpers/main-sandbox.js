@@ -111,7 +111,8 @@ function mainSandbox(options = {}) {
     W: 1280,
     H: 720,
     PALETTES,
-    mixPalette: (a, b, k) => ({ from: a, to: b, k, light: a.light + (b.light - a.light) * k }),
+    HORIZON: 292,
+    mixPalette: (a, b, k) => ({ from: a, to: b, k, light: a.light + (b.light - a.light) * k, ...(b.sun && { sun: b.sun }) }),
     // Drawing the beach costs `time.drawMs` (0 unless a test sets it): the frame budget measures it.
     draw: record("beach.draw", () => {
       time.perf += time.drawMs || 0;
@@ -141,6 +142,8 @@ function mainSandbox(options = {}) {
     summary: (s) => s.title,
   };
   FM.weatherModel = { periodAt: record("weatherModel.periodAt", () => options.period || "day") };
+  // "auto"'s light (#558): the stub palette of the period a test sets through periodAt.
+  FM.weatherModel.daylightAt = record("weatherModel.daylightAt", (h, sun) => PALETTES[FM.weatherModel.periodAt(h, sun)]);
   FM.skyWeather = {
     set: record("skyWeather.set"),
     sun: () => sun,
