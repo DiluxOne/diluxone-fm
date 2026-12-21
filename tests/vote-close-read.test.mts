@@ -45,3 +45,25 @@ test("C1: the close reads the chat once first, and a 2 published 20 s before it 
   assert.equal(result.n, 2, "option 2 won");
   assert.equal(result.value, options.find((o) => o.n === 2)!.value);
 });
+
+test("C2: when YouTube does not answer, the close goes on after at most 10 s with the votes it had", async (t) => {
+  const { fake, controller, clock } = await youTubeRadio(t);
+  const options = controller.runner.options!;
+  // A vote already read, before the close.
+  controller.runner.receive({ id: "m1", author: "@ana", channel: "UC-ana", text: "1", at: clock.now() });
+  const { closesAt } = controller.block();
+  fake.fail("no-answer");
+  const lists = fake.stats().calls.list;
+  await clock.advance(closesAt - clock.now());
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(controller.block().closed, false, "the close waits for the read");
+  assert.equal(fake.stats().calls.list - lists, 1, "the read was asked for, and YouTube holds it");
+  await clock.advance(9_000);
+  assert.equal(controller.block().closed, false, "still within the 10 s");
+  await clock.advance(1_000);
+  await until(() => controller.block().closed);
+  const { result } = controller.runner.vote(controller.block());
+  assert.equal(result!.n, 1, "the vote it had decides");
+  assert.equal(result!.options!.find((o) => o.n === 1)!.votes, 1);
+  assert.equal(result!.value, options.find((o) => o.n === 1)!.value);
+});
