@@ -120,6 +120,8 @@ jobs:
         with:
           name: test-selection
           path: .test-selection/
+          # upload-artifact skips a hidden folder unless asked, and then the suites find no artifact.
+          include-hidden-files: true
           retention-days: 3
 
   unit:
