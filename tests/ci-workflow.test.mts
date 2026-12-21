@@ -351,3 +351,16 @@ test("#549 C1: the e2e job runs Playwright on 2 workers, whatever the runner's c
   assert.equal(asked, "2", "the End-to-end suite step sets FM_E2E_WORKERS: \"2\"");
   assert.equal(e2eWorkers({ FM_E2E_WORKERS: asked }, 8), 2, "on 8 cores the config resolves to 2 workers");
 });
+
+test("#580 C3: only the limits changed: the triggers, permissions, lane, runners and job names stay as they were", () => {
+  const header = ci.split(/\njobs:\n/)[0];
+  assert.match(header, /\non:\n  pull_request:\n  merge_group:\n  push:\n    branches: \[main\]\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: ci-\$\{\{ github\.repository \}\}\n  queue: max\n*$/);
+  const all = jobs(ci);
+  assert.deepEqual([...all.keys()], ["current", "unit", "e2e", "test", "coverage"]);
+  for (const [name, block] of all) {
+    assert.match(block, /\n    runs-on: \$\{\{ fromJSON\(vars\.DX_RUNNER_HEAVY \|\| '"ubuntu-24\.04"'\) \}\}\n/, `${name}'s runner`);
+  }
+  assert.deepEqual(Object.fromEntries([...all].map(([name, block]) => [name, timeoutMinutes(block)])), {
+    current: 5, unit: 60, e2e: 60, test: 5, coverage: 10,
+  });
+});
