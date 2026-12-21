@@ -89,7 +89,7 @@ test.describe("with no vote the schedule plays the library", () => {
     expect(["cumbia", "rock", "pop"]).toContain(now.genre);
     const label = stripMessages.playingLabel(now);
     // The band's "Suena:" names the same music.
-    await expect(scene.locator("#strip-text")).toHaveText(new RegExp(`^Suena: ${label}`, "i"), { timeout: 30_000 });
+    await expect(scene.locator("#strip-text")).toHaveText(new RegExp(`^Suena: ${String(label).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i"), { timeout: 30_000 });
     // The vote panel: "ahora" is the music on air, and the options are the library's genres, the one on air among them.
     await expect(scene.locator("#vote .vote-now")).toHaveText(`ahora: ${label}`, { timeout: 30_000 });
     const options = await scene.locator("#vote .vote-option .vote-label").allTextContents();
