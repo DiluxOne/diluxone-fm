@@ -135,6 +135,21 @@ test("#580 C1: unit and e2e have a limit of 60 minutes, every other job one of 3
   assert.deepEqual(timeoutProblems(ci), []);
 });
 
+test("#580 C2: a job with no limit, or one over its bound, fails the check and is named", () => {
+  const head = "name: x\njobs:\n";
+  const job = (name: string, minutes?: number) =>
+    `  ${name}:\n    runs-on: x\n${minutes === undefined ? "" : `    timeout-minutes: ${minutes}\n`}    steps:\n      - run: one\n`;
+  assert.deepEqual(timeoutProblems(head + job("lint")), ["lint has no timeout-minutes"]);
+  assert.deepEqual(timeoutProblems(head + job("unit", 60) + job("e2e")), ["e2e has no timeout-minutes"]);
+  assert.deepEqual(timeoutProblems(head + job("unit", 61)), ["unit's timeout 61 is over 60"]);
+  assert.deepEqual(timeoutProblems(head + job("coverage", 31)), ["coverage's timeout 31 is over 30"]);
+  assert.deepEqual(timeoutProblems(head + job("unit", 60) + job("e2e", 60) + job("test", 30)), []);
+  const unit = jobs(ci).get("unit")!;
+  const altered = ci.replace(unit, unit.replace(/\n    timeout-minutes:.*\n/, "\n"));
+  assert.notEqual(altered, ci, "the copy drops unit's limit");
+  assert.deepEqual(timeoutProblems(altered), ["unit has no timeout-minutes"]);
+});
+
 test("npm test and npm run e2e each run once, whole, with nothing skipped (C2)", () => {
   assert.equal(ci.match(/\brun: npm test\s*\n/g)?.length, 1, "npm test runs once");
   assert.equal(ci.match(/\brun: npm run e2e\s*\n/g)?.length, 1, "npm run e2e runs once");
