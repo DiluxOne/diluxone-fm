@@ -328,6 +328,7 @@ import { SimulatedChat } from "../controller/chat.ts";
 import { createComposer } from "../controller/composer.ts";
 import { startController } from "../controller/controller.ts";
 import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
+import { fakeClock, TEST_START } from "./helpers/fake-clock.mts";
 
 const sheets = createRequire(import.meta.url)("../scene/sheet.js");
 
@@ -337,31 +338,8 @@ const trackRows = (s: Storage) => (s.db.prepare("SELECT * FROM tracks").all() as
 test("C3: tracks recorded from a voted block hold no chat text, author names or handles in any column", async () => {
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
-  let now = Date.now();
-  const timers: { at: number; fn: () => void; id: number }[] = [];
-  let id = 0;
-  const clock = {
-    now: () => now,
-    setTimeout: (fn: () => void, ms: number) => (timers.push({ at: now + ms, fn, id: ++id }), id),
-    clearTimeout: (h: unknown) => {
-      const i = timers.findIndex((t) => t.id === h);
-      if (i >= 0) timers.splice(i, 1);
-    },
-  };
-  const advance = async (ms: number) => {
-    const end = now + ms;
-    for (;;) {
-      timers.sort((a, b) => a.at - b.at);
-      const t = timers[0];
-      if (!t || t.at > end) break;
-      timers.shift();
-      now = t.at;
-      t.fn();
-      await new Promise((r) => setImmediate(r));
-    }
-    now = end;
-    await new Promise((r) => setTimeout(r, 30));
-  };
+  const clock = fakeClock(TEST_START);
+  const advance = (ms: number) => clock.advance(ms);
   // The composer's brain echoes back what a careless one might: a handle in the title.
   const composer = createComposer({
     settings: () => ({ ...MUSIC_DEFAULTS, composer: "claude" }),
@@ -380,7 +358,7 @@ test("C3: tracks recorded from a voted block hold no chat text, author names or 
     await advance(30 * 60_000);
     // A track with what a round could carry: a title hint with a handle, votes with junk keys, extra brief fields.
     storage.recordTrack({
-      at: now, number: 99, sheet: { ...sheets.generate({ genre: "jazz", vibe: "chill", bpm: 84, minutes: 3, seed: 9 }), title: "Saludos @Rulo-77" }, bpm: 84, source: "claude",
+      at: clock.now(), number: 99, sheet: { ...sheets.generate({ genre: "jazz", vibe: "chill", bpm: 84, minutes: 3, seed: 9 }), title: "Saludos @Rulo-77" }, bpm: 84, source: "claude",
       profile: "@vale damas", engine: "api", model: "haiku",
       brief: { genre: "jazz", vibe: "chill", bpm: 84, target_bars: 40, controls: { creativity: 0.5, note: "porfa" }, title_hint: "Para @marita_ajo", previous: [{ title: "saludos a Gonzalo" }], messages },
       votes: { genre: { jazz: 3, "pongan jazz porfa": 2 }, vibe: { chill: 1 }, authors: { "@vale": 1 } } as any,

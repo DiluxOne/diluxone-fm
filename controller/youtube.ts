@@ -354,6 +354,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #checkTimer: unknown = null; // the chat id check, apart from the read tick
   #nextCheckAt = 0; // when the chat id is next checked against the video's active one
   #checking = false;
+  #finding: Promise<void> | null = null; // the liveBroadcasts.list lookup running, if any
   #lastReceivedAt = 0; // the last message delivered, or when the current chat id was set
   #silenceActed = false; // the watchdog re-resolved for this silence: not again until a message arrives
   // The broadcast recovery (issue #412).
@@ -478,7 +479,12 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       if (this.#checkTimer === null) this.#armCheck();
       // A chat id from the cache is checked before it is read (and every chatCheckMs after, by the check timer).
       if (this.#chat && this.#o.now() >= this.#nextCheckAt) await this.#checkChat();
-      if (!this.#chat) await this.#findBroadcast();
+      if (!this.#chat) {
+        // A lookup already running belongs to another tick, which reads (or waits) from its answer: this one stops,
+        // so one lookup never opens two reads (#566).
+        if (this.#finding) return;
+        await this.#findBroadcast();
+      }
       if (!this.#chat) {
         // Nobody live: look again less and less often (liveBroadcasts.list is never looped).
         const wait = Math.min(this.#o.idleMaxMs, this.#o.idlePollMs * 2 ** this.#idle);
@@ -588,7 +594,14 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     if (had) this.#saveCache(true);
   }
 
-  async #findBroadcast() {
+  // One lookup at a time (#566): a caller that comes while one is running (a read tick whose read ended because the
+  // check forgot the chat) shares its answer instead of spending liveBroadcasts.list again.
+  #findBroadcast(): Promise<void> {
+    this.#finding ??= this.#lookUpBroadcast().finally(() => (this.#finding = null));
+    return this.#finding;
+  }
+
+  async #lookUpBroadcast() {
     const out = await this.#api("GET", "/liveBroadcasts?part=snippet,status&broadcastStatus=active&broadcastType=all&maxResults=5", COSTS.broadcasts);
     const live = (out.items || []).find((b: any) => b?.snippet?.liveChatId);
     if (!live) {

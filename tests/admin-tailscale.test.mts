@@ -177,8 +177,11 @@ test("C3: npm run control exits before it listens when the identity source is mi
   const control = spawnSync(process.execPath, [path.join(import.meta.dirname, "../controller/control.ts")], {
     env: { PATH: process.env.PATH, FM_MODE: "production", FM_ADMIN_IDENTITY: "tailscale", FM_DATA_DIR: "/nonexistent-diluxone" },
     encoding: "utf8",
-    timeout: 15000,
+    // A cold start of the control server takes about 4 s alone; beside the parallel unit run and the clock-hours runs
+    // (#566) it took more than 15 s once. The timeout only bounds a hang.
+    timeout: 60_000,
   });
+  assert.equal(control.error, undefined, String(control.error));
   assert.notEqual(control.status, 0);
   assert.match(control.stderr, /FM_TS_ALLOWED_LOGINS/);
   assert.doesNotMatch(control.stdout, /control center \(production\) on/);
