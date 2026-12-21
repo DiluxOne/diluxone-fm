@@ -218,14 +218,34 @@ test("C6: after the close the panel keeps the final counts and says the winner, 
   assert.equal(stripMessages.voteText(decided, now + 16 * 60_000), "Votación cerrada: [1] Cumbia 0 · [2] Rock 1 · [3] Pop 2 · cambia en 4:00 · sigue Pop");
 });
 
-test("C6: a close nobody voted says what continues, not a winner", () => {
-  const { overlay, doc } = world();
-  const quiet = { ...DECIDED, result: { ...RESULT, value: "bossa", label: "bossa nova", n: null, options: RESULT.options.map((o) => ({ ...o, votes: 0 })), fields: [] } };
-  overlay.vote(messages.validate(quiet), now + 15 * 60_000);
-  overlay.update(now + 15 * 60_000 + 1000, []);
-  assert.equal(one(doc.nodes.vote, "vote-when").textContent, "Sigue: bossa nova");
+// ---- #587: a close nobody voted says what stays, never "nadie votó" -------------------------------------------------
+
+const POP = { value: "pop", label: "Pop" };
+const onAirPop = (m) => ({ ...m, fields: m.fields.map((f) => (f.field === "music.genre" ? { ...f, onAir: POP } : f)) });
+
+test("C4: a closed vote with no votes and Pop on air says Seguimos con Pop with the countdown, in the panel and the band", () => {
   const stripMessages = require("../scene/strip-messages.js");
-  assert.match(stripMessages.voteText(messages.validate(quiet), now + 16 * 60_000), /^Votación cerrada: nadie votó · cambia en 4:00 · sigue bossa nova$/);
+  const { overlay, doc } = world();
+  // The closed vote (#486): three options, none voted.
+  const quiet = messages.validate(onAirPop({ ...DECIDED, result: { ...RESULT, value: "pop", label: "Pop", n: 3, options: RESULT.options.map((o) => ({ ...o, votes: 0 })), fields: [] } }));
+  assert.ok(quiet, "the vote message with its result validates");
+  overlay.vote(quiet, now + 15 * 60_000);
+  overlay.update(now + 16 * 60_000, []);
+  assert.equal(one(doc.nodes.vote, "vote-when").textContent, "Seguimos con Pop · cambia en 4:00");
+  assert.equal(stripMessages.voteText(quiet, now + 16 * 60_000), "Seguimos con Pop · cambia en 4:00");
+  // The open vote: nobody voted the genre.
+  const open = messages.validate(onAirPop({ ...DECIDED, options: null, result: { ...RESULT, value: "pop", label: "Pop", n: null, options: null, fields: [] } }));
+  assert.ok(open);
+  assert.equal(stripMessages.voteText(open, now + 16 * 60_000 + 56_000), "Seguimos con Pop · cambia en 3:04");
+  const { overlay: o2, doc: d2 } = world();
+  o2.vote(open, now + 15 * 60_000);
+  o2.update(now + 16 * 60_000 + 56_000, []);
+  assert.equal(one(d2.nodes.vote, "vote-when").textContent, "Seguimos con Pop · cambia en 3:04");
+  // No on-air text says nobody voted.
+  for (const t of [...texts(doc.nodes.vote), ...texts(d2.nodes.vote), stripMessages.voteText(quiet, now + 16 * 60_000)]) assert.ok(!/nadie vot/i.test(t), t);
+  for (const file of ["strip-messages.js", "vote.js", "vote-panel.js", "ticker.js", "overlay.js"]) {
+    assert.ok(!/nadie vot/i.test(fs.readFileSync(path.join(__dirname, "..", "scene", file), "utf8")), `scene/${file} never says nadie votó`);
+  }
 });
 
 test("C6: the vote message keeps a result only as labels and counts; a bad one drops the message whole", () => {
