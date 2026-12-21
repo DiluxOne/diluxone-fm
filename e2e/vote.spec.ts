@@ -275,6 +275,50 @@ test.describe("the closed vote on air", () => {
     }
   });
 
+  // #564 C3: the guard the maintainer asked for, forced in a real browser. Today's sizes never reach row 480, so the band
+  // is made taller than any setting (44 px, more than one line) and its lift is left to move: the guard reads where the
+  // band settles over the panel, not where its `bottom` transition is, and holds it to one line until the panel leaves.
+  // One synchronous step, so the scene's own overlay does not touch the band meanwhile.
+  test("a lifted band whose two lines would reach row 480 keeps to one line while its lift still moves (#564 C3)", async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    try {
+      await page.goto(stack.sceneUrl);
+      await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
+      const seen = await page.evaluate(() => {
+        (window as any).requestAnimationFrame = () => 0;
+        const FM = (window as any).FM;
+        const now = Date.now();
+        const strip = document.getElementById("strip")!;
+        const stage = document.getElementById("stage")!.getBoundingClientRect();
+        const top = () => strip.getBoundingClientRect().top - stage.top;
+        const overlay = FM.overlay.create(document);
+        overlay.messages(FM.stripMessages.defaults().map((m: any) => (["visits", "playing"].includes(m.id) ? m : { ...m, enabled: false })), now);
+        overlay.playing({ genre: "reggae", vibe: "upbeat" });
+        overlay.visit("Estelita saluda a Maximiliano Ezequiel, Florencia Guadalupe, Juan Bautista Gómez y 999 más");
+        // At the bottom, at once, with the long line at 44 px.
+        strip.style.transition = "none";
+        strip.style.fontSize = "44px";
+        overlay.update(now + 20, []);
+        const bottom = { cls: strip.className, top: top(), settled: 720 - FM.overlay.LIFTED_BOTTOM - strip.offsetHeight };
+        // Only the lift moves from here.
+        strip.style.transition = "bottom 0.6s ease";
+        const options = [1, 2, 3].map((n) => ({ n, value: ["cumbia", "rock", "pop"][n - 1], label: ["Cumbia", "Rock", "Pop"][n - 1], votes: n }));
+        overlay.vote(FM.messages.validate({ type: "vote", endsAt: now + 30 * 60_000, closesAt: now + 25 * 60_000, fields: [], options, result: null, decidedAt: null }), now);
+        overlay.update(now + 50, []);
+        return { bottom, cls: strip.className, moving: top() };
+      });
+      expect(seen.bottom.cls, "the long line shows at the bottom").toMatch(/\bon\b/);
+      expect(seen.bottom.cls).not.toMatch(/\blifted\b/);
+      expect(seen.bottom.settled, "lifted, its lines at 44 px would reach row 480").toBeLessThan(480);
+      expect(seen.cls, "the band is lifted over the panel").toMatch(/\blifted\b/);
+      expect(seen.moving, "its lift is still moving: it reads below row 480").toBeGreaterThanOrEqual(480);
+      expect(seen.cls, "so it keeps to one line").toMatch(/\bone-line\b/);
+      expect(seen.cls, "and the long line, which does not fit one, waits whole").not.toMatch(/\bon\b/);
+    } finally {
+      await page.close();
+    }
+  });
+
   test("Votación de la música in Administración switches the next vote to the open one, and back (C5)", async ({ page }) => {
     await page.goto(`${stack.controlUrl}/#/musica`);
     const select = page.locator("#vote-mode");

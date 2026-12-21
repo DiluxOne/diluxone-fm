@@ -120,6 +120,9 @@ test("C3: the lifted band at every size sits between row 480 and the panel's top
     }
   }
   // The one-line fallback: one line, never cut (a text that does not fit waits for the panel to leave).
+  // The overlay's guard reads the lifted band's settled top from the same distance the rule sets.
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "vote.js", "overlay.js"]);
+  assert.equal(rule(".strip.lifted").bottom, `${ctx.FM.overlay.LIFTED_BOTTOM}px`);
   const one = rule(".strip.one-line #strip-text");
   assert.ok(one, "the band has a one-line rule");
   assert.equal(one["white-space"], "nowrap");
@@ -150,8 +153,9 @@ test("C3: a lifted band that would reach row 480 shows one line until the panel 
   assert.ok(band.classList.contains("lifted"), "the panel is up and the band over it");
   assert.ok(band.classList.contains("on"));
   assert.ok(!band.classList.contains("one-line"), "two lines while they stay below row 480");
-  // Two lines that would reach row 480: one line, kept while the panel stays up even once it measures lower.
-  Object.assign(band, { offsetTop: 470, offsetHeight: 123 });
+  // Two lines that would reach row 480 once the band settles over the panel: one line, even while its lift is still
+  // moving (`offsetTop` still low), and kept while the panel stays up even once it measures lower.
+  Object.assign(band, { offsetTop: 590, offsetHeight: 123 });
   overlay.update(T0 + 200, []);
   assert.ok(band.classList.contains("one-line"), "one line");
   assert.ok(band.classList.contains("on"), "the line fits one line, so it shows");

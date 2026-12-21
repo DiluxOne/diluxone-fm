@@ -14,6 +14,10 @@
   const STRIP_KINDS = ["round", "track", "tip", "nap", "visit", "reply", "playing", "vote-line", "howto"];
   // The frame's middle third ends at row 480 of 720: the band lifted over the vote panel never reaches it (#564).
   const MIDDLE_BOTTOM = 480;
+  // The stage's height and the lifted band's distance from its bottom edge (`.strip.lifted` in styles.css): the band's
+  // top once it has settled over the panel, whatever its `bottom` transition shows right now.
+  const STAGE_HEIGHT = 720;
+  const LIFTED_BOTTOM = 127;
 
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
@@ -97,9 +101,14 @@
 
     // #564: while the panel is up, a band whose two lines would reach row 480 shows one line until the panel leaves,
     // and a line that does not fit one waits (it is never cut or shrunk) while the rotation goes on.
+    // The lifted band's settled top on the stage, from its height: its `offsetTop` lags while `bottom` moves (0.6 s).
+    function liftedTop() {
+      return STAGE_HEIGHT - LIFTED_BOTTOM - el.strip.offsetHeight;
+    }
+
     function guardLifted(up) {
       if (!up) oneLine = false;
-      else if (!oneLine && el.strip.classList.contains("on") && box(el.strip).y < MIDDLE_BOTTOM) oneLine = true;
+      else if (!oneLine && el.strip.classList.contains("on") && liftedTop() < MIDDLE_BOTTOM) oneLine = true;
       el.strip.classList.toggle("one-line", oneLine);
       if (oneLine && el.stripText.scrollWidth > el.stripText.clientWidth) el.strip.classList.remove("on");
     }
@@ -241,5 +250,5 @@
     };
   }
 
-  FM.overlay = { create };
+  FM.overlay = { create, LIFTED_BOTTOM };
 })(typeof self !== "undefined" ? self : this);

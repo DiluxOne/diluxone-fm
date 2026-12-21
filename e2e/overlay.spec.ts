@@ -169,7 +169,7 @@ test("a visitor's name tag is painted at 18 px inside the frame (C2)", async () 
   expect(tag.y, "the tag inside the frame").toBeLessThan(tag.height);
 });
 
-// The longest a band message gets: one line at 18px (scene/strip-messages.js's textMax, #515).
+// The longest a band message gets: two lines at the band's largest size (scene/strip-messages.js's textMax, #564).
 const LONG_STRIP = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés";
 
 test("with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)", async () => {
