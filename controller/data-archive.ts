@@ -200,7 +200,8 @@ export async function readArchive(archive: string): Promise<{ name: string; type
 // What never goes in the archive: the live database and its journals (a consistent copy goes instead), the start-up
 // probe's files, the watchdog's trigger files left from before FM_RUN_DIR, the transient files of a write in progress
 // (`*.tmp`, `*.lock`: a restored lock would hold the library's writes), secret files, the dev site's token folder and
-// the filesystem's own `lost+found` at the volume's root.
+// the filesystem's own `lost+found` at the volume's root, and the pre-deploy backups (`backups/pre-*.tar.gz`, #584), so
+// one archive never nests the ones before it.
 export function skipped(rel: string): boolean {
   const base = path.posix.basename(rel);
   const top = rel.split("/")[0];
@@ -211,6 +212,7 @@ export function skipped(rel: string): boolean {
   if (/-restart$/.test(base)) return true;
   if (base === "secrets.env" || base.startsWith(".env") || /\.(pem|key)$/i.test(base) || base === ".credentials.json") return true;
   if (top === "site") return true;
+  if (/^backups\/pre-[^/]*\.tar\.gz$/.test(rel)) return true;
   return false;
 }
 

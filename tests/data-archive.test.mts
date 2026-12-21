@@ -323,3 +323,55 @@ test("C4: a missing archive is refused with its reason, never an uncaught stream
   assert.match(cli.stderr, /^data:import: .*no such archive/m);
   assert.ok(!fs.existsSync(target) || fs.readdirSync(target).length === 0, "nothing written");
 });
+
+// The deploy's backup (#584): `npm run data:backup -- <short sha>` exports to a temporary file outside the volume, moves
+// it to FM_DATA_DIR/backups/pre-<sha>.tar.gz (600) and keeps the newest 5 (none older than the 30 days a security
+// event may be kept); an export never carries those archives.
+test("#584: data:backup writes backups/pre-<sha>.tar.gz at 600, keeps the newest 5 and exports leave them out", async (t) => {
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  volume(source).storage.close();
+  const backups = path.join(source, "backups");
+  fs.mkdirSync(backups, { recursive: true });
+  const now = Date.now();
+  for (let i = 0; i < 5; i++) {
+    const old = path.join(backups, `pre-000000${i}.tar.gz`);
+    fs.writeFileSync(old, "old");
+    fs.utimesSync(old, new Date(now - (10 - i) * 3600e3), new Date(now - (10 - i) * 3600e3));
+  }
+  // A month-old one goes even while fewer than 5 are newer; the daily database copies are not its business.
+  fs.writeFileSync(path.join(backups, "diluxone-2026-12-01-030000.db"), "daily");
+  const run = (sha: string) => spawnSync(process.execPath, [path.join(ROOT, "scripts/data-backup.mjs"), sha], { env: { PATH: process.env.PATH, FM_DATA_DIR: source }, encoding: "utf8" });
+  const r = run("bbbbbbb");
+  assert.equal(r.status, 0, r.stderr);
+  const kept = fs.readdirSync(backups).filter((f) => f.startsWith("pre-")).sort();
+  assert.deepEqual(kept, ["pre-0000001.tar.gz", "pre-0000002.tar.gz", "pre-0000003.tar.gz", "pre-0000004.tar.gz", "pre-bbbbbbb.tar.gz"]);
+  assert.ok(fs.existsSync(path.join(backups, "diluxone-2026-12-01-030000.db")));
+  const file = path.join(backups, "pre-bbbbbbb.tar.gz");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  const names = (await readArchive(file)).map((e) => e.name);
+  assert.ok(names.includes("diluxone.db"));
+  assert.ok(!names.some((n) => /^backups\/pre-/.test(n)), "never nests the earlier archives");
+  assert.ok(names.includes("backups/diluxone-2026-12-01-030000.db"), "the daily copies stay in an export");
+  // A bad sha writes nothing; a backup of the same sha again replaces it.
+  assert.equal(run("../x").status, 2);
+  assert.equal(run("bbbbbbb").status, 0);
+  assert.equal(fs.readdirSync(backups).filter((f) => f.startsWith("pre-")).length, 5);
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  assert.equal(pkg.scripts["data:backup"], "node scripts/data-backup.mjs");
+});
+
+test("#584: a pre-deploy backup older than 30 days is removed even when fewer than 5 are kept", (t) => {
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  volume(source).storage.close();
+  const backups = path.join(source, "backups");
+  fs.mkdirSync(backups, { recursive: true });
+  const old = path.join(backups, "pre-1234567.tar.gz");
+  fs.writeFileSync(old, "old");
+  const month = new Date(Date.now() - 31 * 86400e3);
+  fs.utimesSync(old, month, month);
+  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-backup.mjs"), "abcdef0"], { env: { PATH: process.env.PATH, FM_DATA_DIR: source }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fs.readdirSync(backups).sort(), ["pre-abcdef0.tar.gz"]);
+});
