@@ -143,7 +143,7 @@ test("C3 (#513): Inicio says the chat is read by list every N s because of the q
 // The day's shares (#513): Chat sets the margin and the messages' share, the change is audited with who made it, and
 // Inicio's quota card shows the new limits at once, with what each share spent.
 test("C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(60_000);
   const errors = consoleErrors(page);
   await until(async () => Boolean((await stack.config()).youtube?.quota?.shares), 30_000);
   const section = await open(page, "chat");
@@ -164,10 +164,11 @@ test("C5 (#513): Chat changes the margin and the messages' share, audited, and I
   expect(entry.actor).toBe(ADMIN);
   expect(entry.details.changed.youtube).toEqual({ marginUnits: 1500, messagesUnits: 2500, activeSeconds: 1, quietSeconds: 2, emptySeconds: 3 });
   // The radio applies it live: the next state carries the new split.
-  await until(async () => (await stack.config()).youtube?.quota?.shares?.margin === 1500, 70_000);
+  await until(async () => (await stack.config()).youtube?.quota?.shares?.margin === 1500, 10_000);
   await open(page, "inicio");
   const card = page.locator("#home-cards .card", { hasText: "Cuota de YouTube" });
-  await expect(card).toContainText(/respuestas \d+ \/ 2\.500 · margen 1\.500 sin tocar\./, { timeout: 70_000 });
+  // At once: the save pushes the state, Inicio never waits for the minute's refresh.
+  await expect(card).toContainText(/respuestas \d+ \/ 2\.500 · margen 1\.500 sin tocar\./, { timeout: 15_000 });
   // A split over 10,000 is refused with the reason, and nothing changes.
   const refused = await stack.post("/api/settings", { youtube: { marginUnits: 5000, messagesUnits: 5001 } });
   expect(refused.status).toBe(400);

@@ -30,11 +30,11 @@ function chatFor(fake: Fake, extra: Record<string, unknown> = {}) {
   });
 }
 
-async function until(check: () => boolean, ms = 5000, what = "") {
+async function until(check: () => boolean, ms = 5000, what = "", stepMs = 10) {
   const end = Date.now() + ms;
   while (!check()) {
     if (Date.now() > end) throw new Error(`timed out waiting${what ? `: ${what}` : ""}`);
-    await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, stepMs));
   }
 }
 
@@ -253,6 +253,8 @@ function manualClock(start: string) {
       quick.delete(id);
     },
     held: () => held.size,
+    // When the next held timer is due, or null with none held.
+    nextDue: () => (held.size ? Math.min(...[...held.values()].map((h) => h.due)) : null),
     advance(ms: number) {
       at += ms;
       for (const [id, timer] of [...held].sort((a, b) => a[1].due - b[1].due)) {
@@ -329,7 +331,7 @@ function restoredChat(t: { after: (fn: () => void) => void }, fake: Fake, used: 
   fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, videoId: `broadcast-${fake.stats().broadcast}`, savedAt: new Date(clock.now()).toISOString(), quota: { day, used, replies: 0, exhaustedUntil: null, ...saved } }));
   const chat = chatFor(fake, { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, cacheFile, quotaPerDay: 10_000, replyReserve: 300, passMs: PASS_MS, quotaShares: RESERVE_SHARES, ...extra });
   t.after(() => chat.stop());
-  return { chat, clock };
+  return { chat, clock, cacheFile };
 }
 
 test("C2 (#513): with 6,706 units left and 4.5 h to the reset, the chat reads with the stream", async (t) => {
@@ -362,7 +364,8 @@ test("C2 (#513): after the stream did not fit, it reopens on the re-check once i
   await settle(() => chat.status().state === "live");
   for (let i = 1; i <= 6; i++) {
     fake.inject(`@viewer${i}`, "quiero pop");
-    await settle(() => got.length === i);
+    // The burst may close the stream before its last vote arrives: that vote comes later, by list.
+    await settle(() => got.length === i || chat.status().transport === "list");
   }
   await settle(() => chat.status().transport === "list" && fake.stats().streams === 0);
   assert.equal(chat.status().transport, "list", "the burst sends it to list polling");
@@ -403,7 +406,7 @@ test("C3 (#513): a second switch to list never shows the first list's interval b
   await settle(() => chat!.status().state === "live");
   for (let i = 1; i <= 6; i++) {
     fake.inject(`@viewer${i}`, "quiero pop");
-    await settle(() => got.length === i);
+    await settle(() => got.length === i || chat!.status().transport === "list");
   }
   await settle(() => chat!.status().transport === "list" && chat!.status().reading?.everyMs != null);
   assert.equal(atSwitch.length, 1);
@@ -602,8 +605,15 @@ test("C6 (#513): over a simulated day, a quiet chat, a vote's burst and nobody w
   while (clock.now() - start < 24 * HOUR - 10 * 60_000) {
     const held = clock.held();
     const lists = fake.stats().calls.list;
-    clock.advance(1000);
-    await until(() => clock.held() === held, 5000, `the timers re-armed at ${new Date(clock.now()).toISOString()}`);
+    // Straight to what happens next (a timer due, the vote's next message or a phase's start), never second by
+    // second: 86,400 empty steps made this test slow on a loaded runner (#513).
+    const at = clock.now();
+    const nextInject = phase(at) === "active" ? lastInject + 20_000 : Infinity;
+    const boundaries = [start + 6 * HOUR, start + 9 * HOUR].filter((b) => b > at);
+    const target = Math.min(clock.nextDue() ?? Infinity, nextInject, ...boundaries, start + 24 * HOUR);
+    clock.advance(Math.max(1, target - at));
+    // Checked every millisecond: a 10 ms wait after each of the day's ~800 polls added up to seconds.
+    await until(() => clock.held() === held, 5000, `the timers re-armed at ${new Date(clock.now()).toISOString()}`, 1);
     const now = clock.now();
     if (fake.stats().calls.list > lists) polls.push({ at: now, phase: phase(now), pace: chat.status().reading.pace });
     if (phase(now) === "active" && now - lastInject >= 20_000) {
@@ -717,7 +727,7 @@ test("C5 (#513): raising reading's share live wakes a chat that spent it, withou
   const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
   t.after(() => fake.close());
   let shares = { ...QUOTA_SHARES };
-  const { chat, clock } = restoredChat(t, fake, 6_000, { transport: "list", quotaShares: () => shares });
+  const { chat, clock, cacheFile } = restoredChat(t, fake, 6_000, { transport: "list", quotaShares: () => shares });
   chat.start(() => {});
   await settle(() => chat.status().state === "quota-exhausted");
   assert.equal(chat.status().lastError, "readingShareSpent");
@@ -727,9 +737,13 @@ test("C5 (#513): raising reading's share live wakes a chat that spent it, withou
     await settle(() => clock.held() >= Math.min(held, 1), 1000);
     await new Promise((r) => setTimeout(r, 50));
   };
+  const saved = fs.readFileSync(cacheFile, "utf8");
+  fs.writeFileSync(cacheFile, "untouched");
   await step(60_000);
   assert.equal(chat.status().state, "quota-exhausted", "still spent: it keeps waiting");
   assert.equal(fake.stats().calls.list + fake.stats().calls.stream + fake.stats().calls.videos, 0, "and makes no call");
+  assert.equal(fs.readFileSync(cacheFile, "utf8"), "untouched", "nor writes the cache again: nothing changed since it was spent");
+  fs.writeFileSync(cacheFile, saved);
   shares = { marginUnits: 1_000, messagesUnits: 2_000 }; // reading: 7,000
   await step(60_000);
   await settle(() => chat.status().state === "live");

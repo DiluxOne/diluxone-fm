@@ -701,7 +701,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #readingSpent() {
     this.#closeStream();
     const wait = Math.min(msUntilPacificMidnight(this.#o.now()) + this.#o.resetMarginMs, READING_RECHECK_MS);
-    this.#saveCache(true);
+    // Saved once, when the share runs out: a recheck that finds it still spent changed nothing to save.
+    const already = this.#status.state === "quota-exhausted" && this.#status.lastError === READING_SPENT;
+    if (!already) this.#saveCache(true);
     this.#set("quota-exhausted", { lastError: READING_SPENT });
     this.#schedule(wait);
   }
