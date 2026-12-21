@@ -128,7 +128,9 @@ test("C3: the lifted band at every size sits between row 480 and the panel's top
 // The guard the maintainer asked for (#564): if the lifted band would reach row 480 while the panel is up, it shows one
 // line until the panel leaves, and a line that does not fit one waits rather than being cut.
 test("C3: a lifted band that would reach row 480 shows one line until the panel leaves", () => {
-  const T0 = Date.UTC(2026, 11, 20, 12);
+  // The overlay's rotation starts at the real clock (`Date.now()` in overlay.create), so the test's times follow it: a
+  // fixed date stops showing any line once the real day passes it.
+  const T0 = Date.now() + 1000;
   const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "vote.js", "overlay.js"], {
     requestAnimationFrame: () => {},
     setTimeout: () => {},
