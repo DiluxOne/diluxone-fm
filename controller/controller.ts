@@ -391,6 +391,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
     fresh.on("vote", () => {
       if (fresh === runner) votes.poke();
     });
+    // A vote written before the close and read after it changed the closed vote (#587).
+    fresh.on("revote", (next: ReturnType<RoundRunner["closeBlock"]> & { changed: boolean }) => {
+      if (fresh === runner) revote(next);
+    });
     fresh.on("status", (status: string) => {
       if (fresh === runner && status === "autopilot") options.usage?.autopilotEntered(Date.now());
       if (fresh === runner) feed?.brain(brain, status);
@@ -634,6 +638,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   function closeVote() {
     if (block.closed || closing) return;
     const id = (closing = ++closeReads);
+    runner.closing(clock.now());
     const read = options.chat.readNow?.();
     if (!read) return finishClose();
     let timer: unknown;
@@ -652,11 +657,26 @@ export async function startController(options: ControllerOptions): Promise<Contr
     block.closed = true;
     const next = runner.closeBlock();
     openVote(next.music);
-    prepared = null;
     voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
-    const id = ++preparing;
     events.emit("block", { ...blockInfo(), next: next.music });
     scheduleBlock();
+    prepare(next);
+  }
+
+  // A late vote changed the closed vote (#587): its counts go with the next block's first track, and when the music
+  // it decides is another, the block says so and its first track is prepared again (the earlier one discarded).
+  function revote(next: ReturnType<RoundRunner["closeBlock"]> & { changed: boolean }) {
+    if (!block.closed) return;
+    voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
+    if (!next.changed) return;
+    events.emit("block", { ...blockInfo(), next: next.music });
+    prepare(next);
+  }
+
+  // The next block's first track, composed at once for the music its vote decided.
+  function prepare(next: ReturnType<RoundRunner["closeBlock"]>) {
+    prepared = null;
+    const id = ++preparing;
     // Off or on autopilot the scene plays the autopilot's choice: nothing to compose for the vote meanwhile.
     if (!options.composer || manualMusic || runner.status !== "normal" || musicKey(next.music) === musicKey(next.previous)) return;
     if (libraryFor(next.music, true)) return; // the next block plays the library: nothing to compose (#485)
@@ -725,7 +745,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let greetingsSoon = false;
   options.chat.start((message) => {
     lastChatAt = Date.now();
-    runner.receive(message);
+    // A source whose messages carry when they were written (YouTube) has the vote count them by that time (#587).
+    runner.receive(message, options.chat.publishedTimes === true);
     if (greetingsSoon) return;
     greetingsSoon = true;
     queueMicrotask(() => {

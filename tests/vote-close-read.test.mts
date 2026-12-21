@@ -3,6 +3,7 @@
 // vote by when it was written (YouTube's publishedAt), up to the next block's start.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { RoundRunner } from "../controller/round.ts";
 import { YouTubeChat } from "../controller/youtube.ts";
 import { startFakeYouTube } from "./fake-youtube/server.mjs";
 import { radioWith } from "./helpers/vote-radio.mts";
@@ -66,4 +67,55 @@ test("C2: when YouTube does not answer, the close goes on after at most 10 s wit
   assert.equal(result!.n, 1, "the vote it had decides");
   assert.equal(result!.options!.find((o) => o.n === 1)!.votes, 1);
   assert.equal(result!.value, options.find((o) => o.n === 1)!.value);
+});
+
+test("C3: a vote written before the close and read 30 s after it counts in the closed vote; one written after does not", async (t) => {
+  const { fake, youtube, controller, clock } = await youTubeRadio(t);
+  const options = controller.runner.options!;
+  const three = options.find((o) => o.n === 3)!.value;
+  const block = controller.block();
+  // The close reads the chat and finds nothing: nobody voted.
+  await clock.advance(block.closesAt - clock.now());
+  await until(() => controller.block().closed);
+  const before = controller.runner.vote(controller.block()).result!;
+  assert.ok(before.options!.every((o) => o.votes === 0), "nobody voted at the close");
+  const newOptions = controller.runner.options!;
+  // Written 5 s before the close, and 10 s after it; a later read brings both in 30 s after the close.
+  fake.inject("dilo", "3", block.closesAt - 5_000);
+  fake.inject("ana", "1", block.closesAt + 10_000);
+  await clock.advance(30_000);
+  await youtube.readNow();
+  await clock.advance(1_000);
+  const after = controller.runner.vote(controller.block());
+  assert.equal(after.result!.options!.find((o) => o.n === 3)!.votes, 1, "the vote written before the close counts");
+  assert.equal(after.result!.options!.find((o) => o.n === 1)!.votes, 0, "the one written after it does not");
+  assert.equal(after.result!.n, 3, "the result on screen says the new winner");
+  assert.equal(after.result!.value, three);
+  // The one written after the close is the next vote's.
+  assert.equal(after.options!.find((o) => o.n === 1)!.votes, 1);
+  assert.equal(after.options!.find((o) => o.n === 1)!.value, newOptions.find((o) => o.n === 1)!.value);
+  // The next block plays what the late vote chose.
+  await clock.advance(block.endsAt - clock.now());
+  assert.equal(controller.runner.music.genre, three, "the next block's music follows the late vote");
+  assert.equal(controller.runner.vote(controller.block()).result, null, "the new block's vote has no result yet");
+});
+
+test("C3: while the close waits for its read, a vote written after the close waits for the next vote", () => {
+  let now = 1_000_000;
+  const runner = new RoundRunner({ brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), broadcast: () => {}, reply: () => {}, now: () => now });
+  const genre = (r: RoundRunner) => r.tally.counts("music")["music.genre"]?.map((c) => [c.value, c.votes]);
+  runner.closing(now);
+  now += 2_000;
+  runner.receive({ id: "a", author: "@ana", channel: "UC-ana", text: "pongan cumbia", at: now - 5_000 }, true);
+  runner.receive({ id: "b", author: "@beto", channel: "UC-beto", text: "pongan reggae", at: now }, true);
+  assert.deepEqual(genre(runner), [["cumbia", 1]], "only the vote written before the close counts now");
+  const next = runner.closeBlock();
+  assert.equal(next.music.genre, "cumbia");
+  assert.equal(genre(runner), undefined, "the new vote starts empty");
+  runner.openVote(null);
+  assert.deepEqual(genre(runner), [["reggae", 1]], "the held vote is the new vote's");
+  // A message from a source without publish times counts as written when it is read.
+  runner.receive({ id: "c", author: "@caro", channel: "UC-caro", text: "pongan jazz", at: 0 });
+  assert.deepEqual(genre(runner), [["reggae", 1], ["jazz", 1]]);
+  assert.equal(runner.vote({ endsAt: 0, closesAt: 0 }).result!.value, "cumbia", "the closed vote kept its own count");
 });

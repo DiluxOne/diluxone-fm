@@ -90,6 +90,19 @@ export class BlockTally {
     return this.#order;
   }
 
+  // Moves a group's votes into a tally of their own (the closed vote's, #587): this one starts that group over.
+  take(group: FieldGroup): BlockTally {
+    const out = new BlockTally();
+    for (const field of group === "music" ? MUSIC_FIELDS : SCENE_FIELDS) {
+      const votes = this.#votes.get(field);
+      if (!votes) continue;
+      out.#votes.set(field, votes);
+      this.#votes.delete(field);
+    }
+    out.#order = this.#order;
+    return out;
+  }
+
   // Starts a group over; with `upTo`, only the votes up to that mark go (later ones wait for the next pass).
   reset(group: FieldGroup, upTo = Infinity): void {
     for (const field of group === "music" ? MUSIC_FIELDS : SCENE_FIELDS) {
