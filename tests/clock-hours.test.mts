@@ -14,6 +14,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 type Results = Map<string, string>;
 
+// The child runs every file in its one process (no process and no module loading per file): about a third of the CPU
+// time of a process per file, which kept ten hours of the controller's files from fitting the unit job beside the E2E
+// job (#566). The flag lost its "experimental" in Node 23.
+const ISOLATION_NONE = Number(process.versions.node.split(".")[0]) >= 23 ? "--test-isolation=none" : "--experimental-test-isolation=none";
+
 // Runs the files with the process's clock at the Argentina hour `at` (HH:MM); every test's name and result. A child
 // that is killed or runs out of time fails with the reason, never with the partial results it printed.
 function runAt(at: string, files: string[], timeout = 10 * 60_000): Promise<{ results: Results; output: string }> {
@@ -23,7 +28,7 @@ function runAt(at: string, files: string[], timeout = 10 * 60_000): Promise<{ re
   return new Promise((resolve, reject) => {
     execFile(
       process.execPath,
-      ["--test", "--test-concurrency=2", "--import", "./tests/helpers/shift-clock.mjs", "--test-reporter=tap", ...files],
+      ["--test", ISOLATION_NONE, "--import", "./tests/helpers/shift-clock.mjs", "--test-reporter=tap", ...files],
       { cwd: root, env: { ...env, FM_TEST_CLOCK_AT: at }, maxBuffer: 64 * 1024 * 1024, timeout },
       (err, stdout, stderr) => {
         // A failing test only makes the child exit with 1; a signal, a timeout or a full buffer cut the run short.
@@ -127,13 +132,27 @@ test("C2: a child run that is cut short fails with the reason instead of compari
   }
 });
 
-// Runs `files` at every hour two at a time, so the parallel unit run around it is not overloaded, and checks that
-// none fails and all give the same results as the first hour.
+test("C2: an hour's run loads all its files in one process", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clock-hours-"));
+  const files = ["a", "b"].map((n) => path.join(dir, `${n}.test.mjs`));
+  for (const f of files) fs.writeFileSync(f, 'import test from "node:test";\ntest(`pid ${process.pid}`, () => {});\n');
+  try {
+    const { results } = await runAt("12:10", files, 60_000);
+    const pids = [...results.keys()].map((k) => /pid (\d+)/.exec(k)?.[1]).filter(Boolean);
+    assert.equal(pids.length, 2, `${[...results.keys()]}`);
+    assert.equal(new Set(pids).size, 1, `${[...results.keys()]}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Runs `files` at every hour four at a time (a child in one process mostly waits on its tests' timers, about a third
+// of a core), and checks that none fails and all give the same results as the first hour.
 async function sameAtEvery(t: test.TestContext, hours: string[], files: string[]) {
   const runs = new Map<string, Results>();
   const queue = [...hours];
   await Promise.all(
-    [0, 1].map(async () => {
+    [0, 1, 2, 3].map(async () => {
       for (let at = queue.shift(); at; at = queue.shift()) {
         const started = Date.now();
         const { results, output } = await runAt(at, files);
@@ -150,7 +169,7 @@ async function sameAtEvery(t: test.TestContext, hours: string[], files: string[]
 
 // C2 itself: every test file that starts the controller, at an hour of each slot and of each genre a slot alternates,
 // plus the hours #566 saw fail. The timeout covers the run beside the parallel unit run on a loaded runner.
-test("C2: the unit tests that start the controller give the same results at every hour of the schedule", { timeout: 25 * 60_000 }, async (t) => {
+test("C2: the unit tests that start the controller give the same results at every hour of the schedule", { timeout: 15 * 60_000 }, async (t) => {
   const files = controllerTestFiles();
   assert.ok(files.length >= 20, `found ${files.length} files`);
   for (const f of [...C1_FILES, "tests/vote-options.test.mts"]) assert.ok(files.includes(f), f);
