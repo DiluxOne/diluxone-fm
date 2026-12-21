@@ -45,6 +45,7 @@ main() {
   STARTED="$(date +%s)"
 
   [[ -n "$R" || "$EUID" -eq 0 ]] || fail "run it as root"
+  mkdir -p "$R${LOCK%/*}"
   exec 9>"$R$LOCK"
   flock -w 900 9 || fail "$LOCK is held by another deploy or provision.sh for 15 minutes: nothing deployed"
   WORK="$(mktemp -d)"

@@ -5,6 +5,11 @@
 #   ssh dilux@<ip> 'sudo bash -s -- <ref>' < infra/provision.sh   (a branch, tag or commit)
 # Or on the home target, WSL2 Ubuntu with systemd (infra/README.md, "Home trial: WSL2 on Windows"):
 #   sudo bash infra/provision.sh --home [ref]
+# Run by hand with a ref other than main (a branch, a tag or a commit), it pins the radio there: it writes the ref to
+# /etc/diluxone/deploy-hold and infra/deploy.sh deploys nothing while that file exists; with main, or no ref, it removes
+# it (#584). It records the target (home or vm) in /etc/diluxone/deploy-state for deploy.sh, and takes
+# /run/fm-deploy.lock, waiting up to 15 minutes for a deploy in progress. infra/deploy.sh calls it as
+# `provision.sh [--home] --deploy <commit>`: it then holds the lock itself and the pin is not touched.
 # --home checks first that systemd is PID 1, skips the AppArmor profile (WSL2's kernel has no AppArmor) and picks the
 # X display (/etc/diluxone/display.env: another app may already hold :99); everything else is the VM's, call for call.
 # Idempotent: a second run changes nothing and ends with "changed: 0". It never installs Claude Code: production
@@ -22,6 +27,13 @@ main() {
   if [[ "${1:-}" == --home ]]; then
     HOME_TARGET=1
     shift
+  fi
+  # Called by deploy.sh (#584): a full commit only.
+  DEPLOY=0
+  if [[ "${1:-}" == --deploy ]]; then
+    DEPLOY=1
+    shift
+    [[ "${1:-}" =~ ^[0-9a-f]{40}$ ]] || fail "--deploy takes a full commit"
   fi
   REF="${1:-main}"
   REPO_URL=https://github.com/DiluxOne/diluxone-fm
@@ -43,6 +55,10 @@ main() {
   WATCH_PATHS=(fm-browser-restart.path fm-audio-restart.path fm-stack-restart.path)
   WATCH_UNITS=(fm-browser-restart.path fm-browser-restart.service fm-audio-restart.path fm-audio-restart.service fm-stack-restart.path fm-stack-restart.service)
   DEPLOYED=/opt/diluxone/.fm-deployed
+  # infra/deploy.sh's files (#584): the pin, root's own state and the lock both scripts take.
+  HOLD=/etc/diluxone/deploy-hold
+  DEPLOY_STATE=/etc/diluxone/deploy-state
+  LOCK=/run/fm-deploy.lock
   CHANGED=0
   WANT=
 
@@ -51,12 +67,18 @@ main() {
   if [[ "$HOME_TARGET" == 1 && ! -d "$R/run/systemd/system" ]]; then
     fail "systemd is not running as PID 1: add \"[boot]\" and \"systemd=true\" to /etc/wsl.conf, run \"wsl.exe --shutdown\" in Windows, open Ubuntu again and run this again"
   fi
+  if [[ "$DEPLOY" == 0 ]]; then
+    mkdir -p "$R${LOCK%/*}"
+    exec 9>"$R$LOCK"
+    flock -w 900 9 || fail "$LOCK is held by a deploy for 15 minutes: run this again once it ends (journalctl -u fm-deploy)"
+  fi
 
   journald
   packages
   nodejs
   service_user
   secrets
+  deploy_files
   repo
   chromium
   if [[ "$HOME_TARGET" == 1 ]]; then display; fi
@@ -215,6 +237,21 @@ secrets() {
       FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD= FM_SITE_INGEST_URL= FM_PUBLIC_FEED_TOKEN=)" "$SECRETS" 600 root:root
   fi
   fix_perms "$SECRETS" 600 root:root
+}
+
+# deploy.sh's files (#584): the target in deploy-state (its other lines kept), and the pin a hand run sets or releases.
+deploy_files() {
+  local want=vm
+  [[ "$HOME_TARGET" == 0 ]] || want=home
+  install_text "$(printf 'target %s\n' "$want"; grep -v '^target ' "$R$DEPLOY_STATE" 2>/dev/null || true)" "$DEPLOY_STATE" 644 root:root
+  [[ "$DEPLOY" == 0 ]] || return 0
+  if [[ "$REF" != main ]]; then
+    install_text "$REF" "$HOLD" 644 root:root
+    echo "$HOLD: pinned at $REF, deploy.sh deploys nothing until provision.sh runs with main"
+  elif [[ -e "$R$HOLD" ]]; then
+    rm -f "$R$HOLD"
+    changed "$HOLD: released, deploy.sh deploys main again"
+  fi
 }
 
 # A key's value in secrets.env, read as data (never sourced), the last line winning, as verify.sh's secret().

@@ -195,3 +195,79 @@ test("C2: the deploy passes once all three hold for 5 readings in a row, and fai
   assert.equal(v.status().result, "rolled_back");
   assert.equal(v.calls().filter((c) => c.startsWith("sleep ")).length, 0, "no health window for a provision that failed");
 });
+
+test("C3: with a pin in /etc/diluxone/deploy-hold, deploy.sh deploys nothing though main moved, and says held", (t) => {
+  const s = radio(t);
+  fs.writeFileSync(path.join(s.root, "etc/diluxone/deploy-hold"), "feat/523-vote-panel\n");
+  const r = s.deploy();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(s.provisions(), []);
+  assert.ok(!s.calls().some((c) => c.startsWith("systemd-run") || c.includes(" fetch ")), "no backup, no fetch");
+  const status = s.status();
+  assert.equal(status.result, "held");
+  assert.equal(status.hold, "feat/523-vote-panel");
+  assert.equal(status.commit, "aaaaaaa");
+  assert.match(r.stdout, /held at feat\/523-vote-panel/);
+  // A pin it cannot read still holds, shown with no ref.
+  fs.writeFileSync(path.join(s.root, "etc/diluxone/deploy-hold"), "$(reboot)\n");
+  assert.equal(s.deploy().status, 0);
+  assert.deepEqual(s.provisions(), []);
+  assert.equal(s.status().result, "held");
+  assert.equal(s.status().hold, null);
+  // Released: main deploys.
+  fs.rmSync(path.join(s.root, "etc/diluxone/deploy-hold"));
+  assert.equal(s.deploy().status, 0);
+  assert.equal(s.status().result, "deployed");
+});
+
+test("C3: provision.sh by hand pins any ref but main, releases with main or none, records the target, and takes the lock; with --deploy it does neither", (t) => {
+  const s = makeStubs();
+  t.after(s.cleanup);
+  seedToken(s);
+  s.setState((st: any) => (st.remote["feat/523-vote-panel"] = C));
+  const hold = path.join(s.root, "etc/diluxone/deploy-hold");
+  const state = path.join(s.root, "etc/diluxone/deploy-state");
+  const provision = (args: string[]) => {
+    s.reset();
+    const r = s.run("provision.sh", args);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return r.stdout;
+  };
+
+  const pinned = provision(["--home", "feat/523-vote-panel"]);
+  assert.equal(fs.readFileSync(hold, "utf8"), "feat/523-vote-panel\n");
+  assert.equal(fs.statSync(hold).mode & 0o777, 0o644);
+  assert.equal(s.state().owners[hold], "root:root");
+  assert.match(pinned, /deploy-hold: pinned at feat\/523-vote-panel/);
+  assert.match(fs.readFileSync(state, "utf8"), /^target home$/m);
+  assert.ok(s.calls().includes("flock -w 900 9"), "a hand provision takes the deploy lock");
+
+  // A sha by hand pins too.
+  provision([B]);
+  assert.equal(fs.readFileSync(hold, "utf8"), `${B}\n`);
+  assert.match(fs.readFileSync(state, "utf8"), /^target vm$/m);
+  assert.doesNotMatch(fs.readFileSync(state, "utf8"), /^target home$/m);
+
+  // Called by deploy.sh: no lock, the pin untouched.
+  provision(["--deploy", A]);
+  assert.equal(fs.readFileSync(hold, "utf8"), `${B}\n`);
+  assert.ok(!s.calls().some((c) => c.startsWith("flock")), "deploy.sh holds the lock");
+  assert.equal(s.run("provision.sh", ["--deploy", "main"]).status, 1, "--deploy takes a full commit only");
+
+  // main releases it, and so does no ref.
+  const released = provision(["--home", "main"]);
+  assert.ok(!fs.existsSync(hold));
+  assert.match(released, /deploy-hold: released/);
+  fs.writeFileSync(hold, "x\n");
+  provision([]);
+  assert.ok(!fs.existsSync(hold));
+  // The other lines of deploy-state stay.
+  fs.writeFileSync(state, `target vm\nprevious ${A}\nrefused ${B}\n`);
+  provision(["--home"]);
+  assert.equal(fs.readFileSync(state, "utf8"), `target home\nprevious ${A}\nrefused ${B}\n`);
+  // The lock held elsewhere for 15 minutes: nothing is provisioned.
+  s.setState((st: any) => (st.flockBusy = true));
+  const busy = s.run("provision.sh", []);
+  assert.equal(busy.status, 1);
+  assert.match(busy.stderr, /fm-deploy\.lock/);
+});
