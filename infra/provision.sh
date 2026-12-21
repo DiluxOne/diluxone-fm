@@ -54,6 +54,9 @@ main() {
   # root oneshot it starts.
   WATCH_PATHS=(fm-browser-restart.path fm-audio-restart.path fm-stack-restart.path)
   WATCH_UNITS=(fm-browser-restart.path fm-browser-restart.service fm-audio-restart.path fm-audio-restart.service fm-stack-restart.path fm-stack-restart.service)
+  # The deploy (#584): a timer, enabled, and the root oneshot it starts (infra/deploy.sh).
+  DEPLOY_TIMER=fm-deploy.timer
+  DEPLOY_UNITS=(fm-deploy.service fm-deploy.timer)
   DEPLOYED=/opt/diluxone/.fm-deployed
   # infra/deploy.sh's files (#584): the pin, root's own state and the lock both scripts take.
   HOLD=/etc/diluxone/deploy-hold
@@ -421,7 +424,7 @@ deployed_state() {
   for unit in "${UNITS[@]}"; do
     printf '%s %s\n' "$unit" "$(sha256sum <"$R/etc/systemd/system/$unit.service" | cut -d' ' -f1)"
   done
-  for unit in "${WATCH_UNITS[@]}"; do
+  for unit in "${WATCH_UNITS[@]}" "${DEPLOY_UNITS[@]}"; do
     printf '%s %s\n' "$unit" "$(sha256sum <"$R/etc/systemd/system/$unit" | cut -d' ' -f1)"
   done
   # Only where display.env exists (the home target): the VM's state stays as it was.
@@ -456,7 +459,7 @@ units() {
   for unit in "${UNITS[@]}"; do
     install_file "$R$APP/infra/systemd/$unit.service" "/etc/systemd/system/$unit.service" 644 root:root
   done
-  for unit in "${WATCH_UNITS[@]}"; do
+  for unit in "${WATCH_UNITS[@]}" "${DEPLOY_UNITS[@]}"; do
     install_file "$R$APP/infra/systemd/$unit" "/etc/systemd/system/$unit" 644 root:root
   done
   now="$(deployed_state)"
@@ -472,7 +475,7 @@ units() {
     moved+=(fm-round)
     reload=1
   fi
-  for unit in "${UNITS[@]}" "${WATCH_UNITS[@]}"; do
+  for unit in "${UNITS[@]}" "${WATCH_UNITS[@]}" "${DEPLOY_UNITS[@]}"; do
     if [[ "$(grep "^$unit " <<<"$before" || true)" != "$(grep "^$unit " <<<"$now")" ]]; then
       moved+=("$unit")
       reload=1
@@ -505,6 +508,17 @@ units() {
       echo "$unit: watching"
     fi
   done
+  # The deploy's timer: enabled and started once, restarted when it changed. Its service only runs when the timer
+  # fires: provision.sh never starts a deploy (deploy.sh runs provision.sh).
+  if ! systemctl is-enabled --quiet "$DEPLOY_TIMER" || ! systemctl is-active --quiet "$DEPLOY_TIMER"; then
+    systemctl enable --now --quiet "$DEPLOY_TIMER"
+    changed "$DEPLOY_TIMER: enabled and started"
+  elif [[ " ${moved[*]} " == *" $DEPLOY_TIMER "* ]]; then
+    systemctl restart "$DEPLOY_TIMER"
+    changed "$DEPLOY_TIMER: restarted"
+  else
+    echo "$DEPLOY_TIMER: waiting"
+  fi
   if [[ "$now" != "$before" ]]; then
     (umask 022 && printf '%s\n' "$now" >"$R$DEPLOYED")
   fi

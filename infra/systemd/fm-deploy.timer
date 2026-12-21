@@ -1,0 +1,12 @@
+# Starts fm-deploy.service 5 minutes after boot and 5 minutes after its last start (#584), on the VM and the home
+# target alike. A deploy in progress is never started twice: systemd waits for the oneshot to end.
+[Unit]
+Description=DiluxOne FM: look for a new main every 5 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+Unit=fm-deploy.service
+
+[Install]
+WantedBy=timers.target

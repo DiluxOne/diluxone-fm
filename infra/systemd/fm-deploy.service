@@ -1,0 +1,13 @@
+# Deploys main by itself (#584): fm-deploy.timer starts it every 5 minutes. It runs one fixed command as root with no
+# argument, infra/deploy.sh, which fetches origin/main, backs up the data volume, provisions the new commit, checks the
+# radio is on air for 10 minutes and rolls back when it is not. It reads no file the controller writes. infra/README.md,
+# "Deploys".
+[Unit]
+Description=DiluxOne FM: deploy main when it moved (infra/deploy.sh)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/diluxone/fm/infra/deploy.sh
+TimeoutStartSec=45min

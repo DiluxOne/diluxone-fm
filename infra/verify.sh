@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Checks a provisioned VM (issue #217's C3 to C5), as root on the VM:
-#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check: restart display pointer ports secrets music)
-#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, display, pointer, ports, secrets, music)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check: restart display pointer ports secrets music deploy)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, display, pointer, ports, secrets, music, deploy)
 # display grabs one frame of the radio's display and fails unless the page fills it (issue #336).
 # pointer fails unless fm-stream's ffmpeg (or, while it is stopped, its stream.sh) grabs with -draw_mouse 0 (#369).
 #   sudo bash /opt/diluxone/fm/infra/verify.sh onair-frame (never in the default run) fails unless Monitor's on-air
 # frame (/run/diluxone/onair/frame.jpg, written by fm-stream's ffmpeg, #392) exists and is younger than 10 s.
 #   bash infra/verify.sh tailscale                          (home target only, never in the default run)
 # On the home target, WSL2 on Windows (infra/README.md, "Home trial: WSL2 on Windows"):
-#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest display pointer ports secrets music)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest display pointer ports secrets music deploy)
 # keepalive reads .wslconfig and powercfg.exe and never writes them; bindings asks the YouTube API (with the
 # YT_CLIENT_* credentials) that no upcoming or active broadcast is bound to YT_TEST_STREAM_KEY's stream and every one
 # that is bound uses YT_STREAM_KEY's; upload and ingest push a test pattern to YouTube with YT_TEST_STREAM_KEY, never
@@ -654,13 +654,29 @@ check_music() {
   fi
 }
 
+# The deploy (#584): the timer enabled and active, and its service running only infra/deploy.sh.
+check_deploy() {
+  local dir="$R/etc/systemd/system"
+  if systemctl is-enabled --quiet fm-deploy.timer && systemctl is-active --quiet fm-deploy.timer &&
+    grep -qx 'OnUnitActiveSec=5min' "$dir/fm-deploy.timer" 2>/dev/null; then
+    ok "deploy: fm-deploy.timer is enabled and active, every 5 minutes"
+  else
+    bad "deploy: fm-deploy.timer is not enabled and active: run provision.sh again"
+  fi
+  if [[ "$(grep '^Exec' "$dir/fm-deploy.service" 2>/dev/null || true)" == 'ExecStart=/opt/diluxone/fm/infra/deploy.sh' ]]; then
+    ok "deploy: fm-deploy.service runs only infra/deploy.sh"
+  else
+    bad "deploy: fm-deploy.service is missing or not the repo's: run provision.sh again"
+  fi
+}
+
 checks=("$@")
-[[ ${#checks[@]} -gt 0 ]] || checks=(restart display pointer ports secrets music)
+[[ ${#checks[@]} -gt 0 ]] || checks=(restart display pointer ports secrets music deploy)
 if [[ " ${checks[*]} " == *" home "* ]]; then
   HOME_TARGET=1
   expanded=()
   for check in "${checks[@]}"; do
-    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest display pointer ports secrets music); else expanded+=("$check"); fi
+    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest display pointer ports secrets music deploy); else expanded+=("$check"); fi
   done
   checks=("${expanded[@]}")
 fi
@@ -678,8 +694,9 @@ for check in "${checks[@]}"; do
     ingest) check_ingest ;;
     tailscale) check_tailscale ;;
     music) check_music ;;
+    deploy) check_deploy ;;
     *)
-      echo "verify.sh: unknown check $check (restart, display, pointer, ports, secrets, music, keepalive, bindings, upload, ingest, tailscale, onair-frame, or home)" >&2
+      echo "verify.sh: unknown check $check (restart, display, pointer, ports, secrets, music, deploy, keepalive, bindings, upload, ingest, tailscale, onair-frame, or home)" >&2
       exit 2
       ;;
   esac
