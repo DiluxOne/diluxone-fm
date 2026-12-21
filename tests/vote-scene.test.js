@@ -248,6 +248,29 @@ test("C4: a closed vote with no votes and Pop on air says Seguimos con Pop with 
   }
 });
 
+test("C5: a closed vote with votes keeps today's texts, Ganó with the counts; only a vote nobody voted says Seguimos con", () => {
+  const stripMessages = require("../scene/strip-messages.js");
+  const at = now + 16 * 60_000;
+  const panelText = (m) => {
+    const { overlay, doc } = world();
+    overlay.vote(m, now + 15 * 60_000);
+    overlay.update(at, []);
+    return one(doc.nodes.vote, "vote-when").textContent;
+  };
+  const voted = messages.validate(onAirPop(DECIDED));
+  assert.equal(panelText(voted), "Ganó: Pop · empieza en 4:00");
+  assert.equal(stripMessages.voteText(voted, at), "Votación cerrada: [1] Cumbia 0 · [2] Rock 1 · [3] Pop 2 · cambia en 4:00 · sigue Pop");
+  // The open vote with votes: its most voted values, as today.
+  const open = messages.validate(onAirPop({ ...DECIDED, options: null, result: { ...RESULT, value: "rock", label: "rock", n: null, options: null, fields: [{ ...RESULT.fields[0], values: [{ value: "rock", label: "rock", votes: 2, share: 1 }] }] } }));
+  assert.ok(open);
+  assert.match(panelText(open), /^Ganó: rock · empieza en 4:00$/);
+  assert.equal(stripMessages.voteText(open, at), "Votación cerrada: rock 2 · cambia en 4:00 · sigue rock");
+  // The same close with nobody voting: what stays.
+  const quiet = messages.validate(onAirPop({ ...DECIDED, result: { ...RESULT, options: RESULT.options.map((o) => ({ ...o, votes: 0 })) } }));
+  assert.equal(panelText(quiet), "Seguimos con Pop · cambia en 4:00");
+  assert.equal(stripMessages.voteText(quiet, at), "Seguimos con Pop · cambia en 4:00");
+});
+
 test("C6: the vote message keeps a result only as labels and counts; a bad one drops the message whole", () => {
   const kept = messages.validate({ ...DECIDED, result: { ...RESULT, author: "@a", options: RESULT.options.map((o) => ({ ...o, author: "@a" })) } });
   assert.deepEqual(kept.result, RESULT);
