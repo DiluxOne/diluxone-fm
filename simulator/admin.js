@@ -104,6 +104,23 @@
     if (r.outcome === "refused") return healthCard("Transmisión de YouTube", "No recreada", `YouTube terminó ${r.previousId} (${at}) y ya se había creado una en la última hora: se vuelve a probar pasada la hora. Si no vuelve, creala a mano en YouTube Studio.`, "danger", "#/seguridad");
     return healthCard("Transmisión de YouTube", "Falló", `A las ${at} se intentó reemplazar ${r.previousId}${r.newId ? ` con ${r.newId}` : ""} y no se completó: revisala en YouTube Studio.`, "danger", "#/seguridad");
   }
+  // The deploy (infra/deploy.sh every 5 minutes, #584): the commit on air and its title, when it went out, the last
+  // run's result and the pin. Only from a valid status file; every text through healthCard's textContent.
+  const DEPLOY_RESULTS = {
+    deployed: ["Desplegado", "ok"],
+    unchanged: ["Sin cambios", "ok"],
+    rolled_back: ["Revertido", "danger"],
+    held: ["Retenido", "warn"],
+  };
+  function deployCard(d) {
+    const [label, tone] = DEPLOY_RESULTS[d.result] || ["—", ""];
+    const parts = [`Al aire: ${d.commit}${d.title ? ` · ${d.title}` : ""}.`];
+    parts.push(d.deployedAt ? `Desplegado ${ui.dateTime(Date.parse(d.deployedAt))}.` : "Puesto a mano, sin despliegue automático todavía.");
+    if (d.result === "rolled_back" && d.previous) parts.push(`${d.previous} no pasó la prueba al aire: se volvió a ${d.commit} y no se reintenta hasta que main cambie.`);
+    if (d.result === "held") parts.push(d.hold ? `Fijado en ${d.hold}: no se despliega main hasta soltarlo.` : "Fijado a mano: no se despliega main hasta soltarlo.");
+    parts.push(`Revisado ${ui.dateTime(Date.parse(d.checkedAt))}.`);
+    return healthCard("Despliegue", label, parts.join(" "), tone, d.result === "rolled_back" ? "#/seguridad" : null, "infra/deploy.sh revisa main cada 5 minutos (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");
+  }
   function renderHome() {
     const s = app.state;
     if (!s.settings) return;
@@ -145,6 +162,7 @@
     if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
     cards.push(healthCard("Próxima pasada", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), [app.blockLine(s.block), s.lastReport && s.lastReport.round ? `Última: pasada ${s.lastReport.round}.` : "Todavía no hubo pasadas."].filter(Boolean).join(" · "), "", "#/registros"));
     if ("publicFeed" in h) cards.push(feedCard(h.publicFeed));
+    if (s.deploy) cards.push(deployCard(s.deploy));
     const db = s.storage;
     if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/datos"));
 

@@ -15,6 +15,13 @@ const C = "c".repeat(40);
 const SERVICES = ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser", "fm-stream", "fm-round"];
 const BACKUP = (short: string) => `systemd-run --uid=diluxone --pipe --wait --collect -p EnvironmentFile=/etc/diluxone/secrets.env -E FM_DATA_DIR=/var/lib/diluxone /usr/bin/npm --prefix /opt/diluxone/fm run data:backup -- ${short}`;
 
+// A frame fm-stream keeps writing: dated a little ahead, so it stays younger than 30 s however slow the stubbed run is
+// on a loaded machine (each stubbed command is a node process).
+function fresh(frame: string) {
+  const ahead = new Date(Date.now() + 600_000);
+  fs.utimesSync(frame, ahead, ahead);
+}
+
 type Radio = ReturnType<typeof makeStubs> & {
   deploy: () => { status: number | null; stdout: string; stderr: string };
   status: () => any;
@@ -36,6 +43,7 @@ function radio(t: { after: (fn: () => void) => void }, { target = "home", main =
   const frame = path.join(r, "run/diluxone/onair/frame.jpg");
   fs.mkdirSync(path.dirname(frame), { recursive: true });
   fs.writeFileSync(frame, "jpeg");
+  fresh(frame);
   s.setState((st: any) => {
     st.remote.main = main;
     for (const u of SERVICES) st.units[u] = { enabled: true, active: true };
@@ -162,7 +170,7 @@ for (const [name, breakIt] of Object.entries(FAILURES)) {
       st.units["fm-stream"].active = true;
       st.ffmpeg.peak = "-12.0";
     });
-    fs.utimesSync(s.frame, new Date(), new Date());
+    fresh(s.frame);
     s.reset();
     assert.equal(s.deploy().status, 0);
     assert.deepEqual(s.provisions(), [`provision --home --deploy ${C}`]);

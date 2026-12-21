@@ -1,0 +1,44 @@
+// The deploy's status for Inicio (#584). infra/deploy.sh (root, every 5 minutes) writes FM_RUN_DIR/deploy-status.json:
+// the commit on air and its subject, the commit before it, when it was deployed, the run's time and result, and the
+// pin. The controller only reads it: one configured file (controller/paths.ts), never a path from a request, never a
+// link, validated against schema/deploy-status.schema.json, null on any fault. Root never reads what the controller
+// writes, so the deploy's events are recorded here: a `high` deploy_done or deploy_rolled_back, with the commits and
+// the time only, once per deployedAt (checked against the newest stored event of that type, so a restart of the
+// controller, which a deploy makes, records nothing twice).
+import fs from "node:fs";
+import Ajv2020 from "ajv/dist/2020.js";
+import schema from "../schema/deploy-status.schema.json" with { type: "json" };
+import type { SecurityEvent, SecurityInput } from "./security.ts";
+
+export type DeployResult = "deployed" | "unchanged" | "rolled_back" | "held";
+export type DeployStatus = { result: DeployResult; commit: string; previous: string | null; title: string; deployedAt: string | null; checkedAt: string; hold: string | null };
+
+const MAX_BYTES = 4096;
+const validate = new Ajv2020({ allErrors: false }).compile(schema);
+
+export function readDeployStatus(file: string): DeployStatus | null {
+  try {
+    const st = fs.lstatSync(file);
+    if (!st.isFile() || st.size > MAX_BYTES) return null;
+    const value = JSON.parse(fs.readFileSync(file, "utf8"));
+    return validate(value) ? (value as DeployStatus) : null;
+  } catch {
+    return null;
+  }
+}
+
+const EVENT_FOR: Partial<Record<DeployResult, string>> = { deployed: "deploy_done", rolled_back: "deploy_rolled_back" };
+
+type Log = { latest(type: string): SecurityEvent | null; record(e: SecurityInput): unknown };
+
+// A check to run every 30 s: records the status's deploy or rollback once; returns the event type it recorded, or null.
+export function deployEvents(o: { file: string; security: Log }): () => string | null {
+  return () => {
+    const status = readDeployStatus(o.file);
+    const type = status && EVENT_FOR[status.result];
+    if (!status || !type || !status.deployedAt) return null;
+    if (o.security.latest(type)?.details?.deployedAt === status.deployedAt) return null;
+    o.security.record({ type, severity: "high", details: { commit: status.commit, previous: status.previous, deployedAt: status.deployedAt } });
+    return type;
+  };
+}

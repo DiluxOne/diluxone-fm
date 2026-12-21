@@ -159,6 +159,8 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     mode,
     ports,
     dataDir,
+    // FM_RUN_DIR: the watchdog's trigger files and infra/deploy.sh's status (#584).
+    runDir,
     controlUrl,
     // The scene as the VM's Chromium opens it, pointed at this stack's WebSocket.
     sceneUrl: `http://127.0.0.1:${ports.scene}/?ws=${encodeURIComponent(`ws://127.0.0.1:${ports.ws}`)}`,

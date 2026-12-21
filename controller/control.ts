@@ -17,7 +17,8 @@ import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat, youTubeOptionsFromEnv } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
 import { openLibrary } from "./library.ts";
-import { restartFiles, streamRestarter } from "./paths.ts";
+import { deployStatusFile, restartFiles, streamRestarter } from "./paths.ts";
+import { deployEvents, readDeployStatus } from "./deploy-status.ts";
 import { startDataDir } from "./data-dir.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
@@ -155,6 +156,9 @@ const guard = createAdminGuard({
   frameOrigins: env.FM_SCENE_PUBLIC_ORIGIN ? [env.FM_SCENE_PUBLIC_ORIGIN] : [],
 });
 
+// The deploy's status (infra/deploy.sh, #584): FM_RUN_DIR/deploy-status.json, read for Inicio.
+const deployFile = deployStatusFile(env);
+
 const control = startControlServer({
   // Production's engine settings come from the environment (FM_BRAIN_ENGINE; always billing api) and stay fixed.
   engine: { get: () => engine },
@@ -172,8 +176,8 @@ const control = startControlServer({
   // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.
   // On the home target, also the scene's public wss:// socket, which the framed scene is told to use (`?ws=`).
   extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null, sceneWs }),
-  // The chat connection's state and the day's quota, for the status tab; the emergency door, for Inicio.
-  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null }),
+  // The chat connection's state and the day's quota, for the status tab; the emergency door and the deploy, for Inicio.
+  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null, deploy: readDeployStatus(deployFile) }),
   guard,
   // Monitor's on-air picture (#392): the JPEG fm-stream writes of what it encodes (fm-stream.service and
   // fm-round.service set the same path). Unset in development, where Monitor says it exists only on air.
@@ -183,6 +187,19 @@ const control = startControlServer({
 chat.on("status", () => control.push("state", control.state()));
 // The day's YouTube quota moves with every call: Inicio gets it fresh every minute.
 if (chat instanceof YouTubeChat) setInterval(() => control.push("state", control.state()), 60_000).unref();
+
+// Every 30 s: a deploy or a rollback deploy.sh reported becomes one `high` event, and a new status reaches Inicio.
+const recordDeploy = deployEvents({ file: deployFile, security: storage.security });
+let deploySeen = JSON.stringify(readDeployStatus(deployFile));
+recordDeploy();
+setInterval(() => {
+  recordDeploy();
+  const now = JSON.stringify(readDeployStatus(deployFile));
+  if (now !== deploySeen) {
+    deploySeen = now;
+    control.push("state", control.state());
+  }
+}, 30_000).unref();
 
 console.log(`control center (production) on http://${HOST}:${controlPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
 
