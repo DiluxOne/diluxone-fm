@@ -24,6 +24,8 @@
   const listeners = {};
   const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, screenMessageDefaults: null, settingsDefaults: null, block: null, reports: [] };
   let route = null;
+  let entry = 0; // the history entry the shown page is on (#527: Cancelar undoes a step without duplicating it)
+  let entries = 0; // history.length when that page was shown
 
   const app = {
     state,
@@ -87,12 +89,21 @@
     let page = moved ? moved.page : location.hash.replace(/^#\/?/, "") || "inicio";
     if (page === LAB && !state.dev) page = "inicio"; // production has no Laboratorio
     if (page !== LAB && !PAGES.includes(page)) page = "inicio";
-    // "Cancelar": the page stays, and so does its hash.
+    // "Cancelar": the page stays, and so does its hash, by undoing the browser's own step: a link or a typed hash
+    // pushed an entry (not stamped yet), so it goes back over it; Back or Forward moved to a stamped one, so it moves
+    // the other way. Only a hash set without a new entry is put back in place. No entry is ever duplicated.
     if (route && page !== route && stays()) {
-      history.replaceState(null, "", `#/${route}`);
+      const at = history.state && Number.isInteger(history.state.fmAt) ? history.state.fmAt : null;
+      if (at === null && history.length > entries) history.back();
+      else if (at !== null && at !== entry) history.go(entry - at);
+      else history.replaceState({ fmAt: entry }, "", `#/${route}`);
       return;
     }
-    if (`#/${page}` !== location.hash) history.replaceState(null, "", `#/${page}`);
+    const stamped = history.state && Number.isInteger(history.state.fmAt) ? history.state.fmAt : null;
+    if (stamped !== null) entry = stamped;
+    else if (route !== null && history.length > entries) entry += 1; // a new entry after the current one
+    entries = history.length;
+    history.replaceState({ fmAt: entry }, "", `#/${page}`);
     const changed = page !== route;
     const previous = route;
     route = page;

@@ -65,10 +65,14 @@ test("C2: leaving a page with unsaved changes asks first, by the menu and by rel
   });
   await section.locator("#ret-rounds").fill("91");
 
-  // The menu: "Cancelar" stays on the page with the draft; confirming leaves it.
+  // The menu: "Cancelar" stays on the page with the draft, on its own history entry (the link's step taken back,
+  // never a copy of the page pushed over it); confirming leaves it.
+  const entry = await page.evaluate(() => history.state);
+  expect(entry).toEqual({ fmAt: expect.any(Number) });
   await page.locator('#sidebar a[data-page="inicio"]').click();
   await expect.poll(() => dialogs).toEqual(["confirm"]);
   await expect(page).toHaveURL(/#\/datos$/);
+  await expect.poll(() => page.evaluate(() => history.state)).toEqual(entry);
   await expect(section).toBeVisible();
   await expect(section.locator("#ret-rounds")).toHaveValue("91");
   accept = true;

@@ -179,6 +179,19 @@ test("C4: the save toast's Deshacer, within 10 s, saves the previous values back
   assert.match(toastText(p), /Deshecho/);
 });
 
+test("C4: Deshacer keeps a newer draft in the card: the saved values go back, the draft stays to save or discard", async () => {
+  const p = await open();
+  choose(p, "ret-rounds", "90", "input");
+  p.click(p.$("retention-save"));
+  await settle();
+  choose(p, "ret-rounds", "120", "input"); // a newer change, not saved yet
+  p.click(undoButton(p));
+  await settle();
+  assert.deepEqual(posts(p).at(-1).body, { retention: { roundsDays: 365, securityDays: 30, auditDays: 365 } }, "the values from before the save are saved back");
+  assert.equal(p.$("ret-rounds").value, "120", "the draft is not overwritten");
+  assert.equal(p.$("retention-save").disabled, false, "and it is still a change to save");
+});
+
 test("C4: Deshacer is gone after 10 s, and only the card's last save can be undone", async () => {
   const p = await open();
   choose(p, "ret-rounds", "90", "input");

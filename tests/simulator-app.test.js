@@ -262,6 +262,37 @@ test("C2: a route change with unsaved changes asks; cancel keeps the page and ha
   assert.equal(shown(p).at(-1), "claude");
 });
 
+test("C2: Cancelar after a menu link leaves no extra history entry, and after Back it steps forward again", async () => {
+  const p = await open({ config: { ...CONFIG, mode: "production" } });
+  let dirty = [];
+  p.window.FMSettingsForm = { unsaved: () => dirty, discard: () => { dirty = []; } };
+  p.window.confirm = () => false;
+  const { history, location } = p.window;
+  const link = async (hash) => { location.hash = hash; await settle(); await settle(); };
+  await link("#/monitor");
+  assert.equal(shown(p).at(-1), "monitor");
+  const length = history.length;
+  dirty = ["blocks"];
+  await link("#/claude"); // a menu link pushes an entry; Cancelar takes it back
+  assert.equal(shown(p).at(-1), "monitor", "cancel keeps the page");
+  assert.equal(location.hash, "#/monitor");
+  const step = async (move) => { move(); await settle(); await settle(); };
+  dirty = [];
+  await step(() => history.back()); // the link's entry was taken back, so Back leaves the page, not a copy of it
+  assert.equal(location.hash, "#/inicio", "Back goes to the page before, with no duplicate entry in between");
+  assert.equal(history.length, length + 1, "and the entries are what they were before the link");
+  await step(() => history.forward());
+  assert.equal(shown(p).at(-1), "monitor");
+  dirty = ["blocks"];
+  await step(() => history.back()); // Back with unsaved changes asks too; Cancelar steps forward again
+  assert.equal(shown(p).at(-1), "monitor", "cancel keeps the page");
+  assert.equal(location.hash, "#/monitor");
+  dirty = [];
+  await step(() => history.back());
+  assert.equal(location.hash, "#/inicio", "the entry before is still the page before");
+  assert.equal(shown(p).at(-1), "inicio");
+});
+
 test("C2: closing or reloading the tab with unsaved changes asks through the browser's own dialog", async () => {
   const p = await open({ config: { ...CONFIG, mode: "production" } });
   let dirty = [];

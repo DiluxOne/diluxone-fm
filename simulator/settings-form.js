@@ -125,9 +125,12 @@
     const toast = ui.toast(text, "", { ms: UNDO_MS, action: { label: "Deshacer", onClick: () => undo(c, toast, before) } });
     c.undo = toast;
   }
+  // A newer draft in the card is the admin's own and stays: the saved values go back, the fields keep the draft.
   async function undo(c, toast, before) {
     if (c.undo !== toast || c.busy) return;
     c.undo = null;
+    update(c);
+    const draft = c.dirty;
     c.busy = true;
     update(c);
     let ok = false;
@@ -139,10 +142,10 @@
     if (ok) {
       c.baseline = clone(before);
       c.savedAt = Date.now();
-      fill(c, before);
+      if (!draft) fill(c, before);
     }
     update(c);
-    if (ok) ui.toast("Deshecho: volvieron los valores de antes");
+    if (ok) ui.toast(draft ? "Deshecho: se guardaron los valores de antes; tus cambios nuevos siguen sin guardar" : "Deshecho: volvieron los valores de antes");
   }
 
   // spec: { id, root (a node or a list of them), save (its "Guardar"), factory? (its "Valores de fábrica"), status?,
