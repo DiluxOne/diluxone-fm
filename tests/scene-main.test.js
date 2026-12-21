@@ -881,3 +881,29 @@ test("#558: data-sun-shown says whether the drawn sun is over the sea line, in d
     assert.equal(s.stage.sunShown, "true");
   }
 });
+
+// #558 C5, the same flow as e2e/lab-time-music.spec.ts without a browser: the dev center's fake clock set to the
+// minute, the real daylight (scene/weather-model.js daylightAt) with today's sunrise at 05:25, and what the scene
+// draws read from data-sun-shown once the fade is done: no sun at 04:49, the sun over the sea at 05:40.
+test("#558 C5: with the sunrise at 05:25 the fake clock at 04:49 shows no sun, and at 05:40 the sun over the sea", () => {
+  const { daylightAt } = require("../scene/weather-model.js");
+  const s = connected();
+  followClock(s, 12);
+  Object.assign(s.FM.skyWeather.sun(), { sunrise: "05:25", sunset: "20:15" });
+  s.FM.weatherModel.daylightAt = daylightAt;
+  const drawnSun = () => s.named("beach.draw").at(-1)[1].to.sun;
+  const sunAt = (hour) => {
+    dev(s, "clock", { hour, speed: 1 });
+    s.time.now += 13_000; // past the 12 s fade
+    s.time.perf += 13_000;
+    s.frames(10);
+    assert.equal(s.stage.paletteSettled, "true", `the fade to ${hour} is done`);
+  };
+  sunAt(4 + 49 / 60);
+  assert.equal(s.stage.sunShown, "false", "no sun 36 minutes before the sunrise");
+  sunAt(5 + 40 / 60);
+  assert.equal(s.stage.sunShown, "true", "the sun is up 15 minutes after the sunrise");
+  const [x, y] = drawnSun();
+  assert.ok(x > 640, `over the sea (the coast faces east): x ${x}`);
+  assert.ok(y - 34 < 292, `its top above the sea line: y ${y}`);
+});
