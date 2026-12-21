@@ -120,3 +120,78 @@ test("C1: deploy.sh refuses a deploy-state it cannot trust, and a lock it cannot
   assert.notEqual(busy.status, 0);
   assert.deepEqual(s.provisions(), []);
 });
+
+// The three ways the radio fails to prove it is on air, each holding for the whole 10 minutes.
+const FAILURES: Record<string, (s: Radio) => void> = {
+  "a service down": (s) => s.setState((st: any) => (st.units["fm-stream"].active = false)),
+  "a frame older than 30 s": (s) => {
+    const old = new Date(Date.now() - 120_000);
+    fs.utimesSync(s.frame, old, old);
+  },
+  "silent music": (s) => s.setState((st: any) => (st.ffmpeg.peak = "-91.0")),
+};
+
+for (const [name, breakIt] of Object.entries(FAILURES)) {
+  test(`C2: ${name} for the 10 minutes rolls back to the commit that was on air, records it and refuses the bad commit until main moves`, (t) => {
+    const s = radio(t);
+    breakIt(s);
+    const r = s.deploy();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    // 20 readings, one every 30 s, counted: the stubbed sleep returns at once.
+    assert.equal(s.calls().filter((c) => c.startsWith("sleep ")).length, 20);
+    assert.deepEqual(s.provisions(), [`provision --home --deploy ${B}`, `provision --home --deploy ${A}`]);
+    const status = s.status();
+    assert.equal(status.result, "rolled_back");
+    assert.equal(status.commit, "aaaaaaa", "the commit on air again");
+    assert.equal(status.previous, "bbbbbbb", "the commit it rolled back from");
+    assert.match(status.deployedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    assert.match(s.deployState(), new RegExp(`^refused ${B}$`, "m"));
+    assert.match(r.stdout, /step rollback: bbbbbbb -> aaaaaaa/);
+    assert.match(r.stdout, /result: rolled_back/);
+
+    // main still at the refused commit: nothing is tried again.
+    s.reset();
+    assert.equal(s.deploy().status, 0);
+    assert.deepEqual(s.provisions(), []);
+    assert.ok(!s.calls().some((c) => c.startsWith("systemd-run")));
+    assert.equal(s.status().result, "unchanged");
+
+    // main moved past it: the new commit deploys, and passes once the radio is on air again.
+    s.setState((st: any) => {
+      st.remote.main = C;
+      st.units["fm-stream"].active = true;
+      st.ffmpeg.peak = "-12.0";
+    });
+    fs.utimesSync(s.frame, new Date(), new Date());
+    s.reset();
+    assert.equal(s.deploy().status, 0);
+    assert.deepEqual(s.provisions(), [`provision --home --deploy ${C}`]);
+    assert.equal(s.status().result, "deployed");
+    assert.doesNotMatch(s.deployState(), /^refused /m);
+  });
+}
+
+test("C2: the deploy passes once all three hold for 5 readings in a row, and fails when the last 5 do not", (t) => {
+  // The music comes back after a few silent readings: 5 good ones in a row pass, before the 10 minutes end.
+  const s = radio(t);
+  s.setState((st: any) => (st.ffmpeg.peak = "-inf"));
+  const ffmpeg = path.join(s.bin, "ffmpeg");
+  // After the third reading the peak is audible again (the wrapper counts its own calls).
+  fs.writeFileSync(ffmpeg, `#!/bin/sh\nn=$(cat "${s.dir}/reads" 2>/dev/null || echo 0); n=$((n + 1)); echo $n >"${s.dir}/reads"\nif [ $n -gt 3 ]; then printf '%s\\n' "[Parsed_volumedetect_0 @ 0x1] max_volume: -20.5 dB" >&2; exit 0; fi\nexec "${process.execPath}" "${path.join(import.meta.dirname, "helpers/infra-stubs.mjs")}" ffmpeg "$@"\n`, { mode: 0o755 });
+  const r = s.deploy();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(s.status().result, "deployed");
+  assert.equal(s.calls().filter((c) => c.startsWith("sleep ")).length, 8, "3 silent, then 5 in a row");
+  assert.match(r.stdout, /health 1\/20: .*music: silent/);
+
+  // A failed read counts as silent, never as sound; a provision that fails rolls back at once.
+  const u = radio(t);
+  u.setState((st: any) => (st.ffmpeg.peak = null));
+  assert.equal(u.deploy().status, 0);
+  assert.equal(u.status().result, "rolled_back");
+  const v = radio(t);
+  v.setState((st: any) => (st.provisionFails = [B]));
+  assert.equal(v.deploy().status, 0);
+  assert.equal(v.status().result, "rolled_back");
+  assert.equal(v.calls().filter((c) => c.startsWith("sleep ")).length, 0, "no health window for a provision that failed");
+});
