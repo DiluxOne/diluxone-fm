@@ -64,6 +64,10 @@ test.describe("with no vote the schedule plays the library", () => {
     scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await scene.goto(stack.sceneUrl);
     await expect(scene.locator("#stage")).toHaveAttribute("data-dev", "true");
+    // The fixtures are silent frames: muted, the page's watchdog (scene/director.js) never climbs to its reload, which
+    // on a slow machine came mid-test and left the scene on its own schedule while it reconnected.
+    await stack.post("/api/dev", { command: "mute", muted: true });
+    await expect.poll(() => scene.evaluate(() => Boolean((window as any).Tone?.getDestination().mute)), { timeout: 20_000 }).toBe(true);
   });
 
   test.afterAll(async () => {
