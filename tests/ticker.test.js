@@ -251,3 +251,86 @@ test("the nap note follows its own on/off, text and timing", () => {
   strip.setMessages([item("nap", { kind: "nap", enabled: false })], T0 + 600_000);
   assert.ok(starts(strip, T0 + 601_000, 600).length === 0, "off: no more nap notes");
 });
+
+// ---- #515: the band leaves out the vote while the vote panel is up, and there is one countdown --------------------
+
+test("C3: suppressed, the vote line never comes in the band's rotation, and one on screen ends at once", () => {
+  const strip = ticker.createStrip({ start: T0, tips });
+  strip.setMessages([
+    { id: "playing", kind: "playing", enabled: true, texts: [], everySec: 20, showSec: 5 },
+    { id: "vote", kind: "vote", enabled: true, texts: [], everySec: 20, showSec: 5 },
+  ], T0);
+  strip.playing("Suena: lofi tranqui");
+  strip.vote((now) => `Votación: 1 Cumbia 0 votos · cierra en ${Math.round((T0 + 600_000 - now) / 1000)}`, T0);
+  const shown = timeline(strip, T0, 120).filter(Boolean);
+  assert.ok(shown.some((t) => t.includes("Votación:")), "the vote rotates while the panel is hidden");
+  // The panel comes up while the vote line is on: it ends at once and stays out of the rotation.
+  let at = T0 + 120_000;
+  while (!(strip.current(at) || { text: "" }).text.startsWith("Votación:")) at += 1000;
+  strip.suppress(["vote"], at);
+  const c = strip.current(at);
+  assert.ok(!c || !c.text.startsWith("Votación:"), "the vote line ended at once");
+  const during = timeline(strip, at, 180).filter(Boolean);
+  assert.ok(during.length && during.every((t) => !t.includes("Votación:")), during.join(" | "));
+  // The panel goes: the vote comes back in the band.
+  strip.suppress([], at + 180_000);
+  assert.ok(timeline(strip, at + 180_000, 60).some((t) => t && t.includes("Votación:")));
+});
+
+function overlayWorld() {
+  const { loadBrowser } = require("./helpers/browser-module.js");
+  const { fakeDocument } = require("./helpers/fake-dom.js");
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "vote.js", "overlay.js"], {
+    requestAnimationFrame: () => {},
+    setTimeout: () => {},
+  });
+  const doc = fakeDocument(["live", "weather-line", "clock", "strip", "strip-text", "greetings", "vote"]);
+  return { overlay: ctx.FM.overlay.create(doc), doc, FM: ctx.FM };
+}
+const clock = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+test("C3: while the panel is up no band line carries the vote or a countdown, and the panel has the one countdown, to the close", () => {
+  const { overlay, doc, FM } = overlayWorld();
+  const start = Date.now();
+  overlay.messages(FM.stripMessages.defaults().map((m) => (["vote", "playing", "howto"].includes(m.id) ? { ...m, everySec: 10, showSec: 4 } : m)), start);
+  overlay.playing({ genre: "lofi", vibe: "chill" });
+  overlay.block(start + 30 * 60_000);
+  const options = [1, 2, 3].map((n) => ({ n, value: ["cumbia", "rock", "pop"][n - 1], label: ["Cumbia", "Rock", "Pop"][n - 1], votes: 0 }));
+  const vote = { type: "vote", endsAt: start + 30 * 60_000, closesAt: start + 25 * 60_000, fields: [], options };
+  overlay.vote(vote, start);
+  // The last 60 s before the close: the panel is up the whole minute.
+  const from = vote.closesAt - 60_000;
+  for (let s = 0; s < 59; s++) {
+    const now = from + s * 1000;
+    overlay.update(now, []);
+    assert.ok(doc.nodes.vote.classList.contains("on"), `panel up at ${s} s`);
+    if (doc.nodes.strip.classList.contains("on")) {
+      const band = doc.nodes["strip-text"].textContent;
+      assert.ok(!band.startsWith("Votación"), band);
+      assert.ok(!/\d+:\d\d/.test(band), `no countdown in the band: ${band}`);
+    }
+    const head = doc.nodes.vote.children[0].children.map((c) => c.textContent).join(" "); // the countdown and the "ahora"
+    const m = head.match(/cierra en (\d+):(\d\d)/);
+    assert.ok(m, head);
+    assert.equal((head.match(/\d+:\d\d/g) || []).length, 1, `one countdown: ${head}`);
+    const left = Number(m[1]) * 60 + Number(m[2]);
+    assert.ok(Math.abs(left - (vote.closesAt - now) / 1000) <= 1, `${head} at ${(vote.closesAt - now) / 1000} s`);
+  }
+  // The scene has no second countdown under the band any more.
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "scene", "index.html"), "utf8");
+  assert.ok(!html.includes("strip-extra"));
+  assert.equal(clock(61_000), "1:01");
+});
+
+test("#515: a due how-to line never starves the AI disclosure: past the band's first kinds, every due line goes by its turn", () => {
+  const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 0 });
+  strip.setMessages([
+    item("ai", { kind: "ai", texts: ["Esta música es creada con inteligencia artificial en tiempo real"], everySec: 300, showSec: 8 }),
+    item("howto", { kind: "howto", texts: ["Escribí 1, 2 o 3 para elegir la música que sigue"], everySec: 10, showSec: 8 }),
+  ], T0);
+  const shown = starts(strip, T0, 10 * 60).map((s) => s.text);
+  assert.ok(shown.includes("Esta música es creada con inteligencia artificial en tiempo real"), shown.slice(0, 12).join(" | "));
+});
