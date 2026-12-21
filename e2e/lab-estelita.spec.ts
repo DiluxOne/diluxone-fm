@@ -274,7 +274,7 @@ test("C5: a play visit throws with the whole body; Estelita looks at the ball be
         const v = s?.visiting;
         if (!v || v.kind !== "play") return;
         const ball = w.FM.life.ball;
-        const sample = { at: Math.round(performance.now() - t0), state: v.state, step: v.step, style: v.style, throwK: v.throwK, throws: v.throws, ball: ball ? ball.state : null, focus: s.estelita.focus ?? null };
+        const sample = { at: Math.round(performance.now() - t0), state: v.state, step: v.step, style: v.style, throwK: v.throwK, throws: v.throws, ball: ball ? ball.state : null, focus: s.estelita.focus ?? null, bx: ball ? Math.round(ball.x) : null, by: ball ? Math.round(ball.y) : null, ex: Math.round(s.estelita.x), ey: Math.round(s.estelita.y), still: s.estelita.still, sp: s.estelita.speed } as any;
         w.__throws.push(sample);
         if (w.__throws.length > 6000) w.__throws.splice(0, 1000);
         const shot = (name: string) => { if (!w.__shots[name]) w.__shots[name] = canvas.toDataURL("image/png"); };
@@ -295,6 +295,7 @@ test("C5: a play visit throws with the whole body; Estelita looks at the ball be
     ({ samples: seen, shots } = await record());
   });
   for (const [name, url] of Object.entries(shots)) await testInfo.attach(`throw-${name}.png`, { body: Buffer.from(url!.split(",")[1], "base64"), contentType: "image/png" });
+  console.log("DBG", JSON.stringify(seen.filter((s, i) => i === 0 || s.state !== seen[i - 1].state || s.ball !== seen[i - 1].ball || s.step !== seen[i - 1].step)));
   const first = seen.findIndex((s) => s.ball === "flying");
   expect(first).toBeGreaterThan(0);
   const before = seen.slice(0, first);
@@ -308,6 +309,7 @@ test("C5: a play visit throws with the whole body; Estelita looks at the ball be
   expect(windUp.every((s) => s.focus === "ball")).toBe(true);
   // ... and runs after it once it flies, still on the ball.
   expect(seen[first].focus).toBe("ball");
-  // She brought it back: it was carried, then dropped at their feet for the pickup.
-  expect(seen.slice(first).some((s) => s.ball === "carried")).toBe(true);
+  // She brought it back: carried, then dropped at their feet for the pickup. A ball that lands by their feet is
+  // carried for a single frame, shorter than a sample, so the drop (380 ms, only ever from her mouth) proves it too.
+  expect(seen.slice(first).some((s) => s.ball === "carried" || s.ball === "drop")).toBe(true);
 });
