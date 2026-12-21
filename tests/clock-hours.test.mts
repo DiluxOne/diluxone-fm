@@ -16,8 +16,13 @@ type Results = Map<string, string>;
 
 // The child runs every file in its one process (no process and no module loading per file): about a third of the CPU
 // time of a process per file, which kept ten hours of the controller's files from fitting the unit job beside the E2E
-// job (#566). The flag lost its "experimental" in Node 23.
-const ISOLATION_NONE = Number(process.versions.node.split(".")[0]) >= 23 ? "--test-isolation=none" : "--experimental-test-isolation=none";
+// job (#566). The flag came as "--experimental-test-isolation" in Node 22.8 and 23.0 and lost its "experimental" in
+// 23.6; the repository asks for Node 26, and the older spelling keeps an older local Node running.
+export function isolationFlag(version: string): string {
+  const [major, minor] = version.replace(/^v/, "").split(".").map(Number);
+  return major > 23 || (major === 23 && minor >= 6) ? "--test-isolation=none" : "--experimental-test-isolation=none";
+}
+const ISOLATION_NONE = isolationFlag(process.versions.node);
 
 // Runs the files with the process's clock at the Argentina hour `at` (HH:MM); every test's name and result. A child
 // that is killed or runs out of time fails with the reason, never with the partial results it printed.
@@ -130,6 +135,11 @@ test("C2: a child run that is cut short fails with the reason instead of compari
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("C2: the isolation flag has the spelling of the running Node's version", () => {
+  for (const v of ["22.8.0", "22.24.0", "23.0.0", "23.5.9"]) assert.equal(isolationFlag(v), "--experimental-test-isolation=none", v);
+  for (const v of ["23.6.0", "v24.0.0", "26.13.1"]) assert.equal(isolationFlag(v), "--test-isolation=none", v);
 });
 
 test("C2: an hour's run loads all its files in one process", async () => {
