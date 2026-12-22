@@ -314,3 +314,15 @@ test("C7: Entra mode: a valid token whose oid and email are not allowed is 403; 
   const byEmail = fakeRequest("192.0.2.7", { "x-ms-token-aad-id-token": token({ oid: "55555555-1111-2222-3333-444444444444", email: "DILO@example.com" }) });
   assert.deepEqual(await guard.check(byEmail.req, byEmail.res), { actor: "dilo@example.com", ip: "192.0.2.7", local: false });
 });
+
+test("C8: Entra without FM_PUBLIC_ORIGIN, or with one that is not a bare https:// origin, refuses the start", () => {
+  for (const origin of [undefined, "", "http://dilofm-admin.azurewebsites.net", `${ORIGIN}/`, `${ORIGIN}/admin`, "dilofm-admin.azurewebsites.net", "https://user@dilofm-admin.azurewebsites.net"]) {
+    assert.throws(() => adminIdentityFromEnv({ ...ENTRA_ENV, FM_PUBLIC_ORIGIN: origin }), /FM_PUBLIC_ORIGIN/, String(origin));
+  }
+  assert.equal(adminIdentityFromEnv({ ...ENTRA_ENV, FM_PUBLIC_ORIGIN: "https://admin.example.com:8443" }).kind, "entra");
+  const { FM_PUBLIC_ORIGIN: _, ...noOrigin } = ENTRA_ENV;
+  const control = controlStart(noOrigin);
+  assert.notEqual(control.status, 0);
+  assert.match(control.stderr, /FM_PUBLIC_ORIGIN/);
+  assert.doesNotMatch(control.stdout, /control center \(production\) on/);
+});
