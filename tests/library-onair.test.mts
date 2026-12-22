@@ -95,10 +95,6 @@ test("the bucket of the music on air: the genre (a style but the first) and the 
 
 // ---- the controller: the block plays the library, or composes below the threshold --------------------------------
 
-// The controllers' clocks start at a fixed hour whose autopilot music is not jazz (10:10 UTC, lofi): started at the
-// real time, a run between 23:00 and 23:59 UTC, the autopilot's jazz hour, had the library on air before the vote.
-const START = Date.parse("2026-12-16T07:10:00-03:00");
-
 function fakeClock(start: number) {
   let now = start;
   let id = 0;
