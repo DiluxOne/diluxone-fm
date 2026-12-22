@@ -12,7 +12,6 @@ import { adminIdentityFromEnv, createAdminGuard, type AdminGuardOptions, type Ad
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
-import { createEntraVerifier } from "../controller/entra.ts";
 import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
 
@@ -43,15 +42,21 @@ const fakeFetch = async (url: string | URL | Request) => {
   keysUrls.push(String(url));
   return new Response(JSON.stringify({ keys: [jwk] }));
 };
-const verifier = () => createEntraVerifier({ tenantId: TENANT, clientId: CLIENT, fetch: fakeFetch, now: () => NOW });
+// Loaded on its own, so that without it every test fails on an assertion rather than the whole file on an import.
+const entra = (await import("../controller/entra.ts").catch(() => null)) as typeof import("../controller/entra.ts") | null;
+const verifier = () => {
+  assert.ok(entra, "controller/entra.ts provides createEntraVerifier");
+  return entra.createEntraVerifier({ tenantId: TENANT, clientId: CLIENT, fetch: fakeFetch, now: () => NOW });
+};
 
 // A production control server on 127.0.0.1 with an Entra guard, a real controller and in-memory storage.
 async function production(guardOptions: Partial<AdminGuardOptions> = {}) {
+  const entraVerifier = verifier(); // before anything starts, so a missing module leaves nothing open
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
-  const guard = createAdminGuard({ mode: "production", storage, publicOrigin: ORIGIN, now: () => NOW, identity: ENTRA, entraVerifier: verifier(), ...guardOptions });
+  const guard = createAdminGuard({ mode: "production", storage, publicOrigin: ORIGIN, now: () => NOW, identity: ENTRA, entraVerifier, ...guardOptions });
   const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, guard });
   await new Promise((r) => control.server.once("listening", r));
   const port = (control.server.address() as { port: number }).port;
