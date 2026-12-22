@@ -55,7 +55,7 @@ const CONTROLS = {
     "[data-library-filter=pending]", "[data-library-filter=approved]", "[data-library-filter=discarded]", "[data-library-filter=all]",
     "[data-library-bulk=approve]", "[data-library-bulk=discard]", "[data-library-bulk=pending]",
   ],
-  Chat: ["#replies-per-day", "#moderation-save", "#blocked-authors", "#blocked-words"],
+  Chat: ["#replies-per-day", "#moderation-save", "#blocked-expiry", "#blocked-words"],
   Claude: [
     "#brain-enabled", "[data-override=on][data-hours='1']", "[data-override=on][data-hours='3']", "[data-override=off][data-hours='1']", "[data-override=off][data-hours='8']", "#override-clear",
     "#schedule-enabled", "#window-add", "#schedule-save",
