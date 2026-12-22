@@ -216,14 +216,19 @@ export function skipped(rel: string): boolean {
   return false;
 }
 
-function walk(dir: string, rel = ""): { dirs: string[]; files: string[] } {
+// The daily database copies (`Storage.backup()`), which a pre-deploy archive leaves out (#584): each keeps up to
+// 30 − backupsKept days of security events and lives backupsKept days, so inside an archive that lives 14 more days
+// their events would outlive the 30-day cap; the live database's pruned copy is the archive's data.
+export const DAILY_COPY = /^backups\/diluxone-\d{4}-\d{2}-\d{2}-\d{6}\.db$/;
+
+function walk(dir: string, rel = "", leaveOut?: RegExp): { dirs: string[]; files: string[] } {
   const out = { dirs: [] as string[], files: [] as string[] };
   for (const entry of fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const r = rel ? `${rel}/${entry.name}` : entry.name;
-    if (skipped(r)) continue;
+    if (skipped(r) || leaveOut?.test(r)) continue;
     if (entry.isDirectory()) {
       out.dirs.push(r);
-      const inner = walk(dir, r);
+      const inner = walk(dir, r, leaveOut);
       out.dirs.push(...inner.dirs);
       out.files.push(...inner.files);
     } else if (entry.isFile()) out.files.push(r);
@@ -278,7 +283,8 @@ export class SecretError extends Error {
 
 // Writes one archive of the data volume `dir` to `archive`. Refuses an archive that exists or sits inside the volume.
 // With `securityBefore` (ms), the database's copy keeps no security event from before it, pruned and vacuumed before
-// it is hashed (the pre-deploy backups, #584); a move to another host leaves it out and carries the whole log.
+// it is hashed, and the daily database copies stay out of the archive (the pre-deploy backups, #584: see DAILY_COPY);
+// a move to another host leaves it out and carries the whole log and every daily copy.
 export async function exportData(dir: string, archive: string, env: Record<string, string | undefined>, o: { securityBefore?: number } = {}): Promise<{ files: number; bytes: number }> {
   const volume = path.resolve(dir);
   const out = path.resolve(archive);
@@ -288,7 +294,7 @@ export async function exportData(dir: string, archive: string, env: Record<strin
   const secrets = secretValues(env);
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), "fm-export-"));
   try {
-    const { dirs, files } = walk(volume);
+    const { dirs, files } = walk(volume, "", o.securityBefore !== undefined ? DAILY_COPY : undefined);
     const sources: { name: string; file: string; data?: Buffer }[] = [];
     // The database: a consistent copy through its own connection while the radio keeps writing, as one file.
     const live = path.join(volume, DATABASE);

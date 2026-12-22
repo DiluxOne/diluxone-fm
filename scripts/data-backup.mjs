@@ -4,7 +4,7 @@
 // volume to a temporary file outside it (an export never writes inside the volume), moves the archive to
 // FM_DATA_DIR/backups/pre-<sha>.tar.gz (600) and keeps the newest 5, none older than 14 days. The archive keeps only
 // the last 15 days of the records' security events, pruned in the export, so none in it is older than 30 days while
-// it exists; the controller's daily job expires these archives too (controller/pre-deploy-backups.ts). Exports leave
+// it exists, and leaves out the daily database copies, whose own events would outlive that; the controller's daily job expires these archives too (controller/pre-deploy-backups.ts). Exports leave
 // these archives out.
 import fs from "node:fs";
 import os from "node:os";

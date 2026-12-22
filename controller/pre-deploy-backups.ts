@@ -1,7 +1,8 @@
 // The pre-deploy backups (#584): `npm run data:backup` writes FM_DATA_DIR/backups/pre-<sha>.tar.gz before each deploy.
 // They hold the records' security events (handles, channel ids, excerpts), which are kept 30 days at most, backups
 // included, so they follow the daily copies' rule (`Storage.backup()`): an archive lives MAX_DAYS at most and keeps
-// only the last SECURITY_DAYS of events, pruned inside the export before the archive is written, so no event in one is
+// only the last SECURITY_DAYS of events, pruned inside the export before the archive is written, and carries none of
+// the daily copies (`DAILY_COPY` in controller/data-archive.ts), so no event in one is
 // older than 30 days while it exists. Expiry runs both in the backup script and in the controller's daily job, so a
 // quiet main (no deploy for weeks) never leaves an old archive on disk; the job runs once a day, hence the day left
 // between MAX_DAYS and the events' window.

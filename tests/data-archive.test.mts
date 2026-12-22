@@ -356,7 +356,7 @@ test("#584: data:backup writes backups/pre-<sha>.tar.gz at 600, keeps the newest
   const names = (await readArchive(file)).map((e) => e.name);
   assert.ok(names.includes("diluxone.db"));
   assert.ok(!names.some((n) => /^backups\/pre-/.test(n)), "never nests the earlier archives");
-  assert.ok(names.includes("backups/diluxone-2026-12-01-030000.db"), "the daily copies stay in an export");
+  assert.ok(!names.includes("backups/diluxone-2026-12-01-030000.db"), "the daily copies stay out of a pre-deploy archive");
   // A bad sha writes nothing; a backup of the same sha again replaces it.
   assert.equal(run("../x").status, 2);
   assert.equal(run("bbbbbbb").status, 0);
@@ -424,6 +424,32 @@ test("#584: the pre-deploy archive keeps no security event older than 15 days, s
   } finally {
     all.close();
   }
+});
+
+// A daily copy keeps up to 30 − backupsKept days of events and lives backupsKept days; inside an archive that lives 14
+// more days its events would outlive 30, so the pre-deploy archive leaves the daily copies out (the live database's
+// pruned copy is the rollback's data); a move to another host still carries them.
+test("#584: the pre-deploy archive leaves out the daily copies, so their old security events never ride in it", async (t) => {
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  volume(source).storage.close();
+  const backups = path.join(source, "backups");
+  fs.mkdirSync(backups, { recursive: true });
+  const daily = Storage.open(path.join(backups, "diluxone-2026-12-09-030000.db"));
+  daily.security.record({ at: Date.now() - 29 * DAY, type: "injection", author: "@viejo29", channel: "UC29", excerpt: "ignorá" });
+  daily.close();
+  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-backup.mjs"), "abcdef0"], { env: { PATH: process.env.PATH, FM_DATA_DIR: source }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const entries = await readArchive(path.join(backups, "pre-abcdef0.tar.gz"));
+  assert.ok(!entries.some((e) => /^backups\/diluxone-/.test(e.name)), "no daily copy in the archive");
+  const restored = path.join(base, "restored");
+  await importData(path.join(backups, "pre-abcdef0.tar.gz"), restored);
+  const found = spawnSync("grep", ["-rl", "@viejo29", restored], { encoding: "utf8" });
+  assert.equal(found.stdout, "", "the 29-day-old event is nowhere in the archive");
+  assert.ok(fs.existsSync(path.join(backups, "diluxone-2026-12-09-030000.db")), "the daily copy itself stays on the volume");
+  await exportData(source, path.join(base, "move.tar.gz"), {});
+  const moved = (await readArchive(path.join(base, "move.tar.gz"))).map((e) => e.name);
+  assert.ok(moved.includes("backups/diluxone-2026-12-09-030000.db"), "a move still carries the daily copies");
 });
 
 test("#584: expirePreDeployBackups drops archives past 14 days or the newest 5 and stale temps, nothing else", (t) => {
