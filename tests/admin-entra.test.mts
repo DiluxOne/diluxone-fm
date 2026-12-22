@@ -201,7 +201,9 @@ function controlStart(env: Record<string, string>) {
 }
 
 test("C4: Entra with Cloudflare or Tailscale variables, nobody allowed, or a bad tenant or client id refuses the start", () => {
-  assert.deepEqual(adminIdentityFromEnv(ENTRA_ENV), { kind: "entra", tenantId: TENANT, clientId: CLIENT, allowed: ["dilo@example.com", PABLO_OID] });
+  let parsed: AdminIdentitySource | undefined;
+  assert.doesNotThrow(() => (parsed = adminIdentityFromEnv(ENTRA_ENV)), "entra is a known identity source");
+  assert.deepEqual(parsed, { kind: "entra", tenantId: TENANT, clientId: CLIENT, allowed: ["dilo@example.com", PABLO_OID] });
   for (const extra of [{ FM_CF_ACCESS_TEAM_DOMAIN: "diluxone.cloudflareaccess.com" }, { FM_CF_ACCESS_AUD: "a1b2" }, { FM_TS_ALLOWED_LOGINS: "dilo@example.com" }]) {
     assert.throws(() => adminIdentityFromEnv({ ...ENTRA_ENV, ...extra }), /one identity source/);
   }
