@@ -397,7 +397,10 @@
             const w = r.winner === "her" ? her : fr;
             if (dist(w, r.wp) < 0.6 && dist(her, fr) < 1.6) grabStick(r, t, env, her, fr);
           }
-          s.stick = r.mode === "run" ? r.winner : "between";
+          // Walking in to the grab, one dog carries it (she brings it, or the last winner keeps it) until the mouths
+          // are close enough to hold it both: never a stick between two dogs further apart than it.
+          const holdable = gap !== null && gap <= (1 + STICK_DRIFT) * STICK_M;
+          s.stick = r.mode === "run" || (r.mode === "grab" && !holdable) ? r.winner || "her" : "between";
           if (r.mode !== "run") {
             // Each on the side it already is, so nobody walks round the other; the friend's spot is taken from
             // where she stands, its offset corrected from the measured mouths while both stand (each breed's snout

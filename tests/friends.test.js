@@ -496,6 +496,30 @@ test("the tug starts its pull with the mouths the stick's length apart, and they
   assert.ok(out.length <= starts.length, `pulling with the mouths up to ${Math.max(...pulling).toFixed(2)} m apart (${out.length} frames)`);
 });
 
+test("walking in to the grab, one dog carries the stick: it is between them only with the mouths the stick's length apart (#589)", () => {
+  let STICK = 0;
+  const between = [];
+  const carried = [];
+  run({
+    seconds: 80,
+    seed: 13,
+    friend: { temperament: "playful", plan: ["tug"] },
+    onFrame: ({ FM, her, friend, routine }) => {
+      STICK = FM.friends.STICK_M;
+      if (routine !== "tug" || !friend || !her.body || !friend.body) return;
+      const fs = friend.friendSession;
+      if (fs.routine.mode !== "grab") return;
+      const gap = mouthGap(FM, her, friend);
+      if (fs.stick === "between") between.push(gap);
+      else if (fs.stick) carried.push(fs.stick);
+    },
+  });
+  assert.ok(carried.length > 0, "while they walk in, a dog carries it");
+  assert.ok(carried.every((who) => who === "her" || who === "friend"), `carried by ${[...new Set(carried)]}`);
+  const far = between.filter((gap) => gap > 1.1 * STICK + 0.02);
+  assert.equal(far.length, 0, `between mouths up to ${Math.max(0, ...between).toFixed(2)} m apart`);
+});
+
 test("a tug whose dogs drift apart ends: one wins and runs with the stick (#589)", () => {
   let pushed = null;
   let pullFrames = 0;
