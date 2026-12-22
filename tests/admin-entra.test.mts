@@ -125,3 +125,31 @@ test("C1: Entra mode: an allowed user's token gets in, and the audit's actor is 
   // The keys come from the tenant's v2 keys URL only.
   assert.ok(keysUrls.every((u) => u === `https://login.microsoftonline.com/${TENANT}/discovery/v2.0/keys`));
 });
+
+test("C2: Entra mode: another audience, issuer, an expired token or a bad signature is 401, a user not allowed 403, each recorded once a minute per address", async () => {
+  const cases: [string, string, number][] = [
+    ["another audience", token({ aud: "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee" }), 401],
+    ["another issuer", token({ iss: "https://login.microsoftonline.com/99999999-2222-3333-4444-555555555555/v2.0" }), 401],
+    ["expired", token({ exp: NOW / 1000 - 3600 }), 401],
+    ["bad signature", token({}, { key: other.privateKey }), 401],
+    ["not allowed", token({ oid: "77777777-1111-2222-3333-444444444444", email: "intruder@example.com" }), 403],
+  ];
+  for (const [what, t, status] of cases) {
+    const { storage, guard } = entraGuard();
+    const r = fakeRequest("203.0.113.9", { "x-ms-token-aad-id-token": t });
+    assert.equal(await guard.check(r.req, r.res), null, what);
+    assert.equal(r.answer.status, status, what);
+    const events = failures(storage);
+    assert.equal(events.length, 1, what);
+    assert.equal(events[0].details.ip, "203.0.113.9", what);
+    assert.equal(events[0].details.path, "/api/config", what);
+    // The event never keeps the token or the email.
+    assert.ok(!JSON.stringify(events).includes(t) && !JSON.stringify(events).includes("intruder"), what);
+
+    // A second failure from the same address within the minute is answered the same and records nothing more.
+    const again = fakeRequest("203.0.113.9", { "x-ms-token-aad-id-token": t });
+    assert.equal(await guard.check(again.req, again.res), null, what);
+    assert.equal(again.answer.status, status, what);
+    assert.equal(failures(storage).length, 1, what);
+  }
+});
