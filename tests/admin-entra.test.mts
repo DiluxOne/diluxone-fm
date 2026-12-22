@@ -223,3 +223,29 @@ test("C4: Entra with Cloudflare or Tailscale variables, nobody allowed, or a bad
     assert.doesNotMatch(control.stdout, /control center \(production\) on/);
   }
 });
+
+test("C5: Cloudflare and Tailscale still answer 403 and ignore an Entra token", async () => {
+  const t = token();
+  const TEAM = "diluxone.cloudflareaccess.com";
+  const access = createAccessVerifier({ teamDomain: TEAM, aud: "a1b2", fetch: fakeFetch, now: () => NOW });
+  for (const identity of [undefined, { kind: "cloudflare" as const }]) {
+    const storage = Storage.open(":memory:");
+    const guard = createAdminGuard({ mode: "production", storage, verifier: access, now: () => NOW, identity });
+    for (const headers of [{}, { "x-ms-token-aad-id-token": t }, { "cf-access-jwt-assertion": "a.b.c" }, { "cf-access-jwt-assertion": t }]) {
+      const r = fakeRequest("127.0.0.1", headers);
+      assert.equal(await guard.check(r.req, r.res), null);
+      assert.equal(r.answer.status, 403);
+    }
+    assert.match(failures(storage)[0].details.reason, /missing Access token/);
+  }
+  const storage = Storage.open(":memory:");
+  const guard = createAdminGuard({ mode: "production", storage, now: () => NOW, identity: { kind: "tailscale", allowedLogins: ["dilo@example.com"] } });
+  for (const headers of [{ "tailscale-user-login": "intruder@example.com" }, { "x-ms-token-aad-id-token": t }, { "x-ms-client-principal-name": "dilo@example.com" }]) {
+    const r = fakeRequest("127.0.0.1", headers);
+    assert.equal(await guard.check(r.req, r.res), null);
+    assert.equal(r.answer.status, 403);
+  }
+  // The other sources' defaults are unchanged.
+  assert.deepEqual(adminIdentityFromEnv({}), { kind: "cloudflare" });
+  assert.deepEqual(adminIdentityFromEnv({ FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "dilo@example.com", FM_ENTRA_ALLOWED: "x" }), { kind: "tailscale", allowedLogins: ["dilo@example.com"] });
+});
