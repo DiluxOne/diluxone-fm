@@ -374,6 +374,25 @@ test("C5 (#486): with vote.mode open the next vote that opens is today's open vo
   assert.equal(lastVote().options.length, 3);
 });
 
+test("C3: blockDays 7 keeps a blocked channel and name for 7 days and drops them after; 0 and 31 are refused, 30 kept", () => {
+  const DAY = 86_400_000;
+  const t = Date.parse("2026-12-01T12:00:00Z");
+  const store = new SettingsStore({ now: () => t });
+  store.update({ moderation: { blockDays: 7, blockedChannels: ["UC-troll"], blockedAuthors: ["@viejo"] } });
+  assert.deepEqual(expireBlocked(store.get(), t + 7 * DAY).moderation.blockedChannels, ["UC-troll"]);
+  assert.deepEqual(expireBlocked(store.get(), t + 7 * DAY).moderation.blockedAuthors, ["@viejo"]);
+  assert.deepEqual(expireBlocked(store.get(), t + 7 * DAY + 1).moderation.blockedChannels, []);
+  assert.deepEqual(expireBlocked(store.get(), t + 7 * DAY + 1).moderation.blockedAuthors, []);
+  assert.throws(() => store.update({ moderation: { blockDays: 31 } }), /moderation\.blockDays: whole days from 1 to 30/);
+  assert.throws(() => store.update({ moderation: { blockDays: 0 } }), /moderation\.blockDays/);
+  assert.equal(store.get().moderation.blockDays, 7);
+  assert.equal(store.update({ moderation: { blockDays: 30 } }).moderation.blockDays, 30);
+  assert.throws(() => store.update({ moderation: { strikesToBlock: 0 } }), /moderation\.strikesToBlock: an integer from 1 to 10/);
+  assert.throws(() => store.update({ moderation: { strikesToBlock: 11 } }), /moderation\.strikesToBlock/);
+  assert.equal(store.update({ moderation: { strikesToBlock: 2 } }).moderation.strikesToBlock, 2);
+  assert.deepEqual([DEFAULTS.moderation.strikesToBlock, DEFAULTS.moderation.blockDays], [3, 30]);
+});
+
 // ---- #515 C7: the bottom's timings are settings: the vote panel's moments and the band's order ----------------------
 
 test("#515 C7: the defaults carry the panel's moments and the band's order, the values of the issue", () => {
