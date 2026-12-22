@@ -177,3 +177,49 @@ test("C3: Entra mode: X-MS-CLIENT-PRINCIPAL-NAME or -ID of an allowed user witho
     p.close();
   }
 });
+
+const ENTRA_ENV = {
+  FM_ADMIN_IDENTITY: "entra",
+  FM_ENTRA_TENANT_ID: TENANT,
+  FM_ENTRA_CLIENT_ID: CLIENT,
+  FM_ENTRA_ALLOWED: " Dilo@Example.com , 9A9A9A9A-1111-2222-3333-444444444444,,dilo@example.com ",
+  FM_PUBLIC_ORIGIN: ORIGIN,
+};
+
+// npm run control in production with the given environment: it must exit before it listens.
+function controlStart(env: Record<string, string>) {
+  return spawnSync(process.execPath, [path.join(import.meta.dirname, "../controller/control.ts")], {
+    env: { PATH: process.env.PATH, FM_MODE: "production", FM_DATA_DIR: "/nonexistent-diluxone", ...env },
+    encoding: "utf8",
+    timeout: 15000,
+  });
+}
+
+test("C4: Entra with Cloudflare or Tailscale variables, nobody allowed, or a bad tenant or client id refuses the start", () => {
+  assert.deepEqual(adminIdentityFromEnv(ENTRA_ENV), { kind: "entra", tenantId: TENANT, clientId: CLIENT, allowed: ["dilo@example.com", PABLO_OID] });
+  for (const extra of [{ FM_CF_ACCESS_TEAM_DOMAIN: "diluxone.cloudflareaccess.com" }, { FM_CF_ACCESS_AUD: "a1b2" }, { FM_TS_ALLOWED_LOGINS: "dilo@example.com" }]) {
+    assert.throws(() => adminIdentityFromEnv({ ...ENTRA_ENV, ...extra }), /one identity source/);
+  }
+  for (const allowed of [undefined, "", " , ,"]) {
+    assert.throws(() => adminIdentityFromEnv({ ...ENTRA_ENV, FM_ENTRA_ALLOWED: allowed }), /FM_ENTRA_ALLOWED/);
+  }
+  for (const tenant of [undefined, "", "contoso.onmicrosoft.com", "common", "../evil", `${TENANT}/x`]) {
+    assert.throws(() => adminIdentityFromEnv({ ...ENTRA_ENV, FM_ENTRA_TENANT_ID: tenant }), /FM_ENTRA_TENANT_ID/);
+  }
+  for (const client of [undefined, "", "dilofm-admin", `${CLIENT}0`]) {
+    assert.throws(() => adminIdentityFromEnv({ ...ENTRA_ENV, FM_ENTRA_CLIENT_ID: client }), /FM_ENTRA_CLIENT_ID/);
+  }
+  assert.throws(() => adminIdentityFromEnv({ FM_ADMIN_IDENTITY: "azure" }), /cloudflare or tailscale or entra/);
+
+  for (const [env, reason] of [
+    [{ ...ENTRA_ENV, FM_TS_ALLOWED_LOGINS: "dilo@example.com" }, /one identity source/],
+    [{ ...ENTRA_ENV, FM_CF_ACCESS_AUD: "a1b2" }, /one identity source/],
+    [{ ...ENTRA_ENV, FM_ENTRA_ALLOWED: "" }, /FM_ENTRA_ALLOWED/],
+    [{ ...ENTRA_ENV, FM_ENTRA_TENANT_ID: "" }, /FM_ENTRA_TENANT_ID/],
+  ] as const) {
+    const control = controlStart(env);
+    assert.notEqual(control.status, 0);
+    assert.match(control.stderr, reason);
+    assert.doesNotMatch(control.stdout, /control center \(production\) on/);
+  }
+});
