@@ -238,14 +238,25 @@
       if (!r.off) r.off = r.off0;
       r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
     }
-    // The ground distance between the two mouth points (each at its dog's row), or null before both are drawn.
+    // A mouth point on the ground (at its dog's row), and its height above it in metres.
     function mouthGround(dog) {
       const m = FM.ball.mouthAnchor(dog);
       return G(m.x, m.row);
     }
+    function mouthHeight(dog) {
+      const m = FM.ball.mouthAnchor(dog);
+      return (m.row - m.y) / FM.space.ppm(m.row);
+    }
+    // The distance between the two mouth points, in metres: along the ground and up, since a small dog's mouth is
+    // lower than hers and the stick joins the two (#589). Null before both are drawn.
     function measureMouths(dogInfo, fr) {
       if (!dogInfo || !dogInfo.body || !dogInfo.body.mouth || !fr || !fr.body || !fr.body.mouth) return null;
-      return dist(mouthGround(dogInfo), mouthGround(fr));
+      return Math.hypot(dist(mouthGround(dogInfo), mouthGround(fr)), mouthHeight(dogInfo) - mouthHeight(fr));
+    }
+    // How far apart along the ground the mouths must be for the stick's length between them.
+    function stickReach(dogInfo, fr) {
+      const dh = mouthHeight(dogInfo) - mouthHeight(fr);
+      return Math.sqrt(Math.max(STICK_M * STICK_M - dh * dh, (0.5 * STICK_M) ** 2));
     }
 
     // ---- what each dog does, frame by frame ----------------------------------------------------------------
@@ -795,13 +806,13 @@
         d.y += dy;
         if (dx || dy) d.body = { mouth: d.rig.mouthAt(d.x, d.y, sc) };
       }
-      // Holding the tug's stick: its last steps put its mouth on its end, the stick's length from hers along the
-      // beach (#589), so the stick sits in both mouths.
+      // Holding the tug's stick: its last steps put its mouth on its end, the stick's length from hers (along the
+      // beach and up to the other's mouth, #589), so the stick sits in both mouths.
       if (g && d.holding && d.vx < 6 && dogInfo.body && dogInfo.body.mouth) {
         const hm = mouthGround(dogInfo);
         const fm = mouthGround(d);
         const side = s.routine && s.routine.side ? s.routine.side : Math.sign(fm.X - hm.X) || 1;
-        const to = { X: hm.X + side * STICK_M - fm.X, Z: hm.Z - fm.Z };
+        const to = { X: hm.X + side * stickReach(dogInfo, d) - fm.X, Z: hm.Z - fm.Z };
         const l = Math.hypot(to.X, to.Z);
         const step = Math.min(l, STICK_STEP_MS * dt);
         if (l > 0.005) {

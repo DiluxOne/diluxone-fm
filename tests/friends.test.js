@@ -458,14 +458,15 @@ test("the tug's stick is 0.7 m long at the dogs' depth, never the gap between th
 
 // #589: the two dogs hold the stick with their mouths. The tug brings them head to head, the stick's length apart,
 // before the pull; a pull whose dogs drift further apart than that ends with one of them running off with it.
+// The mouths' distance in metres: along the ground and in height, a small dog's mouth being lower than hers.
 function mouthGap(FM, her, friend) {
   const g = (dog) => {
     const m = FM.ball.mouthAnchor(dog);
-    return FM.space.toGround(m.x, m.row);
+    return { ...FM.space.toGround(m.x, m.row), h: (m.row - m.y) / FM.space.ppm(m.row) };
   };
   const a = g(her);
   const b = g(friend);
-  return Math.hypot(a.X - b.X, a.Z - b.Z);
+  return Math.hypot(a.X - b.X, a.Z - b.Z, a.h - b.h);
 }
 
 test("the tug starts its pull with the mouths the stick's length apart, and they stay within it (#589)", () => {
