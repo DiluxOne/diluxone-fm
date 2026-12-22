@@ -295,3 +295,22 @@ test("C6: Entra mode: a missing, malformed, badly signed, wrong-issuer, wrong-au
   assert.equal(await forged.guard.check(f.req, f.res), null);
   assert.equal(failures(forged.storage)[0].details.ip, "198.51.100.8");
 });
+
+test("C7: Entra mode: a valid token whose oid and email are not allowed is 403; the oid alone or the email alone lets in", async () => {
+  const { storage, guard } = entraGuard();
+  const outsider = fakeRequest("192.0.2.4", { "x-ms-token-aad-id-token": token({ oid: "77777777-1111-2222-3333-444444444444", email: "someone@example.com" }) });
+  assert.equal(await guard.check(outsider.req, outsider.res), null);
+  assert.equal(outsider.answer.status, 403);
+  assert.match(failures(storage)[0].details.reason, /not allowed/);
+  // preferred_username is never what lets someone in.
+  const pref = fakeRequest("192.0.2.5", { "x-ms-token-aad-id-token": token({ oid: "77777777-1111-2222-3333-444444444444", email: undefined, preferred_username: "dilo@example.com" }) });
+  assert.equal(await guard.check(pref.req, pref.res), null);
+  assert.equal(pref.answer.status, 403);
+
+  // Allowed by oid alone (its email is not in the list): the actor is the email.
+  const byOid = fakeRequest("192.0.2.6", { "x-ms-token-aad-id-token": token({ oid: PABLO_OID.toUpperCase(), email: "pablo@example.com" }) });
+  assert.deepEqual(await guard.check(byOid.req, byOid.res), { actor: "pablo@example.com", ip: "192.0.2.6", local: false });
+  // Allowed by email alone (its oid is not in the list), compared case-insensitively.
+  const byEmail = fakeRequest("192.0.2.7", { "x-ms-token-aad-id-token": token({ oid: "55555555-1111-2222-3333-444444444444", email: "DILO@example.com" }) });
+  assert.deepEqual(await guard.check(byEmail.req, byEmail.res), { actor: "dilo@example.com", ip: "192.0.2.7", local: false });
+});
