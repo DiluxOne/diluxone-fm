@@ -31,10 +31,15 @@
   const SPOT_MS = 6000; // standing short of a spot of the game this long, they move on (#368)
   const SPOT_NEAR_M = 0.5; // m: Estelita this close to her spot has reached it
   const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
+  const OWNER_CLEAR_M = 0.8; // m: the bows' spots stay this far from the friend's owner (its footprint and the friend's body)
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
   const STICK_M = 0.7; // m: the tug's stick, its fixed real length (#589)
   const STICK_THICK_M = 0.05; // m: thick enough to read as wood
   const STICK_BROWN = "#7a5a3a";
+  const STICK_GRAB = 0.05; // the pull starts with the mouths within this share of the stick's length ...
+  const STICK_SETTLE_MS = 300; // ... for this long
+  const STICK_DRIFT = 0.1; // the mouths further apart than the stick by this share: the pull ends (win_and_run)
+  const STICK_STEP_MS = 0.6; // m/s: the friend's last steps that put its mouth on its end of the stick
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
   const TEMPERAMENTS = {
     playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [30, 45] },
@@ -214,6 +219,26 @@
       report({ kind: "friend", phase: "routine", routine: name, name: s.name });
     }
 
+    // The tug's grab (#589): the pair's middle on the sand, each dog on the side it already is, the centres as far
+    // apart as two half lengths plus the stick (corrected each frame from the measured mouths).
+    function grabStick(r, t, env, her, fr) {
+      r.mode = "grab";
+      r.nearSince = 0;
+      r.side = her.X < fr.X ? 1 : -1;
+      r.off0 = NOSE_TO_NOSE + STICK_M;
+      if (!r.off) r.off = r.off0;
+      r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+    }
+    // The ground distance between the two mouth points (each at its dog's row), or null before both are drawn.
+    function mouthGround(dog) {
+      const m = FM.ball.mouthAnchor(dog);
+      return G(m.x, m.row);
+    }
+    function measureMouths(dogInfo, fr) {
+      if (!dogInfo || !dogInfo.body || !dogInfo.body.mouth || !fr || !fr.body || !fr.body.mouth) return null;
+      return dist(mouthGround(dogInfo), mouthGround(fr));
+    }
+
     // ---- what each dog does, frame by frame ----------------------------------------------------------------
     // Returns { friend: goal, her: goal }; a goal is { at: ground point, gait, still, face (angle, "other" or
     // null), mouth }.
@@ -284,7 +309,15 @@
           return pair(run(r.runTo, weave), run(lx - r.dir * 85, 0.7 - weave * 0.3));
         }
         case "bows": {
-          if (!r.c) r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+          if (!r.c) {
+            r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+            // Neither spot on the owner standing by them: the pair moves off along the beach (#589, seen in the
+            // six-hour run: the friend held short of its spot by its own person, for good).
+            if (owner && Math.abs(r.c.Z - owner.Z) < OWNER_CLEAR_M && Math.abs(r.c.X - owner.X) < 0.85 + OWNER_CLEAR_M) {
+              const away = r.c.X >= owner.X ? 1 : -1;
+              r.c = onSand(owner.X + away * (0.85 + OWNER_CLEAR_M), r.c.Z, t, env);
+            }
+          }
           const a = { X: r.c.X - 0.85, Z: r.c.Z };
           const b = { X: r.c.X + 0.85, Z: r.c.Z };
           const herLeft = her.X < fr.X;
@@ -320,13 +353,21 @@
           };
         }
         case "tug": {
-          // Both pull a stick head to head; now and then one wins and runs off with it, the other chases.
-          if (!r.mode) {
-            r.mode = "pull";
-            r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
-            r.until2 = t + 4000 + rnd() * 3000;
+          // Head to head first, the stick's length between the mouths (grab), then both pull; now and then one wins
+          // and runs off with it, the other chases (#589). Drifting further apart than the stick ends the pull too.
+          if (!r.mode) grabStick(r, t, env, her, fr);
+          const gap = s.mouthGap;
+          if (r.mode === "grab") {
+            const near = gap !== null && Math.abs(gap - STICK_M) <= STICK_GRAB * STICK_M;
+            if (!near) r.nearSince = 0;
+            else if (!r.nearSince) r.nearSince = t;
+            if (near && t - r.nearSince >= STICK_SETTLE_MS) {
+              r.mode = "pull";
+              r.until2 = t + 4000 + rnd() * 3000;
+            }
           }
-          if (r.mode === "pull" && t > r.until2) {
+          const drifted = r.mode === "pull" && gap !== null && gap > (1 + STICK_DRIFT) * STICK_M;
+          if (r.mode === "pull" && (t > r.until2 || drifted)) {
             r.mode = "run";
             r.winner = rnd() < 0.5 ? "her" : "friend";
             const w = r.winner === "her" ? her : fr;
@@ -334,20 +375,19 @@
             report({ kind: "friend", phase: "stick", winner: r.winner });
           } else if (r.mode === "run") {
             const w = r.winner === "her" ? her : fr;
-            if (dist(w, r.wp) < 0.6 && dist(her, fr) < 1.6) {
-              r.mode = "pull";
-              r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
-              r.until2 = t + 4000 + rnd() * 3000;
-            }
+            if (dist(w, r.wp) < 0.6 && dist(her, fr) < 1.6) grabStick(r, t, env, her, fr);
           }
-          s.stick = r.mode === "pull" ? "between" : r.winner;
-          if (r.mode === "pull") {
-            // Each on the side it already is, so nobody walks round the other.
-            const side = her.X < fr.X ? 1 : -1;
-            const sway = 0.08 * Math.sin(t / 260);
+          s.stick = r.mode === "run" ? r.winner : "between";
+          if (r.mode !== "run") {
+            // Each on the side it already is, so nobody walks round the other; the friend's spot is taken from
+            // where she stands, its offset corrected from the measured mouths (each breed's snout differs), and
+            // the sway moves both together.
+            if (gap !== null && (s.dog.vx || 0) < 6 && (s.dog.goalFar || 0) <= 0.25) r.off = clamp(r.off + (STICK_M - gap) * 0.2, NOSE_TO_NOSE * 0.5, NOSE_TO_NOSE + 2 * STICK_M);
+            const sway = r.mode === "pull" ? 0.08 * Math.sin(t / 260) : 0;
+            const mouth = r.mode === "pull" ? 0.3 : 0.5;
             return {
-              friend: { at: { X: r.c.X + side * NOSE_TO_NOSE * 0.5 + sway, Z: r.c.Z }, gait: "walk", still: "stand", face: other, mouth: 0.3 },
-              her: { at: { X: r.c.X - side * NOSE_TO_NOSE * 0.5 + sway, Z: r.c.Z }, gait: "stroll", still: "stand", face: other, mouth: 0.3 },
+              friend: { at: { X: her.X + r.side * r.off, Z: her.Z }, gait: "walk", still: "stand", face: other, mouth, grip: true },
+              her: { at: { X: r.c.X - r.side * r.off0 * 0.5 + sway, Z: r.c.Z }, gait: "stroll", still: "stand", face: other, mouth },
             };
           }
           const w = r.winner === "her" ? her : fr;
@@ -567,6 +607,7 @@
       // Asleep (the automatic ones only come while she is awake) or someone waiting for a visit: wrap up.
       if (s.phase === "play" && !s.wake && dogInfo.asleep) s.leaveEarly = true;
       if (s.leaveEarly && s.phase === "play" && s.routine.name !== "rest") s.routine.until = Math.min(s.routine.until, t);
+      s.mouthGap = measureMouths(dogInfo, fr);
       goals = s.phase === "arriving" ? null : plan(t, env, her, me, ow);
     }
 
@@ -737,6 +778,23 @@
         d.y += dy;
         if (dx || dy) d.body = { mouth: d.rig.mouthAt(d.x, d.y, sc) };
       }
+      // Holding the tug's stick: its last steps put its mouth on its end, the stick's length from hers along the
+      // beach (#589), so the stick sits in both mouths.
+      if (g && g.grip && d.goalFar <= 0.25 && d.vx < 6 && dogInfo.body && dogInfo.body.mouth) {
+        const hm = mouthGround(dogInfo);
+        const fm = mouthGround(d);
+        const side = s.routine && s.routine.side ? s.routine.side : Math.sign(fm.X - hm.X) || 1;
+        const to = { X: hm.X + side * STICK_M - fm.X, Z: hm.Z - fm.Z };
+        const l = Math.hypot(to.X, to.Z);
+        const step = Math.min(l, STICK_STEP_MS * dt);
+        if (l > 0.005) {
+          const g0 = G(d.x, d.y);
+          const [x, y] = P(g0.X + (to.X / l) * step, g0.Z + (to.Z / l) * step);
+          d.x = clamp(x, 20, W - 20);
+          d.y = Math.min(y, FM.life.LANE_BOTTOM);
+          d.body = { mouth: d.rig.mouthAt(d.x, d.y, FM.estelita.scaleAt(d.y)) };
+        }
+      }
       // Its mouth going to the ball it is nearer to than she is: no stepping back from her then.
       const q = pickup ? ballPose() : null;
       const first = Boolean(q) && dist(G(d.x, d.y), G(q.x, q.sy)) <= dist(G(dogInfo.x, dogInfo.y), G(q.x, q.sy));
@@ -787,9 +845,9 @@
       const g = goals.her;
       let at = P(g.at.X, g.at.Z);
       // Lying down (asleep, resting) and asked to stand and play where she is: a step toward the friend gets her
-      // up (she only rises to go somewhere).
+      // up (she only rises to go somewhere), never by a pile (#368).
       if (LYING.includes(s.herStill) && !LYING.includes(g.still) && s.herAt) {
-        const up = toward(s.herAt, G(s.dog.x, s.dog.y), 0.5);
+        const up = clearOfPiles(toward(s.herAt, G(s.dog.x, s.dog.y), 0.5));
         at = P(up.X, up.Z);
       }
       const face = g.face === "other" ? undefined : g.face;

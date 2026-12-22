@@ -455,3 +455,76 @@ test("the tug's stick is 0.7 m long at the dogs' depth, never the gap between th
     }
   }
 });
+
+// #589: the two dogs hold the stick with their mouths. The tug brings them head to head, the stick's length apart,
+// before the pull; a pull whose dogs drift further apart than that ends with one of them running off with it.
+function mouthGap(FM, her, friend) {
+  const g = (dog) => {
+    const m = FM.ball.mouthAnchor(dog);
+    return FM.space.toGround(m.x, m.row);
+  };
+  const a = g(her);
+  const b = g(friend);
+  return Math.hypot(a.X - b.X, a.Z - b.Z);
+}
+
+test("the tug starts its pull with the mouths the stick's length apart, and they stay within it (#589)", () => {
+  let STICK = 0;
+  const starts = [];
+  const pulling = [];
+  let was = null;
+  run({
+    seconds: 80,
+    seed: 13,
+    friend: { temperament: "playful", plan: ["tug"] },
+    onFrame: ({ FM, her, friend, routine }) => {
+      STICK = FM.friends.STICK_M;
+      const mode = routine === "tug" && friend ? friend.friendSession.routine.mode : null;
+      if (mode === "pull" && her.body && friend.body) {
+        const gap = mouthGap(FM, her, friend);
+        if (was !== "pull") starts.push(gap);
+        else pulling.push(gap);
+      }
+      was = mode;
+    },
+  });
+  assert.ok(STICK > 0, "STICK_M is exported");
+  assert.ok(starts.length >= 1, "a pull began");
+  for (const gap of starts) assert.ok(Math.abs(gap - STICK) <= 0.1 * STICK, `the pull began with the mouths ${gap.toFixed(2)} m apart`);
+  const out = pulling.filter((gap) => gap > 1.1 * STICK + 0.02);
+  assert.ok(out.length <= starts.length, `pulling with the mouths up to ${Math.max(...pulling).toFixed(2)} m apart (${out.length} frames)`);
+});
+
+test("a tug whose dogs drift apart ends: one wins and runs with the stick (#589)", () => {
+  let pushed = null;
+  let pullFrames = 0;
+  let after = null;
+  run({
+    seconds: 80,
+    seed: 13,
+    friend: { temperament: "playful", plan: ["tug"] },
+    onFrame: ({ FM, t, friend, routine }) => {
+      if (routine !== "tug" || !friend) return;
+      const r = friend.friendSession.routine;
+      if (pushed === null) {
+        if (r.mode !== "pull") return;
+        if (++pullFrames < 15) return;
+        // Pushed 1.5 m further from her, along the beach.
+        const g = FM.space.toGround(friend.x, friend.y);
+        const side = g.X >= friend.friendSession.herAt.X ? 1 : -1;
+        const [x, y] = FM.space.fromGround(g.X + side * 1.5, g.Z);
+        friend.x = x;
+        friend.y = y;
+        pushed = { t, until: r.until2 };
+        return;
+      }
+      if (after === null && t - pushed.t <= 500) {
+        if (r.mode === "run") after = { mode: r.mode, winner: r.winner, ms: t - pushed.t };
+      }
+    },
+  });
+  assert.ok(pushed, "a pull began");
+  assert.ok(pushed.until - pushed.t > 1000, "the pull would have gone on a while");
+  assert.ok(after, "the routine moved to run within half a second of the drift");
+  assert.ok(["her", "friend"].includes(after.winner), `a winner: ${after.winner}`);
+});
