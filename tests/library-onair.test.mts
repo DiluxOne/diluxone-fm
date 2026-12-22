@@ -92,6 +92,10 @@ test("the bucket of the music on air: the genre (a style but the first) and the 
 
 // ---- the controller: the block plays the library, or composes below the threshold --------------------------------
 
+// The controllers' clocks start at a fixed hour whose autopilot music is not jazz (10:10 UTC, lofi): started at the
+// real time, a run between 23:00 and 23:59 UTC, the autopilot's jazz hour, had the library on air before the vote.
+const START = Date.parse("2026-12-16T07:10:00-03:00");
+
 function fakeClock(start: number) {
   let now = start;
   let id = 0;
@@ -158,7 +162,7 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   const library = jazzLibrary(t, approved, named);
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(START);
   const calls: { genre: string; vibe: string }[] = [];
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
@@ -250,7 +254,7 @@ test("C3: a block that leaves the library composes, and no library track follows
 test("C3: minApproved is a live setting: lowered to 5, the same bucket plays the library", async (t) => {
   const library = jazzLibrary(t, 5);
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(START);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
   const calls: { genre: string; vibe: string }[] = [];
