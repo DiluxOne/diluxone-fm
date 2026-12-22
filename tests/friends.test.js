@@ -390,3 +390,68 @@ test("at play both dogs carry the tail up and wag it fast, in every routine", ()
     assert.ok(checked > 30 * 5, `${routine}: played for ${(checked / 30).toFixed(1)} s after settling`);
   }
 });
+
+// #589: the tug's stick is a stick. It was drawn from one dog's head to the other's, plus a quarter beyond each
+// end, so two dogs a few metres apart were joined by a line metres long. Records every stroke: its path, width.
+function strokeContext() {
+  const strokes = [];
+  let path = [];
+  const state = { lineWidth: 1, strokeStyle: "#000" };
+  const ctx = new Proxy(state, {
+    get(target, key) {
+      if (key === "beginPath") return () => (path = []);
+      if (key === "moveTo" || key === "lineTo") return (x, y) => path.push([x, y]);
+      if (key === "quadraticCurveTo") return (cx, cy, x, y) => path.push([x, y]);
+      if (key === "stroke") return () => strokes.push({ path: path.slice(), width: target.lineWidth, color: target.strokeStyle });
+      if (key in target) return target[key];
+      if (key === "createRadialGradient" || key === "createLinearGradient") return () => ({ addColorStop() {} });
+      return () => {};
+    },
+    set(target, key, value) {
+      target[key] = value;
+      return true;
+    },
+  });
+  return { ctx, strokes };
+}
+
+function tugSession(FM, { herMouth, frMouth, row, stick }) {
+  const s = FM.friends.createSession({ rnd: seeded(7), breed: "golden", temperament: "playful" });
+  const dogInfo = { x: herMouth.x - 40, y: row, head: [herMouth.x - 5, herMouth.y - 6], body: { mouth: { ...herMouth } } };
+  s.dog = { x: frMouth.x + 40, y: row, head: [frMouth.x + 5, frMouth.y - 6], body: { mouth: { ...frMouth } } };
+  s.owner = { x: 100, y: row };
+  s.stick = stick;
+  return { s, dogInfo };
+}
+
+test("the tug's stick is 0.7 m long at the dogs' depth, never the gap between them, and about 5 cm thick (#589)", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const row = 560;
+  const ppm = FM.space.ppm(row);
+  const herMouth = { x: 400, y: row - 40 };
+  const frMouth = { x: 400 + 3 * ppm, y: row - 40 }; // 3 m apart on the same row
+  const span = (strokes) => {
+    let best = 0;
+    for (const st of strokes) for (const a of st.path) for (const b of st.path) best = Math.max(best, Math.hypot(a[0] - b[0], a[1] - b[1]));
+    return best;
+  };
+  for (const stick of ["between", "her", "friend"]) {
+    const { s, dogInfo } = tugSession(FM, { herMouth, frMouth, row, stick });
+    const { ctx, strokes } = strokeContext();
+    s.draw(ctx, {}, dogInfo, (c) => c);
+    assert.ok(strokes.length >= 2, `${stick}: an outline and a body (${strokes.length} strokes)`);
+    const length = span(strokes);
+    assert.ok(Math.abs(length - 0.7 * ppm) <= 0.05 * 0.7 * ppm, `${stick}: the stick is ${(length / ppm).toFixed(2)} m on screen, not 0.7 m`);
+    const widest = Math.max(...strokes.map((st) => st.width));
+    assert.ok(widest >= 0.045 * ppm && widest <= 0.08 * ppm, `${stick}: ${(widest / ppm * 100).toFixed(1)} cm thick`);
+    const ends = strokes[0].path;
+    const mid = [(ends[0][0] + ends[ends.length - 1][0]) / 2, (ends[0][1] + ends[ends.length - 1][1]) / 2];
+    if (stick === "between") {
+      const centre = [(herMouth.x + frMouth.x) / 2, herMouth.y];
+      assert.ok(Math.hypot(mid[0] - centre[0], mid[1] - centre[1]) < 0.05 * ppm, `between: centred between the mouths (${mid} vs ${centre})`);
+    } else {
+      const m = stick === "her" ? herMouth : frMouth;
+      assert.ok(Math.hypot(mid[0] - m.x, mid[1] - m.y) < 0.05 * ppm, `${stick}: centred on the mouth (${mid} vs ${m.x},${m.y})`);
+    }
+  }
+});

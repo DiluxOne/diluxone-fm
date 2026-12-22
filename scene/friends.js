@@ -32,6 +32,9 @@
   const SPOT_NEAR_M = 0.5; // m: Estelita this close to her spot has reached it
   const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
+  const STICK_M = 0.7; // m: the tug's stick, its fixed real length (#589)
+  const STICK_THICK_M = 0.05; // m: thick enough to read as wood
+  const STICK_BROWN = "#7a5a3a";
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
   const TEMPERAMENTS = {
     playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [30, 45] },
@@ -799,28 +802,73 @@
       return { kind: "visit", friend: true, id: s.dog.id, person: s.dog.id, x: s.dog.x, y: s.dog.y, spot: at, gait: g.gait === "walk" ? "stroll" : g.gait, still: g.still, face, mouth: g.mouth || 0, wake: s.wake };
     }
 
+    // The tug's stick (#589): a stick of a fixed length, held in the mouths. During the pull it is centred between
+    // the two mouth points and lies along the line joining them; won or carried, it lies across the winner's mouth.
+    // Its length is STICK_M at the dogs' depth and never follows the distance between them. Returns
+    // { a, b, mouths: { her, friend }, ppm, thick } in screen pixels, or null without a stick.
+    function stickPose(dogInfo) {
+      const fr = s.dog;
+      if (!s.stick || !fr || !dogInfo) return null;
+      const hm = FM.ball.mouthAnchor(dogInfo);
+      const fm = FM.ball.mouthAnchor(fr);
+      const mouths = { her: [hm.x, hm.y], friend: [fm.x, fm.y] };
+      let a;
+      let b;
+      let ppm;
+      if (s.stick === "between") {
+        ppm = FM.space.ppm((hm.row + fm.row) / 2);
+        const dx = fm.x - hm.x;
+        const dy = fm.y - hm.y;
+        const l = Math.hypot(dx, dy);
+        const [ux, uy] = l > 1e-6 ? [dx / l, dy / l] : [1, 0];
+        const half = (STICK_M * ppm) / 2;
+        const c = [(hm.x + fm.x) / 2, (hm.y + fm.y) / 2];
+        a = [c[0] - ux * half, c[1] - uy * half];
+        b = [c[0] + ux * half, c[1] + uy * half];
+      } else {
+        const m = s.stick === "her" ? hm : fm;
+        ppm = FM.space.ppm(m.row);
+        const half = (STICK_M * ppm) / 2;
+        const tilt = 0.03 * half; // a little slanted across the mouth
+        a = [m.x - half, m.y + tilt];
+        b = [m.x + half, m.y - tilt];
+      }
+      return { a, b, mouths, ppm, thick: Math.max(3, STICK_THICK_M * ppm) };
+    }
+
     // The stick and the ball, at their dogs or in the air.
     function draw(ctx, env, dogInfo, tint) {
       const fr = s.dog;
       if (!fr || !dogInfo || !dogInfo.head) return;
-      const herHead = dogInfo.head;
-      const frHead = fr.head || [fr.x, fr.y - 30];
-      if (s.stick) {
-        ctx.strokeStyle = tint("#7a5a3a");
+      const sp = stickPose(dogInfo);
+      s.stickPose = sp;
+      if (sp) {
+        const { a, b, thick } = sp;
+        const color = tint(STICK_BROWN);
         ctx.lineCap = "round";
-        ctx.lineWidth = Math.max(2, 0.035 * FM.space.ppm(fr.y));
+        // A darker outline, the brown body over it, and one short twig a third of the way along.
+        ctx.strokeStyle = FM.beach.mixColor(color, "#000000", 0.45);
+        ctx.lineWidth = thick + 2;
         ctx.beginPath();
-        if (s.stick === "between") {
-          const dx = frHead[0] - herHead[0];
-          const dy = frHead[1] - herHead[1];
-          ctx.moveTo(herHead[0] - dx * 0.25, herHead[1] + 6 - dy * 0.25);
-          ctx.lineTo(frHead[0] + dx * 0.25, frHead[1] + 6 + dy * 0.25);
-        } else {
-          const h = s.stick === "her" ? herHead : frHead;
-          const half = 0.35 * FM.space.ppm(s.stick === "her" ? dogInfo.y : fr.y);
-          ctx.moveTo(h[0] - half, h[1] + 7);
-          ctx.lineTo(h[0] + half, h[1] + 5);
-        }
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = thick;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.stroke();
+        const k = [lerp(a[0], b[0], 0.33), lerp(a[1], b[1], 0.33)];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const twig = 0.14 * sp.ppm * STICK_M;
+        const ux = (b[0] - a[0]) / len;
+        const uy = (b[1] - a[1]) / len;
+        ctx.strokeStyle = FM.beach.mixColor(color, "#000000", 0.3);
+        ctx.lineWidth = Math.max(1.5, thick * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(k[0], k[1]);
+        ctx.lineTo(k[0] + (ux * 0.6 + uy * 0.8) * twig, k[1] + (uy * 0.6 - ux * 0.8) * twig);
         ctx.stroke();
       }
       const q = ballPose();
@@ -845,8 +893,8 @@
       start("rest", t);
     }
 
-    return Object.assign(s, { update, settleBall, ballPose, updateOwner, updateDog, interest, draw, breed, playNow, unstick });
+    return Object.assign(s, { update, settleBall, ballPose, stickPose, updateOwner, updateDog, interest, draw, breed, playNow, unstick });
   }
 
-  FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS };
+  FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS, STICK_M, STICK_THICK_M };
 })(typeof self !== "undefined" ? self : this);
