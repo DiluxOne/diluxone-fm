@@ -8,7 +8,7 @@ import Database from "better-sqlite3";
 import { dataDir, dataDirIsExplicit } from "./paths.ts";
 import { Storage } from "./storage.ts";
 import type { Db } from "./store/db.ts";
-import { describeTarget, openDatabase, stationId } from "./store/connect.ts";
+import { describeTarget, openDatabase, stationId, type ConnectOptions } from "./store/connect.ts";
 
 export type DataDirCheck = { ok: true } | { ok: false; reason: string };
 
@@ -102,7 +102,7 @@ export function startDataDir(env: Record<string, string | undefined>, fallback: 
 // ---- the records' database (#594) ----
 
 export type DatabaseCheck = { ok: true; storage: Storage } | { ok: false; reason: string };
-type DbOptions = { open?: (env: Record<string, string | undefined>) => Db };
+type DbOptions = { open?: (env: Record<string, string | undefined>) => Db } & ConnectOptions;
 
 // Connects to the records' database, runs SELECT 1 and applies the migrations, with the station on record. A refusal
 // says "database unreachable at <host>: <code>", the host only: never the URL, the user, the password or a token.
@@ -111,7 +111,7 @@ export async function checkDatabase(env: Record<string, string | undefined>, opt
   let db: Db | undefined;
   try {
     stationId(env);
-    db = (options.open ?? openDatabase)(env);
+    db = options.open ? options.open(env) : openDatabase(env, options);
     await db.query("SELECT 1");
   } catch (err) {
     await db?.close().catch(() => {});
