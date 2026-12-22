@@ -29,9 +29,11 @@ test("C4: fm-deploy.service runs infra/deploy.sh as one fixed root command, with
   for (const key of ["EnvironmentFile", "Environment", "ExecStartPre", "ExecStartPost", "ExecCondition", "WorkingDirectory"]) assert.equal(unit[key], undefined, key);
   assert.doesNotMatch(unit.ExecStart[0], /[$%]/, "no variable or specifier");
   assert.equal(unit.WantedBy, undefined, "started only by its timer");
-  // deploy.sh is executable in the repository, so systemd runs it as it is.
-  const mode = spawnSync("git", ["ls-files", "-s", "infra/deploy.sh"], { cwd: REPO, encoding: "utf8" }).stdout;
-  assert.match(mode, /^100755 /);
+  // deploy.sh is executable, so systemd runs it as it is: the checked-out file's mode, and git's recorded mode where
+  // the tree is a repository (a copy of the tree without .git, as some sandboxes run it, has only the file's own).
+  assert.ok((fs.statSync(path.join(REPO, "infra/deploy.sh")).mode & 0o111) !== 0, "infra/deploy.sh is executable");
+  const mode = spawnSync("git", ["ls-files", "-s", "infra/deploy.sh"], { cwd: REPO, encoding: "utf8" }).stdout || "";
+  if (mode) assert.match(mode, /^100755 /);
 });
 
 test("C4: fm-deploy.timer fires every 5 minutes, from boot on", () => {
