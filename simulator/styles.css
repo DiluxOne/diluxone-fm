@@ -308,7 +308,8 @@ table.data tbody tr.clickable:hover td, table.data tbody tr.clickable:has(.row-o
 table.data tbody tr:has(.row-open:focus-visible) { box-shadow: inset 0 0 0 2px var(--warn); }
 /* The row's "Ver detalle" button looks like the cell's text; its focus shows on the whole row. */
 .row-open { all: unset; cursor: pointer; }
-.row-open:focus-visible { box-shadow: none; }
+/* "Ver detalle" keeps its own ring (#531): the row's inset shadow no longer shows once rows stack below 1200 px. */
+.row-open:focus-visible { box-shadow: none; outline: 2px solid var(--warn); outline-offset: 2px; border-radius: 2px; }
 .empty { padding: var(--s6); text-align: center; color: var(--text-3); }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; color: var(--text-3); font-size: var(--fs-sm); }
 .pager .btn { color: var(--text); }
@@ -371,6 +372,7 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 @media (max-width: 900px) {
   .split { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
   .gutter { display: none; }
+  .gutter-hint { display: none; } /* no divider, no hint to drag it (#531) */
 }
 
 /* The scene at 16:9 and the read-only chat. */
@@ -618,3 +620,8 @@ details.tech { font-size: var(--fs-sm); color: var(--text-2); }
 details.tech > summary { cursor: pointer; width: fit-content; }
 details.tech > :not(summary) { margin-top: var(--s1); }
 details.tech code { font-size: inherit; }
+
+/* Inicio's cards (#531): what to do when a card is in trouble, and the chat's silence field. */
+.health .todo { margin: var(--s2) 0 0; }
+.health .todo-label { font-weight: 600; }
+.health .card > a { display: inline-block; margin-top: var(--s2); }

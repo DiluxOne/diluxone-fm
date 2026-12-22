@@ -57,6 +57,9 @@ export type Settings = {
   // The block's music vote (#486): "closed" offers three numbered options among the genres the library plays (open
   // with fewer than 3), "open" takes any genre of the catalog; applied from the next vote that opens.
   vote: { mode: VoteMode };
+  // YouTube's chat (#531): live with viewers and no message for silentWarnHours, the chat id is re-resolved once and
+  // Inicio warns (controller/youtube.ts); read on every check, so a saved value applies live.
+  youtube: { silentWarnHours: number };
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
@@ -82,6 +85,7 @@ export type SettingsPatch = {
   audio?: Partial<AudioQuality>;
   library?: Partial<Settings["library"]>;
   vote?: Partial<Settings["vote"]>;
+  youtube?: Partial<Settings["youtube"]>;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
 
@@ -93,6 +97,7 @@ export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], 
 export const REVIEW_DAYS = [1, 30] as const;
 // A backup keeps the last 30 − backupsKept days of security events (controller/storage.ts), so at most 29 copies.
 export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], crossfadeSeconds: [0, 15] } as const;
+export const SILENT_WARN_HOURS = [0.5, 24] as const;
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
@@ -121,6 +126,7 @@ export const DEFAULTS: Settings = Object.freeze({
   audio: { ...AUDIO_DEFAULTS },
   library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4 },
   vote: { mode: "closed" },
+  youtube: { silentWarnHours: 2 },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,
@@ -165,6 +171,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
   if (p.library) Object.assign(out.library, pick(p.library, Object.keys(LIBRARY_RANGES)));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
+  if (p.youtube) Object.assign(out.youtube, pick(p.youtube, ["silentWarnHours"]));
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;
@@ -256,6 +263,10 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   const library = s.library || {};
   for (const key of Object.keys(LIBRARY_RANGES) as (keyof typeof LIBRARY_RANGES)[]) {
     if (!isInt(library[key], LIBRARY_RANGES[key])) errors.push(`library.${key}: an integer from ${LIBRARY_RANGES[key][0]} to ${LIBRARY_RANGES[key][1]}`);
+  }
+  const hours = s.youtube?.silentWarnHours;
+  if (typeof hours !== "number" || !Number.isFinite(hours) || hours < SILENT_WARN_HOURS[0] || hours > SILENT_WARN_HOURS[1]) {
+    errors.push(`youtube.silentWarnHours: hours from ${SILENT_WARN_HOURS[0]} to ${SILENT_WARN_HOURS[1]}`);
   }
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
   const infra = s.infra || {};

@@ -94,7 +94,7 @@ const DATA = {
 };
 
 async function open(hash = "") {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "admin.js", "screen-messages.js", "listening.js", "live-events.js"], hash, now: NOW, routes: DATA });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "home-cards.js", "admin.js", "screen-messages.js", "listening.js", "live-events.js"], hash, now: NOW, routes: DATA });
   const scrolled = [];
   p.window.Element.prototype.scrollIntoView = function () { scrolled.push(this.id); };
   p.window.requestAnimationFrame = (fn) => fn();
@@ -253,7 +253,7 @@ function problems(where, text) {
 
 async function scanAll(mode) {
   const config = { ...CONFIG, mode, ...(mode === "development" ? { sceneOrigin: undefined } : {}) };
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "admin.js", "screen-messages.js", "listening.js", "live-events.js"], now: NOW, routes: { ...DATA, "GET /api/config": config } });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "home-cards.js", "admin.js", "screen-messages.js", "listening.js", "live-events.js"], now: NOW, routes: { ...DATA, "GET /api/config": config } });
   p.window.Element.prototype.scrollIntoView = () => {};
   p.window.requestAnimationFrame = (fn) => fn();
   p.window.FMLab = { init: () => {}, show: () => {} };

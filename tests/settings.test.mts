@@ -374,6 +374,29 @@ test("C5 (#486): with vote.mode open the next vote that opens is today's open vo
   assert.equal(lastVote().options.length, 3);
 });
 
+test("#531 C3: youtube.silentWarnHours is 2 by default, from 0.5 to 24, saved and kept, and a file without it takes the default", () => {
+  assert.deepEqual(DEFAULTS.youtube, { silentWarnHours: 2 });
+  for (const hours of [0.5, 1.5, 24]) assert.equal(validateSettings(mergeSettings(DEFAULTS, { youtube: { silentWarnHours: hours } })).ok, true, String(hours));
+  for (const hours of [0, 0.25, 25, -1, "2", null, Number.NaN]) {
+    const check = validateSettings(mergeSettings(DEFAULTS, { youtube: { silentWarnHours: hours } } as any));
+    assert.equal(check.ok, false, String(hours));
+    assert.ok(check.errors.some((e: string) => e.startsWith("youtube.silentWarnHours")));
+  }
+  assert.deepEqual(mergeSettings(DEFAULTS, { youtube: { silentWarnHours: 3, extra: 1 } } as any).youtube, { silentWarnHours: 3 });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-"));
+  const file = path.join(dir, "settings.json");
+  const old = JSON.parse(JSON.stringify(DEFAULTS));
+  delete old.youtube;
+  fs.writeFileSync(file, JSON.stringify(old));
+  assert.deepEqual(new SettingsStore({ file }).get().youtube, { silentWarnHours: 2 });
+  const store = new SettingsStore({ file });
+  store.update({ youtube: { silentWarnHours: 4 } });
+  assert.equal(store.get().youtube.silentWarnHours, 4, "applies live");
+  assert.equal(new SettingsStore({ file }).get().youtube.silentWarnHours, 4, "kept");
+  assert.throws(() => store.update({ youtube: { silentWarnHours: 48 } }));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // ---- #515 C7: the bottom's timings are settings: the vote panel's moments and the band's order ----------------------
 
 test("#515 C7: the defaults carry the panel's moments and the band's order, the values of the issue", () => {

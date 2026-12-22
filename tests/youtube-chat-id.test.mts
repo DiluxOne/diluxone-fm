@@ -190,6 +190,22 @@ test("C3: the watchdog says when the id was unchanged, and stays quiet with no v
   assert.ok(lines.some((l) => /^youtube: no chat messages for \d+ min with 5 viewers; chat id re-resolved \(unchanged\)$/.test(l)));
 });
 
+// #531: the silence limit is read on every check (the control center's "Avisar si el chat calla"), so a value saved
+// from Inicio applies with no restart.
+test("#531 C3: silentWarnMs as a function is read again on every check", LIMIT, async (t) => {
+  const { fake, make } = await setup(t, ["setViewers"]);
+  fake.setViewers(2);
+  let limit = 3_600_000;
+  const chat = make({ transport: "list", chatCheckMs: 200, silentWarnMs: () => limit });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(chat.status().chatWarning, null, "an hour's limit: no warning yet");
+  limit = 200;
+  await settle(() => chat.status().chatWarning !== null, 3000);
+  assert.equal(chat.status().chatWarning?.viewers, 2, "the new limit applies at the next check");
+});
+
 test("C2: a check that finds the video without an active chat looks the broadcast up again", LIMIT, async (t) => {
   const { fake, make } = await setup(t);
   const chat = make({ transport: "list", chatCheckMs: 200 });

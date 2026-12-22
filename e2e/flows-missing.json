@@ -9,7 +9,6 @@
     "control:bench-tracks",
     "control:engine-controls.js:select:select",
     "control:engine-controls.js:top:\"Medir costos\"",
-    "control:listening.js:paintDemos:[data-rating]",
     "control:music-${key}",
     "control:music-chat-window",
     "control:music-compose",

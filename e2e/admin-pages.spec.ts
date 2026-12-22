@@ -114,3 +114,63 @@ test("C1: Sala de escucha rates a track 1 to 5, keeps it after a reload and audi
   expect((await audited(stack, "track.rate"))[0].details).toMatchObject({ old: 4, rating: null });
   expect(errors).toEqual([]);
 });
+
+// #531 C3: Inicio's cards link to their page, and the chat's card saves "Avisar si el chat calla (h)", which the
+// radio keeps and audits.
+test("#531 C3: Inicio's cards link to their page and the chat card saves the silence warning", async ({ page }) => {
+  const errors = consoleErrors(page);
+  const section = await open(page, "inicio");
+  const cards = section.locator("#home-cards");
+  await expect(cards.locator(".card h2:text-is('Transmisión')")).toBeVisible();
+  // Every card has a link to its page.
+  const count = await cards.locator(":scope > *").count();
+  for (let i = 0; i < count; i++) {
+    const card = cards.locator(":scope > *").nth(i);
+    const href = (await card.getAttribute("href")) ?? (await card.locator("a").last().getAttribute("href"));
+    expect(href, `card ${i} links to its page`).toMatch(/^#\/[a-z-]+$/);
+  }
+  const chat = cards.locator(".card", { has: page.locator("h2", { hasText: /^Chat de YouTube$/ }) });
+  const hours = chat.getByLabel("Avisar si el chat calla (h)");
+  await expect(hours).toHaveValue("2");
+  await hours.fill("1.5");
+  await chat.locator("#home-silent-save").click();
+  await expect(page.locator("#toasts")).toContainText("Aviso del chat guardado");
+  await expect.poll(async () => (await stack.config()).settings.youtube.silentWarnHours).toBe(1.5);
+  const audit = await audited(stack, "settings.update");
+  expect(audit[0].actor).toBe(ADMIN);
+  expect(audit[0].details.changed).toEqual({ youtube: { silentWarnHours: 1.5 } });
+  await chat.getByRole("link", { name: "Ver más" }).click();
+  await expect(page.locator('section.page[data-page="chat"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// #531 C4: Monitor shows "Arrastrá la línea del medio" only while there is a divider to drag, and the radio's own
+// lines carry its badge without the prefix.
+test("#531 C4: Monitor hides the divider hint without a divider, and the bot's lines carry the badge without the prefix", async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = consoleErrors(page);
+  await page.setViewportSize({ width: 800, height: 900 });
+  const section = await open(page, "monitor");
+  const hint = section.locator(".gutter-hint");
+  await expect(section.locator("#monitor-split .gutter")).toBeHidden();
+  await expect(hint).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(section.locator("#monitor-split .gutter")).toBeVisible();
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText("Arrastrá la línea del medio para cambiar el tamaño.");
+
+  // A question always gets an answer: the radio's reply shows in Monitor's chat with the badge and no prefix.
+  await stack.chat([{ author: "@curiosa", text: "¿qué se puede pedir?" }]);
+  const report = await stack.round();
+  expect(report.decision?.chat_reply, "the pass replied").toBeTruthy();
+  const bot = section.locator("#monitor-chat li.bot").last();
+  await expect(bot).toBeVisible({ timeout: 15_000 });
+  await expect(bot.locator(".who-name")).toBeVisible();
+  const line = (await bot.locator(".line").textContent()) ?? "";
+  const name = (await bot.locator(".who-name").textContent()) ?? "";
+  const text = line.slice(name.length);
+  expect(text.length).toBeGreaterThan(0);
+  expect(text).not.toContain("🤖");
+  expect(text).not.toContain("(IA):");
+  expect(errors).toEqual([]);
+});

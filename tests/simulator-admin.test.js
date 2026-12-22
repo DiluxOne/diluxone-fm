@@ -23,7 +23,7 @@ const report = (over = {}) => ({ at: 1000, round: 4, skipped: null, mode: "norma
 const option = (p, id, value) => p.$(id).append(Object.assign(p.document.createElement("option"), { value, textContent: value }));
 
 async function open({ routes = {}, state = {}, stored = {} } = {}) {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "home-cards.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
   for (const [key, value] of Object.entries(stored)) p.window.localStorage.setItem(key, value);
   const handlers = {};
   const app = {
@@ -585,6 +585,15 @@ test("Costos: cards, the table by day and by month; Claude: the budget meters an
   p.click(p.$("costs-csv"));
   assert.match(p.downloads.at(-1), /^\/api\/costs\.csv\?from=/);
   await p.show("costos");
+  // Costos shows the budget read-only (#531): the same bars, no input, and a link to Claude's page where it is edited.
+  const view = p.$("costs-budget-card");
+  assert.match(view.textContent, /Claude hoy/);
+  assert.match(view.textContent, /Claude este mes/);
+  assert.match(view.textContent, /US\$ 1,50 de US\$ 2,00/);
+  assert.equal(view.querySelectorAll("input, select, textarea, button").length, 0, "no control to change it");
+  const link = view.querySelector("a");
+  assert.equal(link.getAttribute("href"), "#/claude");
+  assert.match(link.textContent, /Cambiar el presupuesto en Claude/);
   // The budget is Claude's now: its meters and form load with that page.
   await p.show("claude");
   assert.match(p.text("costs-budgets"), /Claude hoy/);
@@ -895,6 +904,23 @@ test("C4: Inicio shows YouTube's quota, with a warning and the reset time above 
   assert.equal(card(none), undefined, "no card without the YouTube chat");
 });
 
+// #531 C4: the badge says who wrote a bot line, so its text drops the radio's prefix (the current one and the old
+// one, both from the config); a line that is not the bot's is shown untouched, prefix and all.
+test("#531 C4: Monitor drops the radio's prefix from the bot's lines only", async () => {
+  const prefixes = ["🤖 DiloFM (IA): ", "🤖 DiluxOne FM (IA): "];
+  const p = await open({ state: { config: { mode: "development", scenePort: 8081, wsPort: 8082, catalog, botPrefixes: prefixes } } });
+  await p.show("monitor");
+  const text = (li) => li.querySelector(".line").lastChild.textContent;
+  p.handlers.chat({ id: 1, author: "DiloFM (IA)", text: "🤖 DiloFM (IA): hola, chicos", bot: true });
+  p.handlers.chat({ id: 2, author: "Radio", text: "🤖 DiluxOne FM (IA): una vieja", bot: true });
+  p.handlers.chat({ id: 3, author: "@pepe", text: "🤖 DiloFM (IA): no soy la radio" });
+  p.handlers.chat({ id: 4, author: "DiloFM (IA)", text: "sin prefijo", bot: true });
+  const lines = [...p.$("monitor-chat").children];
+  assert.deepEqual(lines.map(text), ["hola, chicos", "una vieja", "🤖 DiloFM (IA): no soy la radio", "sin prefijo"]);
+  assert.deepEqual(lines.map((li) => li.classList.contains("bot")), [true, true, false, true]);
+  assert.equal(lines[0].querySelector(".who-name").textContent, "DiloFM (IA)", "the badge still names the bot");
+});
+
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
   const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
   await p.show("monitor");
@@ -976,7 +1002,7 @@ test("Monitor: the read-aloud choice is remembered in this browser, off on the f
 });
 
 test("Monitor: the read-aloud toggle still works with storage blocked", async () => {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "home-cards.js", "admin.js"], now: NOW });
   Object.defineProperty(p.window, "localStorage", { get() { throw new Error("blocked"); } });
   const app = { state: { config: { mode: "production", catalog }, settings: settings(), health: { chat: { source: "youtube" } }, reports: [] }, on: () => {}, sceneUrl: () => null, blockLine: () => "", brainLine: () => "" };
   p.window.FMAdmin.init(app);
@@ -1000,7 +1026,7 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
   const tracks = { items: [{ id: 1, at: NOW, time: "", number: 1, title: "Mate en la orilla", genre: "cumbia", vibe: "chill", bpm: 90, style: null, profile: null, source: "procedural", engine: null, model: null, brief: {}, round: null, block: 1, votes: {}, costUsd: 0, rating: null, ratedAt: null }], total: 1, page: 1, pageSize: 25 };
   const config = { mode: "production", scenePort: 8081, wsPort: 8082, catalog, usage: { today: {}, days: [], top: [] }, settings: settings(), brain: { on: true, reason: "schedule" }, block: { number: 1, passMinutes: 5 }, health: { sceneConnected: false, chat: { source: "youtube", connected: true } }, storage: null, screenMessageDefaults: { items: [] }, visits: null };
   const p = openSimulator({
-    scripts: ["ui.js", "api.js", "screen-messages.js", "listening.js", "admin.js", "live-events.js"],
+    scripts: ["ui.js", "api.js", "screen-messages.js", "listening.js", "home-cards.js", "admin.js", "live-events.js"],
     hash: "#/escucha",
     now: NOW,
     routes: { "GET /api/config": config, "GET /api/tracks": tracks, "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} } },

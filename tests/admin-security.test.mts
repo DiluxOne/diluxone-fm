@@ -129,6 +129,11 @@ test("production: no Access token, no entry; a valid one gets in and its email s
     assert.ok(audit.some((a) => a.action === "login" && a.actor === "pablo@example.com"));
     const types = p.storage.security.page({}, NOW).items.map((e) => e.type);
     for (const t of ["admin_login", "admin_settings", "admin_block_added"]) assert.ok(types.includes(t), t);
+    // Seguridad's "Qué pasó" names each setting with its old and new value (#531), lists as counts, never a handle.
+    const change = p.storage.security.page({ type: "admin_settings" }, NOW).items[0];
+    assert.equal(change.message, "Bloque de música (min): 30 → 45; Nombres bloqueados: 0 → 1; Palabras bloqueadas: 0 → 1");
+    assert.equal(change.excerpt, null, "the excerpt stays for chat text");
+    assert.deepEqual(change.details.sections, ["blocks", "moderation"]);
 
     const added = p.storage.security.page({ type: "admin_block_added" }, NOW).items;
     assert.deepEqual(added.map((e) => e.details).sort((x, y) => x.list.localeCompare(y.list)), [{ list: "blockedAuthors", count: 1 }, { list: "blockedWords", items: ["feo"] }]);

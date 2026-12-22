@@ -130,7 +130,8 @@
     ],
     "control:budget-daily": [
       "C2: Claude's budget saves the daily and monthly budget and the stop switch, kept after a reload and audited",
-      "C3: Claude's budget refuses a negative or too-large budget with a visible message and keeps the stored budget"
+      "C3: Claude's budget refuses a negative or too-large budget with a visible message and keeps the stored budget",
+      "#531 C1: the daily budget saves on Claude's page and Costos shows it read-only with a link to Claude"
     ],
     "control:budget-monthly": [
       "C2: Claude's budget saves the daily and monthly budget and the stop switch, kept after a reload and audited",
@@ -171,6 +172,12 @@
     ],
     "control:density": [
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
+    ],
+    "control:home-silent-hours": [
+      "#531 C3: Inicio's cards link to their page and the chat card saves the silence warning"
+    ],
+    "control:home-silent-save": [
+      "#531 C3: Inicio's cards link to their page and the chat card saves the silence warning"
     ],
     "control:hour": [
       "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
@@ -315,9 +322,6 @@
     "control:listening.js:libraryItem:[data-library-play]": [
       "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending"
     ],
-    "control:listening.js:libraryItem:[data-library-rating]": [
-      "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending"
-    ],
     "control:listening.js:libraryItem:[data-library-select]": [
       "Temas nuevos approves 90 pending tracks with Seleccionar todo, Aprobar and one confirmation, in one request and without a reload"
     ],
@@ -336,9 +340,6 @@
     ],
     "control:listening.js:paintLibrary:[data-library-select-group]": [
       "Temas nuevos selects a whole genre and vibe group with its own Seleccionar todo, and only that group's shown rows"
-    ],
-    "control:listening.js:rateGroup:[data-rating]": [
-      "C1: Sala de escucha rates a track 1 to 5, keeps it after a reload and audits who did it"
     ],
     "control:listening.js:showError:\"Reintentar\"": [
       "C3: an engine script that never answers gives up within 15 s, names the file, and Reintentar plays once it goes through",
@@ -380,6 +381,15 @@
     "control:per-minute": [
       "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
       "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
+    "control:pref-home-refresh": [
+      "#531 C6: rows per page set to 50 in Datos y retención make Seguridad show 50 rows in this browser"
+    ],
+    "control:pref-rows": [
+      "#531 C6: rows per page set to 50 in Datos y retención make Seguridad show 50 rows in this browser"
+    ],
+    "control:pref-toast": [
+      "#531 C6: rows per page set to 50 in Datos y retención make Seguridad show 50 rows in this browser"
     ],
     "control:random-author": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
@@ -552,6 +562,10 @@
     ],
     "control:ui.js:rangePicker:button": [
       "C1: at 390×844 a long table never scrolls the page sideways and every value shows its column's name"
+    ],
+    "control:ui.js:stars:button": [
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending",
+      "C1: Sala de escucha rates a track 1 to 5, keeps it after a reload and audits who did it"
     ],
     "control:ui.js:table:\"Anterior\"": [
       "C6: Registros filters by date, text and outcome, pages with Siguiente and Anterior, and opens a round in its drawer",
