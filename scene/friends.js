@@ -35,7 +35,10 @@
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
   const STICK_M = 0.7; // m: the tug's stick, its fixed real length (#589)
   const STICK_THICK_M = 0.05; // m: thick enough to read as wood
-  const STICK_BROWN = "#7a5a3a";
+  // Its colour comes from the light alone, darkening toward a deep brown, never toward the night's blue: under a
+  // cloudy sky the blue mix turned it grey (#589).
+  const STICK_BROWN = "#6a4628";
+  const STICK_DUSK = "#2e1d0f";
   const STICK_GRAB = 0.05; // the pull starts with the mouths within this share of the stick's length ...
   const STICK_SETTLE_MS = 300; // ... for this long
   const STICK_DRIFT = 0.1; // the mouths further apart than the stick by this share: the pull ends (win_and_run)
@@ -123,6 +126,12 @@
       default:
         return lg;
     }
+  }
+
+  // The stick's brown under a light of 0 (night) to 1 (noon): it keeps its hue and its contrast with the sand.
+  function stickColor(light) {
+    const l = clamp(Number.isFinite(light) ? light : 1, 0, 1);
+    return FM.beach.mixColor(STICK_BROWN, STICK_DUSK, clamp((1 - l) * 1.25, 0, 1));
   }
 
   function createSession(options) {
@@ -902,7 +911,7 @@
       s.stickPose = sp;
       if (sp) {
         const { a, b, thick } = sp;
-        const color = tint(STICK_BROWN);
+        const color = stickColor(env && typeof env.light === "number" ? env.light : 1);
         ctx.lineCap = "round";
         // A darker outline, the brown body over it, and one short twig a third of the way along.
         ctx.strokeStyle = FM.beach.mixColor(color, "#000000", 0.45);
@@ -954,5 +963,5 @@
     return Object.assign(s, { update, settleBall, ballPose, stickPose, updateOwner, updateDog, interest, draw, breed, playNow, unstick });
   }
 
-  FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS, STICK_M, STICK_THICK_M };
+  FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS, STICK_M, STICK_THICK_M, stickColor };
 })(typeof self !== "undefined" ? self : this);

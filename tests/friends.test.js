@@ -528,3 +528,38 @@ test("a tug whose dogs drift apart ends: one wins and runs with the stick (#589)
   assert.ok(after, "the routine moved to run within half a second of the drift");
   assert.ok(["her", "friend"].includes(after.winner), `a winner: ${after.winner}`);
 });
+
+// #589: under a cloudy sky the stick's brown, mixed toward the night's blue, went grey. Its colour comes from the
+// light alone and stays a brown that stands out from the sand.
+test("under an overcast sky the stick stays brown and stands out from the sand (#589)", () => {
+  const { loadWeatherScene, parseColor } = require("./helpers/weather-scene.js");
+  const { PRESETS } = require("../scene/weather-model.js");
+  const sky = loadWeatherScene();
+  sky.skyWeather.set({ type: "weather", ...PRESETS.nublado, cloud: 100 });
+  for (let i = 0, t = 0; i < 30 * 20; i++) sky.skyWeather.update(0.05, (t += 50));
+  const FM = load(["ball.js", "friends.js"], { beach: true });
+  assert.equal(typeof FM.friends.stickColor, "function", "FM.friends.stickColor is exported");
+  const lum = (hex) => {
+    const c = parseColor(hex);
+    const ch = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+  };
+  const hue = (hex) => {
+    const { r, g, b } = parseColor(hex);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    if (max === min) return NaN;
+    const h = max === r ? (g - b) / (max - min) : max === g ? 2 + (b - r) / (max - min) : 4 + (r - g) / (max - min);
+    return (h * 60 + 360) % 360;
+  };
+  for (const period of ["day", "dawn", "dusk"]) {
+    const P = sky.skyWeather.adjust(sky.beach.PALETTES[period]);
+    assert.notEqual(P, sky.beach.PALETTES[period], `${period}: the overcast sky changes the palette`);
+    const color = FM.friends.stickColor(P.light);
+    const h = hue(color);
+    assert.ok(h >= 20 && h <= 45, `${period}: the stick is ${color}, hue ${h.toFixed(0)}°`);
+    const [hi, lo] = [lum(P.sand), lum(color)].sort((a, b) => b - a);
+    const contrast = (hi + 0.05) / (lo + 0.05);
+    assert.ok(contrast >= 3, `${period}: ${color} on the sand ${P.sand} is ${contrast.toFixed(2)}:1`);
+  }
+});
