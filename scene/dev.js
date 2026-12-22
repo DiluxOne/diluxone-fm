@@ -15,6 +15,8 @@
   const PLAY_STATE = "playing_with_friend";
   // Kept in step with FM.friends.ROUTINES by tests/dev.test.js (the ones the dev center can start).
   const FRIEND_ROUTINES = ["chase", "wrestle", "tug", "ball", "bows", "foam", "rest"];
+  // Her moments on her own (#556), kept in step with FM.whims.IDS by tests/estelita-whims-lab.test.js.
+  const ESTELITA_WHIMS = ["dig", "roll", "stretch", "scratch", "stick", "gulls", "joy_run", "look_far"];
 
   // The controller's hello decides (FM_MODE, controller/mode.ts): production always wins. Without a controller,
   // only ?panel=1 turns dev mode on, for opening the scene by itself on the laptop.
@@ -30,6 +32,7 @@
 
   const commands = {
     estelita_act: (m) => (ESTELITA_ACTIONS.includes(m.action) ? { action: m.action } : null),
+    estelita_whim: (m) => (ESTELITA_WHIMS.includes(m.whim) ? { whim: m.whim } : null),
     // A state holds "a mano" until "auto" gives control back to the rounds and the autopilot.
     estelita_state: (m) => (catalog.ESTELITA.includes(m.state) || m.state === "auto" ? { state: m.state } : null),
     life: (m) => (LIFE_KINDS.includes(m.kind) ? { kind: m.kind } : null),
@@ -92,7 +95,7 @@
       if (!manual || !state || state === PLAY_STATE) return { mode: "run" };
       return { mode: "adapt", state: PLAY_STATE, toast: state === "sleeping" ? "Estelita se despierta para jugar" : "Estelita deja lo que hacía para jugar" };
     }
-    if (ESTELITA_ACTIONS.includes(id)) return { mode: "run" };
+    if (ESTELITA_ACTIONS.includes(id) || ESTELITA_WHIMS.includes(id)) return { mode: "run" };
     return { mode: "disabled", reason: "Esa acción no existe" };
   }
 
@@ -108,5 +111,5 @@
     return fields ? { type: "dev", command: m.command, ...fields } : null;
   }
 
-  return { enabled, validate, plan, matrix, PLAY_STATE, ESTELITA_ACTIONS, LIFE_KINDS, FRIEND_ROUTINES, SPEED_MAX };
+  return { enabled, validate, plan, matrix, PLAY_STATE, ESTELITA_ACTIONS, ESTELITA_WHIMS, LIFE_KINDS, FRIEND_ROUTINES, SPEED_MAX };
 });

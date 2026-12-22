@@ -16,11 +16,13 @@
   ];
   const WAVES = { dawn: 0.35, day: 0.55, dusk: 0.45, night: 0.3 };
 
-  // So the scene never stands still, Estelita changes state every few minutes.
+  // So the scene never stands still, Estelita changes state every few minutes. Looking at the sea stays her
+  // favourite: every period is at least 60% calm (watching_sea, sitting), and her whims alone (scene/whims.js)
+  // fill her quiet moments (#556).
   const ROUTINE = {
     dawn: ["watching_sea", "trotting", "sitting", "watching_sea"],
-    day: ["watching_sea", "trotting", "chasing_foam", "sitting", "trotting", "chasing_foam"],
-    dusk: ["sitting", "watching_sea", "trotting", "sitting"],
+    day: ["watching_sea", "trotting", "sitting", "watching_sea", "chasing_foam", "sitting"],
+    dusk: ["sitting", "watching_sea", "trotting", "watching_sea", "sitting"],
     night: ["sitting", "watching_sea", "sleeping", "sitting"],
   };
   const BLOCK_SECONDS = 150;
@@ -49,5 +51,5 @@
     return Math.floor((date || new Date()).getTime() / 1000 / BLOCK_SECONDS);
   }
 
-  return { musicAt, estelitaAt, proposal, currentBlock };
+  return { musicAt, estelitaAt, proposal, currentBlock, ROUTINE };
 });

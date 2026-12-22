@@ -348,6 +348,20 @@
           <label class="check"><input type="checkbox" data-screen="dedications"> <span><b>Dedicatorias</b><br><span class="muted">"Feliz cumple, ma". También las elige Claude.</span></span></label>
           <p id="screen-saved" class="muted" aria-live="polite"></p>
         </div>
+        <!-- Estelita alone (#556): settings.json estelita.liveliness, applied live -->
+        <div class="card" id="estelita-liveliness-card">
+          <h2>Estelita sola</h2>
+          <p class="muted">Cuando nadie la visita, Estelita hace cosas por su cuenta: cava, se revuelca, se estira, corre a las gaviotas. Mirar el mar sigue siendo lo que más hace. Se aplica enseguida.</p>
+          <div class="field">
+            <label for="estelita-liveliness">Estelita sola</label>
+            <select id="estelita-liveliness" class="select">
+              <option value="calm">Tranquila: unas 3 cosas por hora</option>
+              <option value="normal">Normal: unas 6 cosas por hora</option>
+              <option value="lively">Animada: unas 10 cosas por hora</option>
+            </select>
+          </div>
+          <p id="estelita-liveliness-saved" class="muted" aria-live="polite"></p>
+        </div>
         <div class="card">
           <h2>Consejos</h2>
           <p class="lead">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita. Se configuran en <a href="#/mensajes">Mensajes en pantalla</a>, más abajo.</p>
@@ -756,6 +770,8 @@
         <div id="states" class="chips"></div>
         <h2 class="eyebrow">Acciones <span class="muted heading-note">pasan una vez y ella vuelve a su estado</span></h2>
         <div id="actions" class="actions"></div>
+        <h2 class="eyebrow">Por su cuenta <span class="muted heading-note">lo que hace sola, al azar, cuando nadie la visita; acá, ya</span></h2>
+        <div id="whims" class="actions"></div>
         <h2 class="eyebrow">Visitas <span class="muted heading-note">alguien del público entra con su nombre; de a una, en fila</span></h2>
         <div class="form-row">
           <div class="field name-field"><label for="visit-name">Nombre</label><input id="visit-name" class="input" maxlength="20" placeholder="Rogelio" autocomplete="off"></div>

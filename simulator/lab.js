@@ -31,6 +31,18 @@
     zoomies: ["Correr como loca", "Corre por la playa unos 9 segundos."],
     wander: ["Pasear", "Elige otro lugar y sale caminando."],
   };
+  // Her moments on her own (#556): what each button of "Por su cuenta" does.
+  const WHIMS = {
+    dig: ["Cavar un pozo", "Cava en la arena y olfatea el pozo."],
+    roll: ["Revolcarse", "Se tira en la arena, se revuelca y se sacude."],
+    stretch: ["Estirarse y bostezar", "Una reverencia de juego, se acuesta y bosteza."],
+    scratch: ["Rascarse una oreja", "Se sienta y se rasca con una pata de atrás."],
+    stick: ["Palito o caracol", "Encuentra uno, lo tira, lo lleva un poco y lo deja."],
+    gulls: ["Correr a las gaviotas", "Las acecha agachada y corre hasta que vuelan."],
+    joy_run: ["Correr de alegría", "Una corrida corta, porque sí."],
+    look_far: ["Mirar a lo lejos", "Camina unos pasos y se queda mirando el muelle o a alguien que pasa."],
+  };
+  const LIVELY_WHIMS = ["dig", "roll", "stick", "gulls", "joy_run", "look_far"];
   const ACTION_THEN = {
     bark: "ladra", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea",
     sit: "se sienta", lie_down: "se acuesta", zoomies: "corre", wander: "sale a pasear",
@@ -427,6 +439,19 @@
       b.dataset.action = action;
       b.append(el("small", "note"));
       $("actions").append(b);
+    }
+    // Her moments on her own, now: in the rain only the calm ones (she stays under the umbrella), and the toast says why.
+    for (const whim of c.dev.whims || []) {
+      const [label, hint] = WHIMS[whim] || [whim, ""];
+      const b = ui.action(label, hint, () => {
+        const sc = app.state.sceneState;
+        const wet = Boolean(sc && sc.estelita && sc.estelita.sheltering) && LIVELY_WHIMS.includes(whim);
+        dev({ command: "estelita_whim", whim });
+        ui.busy(b, wet ? "Llueve…" : `${label}…`, wet ? 1500 : 3000);
+        ui.toast(wet ? "Llueve: Estelita se queda bajo la sombrilla (ahí solo se estira o se rasca)" : `Estelita: ${label.toLowerCase()}`);
+      });
+      b.dataset.whim = whim;
+      $("whims").append(b);
     }
     // Play routines with a dog friend (one comes if none is on the beach).
     for (const routine of c.dev.routines || []) {

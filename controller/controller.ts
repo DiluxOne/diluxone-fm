@@ -278,6 +278,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (mode === "development") for (const message of overrides.replay()) send(message as unknown as SceneMessage);
       send({ type: "messages", items: current.screenMessages.items, panel: current.screenMessages.panel, order: current.screenMessages.order });
       send({ type: "audio", quality: current.audio });
+      send({ type: "liveliness", level: current.estelita.liveliness });
       for (const message of runner.snapshot()) send(message);
       if (sheetMessage) send(sheetMessage);
       if (libraryOnAir) send(libraryOnAir.message);
@@ -816,6 +817,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items, panel: next.screenMessages.panel, order: next.screenMessages.order });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
+    // How lively Estelita is on her own applies live too (#556): her next whim comes at the new pace.
+    if (next.estelita.liveliness !== before.estelita.liveliness) socket.broadcast({ type: "liveliness", level: next.estelita.liveliness });
     events.emit("settings", next);
   });
 

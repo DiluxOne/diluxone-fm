@@ -182,8 +182,10 @@ function mainSandbox(options = {}) {
       update: record("estelita.update"),
       draw: record("estelita.draw"),
       drawShadow: record("estelita.drawShadow"),
+      setLiveliness: record("estelita.setLiveliness", () => true),
     }),
     act: record("estelita.act"),
+    whim: record("estelita.whim", () => ({ ok: true })),
   };
   FM.music = {
     create: () => ({

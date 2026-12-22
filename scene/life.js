@@ -2358,8 +2358,34 @@
       ctx.stroke();
     }
 
+    // What Estelita may go to on a whim (#556): the nearest gull on the sand and someone passing by (screen px).
+    function sights(x, y) {
+      let gull = null;
+      let person = null;
+      let bg = Infinity;
+      let bp = Infinity;
+      for (const e of entities) {
+        if (e.kind === "gulls") {
+          for (const b of e.birds) {
+            const d = Math.abs(b.x - x) + Math.abs(b.y - y) * 2;
+            if (b.state === "ground" && d < bg && b.x > 60 && b.x < W - 60) {
+              gull = [b.x, b.y];
+              bg = d;
+            }
+          }
+        } else if (e.kind === "person" && !e.visit && !e.greet && e.x > 40 && e.x < W - 40) {
+          const d = Math.abs(e.x - x);
+          if (d < bp) {
+            person = [e.x, e.y];
+            bp = d;
+          }
+        }
+      }
+      return { gull, person };
+    }
+
     const api = {
-      update, draw, interest, obstacles, entities,
+      update, draw, interest, obstacles, entities, sights,
       // How many the watchdog freed since the page loaded (a count; the scene reports it to the controller).
       get stuck() {
         return stuck;
