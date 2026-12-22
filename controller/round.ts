@@ -38,9 +38,10 @@ import {
   type Scene,
   type ValidationContext,
 } from "./validation.ts";
+import type { ReplyTexts } from "./reply-texts.ts";
 
 export const ROUNDS_PER_HOUR = 20;
-export const STRIKES_TO_BLOCK = 3; // messages wanting to hurt Estelita, per author and Argentina day
+export const STRIKES_TO_BLOCK = 3; // the default of the setting (moderation.strikesToBlock): harmful messages per viewer and Argentina day
 export const QUEUE_MAX = 2_000; // messages kept between rounds; older ones are counted as "overflow"
 const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
@@ -140,6 +141,8 @@ export type RoundPolicy = {
   blockedAuthors: string[]; // by display name: the older entries, kept until removed
   blockedChannels?: string[]; // by the viewer's stable id, whatever name they write with
   blockedWords: string[];
+  replies?: ReplyTexts; // the template replies (controller/reply-texts.ts, #528); the defaults without
+  strikesToBlock?: number; // harmful messages in an Argentina day that block the viewer; STRIKES_TO_BLOCK without
 };
 const OPEN_POLICY: RoundPolicy = { brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedChannels: [], blockedWords: [] };
 
@@ -213,7 +216,7 @@ export class RoundRunner extends EventEmitter {
   // batch.
   #early: Early = emptyEarly();
   #visits = new VisitPlanner();
-  #strikes = new Map<string, { day: string; count: number }>();
+  #strikes = new Map<string, { day: string; count: number; blocked: boolean }>();
   #last: Extract<SceneMessage, { type: "round" }> | null = null;
   #running = false;
   #announced: SceneStatus = "normal"; // what a fresh scene assumes
@@ -456,7 +459,7 @@ export class RoundRunner extends EventEmitter {
     this.#recordOffensive(round, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
     if (outcome.style) context.style = outcome.style;
-    const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion) };
+    const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, null, 0, policy.replies) };
     let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
     if (texts) this.#recordOffensive(round, now, check.offensive);
     if (!check.ok && texts) {
@@ -726,7 +729,7 @@ export class RoundRunner extends EventEmitter {
     this.#recordOffensive(pass, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
-    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options, outside }) };
+    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options, outside }, policy.replies) };
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
     const passDecision = { ...outcome.decision, music: this.music };
     let check = validateDecision({ ...passDecision, ...(texts || template) }, context);
@@ -746,7 +749,7 @@ export class RoundRunner extends EventEmitter {
     // The closed vote (#486): after a request outside the options or a question, the reply lists them; Claude's that
     // leaves them out gets the line added (or the template, when it would not fit).
     if (options && (outside || asksQuestion) && decision.chat_reply && !listsOptions(decision.chat_reply, options)) {
-      const withOptions = `${decision.chat_reply} ${optionsLine(options)}`;
+      const withOptions = `${decision.chat_reply} ${optionsLine(options, policy.replies)}`;
       decision.chat_reply = withOptions.length <= CHAT_REPLY_MAX ? withOptions : template.chat_reply;
     }
     this.#apply(decision);
@@ -905,19 +908,23 @@ export class RoundRunner extends EventEmitter {
     return this.#visits.snapshot(this.#now());
   }
 
-  // One strike per message that wants to hurt Estelita, insults or threatens people, or is sexual; the third in an
-  // Argentina day blocks the viewer (their channel, so a new name does not start over).
+  // One strike per message that wants to hurt Estelita, insults or threatens people, or is sexual; reaching the
+  // policy's strikesToBlock (3 by default) in an Argentina day blocks the viewer (their channel, so a new name does
+  // not start over), once a day: lowered mid-day, the next strike blocks one already past it.
   // Returns the authors blocked now.
   #strike(dropped: Dropped[], now: number): string[] {
     const day = new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
+    const limit = this.#policy().strikesToBlock ?? STRIKES_TO_BLOCK;
     const blocked: string[] = [];
     for (const d of dropped) {
       if (!STRIKE_REASONS.has(d.reason)) continue;
       const key = voterKey(d.message);
       const s = this.#strikes.get(key);
-      const count = s && s.day === day ? s.count + 1 : 1;
-      this.#strikes.set(key, { day, count });
-      if (count === STRIKES_TO_BLOCK) {
+      const today = s && s.day === day ? s : null;
+      const count = today ? today.count + 1 : 1;
+      const block = count >= limit && !today?.blocked;
+      this.#strikes.set(key, { day, count, blocked: Boolean(today?.blocked) || block });
+      if (block) {
         blocked.push(d.message.author);
         this.#deps.block?.(d.message.author, d.message.channel || undefined);
       }
