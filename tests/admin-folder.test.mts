@@ -5,7 +5,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
+import { SimulatedChat } from "../controller/chat.ts";
+import { startController } from "../controller/controller.ts";
+import { createAdminGuard } from "../controller/admin-guard.ts";
+import { startControlServer } from "../controller/control-server.ts";
+import { UsageLog } from "../controller/usage.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const OLD = "simul" + "ator/";
@@ -31,3 +37,45 @@ test("C1: the page is in admin/, the old folder is gone and no tracked file name
   }
   assert.deepEqual(offenders, [], `the path ${OLD} is still named`);
 });
+
+const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
+
+for (const mode of ["production", "development"] as const) {
+  test(`C2: in ${mode}, / and every page script and style answer from admin/ with their own bytes and type`, async (t) => {
+    const chat = new SimulatedChat();
+    const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode });
+    // Production through the emergency door, as an SSH tunnel; development answers to its own Host.
+    const guard = mode === "production" ? createAdminGuard({ mode, localUntil: Date.now() + 3_600_000 }) : createAdminGuard({ mode });
+    const server = startControlServer({ mode, port: 0, scenePort: 1, wsPort: controller.wsPort(), controller, usage: new UsageLog({}), chatInfo: { source: "youtube", connected: false }, guard });
+    t.after(() => (server.close(), controller.close()));
+    await new Promise((r) => server.server.once("listening", r));
+    const port = (server.server.address() as { port: number }).port;
+    const get = (route: string) =>
+      new Promise<{ status: number; type: string; body: Buffer }>((resolve, reject) => {
+        http
+          .get({ host: "127.0.0.1", port, path: route }, (res) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (d) => chunks.push(d));
+            res.on("end", () => resolve({ status: res.statusCode || 0, type: String(res.headers["content-type"]), body: Buffer.concat(chunks) }));
+          })
+          .on("error", reject);
+      });
+
+    const index = await get("/");
+    assert.equal(index.status, 200);
+    assert.equal(index.type, TYPES[".html"]);
+    assert.deepEqual(index.body, fs.readFileSync(path.join(ROOT, "admin", "index.html")));
+
+    const assets = fs.readdirSync(path.join(ROOT, "admin")).filter((f) => /^[a-z][a-z0-9-]*\.(js|css)$/.test(f));
+    assert.ok(assets.includes("app.js") && assets.includes("styles.css"));
+    for (const file of assets) {
+      const res = await get(`/${file}`);
+      assert.equal(res.status, 200, file);
+      assert.equal(res.type, TYPES[path.extname(file)], file);
+      assert.deepEqual(res.body, fs.readFileSync(path.join(ROOT, "admin", file)), file);
+    }
+    // The folder itself is never a route.
+    assert.equal((await get("/admin/app.js")).status, 404);
+  });
+}
