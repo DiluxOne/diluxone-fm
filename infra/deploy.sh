@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys main by itself (#584): fm-deploy.timer starts fm-deploy.service every 5 minutes, which runs this, as root,
+# Deploys main by itself (#584): fm-deploy.timer starts fm-deploy.service 5 minutes after each run ends, which runs this, as root,
 # with no argument. It fetches origin/main (FM_REPO_TOKEN through a GIT_ASKPASS helper, as provision.sh does) and:
 #   - held: /etc/diluxone/deploy-hold exists (provision.sh run by hand with a ref other than main): nothing deployed;
 #   - unchanged: main is the commit on air, or the commit a rollback refused: nothing deployed;

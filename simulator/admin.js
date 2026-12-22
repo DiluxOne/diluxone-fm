@@ -104,7 +104,7 @@
     if (r.outcome === "refused") return healthCard("Transmisión de YouTube", "No recreada", `YouTube terminó ${r.previousId} (${at}) y ya se había creado una en la última hora: se vuelve a probar pasada la hora. Si no vuelve, creala a mano en YouTube Studio.`, "danger", "#/seguridad");
     return healthCard("Transmisión de YouTube", "Falló", `A las ${at} se intentó reemplazar ${r.previousId}${r.newId ? ` con ${r.newId}` : ""} y no se completó: revisala en YouTube Studio.`, "danger", "#/seguridad");
   }
-  // The deploy (infra/deploy.sh every 5 minutes, #584): the commit on air and its title, when it went out, the last
+  // The deploy (infra/deploy.sh, 5 minutes after each run ends, #584): the commit on air and its title, when it went out, the last
   // run's result and the pin. Only from a valid status file; every text through healthCard's textContent.
   const DEPLOY_RESULTS = {
     deployed: ["Desplegado", "ok"],
@@ -119,7 +119,7 @@
     if (d.refused) parts.push(`${d.refused} no pasó la prueba al aire: se volvió a ${d.commit} y no se reintenta hasta que main cambie.`);
     if (d.result === "held") parts.push(d.hold ? `Fijado en ${d.hold}: no se despliega main hasta soltarlo.` : "Fijado a mano: no se despliega main hasta soltarlo.");
     parts.push(`Revisado ${ui.dateTime(Date.parse(d.checkedAt))}.`);
-    return healthCard("Despliegue", label, parts.join(" "), tone, d.result === "rolled_back" ? "#/seguridad" : null, "infra/deploy.sh revisa main cada 5 minutos (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");
+    return healthCard("Despliegue", label, parts.join(" "), tone, d.result === "rolled_back" ? "#/seguridad" : null, "infra/deploy.sh revisa main 5 minutos después de cada revisión (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");
   }
   function renderHome() {
     const s = app.state;

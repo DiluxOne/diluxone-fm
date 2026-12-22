@@ -3,7 +3,7 @@
 # its start (OnUnitActiveSec) would start the next run at once, overwriting the rollback's status within seconds. A
 # deploy in progress is never started twice: systemd waits for the oneshot to end.
 [Unit]
-Description=DiluxOne FM: look for a new main every 5 minutes
+Description=DiluxOne FM: look for a new main 5 minutes after each run
 
 [Timer]
 OnBootSec=5min
