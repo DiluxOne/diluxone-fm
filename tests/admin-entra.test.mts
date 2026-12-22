@@ -249,3 +249,49 @@ test("C5: Cloudflare and Tailscale still answer 403 and ignore an Entra token", 
   assert.deepEqual(adminIdentityFromEnv({}), { kind: "cloudflare" });
   assert.deepEqual(adminIdentityFromEnv({ FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "dilo@example.com", FM_ENTRA_ALLOWED: "x" }), { kind: "tailscale", allowedLogins: ["dilo@example.com"] });
 });
+
+test("C6: Entra mode: a missing, malformed, badly signed, wrong-issuer, wrong-audience or expired token is 401 with its auth_failure", async () => {
+  const good = token();
+  const [h, c] = good.split(".");
+  const cases: [string, Record<string, string>, RegExp][] = [
+    ["missing", {}, /missing Entra ID token/],
+    ["empty", { "x-ms-token-aad-id-token": "" }, /missing Entra ID token/],
+    ["two parts", { "x-ms-token-aad-id-token": `${h}.${c}` }, /malformed/],
+    ["bad base64 JSON", { "x-ms-token-aad-id-token": `${h}.!!notjson!!.sig` }, /malformed/],
+    ["badly signed", { "x-ms-token-aad-id-token": token({}, { key: other.privateKey }) }, /signature/],
+    ["tampered", { "x-ms-token-aad-id-token": `${h}.${b64({ aud: CLIENT, iss: ISSUER, oid: PABLO_OID, exp: NOW / 1000 + 60 })}.${good.split(".")[2]}` }, /signature/],
+    ["unknown key", { "x-ms-token-aad-id-token": token({}, { kid: "k9" }) }, /unknown kid/],
+    ["HS256", { "x-ms-token-aad-id-token": `${b64({ alg: "HS256", kid: "k1" })}.${c}.sig` }, /not RS256/],
+    ["wrong issuer", { "x-ms-token-aad-id-token": token({ iss: "https://login.microsoftonline.com/common/v2.0" }) }, /iss/],
+    ["wrong audience", { "x-ms-token-aad-id-token": token({ aud: "00000003-0000-0000-c000-000000000000" }) }, /aud/],
+    ["expired", { "x-ms-token-aad-id-token": token({ exp: NOW / 1000 - 31 }) }, /exp/],
+    ["not valid yet", { "x-ms-token-aad-id-token": token({ nbf: NOW / 1000 + 120 }) }, /nbf/],
+    ["no oid", { "x-ms-token-aad-id-token": token({ oid: undefined }) }, /oid/],
+  ];
+  for (const [what, headers, reason] of cases) {
+    const { storage, guard } = entraGuard();
+    const r = fakeRequest("198.51.100.7", headers);
+    assert.equal(await guard.check(r.req, r.res), null, what);
+    assert.equal(r.answer.status, 401, what);
+    const events = failures(storage);
+    assert.equal(events.length, 1, what);
+    assert.match(events[0].details.reason, reason, what);
+  }
+  // A guard with no verifier lets nobody in.
+  const { guard } = entraGuard({ entraVerifier: undefined });
+  const r = fakeRequest("198.51.100.7", { "x-ms-token-aad-id-token": good });
+  assert.equal(await guard.check(r.req, r.res), null);
+  assert.equal(r.answer.status, 401);
+  // The emergency door still opens on loopback without a token, never through Cloudflare or from afar.
+  const open = entraGuard({ localUntil: NOW + 3_600_000 });
+  const door = fakeRequest("127.0.0.1", {});
+  assert.deepEqual(await open.guard.check(door.req, door.res), { actor: "local", ip: "127.0.0.1", local: true });
+  const viaCf = fakeRequest("127.0.0.1", { "cf-ray": "x" });
+  assert.equal(await open.guard.check(viaCf.req, viaCf.res), null);
+  assert.equal(viaCf.answer.status, 401);
+  // A forged forwarded address changes nothing: the event keeps the socket's peer.
+  const forged = entraGuard();
+  const f = fakeRequest("198.51.100.8", { "x-forwarded-for": "10.0.0.1", "x-client-ip": "10.0.0.2", "cf-connecting-ip": "10.0.0.3" });
+  assert.equal(await forged.guard.check(f.req, f.res), null);
+  assert.equal(failures(forged.storage)[0].details.ip, "198.51.100.8");
+});
