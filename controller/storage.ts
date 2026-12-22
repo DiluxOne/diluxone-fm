@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
 import { SecurityLog, toCsv } from "./security.ts";
-import { backupTo, maintain, openDatabase, pruneBackupCopy, sizeOnDisk, version as dbVersion, type Db } from "./store/db.ts";
+import { backupTo, maintain, openDatabase, pruneBackupCopy, sizeOnDisk, version as dbVersion, type Db } from "./store/sqlite.ts";
 import { callCost, computeCosts, type CallRow, type CostsReport } from "./costs.ts";
 import type { Billing } from "./engine-settings.ts";
 import type { Settings } from "./settings.ts";
@@ -19,7 +19,7 @@ import genres from "../scene/genres.js";
 import sheets from "../scene/sheet.js";
 import { argentinaDate, emptyDay, requestLabel, type DayStats } from "./usage.ts";
 
-export { MIGRATIONS } from "./store/db.ts";
+export { MIGRATIONS } from "./store/sqlite.ts";
 export { parseRange } from "./dates.ts";
 
 export type Retention = { roundsDays: number; securityDays: number; auditDays: number; reviewDays?: number };

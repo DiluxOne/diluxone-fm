@@ -1,5 +1,5 @@
 // Repositories: every SQL statement the records use, behind small methods with plain rows in and out.
-import type { Db } from "./db.ts";
+import type { Db } from "./sqlite.ts";
 
 export type Window = { startMs: number; endMs: number };
 export type Slice = { limit: number; offset: number };

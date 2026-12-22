@@ -14,7 +14,7 @@ import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
 import Database from "better-sqlite3";
 import { PROBE_PREFIX, checkDataDir } from "./data-dir.ts";
-import { backupTo } from "./store/db.ts";
+import { backupTo } from "./store/sqlite.ts";
 
 export const ARCHIVE_VERSION = 1;
 export const MANIFEST = "MANIFEST.json";
