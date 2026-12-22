@@ -51,7 +51,7 @@ const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const MAX_BODY = 64 * 1024;
 const TS_LOGIN = "tailscale-user-login"; // set by `tailscale serve` in HTTPS mode, overwriting a client's copy
 const ENTRA_TOKEN = "x-ms-token-aad-id-token"; // set by App Service Authentication; checked, never trusted alone
-const FAILURE_LOG_MS = 60_000; // at most one auth_failure event per address per minute
+const FAILURE_LOG_MS = 60_000; // at most one auth_failure event per address (and, in Entra mode, kind) per minute
 const LOCAL_LOG_MS = 3_600_000; // the emergency door is audited at most once an hour
 const WINDOW_MS = 60_000;
 const SCENE_FILES_PER_MINUTE = 2000; // about six full loads of the Listening room's engine and its 311 samples
@@ -216,12 +216,12 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     const token = req.headers[ENTRA_TOKEN];
     if (typeof token === "string" && token) {
       const result = o.entraVerifier ? await o.entraVerifier.verify(token) : { ok: false as const, reason: "Entra ID is not configured" };
-      if (!result.ok) return deny(res, remote, req, result.reason, 401);
-      if (!entra!.has(result.oid) && !(result.email && entra!.has(result.email))) return deny(res, remote, req, "Entra user not allowed", 403);
+      if (!result.ok) return deny(res, remote, req, result.reason, 401, true);
+      if (!entra!.has(result.oid) && !(result.email && entra!.has(result.email))) return deny(res, remote, req, "Entra user not allowed", 403, true);
       return loggedIn({ actor: result.email || result.oid, ip: remote, local: false });
     }
     const door = emergencyDoor(req, remote, Boolean(req.headers["cf-ray"] || req.headers["cf-connecting-ip"]));
-    return door ?? deny(res, remote, req, "missing Entra ID token", 401);
+    return door ?? deny(res, remote, req, "missing Entra ID token", 401, true);
   }
 
   // The first request of each Argentina day is audited as a login, with its security event.
@@ -247,10 +247,14 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     return who;
   }
 
-  function deny(res: http.ServerResponse, ip: string, req: http.IncomingMessage, reason: string, status = 403) {
-    const last = lastFailure.get(ip) ?? -Infinity;
+  // At most one auth_failure a minute per address. Behind App Service every request comes from the platform's front
+  // end, so with byKind the limit goes by address and kind of failure (the reason up to its colon, a fixed set,
+  // never a value from the token): one failing source then never hides another kind of failure for that minute.
+  function deny(res: http.ServerResponse, ip: string, req: http.IncomingMessage, reason: string, status = 403, byKind = false) {
+    const key = byKind ? `${ip}|${reason.split(":")[0]}` : ip;
+    const last = lastFailure.get(key) ?? -Infinity;
     if (now() - last > FAILURE_LOG_MS) {
-      lastFailure.set(ip, now());
+      lastFailure.set(key, now());
       event("auth_failure", { details: { ip, reason, path: (req.url || "").slice(0, 200) } });
     }
     return refuse(res, status, status === 401 ? "unauthorized" : "forbidden");

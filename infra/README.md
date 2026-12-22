@@ -398,7 +398,7 @@ Any process on the same machine (Windows host or WSL) can reach loopback and set
 
 ## The control center behind Entra ID (Azure App Service)
 
-When the admin runs as an Azure App Service, it can sign in with a Microsoft account instead of Cloudflare Access or Tailscale: App Service Authentication (Easy Auth) signs the admin in and forwards each request with the user's ID token, and the guard verifies that token on every request (`controller/entra.ts`, `docs/SPEC.md` 4.7). Creating the Entra app registration and turning Easy Auth on are outside this repository; Easy Auth must keep its token store on, so the `X-MS-TOKEN-AAD-ID-TOKEN` header reaches the app. The control center still listens on `127.0.0.1` only, so running it inside App Service needs its own change.
+When the admin runs as an Azure App Service, it can sign in with a Microsoft account instead of Cloudflare Access or Tailscale: App Service Authentication (Easy Auth) signs the admin in and forwards each request with the user's ID token, and the guard verifies that token on every request (`controller/entra.ts`, `docs/SPEC.md` 4.7). Creating the Entra app registration and turning Easy Auth on are outside this repository; Easy Auth must keep its token store on, so the `X-MS-TOKEN-AAD-ID-TOKEN` header reaches the app. Its Microsoft provider must issue v2 ID tokens: set its Issuer URL to `https://login.microsoftonline.com/<tenant id>/v2.0` (with `/v2.0`, which the Azure portal's "Add identity provider" uses by default), since the guard accepts only that issuer; a token from the v1 issuer (`https://sts.windows.net/<tenant id>/`) gets 401 with `iss: not this tenant`. The control center still listens on `127.0.0.1` only, so running it inside App Service needs its own change.
 
 The variables, in place of the Cloudflare and Tailscale ones (with any of `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD` or `FM_TS_ALLOWED_LOGINS` set it refuses to start):
 
@@ -410,7 +410,7 @@ FM_ENTRA_ALLOWED=<object ids or emails, comma-separated>
 FM_PUBLIC_ORIGIN=https://<the app's host>
 ```
 
-`FM_ENTRA_ALLOWED` takes each person's object id (Entra admin center > Users > the user > Object ID) or email, compared without case; it never trusts `preferred_username`. To add or remove a person, edit the whole list and restart the control center. At start it logs only how many users are allowed, never which. A request without a valid token gets 401, a valid token of someone not in the list 403, each an `auth_failure` security event in Administración. Switching back is changing `FM_ADMIN_IDENTITY` and its variables.
+`FM_ENTRA_ALLOWED` takes each person's object id (Entra admin center > Users > the user > Object ID) or email, compared without case; it never trusts `preferred_username`. Prefer the object id: it never changes, while Microsoft does not guarantee the `email` claim is verified or stable (a guest account, or a user whose mail an admin of the tenant changes, can carry another person's address), so list an email only for a member of your own tenant whose mail your admins control. To add or remove a person, edit the whole list and restart the control center. At start it logs only how many users are allowed, never which. A request without a valid token gets 401, a valid token of someone not in the list 403, each an `auth_failure` security event in Administración. Switching back is changing `FM_ADMIN_IDENTITY` and its variables.
 
 ## Sitio público (Azure App Service)
 

@@ -159,6 +159,29 @@ test("C2: Entra mode: another audience, issuer, an expired token or a bad signat
   }
 });
 
+test("Entra mode: the once-a-minute limit goes by peer and kind of failure, so one failing source behind the platform's proxy never hides another kind", async () => {
+  const { storage, guard } = entraGuard();
+  const tries: [Record<string, string>, number][] = [
+    [{ "x-ms-token-aad-id-token": token({ exp: NOW / 1000 - 3600 }) }, 401],
+    [{ "x-ms-token-aad-id-token": token({ exp: NOW / 1000 - 7200 }) }, 401], // the same kind again: nothing more
+    [{ "x-ms-token-aad-id-token": token({ oid: "77777777-1111-2222-3333-444444444444", email: "intruder@example.com" }) }, 403],
+    [{}, 401],
+    [{ "x-ms-token-aad-id-token": `${b64({ alg: "HS256", kid: "x" })}.${b64({})}.x` }, 401],
+    [{ "x-ms-token-aad-id-token": `${b64({ alg: "none", kid: "x" })}.${b64({})}.x` }, 401], // alg again, another value
+  ];
+  for (const [headers, status] of tries) {
+    const r = fakeRequest("10.0.0.4", headers);
+    assert.equal(await guard.check(r.req, r.res), null);
+    assert.equal(r.answer.status, status);
+  }
+  const reasons = failures(storage).map((e) => String(e.details.reason));
+  assert.equal(reasons.length, 4, reasons.join(" | "));
+  assert.ok(reasons.some((x) => x.startsWith("exp")));
+  assert.ok(reasons.includes("Entra user not allowed"));
+  assert.ok(reasons.includes("missing Entra ID token"));
+  assert.ok(reasons.some((x) => x.startsWith("alg")));
+});
+
 test("C3: Entra mode: X-MS-CLIENT-PRINCIPAL-NAME or -ID of an allowed user without a token is 401", async () => {
   for (const headers of [
     { "x-ms-client-principal-name": "dilo@example.com" },
