@@ -111,7 +111,7 @@ test.describe("Laboratorio controls", () => {
       ["seagulls", /gaviotas/], ["shorebirds", /chorlitos/], ["dog", /perro/], ["person", /alguien|persona/i], ["person_greets", /saludar/],
       ["jogger", /alguien|persona/i], ["leash", /con su perro/], ["mate", /alguien|persona/i], ["chair", /alguien|persona/i], ["fisherman", /pescador/],
     ];
-    // At night the fisherman is not on the pier by himself (at dawn he is, and asking again says nothing new).
+    // At night people fish on the pier by themselves (#576); the fisherman button still brings one more, announced.
     await dev({ command: "clock", hour: 22, speed: 1 });
     await expect.poll(async () => (await state()).clock.hour !== null, POLL).toBe(true);
     for (const [kind, line] of kinds) {

@@ -47,6 +47,7 @@ const LIFE: Record<string, [string, RegExp]> = {
   mate: ["Alguien con el mate", /Pasa alguien con el mate/],
   chair: ["Alguien con reposera", /Pasa alguien con reposera/],
   fisherman: ["Pescador en el muelle", /Llega un pescador al muelle/],
+  catch: ["Pique en el muelle", /Hay pique en el muelle|Llega un pescador al muelle/],
   friend: ["Un amigo para Estelita", /Llega .+ a jugar con Estelita/],
 };
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -244,4 +245,40 @@ test("C6: three visits from the visit buttons: one walks in, the other two wait 
     await expect(line).toContainText("Ahora en la playa: Caro la acaricia");
     await expect(line).toContainText("Esperando: nadie");
   });
+});
+
+// The pier at night (#576): with the hour forced to 22 people fish there; the fisherman button brings one more and the
+// catch button gives one of them a bite. The scene's own state shows them fishing, and Actividad tells both lines.
+test("C6 (#576): at night the fisherman and catch buttons show people fishing on the pier, and Actividad says both lines", async () => {
+  test.setTimeout(150_000); // a walk out along the deck to the spot, then the bite
+  await openTool(page, "Hora y clima");
+  const who = page.locator('[data-who="clock"]');
+  await who.locator('[data-mode="manual"]').click();
+  await page.locator("#hour").fill("22");
+  await page.locator("#clock-apply").click();
+  await expect.poll(async () => (await sceneState(page)).clock?.hour, { timeout: 5_000 }).toBe(22);
+  await expect.poll(async () => (await sceneState(page)).pier?.period, { timeout: 5_000 }).toBe("night");
+  await openTool(page, "Playa y vida");
+  const labels = await page.locator("#kinds button b").allTextContents();
+  const fisherman = page.locator("#kinds button").nth(labels.indexOf("Pescador en el muelle"));
+  const bite = page.locator("#kinds button").nth(labels.indexOf("Pique en el muelle"));
+  await sceneStep(page, async () => {
+    const before = (await sceneState(page)).pier.count;
+    await fisherman.click();
+    await expect(fisherman).toHaveClass(/busy/);
+    await expectActivity(page, /Llega un pescador al muelle/);
+    await expect.poll(async () => (await sceneState(page)).pier.count, { timeout: 5_000 }).toBeGreaterThan(before);
+    // The pier shows people fishing: walked out to their spots, the line in the water.
+    await expect.poll(async () => (await sceneState(page)).pier.fishing, { timeout: 60_000 }).toBeGreaterThanOrEqual(1);
+    await bite.click();
+    await expect(bite).toHaveClass(/busy/);
+    await expectActivity(page, /Hay pique en el muelle/, 10_000);
+    const pier = (await sceneState(page)).pier;
+    expect(pier.states.some((s: { state: string }) => s.state === "catch" || s.state === "cast")).toBe(true);
+    await expect(page.locator("#lab-activity")).toContainText("Llega un pescador al muelle");
+  });
+  // The radio's clock back to the real hour.
+  await openTool(page, "Hora y clima");
+  await who.locator('[data-mode="auto"]').click();
+  await expect.poll(async () => (await sceneState(page)).clock?.hour, { timeout: 5_000 }).toBeNull();
 });

@@ -1,5 +1,5 @@
-// Life on the beach: gulls, sanderlings running with the foam, other dogs, people walking by, a fisherman on
-// the pier at dawn. Everything is random (who, when, which side, how long), capped so the beach is never
+// Life on the beach: gulls, sanderlings running with the foam, other dogs, people walking by, people fishing on
+// the pier day and night. Everything is random (who, when, which side, how long), capped so the beach is never
 // cluttered, kept above the overlay cards, and quieter at night.
 //
 // Estelita and the beach talk through two calls: life.interest(x, y) tells her what is worth looking at
@@ -18,7 +18,8 @@
 //
 // Dev API (for the dev center; no UI here), on the live beach:
 // - FM.life.trigger(kind): kind is one of FM.life.TRIGGERS: "seagulls", "shorebirds", "dog", "person",
-//   "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend". Returns false for an unknown kind.
+//   "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "catch", "friend". Returns false for an
+//   unknown kind. "fisherman" brings one more to the pier; "catch" gives someone fishing a bite.
 // - FM.life.trigger("interaction", { kind, name }): a viewer's visit, kind one of FM.life.VISITS.
 // - FM.life.setDensity(d): 0 (nobody comes) .. 1 (normal) .. 2 (twice as often, one more of each at a time).
 // - FM.life.clear(): everyone leaves the beach at once.
@@ -53,7 +54,7 @@
   };
   const CAPS = { person: 2, dog: 1, gulls: 1, sanderlings: 1 };
   const LEASH_M = 1.8; // a leash, in meters
-  const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
+  const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "catch", "friend"];
   // Minutes between friends who come to play on their own; never at night.
   const FRIEND_MINUTES = { dawn: [12, 25], day: [6, 14], dusk: [10, 20], night: null };
   const VISITS = ["greet", "play", "treat", "pet"];
@@ -204,6 +205,18 @@
   }
   const cold = (w) => Boolean(w && typeof w.temperature === "number" && w.temperature < 14);
 
+  // A small seeded random (mulberry32), for a part of the beach that keeps its own stream.
+  function streamOf(seed) {
+    let s = seed >>> 0;
+    return function () {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let k = s;
+      k = Math.imul(k ^ (k >>> 15), k | 1);
+      k ^= k + Math.imul(k ^ (k >>> 7), k | 61);
+      return ((k ^ (k >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
   // Night tints everything toward the blue of the sky.
   function tint(color, light) {
     return light >= 0.99 ? color : FM.beach.mixColor(color, "#1a2238", (1 - light) * 0.55);
@@ -217,7 +230,6 @@
     const next = {};
     let lastGreet = -120000;
     let nextId = 1;
-    let fishermanSince = 0;
     let density = 1;
     const pending = [];
     const visits = []; // viewers waiting for their visit
@@ -932,7 +944,8 @@
           spawnPerson(t, env, dogInfo, "walk", true);
         } else if (kind === "jogger") spawnPerson(t, env, dogInfo, "jog", false);
         else if (kind === "leash" || kind === "mate" || kind === "chair") spawnPerson(t, env, dogInfo, kind, false);
-        else if (kind === "fisherman") forceFisherman = t + 180000;
+        else if (kind === "fisherman") forceFisherman(t, env);
+        else if (kind === "catch") forceCatch(t, env);
         else if (kind === "friend" && !friend) spawnFriend(pendingFriend || { friend: {} }, t, env, dogInfo);
       }
       pending.length = 0;
@@ -940,7 +953,6 @@
 
     // ---- update ---------------------------------------------------------------------------------------
 
-    let forceFisherman = 0;
     let frameBodies = []; // everyone's footprint this frame, computed once
     let lastDog = null;
     let lastEnv = null; // the beach's env as of the last update (her interests read the weather from it) // Estelita as of the last update (for the ball in her mouth)
@@ -998,7 +1010,7 @@
         else spawnBirds(kind, t, env, dogInfo);
       }
 
-      updateFisherman(dt, t, env);
+      updatePier(dt, t, env);
       frameBodies = obstacles();
       lastDog = dogInfo;
       lastEnv = env;
@@ -1996,19 +2008,117 @@
       if (all) group.gone = true;
     }
 
-    // The fisherman lives on the pier (scene/pier.js), which walks him on and off it; here we only decide when
-    // he comes (at dawn, or when the dev center asks) and when he goes (after a while in the day, or at dusk).
-    function updateFisherman(dt, t, env) {
+    // The people fishing live on the pier (scene/pier.js), which walks them on and off it; here we only decide how
+    // many (scene/pier-crowd.js, by the real period and weather) and when one comes or goes (#576). Those who were
+    // already there when the scene loaded are placed at once at their spots; the rest walk in one at a time, every
+    // 3 to 8 minutes, toward a number re-drawn every 20 to 40 minutes. A storm sends everyone off at once, and the
+    // rain sends off all but 1 or 2.
+    const pierCrowd = { placed: false, wanted: 0, nextStep: 0, redrawAt: 0 };
+    // The pier draws from its own stream, so the people fishing never reshuffle the rest of a seeded beach.
+    const pierRnd = opts.pierRandom || (opts.random ? streamOf(0x576) : Math.random);
+    const minutesMs = (lo, hi) => (lo + pierRnd() * (hi - lo)) * 60000;
+    const RAINCOATS = ["#e0b43a", "#2f5d8a", "#c0392b", "#3c6e47"];
+
+    // Long sleeves and a cap or a beanie; a hood and a raincoat in the rain (never an umbrella: the rod is in
+    // their hands); a beanie and a scarf in the cold.
+    function fisherLook(w) {
+      const PC = FM.pierCrowd;
+      const look = { ...FM.human.randomLook(pierRnd, true), shorts: false, sleeves: "long", shoes: "sneakers", hat: pierRnd() < 0.6 ? "cap" : "beanie", umbrella: null };
+      if (PC && PC.cold(w)) Object.assign(look, WARM);
+      if (PC && PC.wet(w)) Object.assign(look, rainGear());
+      return FM.human.create(look);
+    }
+    const WARM = { hat: "beanie", warm: true };
+    const rainGear = () => ({ hat: "hood", raincoat: true, umbrella: null, top: RAINCOATS[Math.floor(pierRnd() * RAINCOATS.length)] });
+
+    function bringFisherman(t, w) {
+      if (!FM.pier.fishermen.arrive(t, fisherLook(w), pierRnd)) return false;
+      report({ kind: "fisherman" });
+      return true;
+    }
+
+    function updatePier(dt, t, env) {
       const pier = FM.pier;
-      if (!pier) return;
-      const here = pier.fisherman.present;
-      const wanted = env.period === "dawn" || (env.period === "day" && here && t - fishermanSince < 600000) || t < forceFisherman;
-      if (wanted && !here) {
-        pier.fisherman.arrive(t, FM.human.create({ ...FM.human.randomLook(rnd, env.period === "night"), hat: "cap", shorts: false, sleeves: "long" }), rnd);
-        fishermanSince = t;
-        report({ kind: "fisherman" });
-      } else if (!wanted && here) pier.fisherman.leave(t);
-      pier.fisherman.update(dt, t);
+      if (!pier || !pier.fishermen) return;
+      const F = pier.fishermen;
+      const PC = FM.pierCrowd;
+      if (PC) {
+        const w = weatherOf(env);
+        const [lo, hi] = PC.range(env.period, w, density, env.hour);
+        const draw = () => PC.target(env.period, w, env.hour, pierRnd, density);
+        if (!pierCrowd.placed) {
+          pierCrowd.placed = true;
+          pierCrowd.wanted = draw();
+          for (let i = 0; i < pierCrowd.wanted; i++) F.place(t, fisherLook(w), pierRnd);
+          pierCrowd.redrawAt = t + minutesMs(20, 40);
+          pierCrowd.nextStep = t + minutesMs(3, 8);
+        }
+        if (hi === 0) {
+          pierCrowd.wanted = 0;
+          catches.asked = false;
+          if (F.staying()) F.leaveAll(t);
+        } else {
+          if (t >= pierCrowd.redrawAt || pierCrowd.wanted < lo || pierCrowd.wanted > hi) {
+            pierCrowd.wanted = draw();
+            pierCrowd.redrawAt = t + minutesMs(20, 40);
+          }
+          // In the rain those over the rain's few reel in and go now; whoever stays puts on a hood and a raincoat.
+          if (PC.wet(w)) {
+            while (F.staying() > hi && F.leave(t, pierRnd));
+            F.dress((L) => !L.raincoat, rainGear);
+          } else if (PC.cold(w)) F.dress((L) => !L.warm && !L.raincoat, WARM);
+          if (t >= pierCrowd.nextStep) {
+            pierCrowd.nextStep = t + minutesMs(3, 8);
+            const n = F.staying();
+            if (n < pierCrowd.wanted) bringFisherman(t, w);
+            else if (n > pierCrowd.wanted) F.leave(t, pierRnd);
+          }
+        }
+      }
+      F.update(dt, t);
+      updateCatches(t);
+    }
+
+    // Catches, for the whole pier: while someone fishes, the next comes 10 to 25 minutes after the last, to one of
+    // those with a line in the water. Estelita glances toward the pier now and then while someone fishes, and
+    // right away on a catch.
+    const PIER_LOOK = Math.atan2(-1, -2.2); // up and to the left of the frame, where the pier is
+    const catches = { next: null, asked: false, glanceAt: 0 };
+    function updateCatches(t) {
+      const F = FM.pier.fishermen;
+      if (!F.fishing()) {
+        catches.next = null;
+        return;
+      }
+      if (catches.next === null) catches.next = t + minutesMs(10, 25);
+      if ((t >= catches.next || catches.asked) && F.catchFish(t, pierRnd)) {
+        catches.next = t + minutesMs(10, 25);
+        catches.asked = false;
+        report({ kind: "catch" });
+        glance(t, 4000);
+      } else if (t >= catches.glanceAt) glance(t, 2500);
+    }
+    function glance(t, ms) {
+      catches.glanceAt = t + minutesMs(2, 5);
+      if (FM.estelita && typeof FM.estelita.glance === "function") FM.estelita.glance(PIER_LOOK, ms);
+    }
+
+    // The dev center's catch: someone fishing feels a bite now (one walks in first if the pier is empty).
+    function forceCatch(t, env) {
+      if (!FM.pier || !FM.pier.fishermen) return false;
+      if (!FM.pier.fishermen.staying()) forceFisherman(t, env);
+      catches.asked = true;
+      return true;
+    }
+
+    // The dev center's button: one more walks in now (up to what the pier holds).
+    function forceFisherman(t, env) {
+      if (!FM.pier || !FM.pier.fishermen) return false;
+      if (FM.pierCrowd && FM.pierCrowd.stormy(weatherOf(env))) return false; // nobody walks out into a storm
+      pierCrowd.placed = true;
+      const ok = bringFisherman(t, weatherOf(env));
+      pierCrowd.wanted = Math.max(pierCrowd.wanted, FM.pier.fishermen.staying());
+      return ok;
     }
 
     // ---- what Estelita notices ------------------------------------------------------------------------
@@ -2438,8 +2548,7 @@
         group = null;
         crowd = null;
         friend = null;
-        if (FM.pier) FM.pier.fisherman.clear();
-        forceFisherman = 0;
+        if (FM.pier) FM.pier.fishermen.clear();
         report({ kind: "clear" });
       },
     };

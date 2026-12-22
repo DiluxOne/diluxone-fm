@@ -95,6 +95,9 @@ test.describe("the closed vote on air", () => {
       { author: "@vota_reggae", text: "reggae" },
     ]);
     await expect.poll(() => optionTexts(scene)).toEqual(["1 Cumbia 0 votos", "2 Rock 2 votos", "3 Pop 1 voto"]);
+    // The band leaves the vote line out while the panel is up (#515): the moment after a vote (20 s) ends first, and a
+    // new track's line may still come before the vote's turn.
+    await expect(scene.locator("#vote")).not.toHaveClass(/\bon\b/, { timeout: 45_000 });
     await expect(scene.locator("#strip-text")).toHaveText(/^Votación: \[1\] Cumbia 0 votos · \[2\] Rock 2 votos · \[3\] Pop 1 voto · cierra en \d+:\d\d$/, { timeout: 30_000 });
     // Labels and counts only: no handle, no message, and reggae (not an option) nowhere.
     // The music on air ("ahora: …", "Suena: …") may be reggae itself (#515): it is what plays, not a vote, so it is left out.

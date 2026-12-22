@@ -158,7 +158,9 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   const library = jazzLibrary(t, approved, named);
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  // A fixed hour, never the real one: from 18:30 to 20:30 in Argentina the schedule already plays jazz, so a
+  // library block would start before the vote.
+  const clock = fakeClock(NOW);
   const calls: { genre: string; vibe: string }[] = [];
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });

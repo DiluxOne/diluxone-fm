@@ -52,7 +52,8 @@
     leash: ["Alguien con su perro", "Pasea un perro con correa."],
     mate: ["Alguien con el mate", "Pasa caminando con el mate."],
     chair: ["Alguien con reposera", "Pasa con reposera; a veces se sienta un rato."],
-    fisherman: ["Pescador en el muelle", "Un pescador se queda en el muelle 3 minutos."],
+    fisherman: ["Pescador en el muelle", "Llega uno más a pescar al muelle."],
+    catch: ["Pique en el muelle", "Alguien que pesca en el muelle saca un pescadito."],
     friend: ["Un amigo para Estelita", "Llega alguien con su perro, lo suelta y juegan un largo rato."],
   };
   const VISITS = {
