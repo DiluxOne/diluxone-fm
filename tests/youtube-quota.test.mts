@@ -586,7 +586,8 @@ test("C4 (#513): the chat stops reading at its share while it still replies, and
 
 // ---- C6 (#513): reading paces by how the chat is -------------------------------------------------------------
 
-test("C6 (#513): over a simulated day, a quiet chat, a vote's burst and nobody watching each read at their pace, within reading's share", async (t) => {
+// Bounded (#513): a stall fails here in a minute, with where the day stood, never runs the unit job to its 30-minute limit.
+test("C6 (#513): over a simulated day, a quiet chat, a vote's burst and nobody watching each read at their pace, within reading's share", { timeout: 60_000 }, async (t) => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
   t.after(() => fake.close());
   const clock = manualClock(MIDNIGHT_LA);
@@ -602,7 +603,10 @@ test("C6 (#513): over a simulated day, a quiet chat, a vote's burst and nobody w
   await until(() => chat.status().state === "live" && clock.held() === 2, 5000, "live, with its read and check timers held");
   let lastInject = 0;
   let viewersSet = false;
+  let steps = 0;
   while (clock.now() - start < 24 * HOUR - 10 * 60_000) {
+    // The day takes about 1,400 steps; a clock that stops moving forward fails here instead of looping for ever.
+    assert.ok(++steps <= 20_000, `the simulated day stalled at ${new Date(clock.now()).toISOString()} after ${steps} steps`);
     const held = clock.held();
     const lists = fake.stats().calls.list;
     // Straight to what happens next (a timer due, the vote's next message or a phase's start), never second by
