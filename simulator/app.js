@@ -22,7 +22,7 @@
   ]);
 
   const listeners = {};
-  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, screenMessageDefaults: null, block: null, reports: [] };
+  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, screenMessageDefaults: null, replyDefaults: null, block: null, reports: [] };
   let route = null;
 
   const app = {
@@ -66,7 +66,7 @@
   };
 
   function applyState(s) {
-    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults", "youtube", "localDoor", "deploy"]) if (s[key] !== undefined) state[key] = s[key];
+    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults", "replyDefaults", "youtube", "localDoor", "deploy"]) if (s[key] !== undefined) state[key] = s[key];
     if (s.sceneState) state.sceneState = s.sceneState;
     if (s.brainDown !== undefined) state.brainDown = s.brainDown;
     if (s.weatherOverride !== undefined) state.weather = s.weatherOverride; // the simulated weather, or null (real)

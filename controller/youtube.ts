@@ -199,6 +199,11 @@ export class QuotaBudget {
     return (this.#streamUsed / elapsed) * msUntilPacificMidnight(this.#now()) <= free;
   }
 
+  // Whether one more list call fits after the replies still to come (the close's read, #587).
+  listFits(replyReserve: number): boolean {
+    return this.remaining() - this.#reserve(replyReserve) >= COSTS.list;
+  }
+
   remaining(): number {
     this.#roll();
     return Math.max(0, this.#perDay - this.#used);
@@ -365,6 +370,10 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #recreatedAt: number | null = null; // the last creation (kept in the cache file)
   #refusedFor: string | null = null; // the ended broadcast already handled (created from, or refused): one event each
   #autoStartTimer: unknown = null;
+  #reading: Promise<number> | null = null; // the list read in flight, shared by the tick and the close's read
+
+  // Its messages carry YouTube's publishedAt: the vote counts them by when they were written (#587).
+  readonly publishedTimes = true;
 
   constructor(options: YouTubeOptions) {
     super();
@@ -424,6 +433,27 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       if (err instanceof ApiError && err.reason === "quotaExceeded") this.#quotaExhausted();
       return false;
     }
+  }
+
+  // The close's fresh read (#587): with the stream open, what it pushed is already delivered (the next turn of the
+  // event loop, no call); otherwise one liveChatMessages.list read, the one in flight when a tick is reading. No chat,
+  // no quota or an error: it resolves all the same, and the close goes on with what it has.
+  async readNow(): Promise<void> {
+    if (!this.#onMessage || !this.#chat) return;
+    if (this.#call) return new Promise<void>((resolve) => setImmediate(resolve));
+    if (this.#quota.exhaustedUntil() !== null || !this.#quota.listFits(this.#o.replyReserve())) return;
+    try {
+      await this.#read();
+    } catch (err) {
+      this.#o.log(`youtube: the close's read failed: ${(err as Error).message}`);
+      if (err instanceof ApiError && err.reason === "quotaExceeded") this.#quotaExhausted();
+    }
+  }
+
+  // One list read at a time: a second asker shares the one in flight.
+  #read(): Promise<number> {
+    this.#reading ||= this.#poll().finally(() => (this.#reading = null));
+    return this.#reading;
   }
 
   #skip(line: string): false {
@@ -488,7 +518,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       this.#idle = 0;
       if (this.#useStream()) return await this.#openStream();
       this.#status.transport = "list";
-      const wait = await this.#poll();
+      const wait = await this.#read();
       this.#backoff = 0;
       // Polling is the fallback: once its time is up, the next tick tries the stream again.
       this.#schedule(this.#o.transport === "stream" ? Math.min(wait, Math.max(0, this.#listUntil - this.#o.now())) : wait);

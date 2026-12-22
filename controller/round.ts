@@ -10,7 +10,7 @@ import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain, BrainResult } from "./brain.ts";
 import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
-import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
+import { BlockTally, MUSIC_FIELDS, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
@@ -38,9 +38,10 @@ import {
   type Scene,
   type ValidationContext,
 } from "./validation.ts";
+import type { ReplyTexts } from "./reply-texts.ts";
 
 export const ROUNDS_PER_HOUR = 20;
-export const STRIKES_TO_BLOCK = 3; // messages wanting to hurt Estelita, per author and Argentina day
+export const STRIKES_TO_BLOCK = 3; // the default of the setting (moderation.strikesToBlock): harmful messages per viewer and Argentina day
 export const QUEUE_MAX = 2_000; // messages kept between rounds; older ones are counted as "overflow"
 const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
@@ -140,6 +141,8 @@ export type RoundPolicy = {
   blockedAuthors: string[]; // by display name: the older entries, kept until removed
   blockedChannels?: string[]; // by the viewer's stable id, whatever name they write with
   blockedWords: string[];
+  replies?: ReplyTexts; // the template replies (controller/reply-texts.ts, #528); the defaults without
+  strikesToBlock?: number; // harmful messages in an Argentina day that block the viewer; STRIKES_TO_BLOCK without
 };
 const OPEN_POLICY: RoundPolicy = { brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedChannels: [], blockedWords: [] };
 
@@ -213,7 +216,7 @@ export class RoundRunner extends EventEmitter {
   // batch.
   #early: Early = emptyEarly();
   #visits = new VisitPlanner();
-  #strikes = new Map<string, { day: string; count: number }>();
+  #strikes = new Map<string, { day: string; count: number; blocked: boolean }>();
   #last: Extract<SceneMessage, { type: "round" }> | null = null;
   #running = false;
   #announced: SceneStatus = "normal"; // what a fresh scene assumes
@@ -226,6 +229,13 @@ export class RoundRunner extends EventEmitter {
   // The closed vote's result (#515), kept for the scene from closeBlock() until startBlock().
   #closed: { result: VoteResult; decidedAt: number } | null = null;
   #offered: string[][] = [];
+  // #587: a vote counts by when it was written. `closingAt`: the close's time while the close waits for its fresh read
+  // of the chat; what was written after it waits in `held` for the next vote. `closedVote`: the closed vote's own
+  // tally, options, time and starting state, from closeBlock() until startBlock(), for the votes written before the
+  // close that are read after it.
+  #closingAt: number | null = null;
+  #held: { message: ChatMessage; written: number }[] = [];
+  #closedVote: { tally: BlockTally; options: VoteOption[] | null; at: number; start: State } | null = null;
 
   constructor(deps: RoundDeps) {
     super();
@@ -270,14 +280,16 @@ export class RoundRunner extends EventEmitter {
   // the chat keeps writing, so the oldest are pushed out and only counted (the summary's "overflow"). Each text is
   // trimmed and cut to TEXT_MAX first (as the filter does, so spaces cost none of it), so the live vote (understand),
   // the queue and the round never hold a longer one.
-  receive(incoming: ChatMessage): void {
+  // `published`: the message's `at` is when it was written (YouTube's publishedAt); otherwise it was written now.
+  receive(incoming: ChatMessage, published = false): void {
     const message = { ...incoming, text: incoming.text.trim().slice(0, TEXT_MAX) };
+    const written = published && Number.isFinite(message.at) ? message.at : this.#now();
     this.#queue.push(message);
     if (this.#queue.length > QUEUE_MAX) {
       this.#queue.shift();
       this.#overflow++;
     }
-    this.#liveVote(message);
+    this.#liveVote(message, written);
   }
 
   // The closed vote (#486): the options of the vote that opens now (null: the open vote). The controller chooses
@@ -286,6 +298,10 @@ export class RoundRunner extends EventEmitter {
     this.#options = options && options.length ? options.map((o) => ({ ...o })) : null;
     if (this.#options) this.#offered = [...this.#offered, this.#options.map((o) => o.value)].slice(-OFFERED_KEPT);
     this.emit("vote");
+    // What was written after the close while the close waited for its read: the new vote's (#587).
+    const held = this.#held;
+    this.#held = [];
+    for (const h of held) this.#liveVote(h.message, h.written);
   }
 
   get options(): VoteOption[] | null {
@@ -298,8 +314,7 @@ export class RoundRunner extends EventEmitter {
 
   // In the closed vote a genre counts only for an option, and an option's number alone votes for it; the vibe and the
   // speed count as ever.
-  #restrict(values: Ask["values"], text?: string): Ask["values"] {
-    const options = this.#options;
+  #restrict(values: Ask["values"], text?: string, options = this.#options): Ask["values"] {
     if (!options) return values;
     const n = text === undefined ? null : optionNumber(text);
     if (n) return { "music.genre": options.find((o) => o.n === n)!.value };
@@ -311,14 +326,31 @@ export class RoundRunner extends EventEmitter {
 
   // The live count (controller/block.ts): a valid message that asks for something votes at once, one vote per
   // author per parameter. Emitted as "vote" when the count changes, for the scene's bars.
-  #liveVote(message: ChatMessage): void {
-    const number = this.#options && optionNumber(message.text);
+  // `written`: when the viewer wrote it (#587). While the close waits for its read, one written after it waits for the
+  // next vote; after the close, one written before it counts in the closed vote, until the next block starts.
+  #liveVote(message: ChatMessage, written: number): void {
+    if (this.#closingAt !== null && written > this.#closingAt) {
+      this.#held.push({ message, written });
+      return;
+    }
+    const closed = this.#closedVote && written <= this.#closedVote.at ? this.#closedVote : null;
+    const number = (closed ? closed.options : this.#options) && optionNumber(message.text);
     if (!number && isGreeting(message.text) && !asksSomething(message.text)) return;
     const policy = this.#policy();
     const { accepted } = filterMessages([message], new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]), policy.blockedWords, new Set(policy.blockedChannels));
     if (!accepted.length) return;
     const { ask } = readAsk(accepted[0]);
-    if (this.tally.add({ ...ask, values: this.#restrict(ask.values, accepted[0].text) })) this.emit("vote");
+    if (!closed) {
+      if (this.tally.add({ ...ask, values: this.#restrict(ask.values, accepted[0].text) })) this.emit("vote");
+      return;
+    }
+    // Written before the close: its music votes go to the closed vote (with its options), the waves' and Estelita's
+    // to the pass as ever.
+    const values = this.#restrict(ask.values, accepted[0].text, closed.options);
+    const music = Object.fromEntries(Object.entries(values).filter(([f]) => MUSIC_FIELDS.includes(f as never)));
+    const scene = Object.fromEntries(Object.entries(values).filter(([f]) => !MUSIC_FIELDS.includes(f as never)));
+    if (Object.keys(scene).length && this.tally.add({ ...ask, values: scene })) this.emit("vote");
+    if (Object.keys(music).length && closed.tally.add({ ...ask, values: music })) this.#revote();
   }
 
   // The count per parameter next to what is on air, for the scene (counts and labels only).
@@ -427,7 +459,7 @@ export class RoundRunner extends EventEmitter {
     this.#recordOffensive(round, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
     if (outcome.style) context.style = outcome.style;
-    const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion) };
+    const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, null, 0, policy.replies) };
     let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
     if (texts) this.#recordOffensive(round, now, check.offensive);
     if (!check.ok && texts) {
@@ -697,7 +729,7 @@ export class RoundRunner extends EventEmitter {
     this.#recordOffensive(pass, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
-    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options, outside }) };
+    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options, outside }, policy.replies) };
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
     const passDecision = { ...outcome.decision, music: this.music };
     let check = validateDecision({ ...passDecision, ...(texts || template) }, context);
@@ -717,7 +749,7 @@ export class RoundRunner extends EventEmitter {
     // The closed vote (#486): after a request outside the options or a question, the reply lists them; Claude's that
     // leaves them out gets the line added (or the template, when it would not fit).
     if (options && (outside || asksQuestion) && decision.chat_reply && !listsOptions(decision.chat_reply, options)) {
-      const withOptions = `${decision.chat_reply} ${optionsLine(options)}`;
+      const withOptions = `${decision.chat_reply} ${optionsLine(options, policy.replies)}`;
       decision.chat_reply = withOptions.length <= CHAT_REPLY_MAX ? withOptions : template.chat_reply;
     }
     this.#apply(decision);
@@ -751,27 +783,54 @@ export class RoundRunner extends EventEmitter {
     });
   }
 
+  // The close's time (#587), marked before the controller reads the chat one more time: until closeBlock(), a vote
+  // written after it waits for the next vote.
+  closing(at = this.#now()): void {
+    this.#closingAt = at;
+  }
+
   // The block's vote closes: the next block's music, by count with today's rules (ties, the hold rule, bpm ±8).
   // The music's bars start over: votes from now on are for the block after. The music on air does not change
-  // until startBlock(), so the composer can write the next block's first track meanwhile.
+  // until startBlock(), so the composer can write the next block's first track meanwhile. The closed vote keeps its
+  // own tally until then (#587): a vote written before the close and read after it still counts (#revote).
   closeBlock(): { music: Music; previous: Music; style?: string; changes: Change[]; votes: Record<string, Record<string, number>> } {
     const now = this.#now();
+    const at = this.#closingAt ?? now;
+    this.#closingAt = null;
     const weather = this.#deps.weather ? this.#deps.weather() : null;
     const round = Math.max(1, this.#round); // a block can close before its first pass
     const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
-    const outcome = decide(this.tally.counts("music"), start, "music");
-    const context: ValidationContext = { round, scene: this.scene, music: this.music, authors: [], ...(outcome.style && { style: outcome.style }) };
+    this.#closedVote = { tally: this.tally.take("music"), options: this.#options, at, start };
+    const { result, ...decided } = this.#decideClosed();
+    this.#next = { music: decided.music, ...(decided.style && { style: decided.style }) };
+    // The scene keeps the final counts and the winner until the next block (#515).
+    this.#closed = { result, decidedAt: now };
+    this.emit("vote");
+    return decided;
+  }
+
+  // The closed vote's decision, from its own tally and the state at the close, with the close's rules.
+  #decideClosed() {
+    const { tally, start, options } = this.#closedVote!;
+    const outcome = decide(tally.counts("music"), start, "music");
+    const context: ValidationContext = { round: start.round, scene: start.scene, music: start.music, authors: [], ...(outcome.style && { style: outcome.style }) };
     const check = validateDecision({ ...outcome.decision, screen: blockScreen(outcome.decision.music), chat_reply: null }, context);
-    const music = check.ok ? { ...check.decision.music } : { ...this.music };
+    const music = check.ok ? { ...check.decision.music } : { ...start.music };
     if (check.ok) music.bpm = inStyle(music.bpm, outcome.style, music.genre);
     const style = check.ok ? outcome.style : undefined;
-    this.#next = { music, ...(style && { style }) };
-    const votes = musicVotes(this.tally);
-    // The scene keeps the final counts and the winner until the next block (#515): a copy, the tally starts over.
-    this.#closed = { result: voteResult(this.tally, music, { music: this.music, scene: this.scene }, this.#options), decidedAt: now };
-    this.tally.reset("music");
+    const result = voteResult(tally, music, { music: this.music, scene: this.scene }, options);
+    return { music, previous: start.music, ...(style && { style }), changes: check.ok ? outcome.changes : [], votes: musicVotes(tally), result };
+  }
+
+  // A vote written before the close came in after it (#587): the closed vote is decided again, the result on screen
+  // follows, and "revote" tells the controller the next block's music (`changed` when it is another).
+  #revote(): void {
+    const { result, ...decided } = this.#decideClosed();
+    const before = JSON.stringify(this.#next);
+    this.#next = { music: decided.music, ...(decided.style && { style: decided.style }) };
+    this.#closed = { result, decidedAt: this.#closed?.decidedAt ?? this.#now() };
     this.emit("vote");
-    return { music, previous: this.music, ...(style && { style }), changes: check.ok ? outcome.changes : [], votes };
+    this.emit("revote", { ...decided, changed: JSON.stringify(this.#next) !== before });
   }
 
   // The block boundary: the music its vote chose goes on air. Null when it stays the same.
@@ -780,6 +839,7 @@ export class RoundRunner extends EventEmitter {
     this.#next = null;
     const hadResult = this.#closed !== null;
     this.#closed = null; // the new block's vote: the closed one's result is gone (#515)
+    this.#closedVote = null; // and a vote read from now on is the new block's, whenever it was written (#587)
     if (!next || JSON.stringify(next.music) === JSON.stringify(this.music)) {
       if (hadResult) this.emit("vote");
       return null;
@@ -848,19 +908,23 @@ export class RoundRunner extends EventEmitter {
     return this.#visits.snapshot(this.#now());
   }
 
-  // One strike per message that wants to hurt Estelita, insults or threatens people, or is sexual; the third in an
-  // Argentina day blocks the viewer (their channel, so a new name does not start over).
+  // One strike per message that wants to hurt Estelita, insults or threatens people, or is sexual; reaching the
+  // policy's strikesToBlock (3 by default) in an Argentina day blocks the viewer (their channel, so a new name does
+  // not start over), once a day: lowered mid-day, the next strike blocks one already past it.
   // Returns the authors blocked now.
   #strike(dropped: Dropped[], now: number): string[] {
     const day = new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
+    const limit = this.#policy().strikesToBlock ?? STRIKES_TO_BLOCK;
     const blocked: string[] = [];
     for (const d of dropped) {
       if (!STRIKE_REASONS.has(d.reason)) continue;
       const key = voterKey(d.message);
       const s = this.#strikes.get(key);
-      const count = s && s.day === day ? s.count + 1 : 1;
-      this.#strikes.set(key, { day, count });
-      if (count === STRIKES_TO_BLOCK) {
+      const today = s && s.day === day ? s : null;
+      const count = today ? today.count + 1 : 1;
+      const block = count >= limit && !today?.blocked;
+      this.#strikes.set(key, { day, count, blocked: Boolean(today?.blocked) || block });
+      if (block) {
         blocked.push(d.message.author);
         this.#deps.block?.(d.message.author, d.message.channel || undefined);
       }

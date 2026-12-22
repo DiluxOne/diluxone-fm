@@ -24,6 +24,9 @@ const sheets = require("../scene/sheet.js");
 const HOUR = 3_600_000;
 const MIN = 60_000;
 const NOW = Date.parse("2026-12-16T21:00:00-03:00");
+// The controller starts at a fixed Argentina 13:00, never the real time: in part of the 18:30 to 20:30 slot the radio's
+// own schedule (scene/autopilot.js) is already jazz tranqui, so the library played before the vote and the tests failed.
+const START = Date.parse("2026-12-16T13:00:00-03:00");
 
 const bucket = (n: number, rating: number | null = null, status = "approved") =>
   Array.from({ length: n }, (_, i) => libraryTrack(`cumbia-tranqui-${String(i + 1).padStart(2, "0")}`, { status, rating })) as LibraryTrack[];
