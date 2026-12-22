@@ -45,8 +45,8 @@ try {
   process.exit(1);
 }
 
-// Who may get in (docs/SPEC.md 4.7): Cloudflare Access (the default), Tailscale or Entra ID. A bad configuration stops the
-// start before anything listens; the logins themselves are never printed, only how many.
+// Who may get in (docs/SPEC.md 4.7): Cloudflare Access (the default), Tailscale or Entra ID. A bad configuration stops
+// the start before anything listens; the logins themselves are never printed, only how many.
 let identity: AdminIdentitySource;
 try {
   identity = adminIdentityFromEnv(process.env);
@@ -138,7 +138,7 @@ console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_U
 const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
-// `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
+// `tailscale serve`, or behind App Service Authentication Entra ID's token. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
 // the audited emergency door until FM_ALLOW_LOCAL_UNTIL (4 hours at most).
 const team = env.FM_CF_ACCESS_TEAM_DOMAIN;
 const aud = env.FM_CF_ACCESS_AUD;
