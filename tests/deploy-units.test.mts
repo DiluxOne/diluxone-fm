@@ -36,10 +36,13 @@ test("C4: fm-deploy.service runs infra/deploy.sh as one fixed root command, with
   if (mode) assert.match(mode, /^100755 /);
 });
 
-test("C4: fm-deploy.timer fires every 5 minutes, from boot on", () => {
+test("C4: fm-deploy.timer fires 5 minutes after boot and 5 minutes after each run ends, never right after a long run", () => {
   const timer = keys("fm-deploy.timer");
   assert.deepEqual(timer.OnBootSec, ["5min"]);
-  assert.deepEqual(timer.OnUnitActiveSec, ["5min"]);
+  // Counted from the end of the last run: a rollback lasts over 10 minutes, and OnUnitActiveSec (from its start)
+  // would start the next run at once, overwriting the rollback's status before the controller read it.
+  assert.deepEqual(timer.OnUnitInactiveSec, ["5min"]);
+  assert.equal(timer.OnUnitActiveSec, undefined);
   assert.deepEqual(timer.Unit, ["fm-deploy.service"]);
   assert.deepEqual(timer.WantedBy, ["timers.target"]);
 });
@@ -62,7 +65,7 @@ test("C4: provision.sh installs both units and enables the timer, never starting
   assert.match(again.stdout, /\nchanged: 0\n$/);
   const ok = s.run("verify.sh", ["deploy"]);
   assert.equal(ok.status, 0, ok.stdout);
-  assert.match(ok.stdout, /^ok: deploy: fm-deploy\.timer is enabled and active, every 5 minutes$/m);
+  assert.match(ok.stdout, /^ok: deploy: fm-deploy\.timer is enabled and active, 5 minutes after each run$/m);
   assert.match(ok.stdout, /^ok: deploy: fm-deploy\.service runs only infra\/deploy\.sh$/m);
   s.setState((st: any) => (st.units["fm-deploy.timer"].active = false));
   const bad = s.run("verify.sh", ["deploy"]);

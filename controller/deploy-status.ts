@@ -4,14 +4,15 @@
 // link, validated against schema/deploy-status.schema.json, null on any fault. Root never reads what the controller
 // writes, so the deploy's events are recorded here: a `high` deploy_done or deploy_rolled_back, with the commits and
 // the time only, once per deployedAt (checked against the newest stored event of that type, so a restart of the
-// controller, which a deploy makes, records nothing twice).
+// controller, which a deploy makes, records nothing twice). The event follows deployedAt, not this run's result: a
+// deploy or rollback read only after the next run (unchanged or held) is still recorded, a rollback told by `refused`.
 import fs from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
 import schema from "../schema/deploy-status.schema.json" with { type: "json" };
 import type { SecurityEvent, SecurityInput } from "./security.ts";
 
 export type DeployResult = "deployed" | "unchanged" | "rolled_back" | "held";
-export type DeployStatus = { result: DeployResult; commit: string; previous: string | null; title: string; deployedAt: string | null; checkedAt: string; hold: string | null };
+export type DeployStatus = { result: DeployResult; commit: string; previous: string | null; title: string; deployedAt: string | null; checkedAt: string; hold: string | null; refused: string | null };
 
 const MAX_BYTES = 4096;
 const validate = new Ajv2020({ allErrors: false }).compile(schema);
@@ -27,16 +28,14 @@ export function readDeployStatus(file: string): DeployStatus | null {
   }
 }
 
-const EVENT_FOR: Partial<Record<DeployResult, string>> = { deployed: "deploy_done", rolled_back: "deploy_rolled_back" };
-
 type Log = { latest(type: string): SecurityEvent | null; record(e: SecurityInput): unknown };
 
 // A check to run every 30 s: records the status's deploy or rollback once; returns the event type it recorded, or null.
 export function deployEvents(o: { file: string; security: Log }): () => string | null {
   return () => {
     const status = readDeployStatus(o.file);
-    const type = status && EVENT_FOR[status.result];
-    if (!status || !type || !status.deployedAt) return null;
+    if (!status?.deployedAt) return null;
+    const type = status.refused ? "deploy_rolled_back" : "deploy_done";
     if (o.security.latest(type)?.details?.deployedAt === status.deployedAt) return null;
     o.security.record({ type, severity: "high", details: { commit: status.commit, previous: status.previous, deployedAt: status.deployedAt } });
     return type;

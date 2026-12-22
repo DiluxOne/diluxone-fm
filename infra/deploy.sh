@@ -276,7 +276,8 @@ short_or_null() {
 }
 
 # FM_RUN_DIR/deploy-status.json for Inicio: the commit on air and its subject, the commit before it, when it was
-# deployed, this run's time and result, and the pin. Written as a new file and renamed over the old one.
+# deployed, this run's time and result, the pin, and the commit a rollback refused (kept until main moves past it, so
+# the controller records a rollback it only reads after the next run). Written as a new file and renamed over the old one.
 finish() {
   local result="$1" commit title deployed_at="" tmp
   commit="$(sed -n 's/^commit //p' "$R$DEPLOYED" 2>/dev/null | tail -n 1 || true)"
@@ -299,7 +300,8 @@ finish() {
     --arg deployedAt "$deployed_at" \
     --arg checkedAt "$(now_iso)" \
     --arg hold "$HOLD_REF" \
-    '{result: $result, commit: $commit, previous: (if $previous == "" then null else $previous end), title: $title[0:120], deployedAt: (if $deployedAt == "" then null else $deployedAt end), checkedAt: $checkedAt, hold: (if $hold == "" then null else $hold end)}' >"$tmp" || {
+    --arg refused "$(short_or_null "$REFUSED")" \
+    '{result: $result, commit: $commit, previous: (if $previous == "" then null else $previous end), title: $title[0:120], deployedAt: (if $deployedAt == "" then null else $deployedAt end), checkedAt: $checkedAt, hold: (if $hold == "" then null else $hold end), refused: (if $refused == "" then null else $refused end)}' >"$tmp" || {
     rm -f "$tmp"
     fail "the status for Inicio could not be written"
   }

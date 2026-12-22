@@ -5,7 +5,7 @@
   "description": "FM_RUN_DIR/deploy-status.json, written only by infra/deploy.sh (root) after every run and read only by the controller (controller/deploy-status.ts): commits, a commit's subject, times, a fixed result word and the pin. A file that does not match is ignored and Inicio shows nothing for the deploy.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["result", "commit", "previous", "title", "deployedAt", "checkedAt", "hold"],
+  "required": ["result", "commit", "previous", "title", "deployedAt", "checkedAt", "hold", "refused"],
   "properties": {
     "result": {
       "description": "This run's result: deployed (a new main passed the check on air), unchanged (nothing new, main refused, or a backup that failed), rolled_back (a new main failed the check and the commit before it is on air again), held (a pin in /etc/diluxone/deploy-hold).",
@@ -29,6 +29,11 @@
       "type": ["string", "null"],
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
       "maxLength": 200
+    },
+    "refused": {
+      "description": "The commit the last rollback refused, short, kept by every run until a deploy of a newer main; null otherwise. With deployedAt it tells a rollback from a deploy when the controller reads the status only after the next run.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{7}$"
     }
   }
 }

@@ -658,8 +658,8 @@ check_music() {
 check_deploy() {
   local dir="$R/etc/systemd/system"
   if systemctl is-enabled --quiet fm-deploy.timer && systemctl is-active --quiet fm-deploy.timer &&
-    grep -qx 'OnUnitActiveSec=5min' "$dir/fm-deploy.timer" 2>/dev/null; then
-    ok "deploy: fm-deploy.timer is enabled and active, every 5 minutes"
+    grep -qx 'OnUnitInactiveSec=5min' "$dir/fm-deploy.timer" 2>/dev/null; then
+    ok "deploy: fm-deploy.timer is enabled and active, 5 minutes after each run"
   else
     bad "deploy: fm-deploy.timer is not enabled and active: run provision.sh again"
   fi

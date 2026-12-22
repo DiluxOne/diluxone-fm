@@ -20,7 +20,7 @@ test.afterEach(async ({}, testInfo) => {
   if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
 });
 
-const BASE = { commit: "bbbbbbb", previous: "aaaaaaa", title: "feat: the radio deploys itself (#584)", deployedAt: "2026-12-21T13:00:00Z", checkedAt: "2026-12-21T13:12:00Z", hold: null };
+const BASE = { commit: "bbbbbbb", previous: "aaaaaaa", title: "feat: the radio deploys itself (#584)", deployedAt: "2026-12-21T13:00:00Z", checkedAt: "2026-12-21T13:12:00Z", hold: null, refused: null };
 
 function status(value: unknown) {
   fs.writeFileSync(path.join(stack.runDir, "deploy-status.json"), typeof value === "string" ? value : JSON.stringify(value));
@@ -56,7 +56,7 @@ test("C5: Inicio shows the deploy, the rollback and the pin from deploy.sh's sta
   await expect(deploy).not.toContainText("Fijado");
 
   // A rollback: the commit on air again and the one refused.
-  status({ ...BASE, result: "rolled_back", commit: "aaaaaaa", previous: "bbbbbbb", title: "fix: an older commit", deployedAt: "2026-12-21T13:30:00Z" });
+  status({ ...BASE, result: "rolled_back", commit: "aaaaaaa", previous: "bbbbbbb", title: "fix: an older commit", deployedAt: "2026-12-21T13:30:00Z", refused: "bbbbbbb" });
   deploy = await card(browser);
   await expect(deploy.locator(".badge")).toHaveText("Revertido");
   await expect(deploy).toContainText("Al aire: aaaaaaa · fix: an older commit.");
@@ -73,6 +73,13 @@ test("C5: Inicio shows the deploy, the rollback and the pin from deploy.sh's sta
   status({ ...BASE, result: "unchanged" });
   deploy = await card(browser);
   await expect(deploy.locator(".badge")).toHaveText("Sin cambios");
+  await expect(deploy).not.toContainText("no pasó la prueba");
+
+  // Nothing new after a rollback: the refused commit is still told until main moves past it.
+  status({ ...BASE, result: "unchanged", commit: "aaaaaaa", previous: "bbbbbbb", refused: "bbbbbbb" });
+  deploy = await card(browser);
+  await expect(deploy.locator(".badge")).toHaveText("Sin cambios");
+  await expect(deploy).toContainText("bbbbbbb no pasó la prueba al aire");
 
   // A file that does not match the schema is no card, and its text never reaches the page.
   status({ ...BASE, result: "deployed", title: "<img src=x onerror=alert(1)>", extra: "x" });

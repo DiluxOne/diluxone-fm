@@ -116,7 +116,7 @@
     const [label, tone] = DEPLOY_RESULTS[d.result] || ["—", ""];
     const parts = [`Al aire: ${d.commit}${d.title ? ` · ${d.title}` : ""}.`];
     parts.push(d.deployedAt ? `Desplegado ${ui.dateTime(Date.parse(d.deployedAt))}.` : "Puesto a mano, sin despliegue automático todavía.");
-    if (d.result === "rolled_back" && d.previous) parts.push(`${d.previous} no pasó la prueba al aire: se volvió a ${d.commit} y no se reintenta hasta que main cambie.`);
+    if (d.refused) parts.push(`${d.refused} no pasó la prueba al aire: se volvió a ${d.commit} y no se reintenta hasta que main cambie.`);
     if (d.result === "held") parts.push(d.hold ? `Fijado en ${d.hold}: no se despliega main hasta soltarlo.` : "Fijado a mano: no se despliega main hasta soltarlo.");
     parts.push(`Revisado ${ui.dateTime(Date.parse(d.checkedAt))}.`);
     return healthCard("Despliegue", label, parts.join(" "), tone, d.result === "rolled_back" ? "#/seguridad" : null, "infra/deploy.sh revisa main cada 5 minutos (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");

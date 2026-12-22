@@ -1,11 +1,13 @@
-# Starts fm-deploy.service 5 minutes after boot and 5 minutes after its last start (#584), on the VM and the home
-# target alike. A deploy in progress is never started twice: systemd waits for the oneshot to end.
+# Starts fm-deploy.service 5 minutes after boot and 5 minutes after its last run ended (#584), on the VM and the home
+# target alike. OnUnitInactiveSec counts from the end of the run: a rollback lasts over 10 minutes, and counting from
+# its start (OnUnitActiveSec) would start the next run at once, overwriting the rollback's status within seconds. A
+# deploy in progress is never started twice: systemd waits for the oneshot to end.
 [Unit]
 Description=DiluxOne FM: look for a new main every 5 minutes
 
 [Timer]
 OnBootSec=5min
-OnUnitActiveSec=5min
+OnUnitInactiveSec=5min
 Unit=fm-deploy.service
 
 [Install]

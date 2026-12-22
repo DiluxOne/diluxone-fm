@@ -73,6 +73,7 @@ test("C1: main moved: deploy.sh backs up, provisions the new commit with the mac
   assert.equal(status.previous, "aaaaaaa");
   assert.equal(status.title, "feat: the radio deploys itself (#584)");
   assert.equal(status.hold, null);
+  assert.equal(status.refused, null);
   assert.match(status.deployedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   assert.match(status.checkedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   assert.match(s.deployState(), new RegExp(`^previous ${A}$`, "m"));
@@ -153,6 +154,7 @@ for (const [name, breakIt] of Object.entries(FAILURES)) {
     assert.equal(status.commit, "aaaaaaa", "the commit on air again");
     assert.equal(status.previous, "bbbbbbb", "the commit it rolled back from");
     assert.match(status.deployedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    assert.equal(status.refused, "bbbbbbb", "the refused commit, kept in the status for the controller");
     assert.match(s.deployState(), new RegExp(`^refused ${B}$`, "m"));
     assert.match(r.stdout, /step rollback: bbbbbbb -> aaaaaaa/);
     assert.match(r.stdout, /result: rolled_back/);
@@ -163,6 +165,8 @@ for (const [name, breakIt] of Object.entries(FAILURES)) {
     assert.deepEqual(s.provisions(), []);
     assert.ok(!s.calls().some((c) => c.startsWith("systemd-run")));
     assert.equal(s.status().result, "unchanged");
+    assert.equal(s.status().refused, "bbbbbbb", "the next run keeps the refused commit and the rollback's time");
+    assert.equal(s.status().deployedAt, status.deployedAt);
 
     // main moved past it: the new commit deploys, and passes once the radio is on air again.
     s.setState((st: any) => {
@@ -175,6 +179,7 @@ for (const [name, breakIt] of Object.entries(FAILURES)) {
     assert.equal(s.deploy().status, 0);
     assert.deepEqual(s.provisions(), [`provision --home --deploy ${C}`]);
     assert.equal(s.status().result, "deployed");
+    assert.equal(s.status().refused, null);
     assert.doesNotMatch(s.deployState(), /^refused /m);
   });
 }
