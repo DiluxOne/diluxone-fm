@@ -120,3 +120,17 @@ test("C5: AGENTS.md's Way of working says a user-facing change carries its E2E i
   assert.match(rule!, /review checks it/i);
   assert.match(rule!, /e2e\/flows-missing\.json` only shrinks/);
 });
+
+test("C4 (#592): the control center's flows are read from admin/, and every one in flows.json still has its E2E", () => {
+  const inventory = repoInventory(ROOT);
+  const routes = inventory.filter((f) => f.key.startsWith("route:"));
+  assert.ok(routes.length > 0, "the inventory finds the control center's routes");
+  assert.ok(routes.every((f) => f.where.startsWith("admin/")), "every route is read from admin/");
+  assert.ok(inventory.some((f) => f.where.startsWith("admin/index.html")), "the page is admin/index.html");
+  const found = new Set(inventory.map((f) => f.key));
+  const titles = repoTitles(ROOT);
+  for (const [key, list] of Object.entries(flows().flows)) {
+    assert.ok(found.has(key), `${key} is still in the sources`);
+    for (const title of list) assert.ok(titleMatches(title, titles), `${key}: "${title}" is an E2E in e2e/`);
+  }
+});
