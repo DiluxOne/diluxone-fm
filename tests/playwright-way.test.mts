@@ -104,3 +104,37 @@ test("C1: repro.ways.playwright declares setup, run with {test}, junit, assertio
   assert.ok(tests.some((t) => t.paths.includes("e2e/**/*.spec.*") && t.way === "playwright"), `test-first.tests: ${JSON.stringify(tests)}`);
   assert.ok(tests.some((t) => t.paths.includes("tests/**/*.test.*") && t.way === "node"), `test-first.tests: ${JSON.stringify(tests)}`);
 });
+
+// The command the check runs for one spec: the way's `run` with `{test}` replaced, split into its environment, the
+// program and its arguments (no quoting beyond the PATH assignment's double quotes).
+function command(run: string, spec: string) {
+  const words = run.replaceAll("{test}", spec).match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
+  const env: Record<string, string> = {};
+  while (words.length && /^[A-Z_][A-Z0-9_]*=/.test(words[0])) {
+    const [k, ...v] = words.shift()!.split("=");
+    env[k] = v.join("=").replace(/^"|"$/g, "");
+  }
+  return { env, argv: words };
+}
+
+test("C2: the playwright way's run, for one spec, runs that spec alone with the JUnit reporter into its junit file", () => {
+  const w = way("playwright");
+  const spec = w.example as string;
+  assert.ok(fs.existsSync(path.join(ROOT, spec)), `${spec} does not exist`);
+  const { env, argv } = command(w.run as string, spec);
+  assert.deepEqual(argv, ["npx", "playwright", "test", spec, "--reporter=junit"]);
+  assert.equal(env.PLAYWRIGHT_JUNIT_OUTPUT_NAME, w.junit, "the JUnit report is not written to the way's junit file");
+  assert.match(w.junit as string, /^build\//, "the JUnit report is not under build/, the one folder the run may write");
+  assert.equal(env.PATH, "$PWD/build/node/bin:$PATH", "the run does not use the Node its setup downloads");
+  for (const step of w.setup as string[]) {
+    if (/\bnpm|\bnpx/.test(step)) assert.match(step, /^PATH="\$PWD\/build\/node\/bin:\$PATH" /, `a setup step does not use the downloaded Node: ${step}`);
+  }
+  // The repository's playwright.config.ts finds the spec: its testDir holds it, and it boots its own stack.
+  assert.match(fs.readFileSync(path.join(ROOT, "playwright.config.ts"), "utf8"), /testDir:\s*"e2e"/);
+  assert.match(fs.readFileSync(path.join(ROOT, spec), "utf8"), /from "\.\/stack"/);
+  // The assertion matches Playwright's expect failure, and not node:assert's.
+  const assertion = new RegExp(w.assertion as string);
+  assert.match('Error: expect(locator).toHaveText(expected) failed', assertion);
+  assert.match("Error: expect(received).toBe(expected) // Object.is equality", assertion);
+  assert.doesNotMatch("AssertionError [ERR_ASSERTION]: Expected values to be strictly equal", assertion);
+});
