@@ -3,7 +3,8 @@
 // no file, or a file that does not match its schema, there is no card.
 import fs from "node:fs";
 import path from "node:path";
-import { test, expect, type Page } from "./fixtures";
+import type { Browser, Locator, Page } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 import { consoleErrors } from "./helpers/admin";
 
@@ -25,23 +26,29 @@ function status(value: unknown) {
   fs.writeFileSync(path.join(stack.runDir, "deploy-status.json"), typeof value === "string" ? value : JSON.stringify(value));
 }
 
-// Inicio opened afresh: the page reads the state, with the status file as it is now, when it loads.
-async function card(page: Page) {
-  await page.goto("about:blank");
+// Inicio opened afresh: the page reads the state, with the status file as it is now, when it loads. Each step opens a
+// page of its own and closes the one before, so no page's live stream outlives its step: reloading one page six
+// times left the last load waiting on the browser's connections on a busy machine.
+let open: Page | null = null;
+const errors: string[][] = [];
+async function card(browser: Browser): Promise<Locator> {
+  if (open) await open.close();
+  const page = await browser.newPage();
+  open = page;
+  errors.push(consoleErrors(page));
   await page.goto(`${stack.controlUrl}/#/inicio`);
   await expect(page.locator('section.page[data-page="inicio"] #home-cards .card h2', { hasText: "Transmisión" })).toBeVisible();
   return page.locator("#home-cards .card", { has: page.locator("h2", { hasText: "Despliegue" }) });
 }
 
-test("C5: Inicio shows the deploy, the rollback and the pin from deploy.sh's status, and nothing without a valid one", async ({ page }) => {
-  const errors = consoleErrors(page);
+test("C5: Inicio shows the deploy, the rollback and the pin from deploy.sh's status, and nothing without a valid one", async ({ browser }) => {
   // No status file: no card.
   fs.rmSync(path.join(stack.runDir, "deploy-status.json"), { force: true });
-  await expect(await card(page)).toHaveCount(0);
+  await expect(await card(browser)).toHaveCount(0);
 
   // A deploy: the commit and its title, when (10:00 in Argentina), and the result.
   status({ ...BASE, result: "deployed" });
-  let deploy = await card(page);
+  let deploy = await card(browser);
   await expect(deploy).toBeVisible();
   await expect(deploy.locator(".badge")).toHaveText("Desplegado");
   await expect(deploy).toContainText("Al aire: bbbbbbb · feat: the radio deploys itself (#584).");
@@ -50,7 +57,7 @@ test("C5: Inicio shows the deploy, the rollback and the pin from deploy.sh's sta
 
   // A rollback: the commit on air again and the one refused.
   status({ ...BASE, result: "rolled_back", commit: "aaaaaaa", previous: "bbbbbbb", title: "fix: an older commit", deployedAt: "2026-12-21T13:30:00Z" });
-  deploy = await card(page);
+  deploy = await card(browser);
   await expect(deploy.locator(".badge")).toHaveText("Revertido");
   await expect(deploy).toContainText("Al aire: aaaaaaa · fix: an older commit.");
   await expect(deploy).toContainText("bbbbbbb no pasó la prueba al aire");
@@ -58,19 +65,20 @@ test("C5: Inicio shows the deploy, the rollback and the pin from deploy.sh's sta
 
   // A pin: held, with the ref.
   status({ ...BASE, result: "held", hold: "feat/523-vote-panel" });
-  deploy = await card(page);
+  deploy = await card(browser);
   await expect(deploy.locator(".badge")).toHaveText("Retenido");
   await expect(deploy).toContainText("Fijado en feat/523-vote-panel");
 
   // Nothing new.
   status({ ...BASE, result: "unchanged" });
-  deploy = await card(page);
+  deploy = await card(browser);
   await expect(deploy.locator(".badge")).toHaveText("Sin cambios");
 
   // A file that does not match the schema is no card, and its text never reaches the page.
   status({ ...BASE, result: "deployed", title: "<img src=x onerror=alert(1)>", extra: "x" });
-  await expect(await card(page)).toHaveCount(0);
+  await expect(await card(browser)).toHaveCount(0);
   status("not json");
-  await expect(await card(page)).toHaveCount(0);
-  expect(errors).toEqual([]);
+  await expect(await card(browser)).toHaveCount(0);
+  expect(errors.flat()).toEqual([]);
+  await open?.close();
 });
