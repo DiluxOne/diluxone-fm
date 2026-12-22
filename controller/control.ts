@@ -3,11 +3,13 @@
 // summary. No emulation and no scene commands. The chat is YouTube's (controller/youtube.ts) when its credentials
 // are set, and a placeholder that receives nothing otherwise.
 // It listens on 127.0.0.1 only; on the VM it is reached through Cloudflare Tunnel + Access, and on the home target
-// through `tailscale serve` (FM_ADMIN_IDENTITY=tailscale, infra/README.md).
+// through `tailscale serve` (FM_ADMIN_IDENTITY=tailscale, infra/README.md), and behind App Service Authentication
+// through Entra ID (FM_ADMIN_IDENTITY=entra).
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { createAccessVerifier } from "./access.ts";
+import { createEntraVerifier } from "./entra.ts";
 import { adminIdentityFromEnv, createAdminGuard, localDoorUntil, type AdminIdentitySource } from "./admin-guard.ts";
 import { createConfiguredBrain } from "./brain.ts";
 import { engineDefaults } from "./engine-settings.ts";
@@ -43,7 +45,7 @@ try {
   process.exit(1);
 }
 
-// Who may get in (docs/SPEC.md 4.7): Cloudflare Access (the default) or Tailscale. A bad configuration stops the
+// Who may get in (docs/SPEC.md 4.7): Cloudflare Access (the default), Tailscale or Entra ID. A bad configuration stops the
 // start before anything listens; the logins themselves are never printed, only how many.
 let identity: AdminIdentitySource;
 try {
@@ -141,6 +143,7 @@ const controller = await startController({ publicFeed, chat, sink: chat, brain, 
 const team = env.FM_CF_ACCESS_TEAM_DOMAIN;
 const aud = env.FM_CF_ACCESS_AUD;
 if (identity.kind === "tailscale") console.log(`admin identity: Tailscale, ${identity.allowedLogins.length} login(s) allowed`);
+else if (identity.kind === "entra") console.log(`admin identity: Entra ID, ${identity.allowed.length} user(s) allowed`);
 else if (!team || !aud) console.error("FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD missing: the control center refuses every request but the local emergency door");
 const localUntil = localDoorUntil(env.FM_ALLOW_LOCAL_UNTIL, Date.now(), (reason) => console.error(`${reason}: the local emergency door stays closed`));
 if (localUntil !== null) console.error(`the local emergency door is open until ${new Date(localUntil).toISOString()}: any local process gets in without Access`);
@@ -149,6 +152,7 @@ const guard = createAdminGuard({
   mode,
   identity,
   verifier: identity.kind === "cloudflare" && team && aud ? createAccessVerifier({ teamDomain: team, aud }) : undefined,
+  entraVerifier: identity.kind === "entra" ? createEntraVerifier({ tenantId: identity.tenantId, clientId: identity.clientId }) : undefined,
   storage,
   localUntil: localUntil ?? undefined,
   publicOrigin: env.FM_PUBLIC_ORIGIN,

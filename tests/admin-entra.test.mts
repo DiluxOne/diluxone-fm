@@ -1,0 +1,127 @@
+// The admin guard's third identity source: Entra ID behind Azure App Service Authentication (#595). Easy Auth puts
+// the signed-in user's ID token in X-MS-TOKEN-AAD-ID-TOKEN; the guard verifies it on every request (signature
+// against the tenant's keys, issuer, audience, validity) and lets in only an oid or email in FM_ENTRA_ALLOWED.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import http from "node:http";
+import path from "node:path";
+import { createAccessVerifier } from "../controller/access.ts";
+import { adminIdentityFromEnv, createAdminGuard, type AdminGuardOptions, type AdminIdentitySource } from "../controller/admin-guard.ts";
+import { SimulatedChat } from "../controller/chat.ts";
+import { startControlServer } from "../controller/control-server.ts";
+import { startController } from "../controller/controller.ts";
+import { createEntraVerifier } from "../controller/entra.ts";
+import { Storage } from "../controller/storage.ts";
+import { UsageLog } from "../controller/usage.ts";
+
+const NOW = Date.parse("2026-12-22T10:00:00-03:00");
+const ORIGIN = "https://dilofm-admin.azurewebsites.net";
+const TENANT = "11111111-2222-3333-4444-555555555555";
+const CLIENT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+const DILO_OID = "0f0f0f0f-1111-2222-3333-444444444444";
+const PABLO_OID = "9a9a9a9a-1111-2222-3333-444444444444";
+const ENTRA: AdminIdentitySource = { kind: "entra", tenantId: TENANT, clientId: CLIENT, allowed: ["dilo@example.com", PABLO_OID] };
+const ISSUER = `https://login.microsoftonline.com/${TENANT}/v2.0`;
+
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const other = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwk = { ...(publicKey.export({ format: "jwk" }) as object), kid: "k1", alg: "RS256", use: "sig" };
+const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+
+// A token as Easy Auth would forward it, signed by the tenant's key unless another is given.
+function token(claims: Record<string, unknown> = {}, o: { key?: crypto.KeyObject; kid?: string } = {}) {
+  const h = b64({ alg: "RS256", kid: o.kid || "k1", typ: "JWT" });
+  const t = NOW / 1000;
+  const c = b64({ aud: CLIENT, iss: ISSUER, oid: DILO_OID, email: "Dilo@Example.com", iat: t - 10, nbf: t - 10, exp: t + 3600, ...claims });
+  return `${h}.${c}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${c}`), o.key || privateKey).toString("base64url")}`;
+}
+
+const keysUrls: string[] = [];
+const fakeFetch = async (url: string | URL | Request) => {
+  keysUrls.push(String(url));
+  return new Response(JSON.stringify({ keys: [jwk] }));
+};
+const verifier = () => createEntraVerifier({ tenantId: TENANT, clientId: CLIENT, fetch: fakeFetch, now: () => NOW });
+
+// A production control server on 127.0.0.1 with an Entra guard, a real controller and in-memory storage.
+async function production(guardOptions: Partial<AdminGuardOptions> = {}) {
+  const storage = Storage.open(":memory:");
+  const chat = new SimulatedChat();
+  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
+  const guard = createAdminGuard({ mode: "production", storage, publicOrigin: ORIGIN, now: () => NOW, identity: ENTRA, entraVerifier: verifier(), ...guardOptions });
+  const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, guard });
+  await new Promise((r) => control.server.once("listening", r));
+  const port = (control.server.address() as { port: number }).port;
+  const request = (method: string, path: string, headers: Record<string, string> = {}, body?: string) =>
+    new Promise<{ status: number; body: string }>((resolve) => {
+      const req = http.request({ host: "127.0.0.1", port, path, method, headers }, (res) => {
+        let text = "";
+        res.on("data", (d) => (text += d));
+        res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
+      });
+      req.end(body);
+    });
+  return {
+    storage,
+    request,
+    close() {
+      control.close();
+      controller.close();
+    },
+  };
+}
+
+// A request straight to guard.check, from any peer and with any headers.
+function fakeRequest(remoteAddress: string, headers: Record<string, string>, method = "GET") {
+  const req = { method, url: "/api/config", headers: { ...headers }, socket: { remoteAddress, localPort: 8083 } } as unknown as http.IncomingMessage;
+  const answer = { status: 0 };
+  const res = {
+    setHeader() {},
+    writeHead(status: number) {
+      answer.status = status;
+      return { end() {} };
+    },
+  } as unknown as http.ServerResponse;
+  return { req, res, answer };
+}
+
+const entraGuard = (o: Partial<AdminGuardOptions> = {}) => {
+  const storage = Storage.open(":memory:");
+  return { storage, guard: createAdminGuard({ mode: "production", storage, publicOrigin: ORIGIN, now: () => NOW, identity: ENTRA, entraVerifier: verifier(), ...o }) };
+};
+const failures = (storage: Storage) => storage.security.page({ type: "auth_failure" }, NOW).items;
+
+test("C1: Entra mode: an allowed user's token gets in, and the audit's actor is the email (or the oid without one)", async () => {
+  const p = await production();
+  try {
+    const t = token();
+    assert.equal((await p.request("GET", "/api/config", { "x-ms-token-aad-id-token": t })).status, 200);
+    const json = { "x-ms-token-aad-id-token": t, "content-type": "application/json", origin: ORIGIN };
+    const changed = await p.request("POST", "/api/settings", json, JSON.stringify({ blocks: { blockMinutes: 45 } }));
+    assert.equal(changed.status, 200);
+    assert.equal(JSON.parse(changed.body).settings.blocks.blockMinutes, 45);
+
+    const audit = p.storage.auditPage({}, NOW).items;
+    const settings = audit.find((a) => a.action === "settings.update")!;
+    assert.equal(settings.actor, "dilo@example.com");
+    assert.equal(settings.ip, "127.0.0.1");
+    assert.equal(audit.filter((a) => a.action === "login" && a.actor === "dilo@example.com").length, 1);
+    assert.equal(p.storage.security.page({ type: "admin_login" }, NOW).total, 1);
+
+    // CSRF still holds with a good token: another origin is refused.
+    assert.equal((await p.request("POST", "/api/settings", { ...json, origin: "https://evil.example" }, "{}")).status, 403);
+
+    // A token with no email: the oid is the actor.
+    const noEmail = token({ oid: PABLO_OID, email: undefined });
+    const r = await p.request("POST", "/api/settings", { ...json, "x-ms-token-aad-id-token": noEmail }, JSON.stringify({ blocks: { blockMinutes: 30 } }));
+    assert.equal(r.status, 200);
+    assert.ok(p.storage.auditPage({}, NOW).items.some((a) => a.action === "settings.update" && a.actor === PABLO_OID));
+  } finally {
+    p.close();
+  }
+  // The keys come from the tenant's v2 keys URL only.
+  assert.ok(keysUrls.every((u) => u === `https://login.microsoftonline.com/${TENANT}/discovery/v2.0/keys`));
+});
