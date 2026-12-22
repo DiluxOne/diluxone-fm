@@ -1,4 +1,4 @@
-// The deploy's units (#584): fm-deploy.timer fires every 5 minutes on every target and starts fm-deploy.service, a
+// The deploy's units (#584): fm-deploy.timer fires 5 minutes after boot and 5 minutes after each run on every target and starts fm-deploy.service, a
 // root oneshot that runs infra/deploy.sh, one fixed command with no argument, from no file the controller writes.
 // provision.sh installs both and enables the timer; verify.sh checks it.
 import test from "node:test";

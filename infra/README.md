@@ -194,7 +194,7 @@ It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `veri
 - **ports**: `ss -tulnH` shows nothing listening outside `127.0.0.0/8` and `::1` except SSH on 22 (the DHCP client's UDP 68 on the VM's interface is a client, and allowed).
 - **secrets**: `stat` shows `/etc/diluxone/secrets.env` as `600 root:root`, `diluxone` is in neither `sudo` nor `admin`, and `sudo -l -U diluxone` says it may not run sudo.
 - **music**: `fm-browser-restart.path`, `fm-audio-restart.path` and `fm-stack-restart.path` are enabled and active, each installed service runs only its fixed restart within its start limit (`fm-browser-restart.service` only `systemctl restart fm-browser.service fm-stream.service`), the installed `fm-stream.service` only `Wants=` the browser, the installed `fm-round.service` carries `PULSE_SERVER` and `FM_ONAIR_DEVICE=fm.monitor` (the on-air read, #359).
-- **deploy**: `fm-deploy.timer` is enabled and active, every 5 minutes, and the installed `fm-deploy.service` runs only `infra/deploy.sh` (#584).
+- **deploy**: `fm-deploy.timer` is enabled and active, 5 minutes after boot and 5 minutes after each run (`OnBootSec`, `OnUnitInactiveSec`), and the installed `fm-deploy.service` runs only `infra/deploy.sh` (#584).
 
 On the home target, `verify.sh home` runs `keepalive bindings upload ingest display pointer ports secrets music deploy` instead, with `ports` allowing no SSH either (see "Home trial: WSL2 on Windows"):
 

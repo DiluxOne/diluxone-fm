@@ -1,4 +1,4 @@
-// The radio deploys main by itself (#584): infra/deploy.sh, run by a root timer every 5 minutes, fetches origin/main,
+// The radio deploys main by itself (#584): infra/deploy.sh, run by a root timer 5 minutes after each run, fetches origin/main,
 // takes a backup, provisions the new commit with the machine's target flag and gives the radio 10 minutes to prove it
 // is on air, rolling back when it does not. These tests run it against the infra stubs (tests/helpers/infra-stubs.mjs):
 // a fake origin, a fake provision.sh (git show hands it out), systemctl, the on-air frame's mtime and ffmpeg's
