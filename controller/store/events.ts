@@ -13,9 +13,10 @@ export function useSecurityLog(log: Recorder | null): void {
 
 export function recordSecurityEvent(e: SecurityInput): void {
   if (!recorder) return;
+  const dropped = (err: unknown) => console.error(JSON.stringify({ securityEventDropped: e.type, error: String((err as Error)?.message ?? err).slice(0, 200) }));
   try {
-    recorder.record(e);
+    Promise.resolve(recorder.record(e)).catch(dropped);
   } catch (err) {
-    console.error(JSON.stringify({ securityEventDropped: e.type, error: String(err) }));
+    dropped(err);
   }
 }

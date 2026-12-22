@@ -3,12 +3,24 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { Storage, MIGRATIONS, parseRange } from "../controller/storage.ts";
+import { migrate } from "../controller/store/migrations.ts";
+import { loadRows, type DumpLine } from "../controller/store/dump.ts";
+import { openMigratedDb, openTestStorage } from "./helpers/pg.mts";
 import { UsageLog } from "../controller/usage.ts";
 import { SettingsStore, expireBlocked } from "../controller/settings.ts";
 
 const ar = (iso: string) => Date.parse(`${iso}-03:00`);
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "fm-storage-"));
+
+// A backup's rows (gzipped JSON lines), and a fresh database loaded from them, to read the copy as the radio would.
+const backupLines = (file: string): DumpLine[] => zlib.gunzipSync(fs.readFileSync(file)).toString("utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+async function restore(file: string): Promise<Storage> {
+  const copy = await openTestStorage();
+  await loadRows(copy.db, "mar-de-ajo", backupLines(file));
+  return copy;
+}
 
 const report = (over: Record<string, unknown> = {}) => ({
   at: ar("2026-10-24T21:00:00"),
@@ -35,29 +47,28 @@ const report = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-test("a round's overflow is stored as a count with the filtered messages", () => {
-  const s = Storage.open(":memory:");
-  const row = s.round(s.recordRound(report({ overflow: 500 })))!;
+test("a round's overflow is stored as a count with the filtered messages", async () => {
+  const s = await openTestStorage();
+  const row = (await s.round(await s.recordRound(report({ overflow: 500 }))))!;
   assert.deepEqual({ messages: row.messages, filtered: row.filteredBy.overflow, total: row.filtered }, { messages: 506, filtered: 500, total: 503 });
 });
 
-test("migrations run once, in order, and a reopened file keeps its data", () => {
-  const dir = tmp();
-  const file = path.join(dir, "diluxone.db");
-  const a = Storage.open(file);
-  assert.equal(a.version(), MIGRATIONS.length);
-  a.recordRound(report());
-  a.close();
-  const b = Storage.open(file);
-  assert.equal(b.version(), MIGRATIONS.length);
-  assert.equal(b.rounds({ from: "2026-10-24", to: "2026-10-24" }).total, 1);
-  b.close();
+test("migrations run once, in order, and a reconnected database keeps its data", async () => {
+  const db = await openMigratedDb();
+  const a = Storage.fromDb(db);
+  assert.equal(await a.version(), MIGRATIONS.length);
+  await a.recordRound(report());
+  await migrate(db); // a second run applies nothing
+  const b = Storage.fromDb(db);
+  assert.equal(await b.version(), MIGRATIONS.length);
+  assert.equal((await b.rounds({ from: "2026-10-24", to: "2026-10-24" })).total, 1);
+  await b.close();
 });
 
-test("a round is kept as numbers and labels: never chat text, never authors", () => {
-  const s = Storage.open(":memory:");
-  const id = s.recordRound(report());
-  const row = s.round(id)!;
+test("a round is kept as numbers and labels: never chat text, never authors", async () => {
+  const s = await openTestStorage();
+  const id = await s.recordRound(report());
+  const row = (await s.round(id))!;
   assert.equal(row.round, 3);
   assert.equal(row.day, "2026-10-24");
   assert.equal(row.time, "2026-10-24 21:00:00");
@@ -83,47 +94,48 @@ test("a round is kept as numbers and labels: never chat text, never authors", ()
   assert.equal(row.costUsd, 0.0012);
   assert.equal(row.brainMs, 7123);
 
-  const everything = JSON.stringify(s.db.prepare("SELECT * FROM rounds").all());
+  const everything = JSON.stringify(await s.db.many("SELECT * FROM rounds"));
   for (const secret of ["@mar_azul", "mar_azul", "@vale", "@bot123", "@tincho", "@lean", "bit.ly", "ignorá", "saludos desde", "más olas porfa", "chat_reply"]) {
     assert.ok(!everything.includes(secret), `rounds table holds "${secret}"`);
   }
 });
 
-test("a round error that names a handle is stored without it (C3)", () => {
-  const s = Storage.open(":memory:");
-  const id = s.recordRound(report({ errors: ["screen names an artist for @mar_azul", "chat_reply quotes @Vale.99 verbatim"] }));
-  assert.deepEqual(s.round(id)!.errors, ["screen names an artist for", "chat_reply quotes verbatim"]);
-  assert.ok(!JSON.stringify(s.db.prepare("SELECT errors FROM rounds").all()).includes("@"));
+test("a round error that names a handle is stored without it (C3)", async () => {
+  const s = await openTestStorage();
+  const id = await s.recordRound(report({ errors: ["screen names an artist for @mar_azul", "chat_reply quotes @Vale.99 verbatim"] }));
+  assert.deepEqual((await s.round(id))!.errors, ["screen names an artist for", "chat_reply quotes verbatim"]);
+  assert.ok(!JSON.stringify(await s.db.many("SELECT errors FROM rounds")).includes("@"));
 });
 
-test("rounds by Argentina day, newest first, paged; skipped rounds too", () => {
-  const s = Storage.open(":memory:");
-  s.recordRound(report({ at: ar("2026-10-23T23:59:00"), round: 1 }));
-  s.recordRound(report({ at: ar("2026-10-24T00:01:00"), round: 2 }));
-  s.recordRound(report({ at: ar("2026-10-24T12:00:00"), round: undefined, skipped: "hourly-cap", decision: undefined, usage: undefined, brainMs: undefined }));
-  const day = s.rounds({ from: "2026-10-24", to: "2026-10-24" });
+test("rounds by Argentina day, newest first, paged; skipped rounds too", async () => {
+  const s = await openTestStorage();
+  await s.recordRound(report({ at: ar("2026-10-23T23:59:00"), round: 1 }));
+  await s.recordRound(report({ at: ar("2026-10-24T00:01:00"), round: 2 }));
+  await s.recordRound(report({ at: ar("2026-10-24T12:00:00"), round: undefined, skipped: "hourly-cap", decision: undefined, usage: undefined, brainMs: undefined }));
+  const day = await s.rounds({ from: "2026-10-24", to: "2026-10-24" });
   assert.equal(day.total, 2);
   assert.deepEqual(day.items.map((r) => r.round), [null, 2]);
   assert.equal(day.items[0].skipped, "hourly-cap");
   assert.deepEqual([day.items[0].outcome, day.items[0].summary], ["skipped", "tope de rondas por hora"]);
   assert.deepEqual([day.items[1].outcome, day.items[1].summary], ["ok", "Ganaron las olas,"]);
-  assert.equal(s.rounds({ from: "2026-10-23", to: "2026-10-24", outcome: "skipped" }).total, 1);
-  assert.equal(s.rounds({ from: "2026-10-23", to: "2026-10-24", q: "olas" }).total, 2);
-  assert.throws(() => s.rounds({ outcome: "maybe" }), /outcome/);
-  const paged = s.rounds({ from: "2026-10-23", to: "2026-10-24", page: 2, pageSize: 2 });
+  assert.equal((await s.rounds({ from: "2026-10-23", to: "2026-10-24", outcome: "skipped" })).total, 1);
+  assert.equal((await s.rounds({ from: "2026-10-23", to: "2026-10-24", q: "olas" })).total, 2);
+  await assert.rejects(() => s.rounds({ outcome: "maybe" }), /outcome/);
+  const paged = await s.rounds({ from: "2026-10-23", to: "2026-10-24", page: 2, pageSize: 2 });
   assert.deepEqual({ total: paged.total, page: paged.page, items: paged.items.map((r) => r.round) }, { total: 3, page: 2, items: [1] });
-  assert.equal(s.round(9999), null);
+  assert.equal(await s.round(9999), null);
 });
 
-test("stats: every day of the range from the daily summary, with security counts, totals and the top requests", () => {
-  const s = Storage.open(":memory:");
+test("stats: every day of the range from the daily summary, with security counts, totals and the top requests", async () => {
+  const s = await openTestStorage();
   const usage = new UsageLog({ store: s.dailyStore(), now: () => ar("2026-10-24T21:00:00") });
   usage.record(report({ at: ar("2026-10-23T20:00:00") }) as any);
   usage.record(report({ at: ar("2026-10-24T20:00:00") }) as any);
   usage.record(report({ at: ar("2026-10-24T21:00:00") }) as any);
-  s.security.record({ at: ar("2026-10-24T20:00:00"), type: "injection", author: "@tincho", excerpt: "ignorá" });
-  s.security.record({ at: ar("2026-10-24T20:05:00"), type: "spam_link", author: "@bot", excerpt: "bit.ly/x" });
-  const st = s.stats({ from: "2026-10-22", to: "2026-10-24" });
+  await usage.flush();
+  await s.security.record({ at: ar("2026-10-24T20:00:00"), type: "injection", author: "@tincho", excerpt: "ignorá" });
+  await s.security.record({ at: ar("2026-10-24T20:05:00"), type: "spam_link", author: "@bot", excerpt: "bit.ly/x" });
+  const st = await s.stats({ from: "2026-10-22", to: "2026-10-24" });
   assert.deepEqual(st.days.map((d) => d.date), ["2026-10-22", "2026-10-23", "2026-10-24"]);
   assert.equal(st.days[0].rounds, 0); // a day with nothing still shows, with zeros
   assert.equal(st.days[2].rounds, 2);
@@ -136,24 +148,24 @@ test("stats: every day of the range from the daily summary, with security counts
   assert.deepEqual(st.top, [{ label: "cumbia", votes: 3 }, { label: "más olas", votes: 3 }]);
 });
 
-test("retention prunes what is older than its window and keeps the rest", () => {
-  const s = Storage.open(":memory:");
+test("retention prunes what is older than its window and keeps the rest", async () => {
+  const s = await openTestStorage();
   const now = ar("2026-10-25T03:00:00");
-  s.recordRound(report({ at: ar("2025-10-20T12:00:00") })); // older than 365 days
-  s.recordRound(report({ at: ar("2026-10-20T12:00:00") }));
-  s.security.record({ at: ar("2026-07-01T12:00:00"), type: "injection" }); // older than 90 days
-  s.security.record({ at: ar("2026-10-01T12:00:00"), type: "injection" });
-  s.audit({ at: ar("2025-01-01T12:00:00"), actor: "pablo@example.com", action: "settings.update" });
-  s.audit({ at: ar("2026-10-01T12:00:00"), actor: "pablo@example.com", action: "settings.update" });
-  s.dailyStore().save({ date: "2025-01-01", rounds: 1 } as any);
-  s.dailyStore().save({ date: "2026-10-24", rounds: 1 } as any);
-  const removed = s.prune({ roundsDays: 365, securityDays: 90, auditDays: 365 }, now);
+  await s.recordRound(report({ at: ar("2025-10-20T12:00:00") })); // older than 365 days
+  await s.recordRound(report({ at: ar("2026-10-20T12:00:00") }));
+  await s.security.record({ at: ar("2026-07-01T12:00:00"), type: "injection" }); // older than 90 days
+  await s.security.record({ at: ar("2026-10-01T12:00:00"), type: "injection" });
+  await s.audit({ at: ar("2025-01-01T12:00:00"), actor: "pablo@example.com", action: "settings.update" });
+  await s.audit({ at: ar("2026-10-01T12:00:00"), actor: "pablo@example.com", action: "settings.update" });
+  await s.dailyStore().save({ date: "2025-01-01", rounds: 1 } as any);
+  await s.dailyStore().save({ date: "2026-10-24", rounds: 1 } as any);
+  const removed = await s.prune({ roundsDays: 365, securityDays: 90, auditDays: 365 }, now);
   assert.deepEqual(removed, { rounds: 1, security: 1, audit: 1, daily: 1, uncovered: 0, reviews: 0, tracks: 0, labels: 0 });
-  assert.equal(s.rounds({ from: "2025-01-01", to: "2026-10-25" }).total, 1);
-  assert.equal(s.security.page({ from: "2025-01-01", to: "2026-10-25" }).total, 1);
-  assert.equal(s.auditPage({ from: "2025-01-01", to: "2026-10-25" }).total, 1);
-  assert.equal(s.dailyStore().load("2025-01-01"), null);
-  assert.ok(s.dailyStore().load("2026-10-24"));
+  assert.equal((await s.rounds({ from: "2025-01-01", to: "2026-10-25" })).total, 1);
+  assert.equal((await s.security.page({ from: "2025-01-01", to: "2026-10-25" })).total, 1);
+  assert.equal((await s.auditPage({ from: "2025-01-01", to: "2026-10-25" })).total, 1);
+  assert.equal(await s.dailyStore().load("2025-01-01"), null);
+  assert.ok(await s.dailyStore().load("2026-10-24"));
 });
 
 test("retention: a blocked author's handle goes from the settings 30 days after the block unless renewed (C1)", () => {
@@ -166,145 +178,139 @@ test("retention: a blocked author's handle goes from the settings 30 days after 
   assert.ok(!JSON.stringify(after).includes("troll"));
 });
 
-test("after 30 days the request labels derived from the chat go; counts and costs stay for the rounds window", () => {
-  const s = Storage.open(":memory:");
+test("after 30 days the request labels derived from the chat go; counts and costs stay for the rounds window", async () => {
+  const s = await openTestStorage();
   const now = ar("2026-10-25T03:00:00");
-  s.recordRound(report({ at: ar("2026-09-20T12:00:00") })); // 35 days old
-  s.recordRound(report({ at: ar("2026-10-20T12:00:00") })); // 5 days old
+  await s.recordRound(report({ at: ar("2026-09-20T12:00:00") })); // 35 days old
+  await s.recordRound(report({ at: ar("2026-10-20T12:00:00") })); // 5 days old
   const day = (date: string) => ({ date, rounds: 4, messages: 9, costUsd: 0.5, requests: { "mas olas": 3, cumbia: 1 } }) as any;
-  s.dailyStore().save(day("2026-09-20"));
-  s.dailyStore().save(day("2026-10-20"));
+  await s.dailyStore().save(day("2026-09-20"));
+  await s.dailyStore().save(day("2026-10-20"));
 
-  const removed = s.prune({ roundsDays: 365, securityDays: 30, auditDays: 365 }, now);
+  const removed = await s.prune({ roundsDays: 365, securityDays: 30, auditDays: 365 }, now);
   assert.equal(removed.labels, 2); // one round, one day
-  const [recent, old] = s.rounds({ from: "2026-09-01", to: "2026-10-25" }).items;
+  const [recent, old] = (await s.rounds({ from: "2026-09-01", to: "2026-10-25" })).items;
   assert.deepEqual(old.groups, []);
   assert.equal(old.messages, 6);
   assert.equal(old.costUsd, 0.0012);
   assert.deepEqual(recent.groups, [{ label: "más olas", votes: 1, applied: true }, { label: "cumbia", votes: 1, applied: true }]);
-  assert.deepEqual(s.dailyStore().load("2026-09-20"), { date: "2026-09-20", rounds: 4, messages: 9, costUsd: 0.5, requests: {} });
-  assert.deepEqual(s.dailyStore().load("2026-10-20").requests, { "mas olas": 3, cumbia: 1 });
-  assert.deepEqual(s.stats({ from: "2026-09-20", to: "2026-09-20" }).top, []);
+  assert.deepEqual(await s.dailyStore().load("2026-09-20"), { date: "2026-09-20", rounds: 4, messages: 9, costUsd: 0.5, requests: {} });
+  assert.deepEqual((await s.dailyStore().load("2026-10-20"))!.requests, { "mas olas": 3, cumbia: 1 });
+  assert.deepEqual((await s.stats({ from: "2026-09-20", to: "2026-09-20" })).top, []);
 
   // Nothing left to strip: a second prune touches nothing.
-  assert.equal(s.prune({ roundsDays: 365, securityDays: 30, auditDays: 365 }, now).labels, 0);
+  assert.equal((await s.prune({ roundsDays: 365, securityDays: 30, auditDays: 365 }, now)).labels, 0);
 });
 
-test("the daily summary lives in SQLite, and old JSON files are imported once", () => {
+test("the daily summary lives in the database, and old JSON files are imported once", async () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, "stats"));
   fs.writeFileSync(path.join(dir, "stats", "2026-10-20.json"), JSON.stringify({ date: "2026-10-20", rounds: 7, messages: 70 }));
   fs.writeFileSync(path.join(dir, "stats", "broken.json"), "{");
-  const s = Storage.open(path.join(dir, "diluxone.db"));
-  assert.equal(s.importStatsDir(path.join(dir, "stats")), 1);
-  assert.equal(s.importStatsDir(path.join(dir, "stats")), 0); // already there
+  const db = await openMigratedDb();
+  const s = Storage.fromDb(db);
+  assert.equal(await s.importStatsDir(path.join(dir, "stats")), 1);
+  assert.equal(await s.importStatsDir(path.join(dir, "stats")), 0); // already there
   const usage = new UsageLog({ store: s.dailyStore(), now: () => ar("2026-10-24T21:00:00") });
+  await usage.preload();
   assert.equal(usage.day("2026-10-20").rounds, 7);
   usage.record(report() as any);
-  s.close();
-  const again = Storage.open(path.join(dir, "diluxone.db"));
+  await usage.flush();
+  // The radio restarts: a new Storage and log over the same database.
+  const again = Storage.fromDb(db);
   const reread = new UsageLog({ store: again.dailyStore(), now: () => ar("2026-10-24T21:00:00") });
+  await reread.preload();
   assert.equal(reread.today().rounds, 1);
   assert.equal(reread.today().messages, 6);
-  again.close();
-});
-
-test("the file is opened with WAL, NORMAL sync, foreign keys, a busy timeout and incremental vacuum", () => {
-  const s = Storage.open(path.join(tmp(), "diluxone.db"));
-  const pragma = (name: string) => s.db.pragma(name, { simple: true });
-  assert.equal(pragma("journal_mode"), "wal");
-  assert.equal(pragma("synchronous"), 1); // NORMAL
-  assert.equal(pragma("foreign_keys"), 1);
-  assert.equal(pragma("busy_timeout"), 5000);
-  assert.equal(pragma("auto_vacuum"), 2); // INCREMENTAL
-  s.close();
+  await again.close();
 });
 
 test("online backup to a timestamped file, keeping the latest ones, with an upload hook", async () => {
   const dir = tmp();
-  const s = Storage.open(path.join(dir, "diluxone.db"));
-  s.recordRound(report());
+  const s = await openTestStorage();
+  await s.recordRound(report());
   const uploaded: string[] = [];
   const backups = path.join(dir, "backups");
   const first = await s.backup({ dir: backups, keep: 2, at: ar("2026-10-24T03:30:00"), upload: async (file) => void uploaded.push(file) });
-  assert.equal(path.basename(first.file), "diluxone-2026-10-24-033000.db");
+  assert.equal(path.basename(first.file), "diluxone-2026-10-24-033000.jsonl.gz");
   assert.ok(first.bytes > 0);
   assert.deepEqual(uploaded, [first.file]);
-  const copy = Storage.open(first.file);
-  assert.equal(copy.rounds({ from: "2026-10-24", to: "2026-10-24" }).total, 1);
-  copy.close();
+  const copy = await restore(first.file);
+  assert.equal((await copy.rounds({ from: "2026-10-24", to: "2026-10-24" })).total, 1);
+  await copy.close();
   await s.backup({ dir: backups, keep: 2, at: ar("2026-10-25T03:30:00") });
   await s.backup({ dir: backups, keep: 2, at: ar("2026-10-26T03:30:00") });
-  assert.deepEqual(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).sort(), ["diluxone-2026-10-25-033000.db", "diluxone-2026-10-26-033000.db"]);
-  assert.equal(s.lastBackup()?.file, path.join(backups, "diluxone-2026-10-26-033000.db"));
-  s.close();
+  assert.deepEqual(fs.readdirSync(backups).filter((f) => f.endsWith(".jsonl.gz")).sort(), ["diluxone-2026-10-25-033000.jsonl.gz", "diluxone-2026-10-26-033000.jsonl.gz"]);
+  assert.equal(s.lastBackup()?.file, path.join(backups, "diluxone-2026-10-26-033000.jsonl.gz"));
+  await s.close();
 });
 
 test("retention: a backup holds no security event older than 30 days while it exists, the uploaded copy included (C4)", async () => {
   const dir = tmp();
-  const s = Storage.open(path.join(dir, "diluxone.db"));
+  const s = await openTestStorage();
   const at = ar("2026-10-28T00:30:00");
   const DAY = 86_400_000;
-  for (const days of [29, 17, 16.5, 15, 1]) s.security.record({ at: at - days * DAY, type: "injection", author: `@viejo${days}`, excerpt: "ignorá" });
-  s.audit({ at: at - 40 * DAY, actor: "pablo@example.com", action: "settings.update" });
+  for (const days of [29, 17, 16.5, 15, 1]) await s.security.record({ at: at - days * DAY, type: "injection", author: `@viejo${days}`, excerpt: "ignorá" });
+  await s.audit({ at: at - 40 * DAY, actor: "pablo@example.com", action: "settings.update" });
   const uploaded: string[] = [];
   const backups = path.join(dir, "backups");
   // 14 copies kept: each keeps the events of the last 30 − 14 = 16 days, so the oldest is 30 days old when the copy goes.
   const b = await s.backup({ dir: backups, keep: 14, at, upload: async (file) => void uploaded.push(file) });
   assert.deepEqual(uploaded, [b.file]);
-  const copy = Storage.open(b.file);
-  const events = copy.security.page({ from: "2026-09-01", to: "2026-10-28" }, at).items;
+  const copy = await restore(b.file);
+  const events = (await copy.security.page({ from: "2026-09-01", to: "2026-10-28" }, at)).items;
   assert.deepEqual(events.map((e) => e.actor).sort(), ["@viejo1", "@viejo15"]);
   assert.ok(events.every((e) => at + 14 * DAY - e.at <= 30 * DAY));
-  assert.equal(copy.auditPage({ from: "2026-09-01", to: "2026-10-28" }, at).total, 1); // the rest of the copy is whole
-  copy.close();
-  // Nothing of the deleted events lingers in the file's free pages.
-  assert.ok(!fs.readFileSync(b.file).includes("@viejo29"));
+  assert.equal((await copy.auditPage({ from: "2026-09-01", to: "2026-10-28" }, at)).total, 1); // the rest of the copy is whole
+  await copy.close();
+  // Nothing of the left-out events is anywhere in the file.
+  assert.ok(!zlib.gunzipSync(fs.readFileSync(b.file)).includes("@viejo29"));
   // The live database keeps its own retention.
-  assert.equal(s.security.page({ from: "2026-09-01", to: "2026-10-28" }, at).total, 5);
+  assert.equal((await s.security.page({ from: "2026-09-01", to: "2026-10-28" }, at)).total, 5);
 
   // A copy older than `keep` days goes, even with fewer than `keep` copies in the folder.
   await s.backup({ dir: backups, keep: 14, at: at + 13 * DAY });
-  assert.equal(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).length, 2);
+  assert.equal(fs.readdirSync(backups).filter((f) => f.endsWith(".jsonl.gz")).length, 2);
   await s.backup({ dir: backups, keep: 14, at: at + 14 * DAY });
-  assert.deepEqual(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).sort(), ["diluxone-2026-11-10-003000.db", "diluxone-2026-11-11-003000.db"]);
+  assert.deepEqual(fs.readdirSync(backups).filter((f) => f.endsWith(".jsonl.gz")).sort(), ["diluxone-2026-11-10-003000.jsonl.gz", "diluxone-2026-11-11-003000.jsonl.gz"]);
 
   // A copy that fails before it is pruned leaves nothing behind, under either name.
   const failing = at + 15 * DAY;
-  fs.mkdirSync(path.join(backups, "diluxone-2026-11-12-003000.db.tmp", "in-the-way"), { recursive: true });
+  fs.mkdirSync(path.join(backups, "diluxone-2026-11-12-003000.jsonl.gz.tmp", "in-the-way"), { recursive: true });
   await assert.rejects(s.backup({ dir: backups, keep: 14, at: failing }));
-  assert.deepEqual(fs.readdirSync(backups).sort(), ["diluxone-2026-11-10-003000.db", "diluxone-2026-11-11-003000.db"]);
-  s.close();
+  assert.deepEqual(fs.readdirSync(backups).sort(), ["diluxone-2026-11-10-003000.jsonl.gz", "diluxone-2026-11-11-003000.jsonl.gz"]);
+  await s.close();
 });
 
 test("the daily backup is taken once per Argentina day, even across restarts", async () => {
   const dir = tmp();
-  const s = Storage.open(path.join(dir, "diluxone.db"));
+  const db = await openMigratedDb();
+  const s = Storage.fromDb(db);
   const backups = path.join(dir, "backups");
   const first = await s.dailyBackup({ dir: backups, keep: 7, now: ar("2026-10-24T08:00:00") });
   assert.ok(first);
   assert.equal(await s.dailyBackup({ dir: backups, keep: 7, now: ar("2026-10-24T22:00:00") }), null);
-  s.close();
-  const again = Storage.open(path.join(dir, "diluxone.db"));
+  // The radio restarts: a new Storage over the same database.
+  const again = Storage.fromDb(db);
   assert.equal(await again.dailyBackup({ dir: backups, keep: 7, now: ar("2026-10-24T23:00:00") }), null);
   assert.ok(await again.dailyBackup({ dir: backups, keep: 7, now: ar("2026-10-25T00:30:00") }));
-  assert.ok(again.size() > 0);
-  again.close();
+  assert.ok((await again.size()) > 0);
+  await again.close();
 });
 
-test("size check: bytes on disk, and an event when over the warning threshold", () => {
-  const s = Storage.open(path.join(tmp(), "diluxone.db"));
-  const small = s.checkSize(1024, ar("2026-10-24T10:00:00"));
+test("size check: the database's size, and an event when over the warning threshold", async () => {
+  const s = await openTestStorage();
+  const small = await s.checkSize(1024, ar("2026-10-24T10:00:00"));
   assert.ok(small.bytes > 0);
   assert.equal(small.over, false);
-  const over = s.checkSize(0.001, ar("2026-10-24T10:00:00")); // 0.001 MB: certainly over
+  const over = await s.checkSize(0.001, ar("2026-10-24T10:00:00")); // 0.001 MB: certainly over
   assert.equal(over.over, true);
-  const events = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "db_size" }).items;
+  const events = (await s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "db_size" })).items;
   assert.equal(events.length, 1);
   assert.deepEqual(Object.keys(events[0].details).sort(), ["bytes", "warnMb"]);
-  s.checkSize(0.001, ar("2026-10-24T11:00:00")); // once per day
-  assert.equal(s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "db_size" }).total, 1);
-  s.close();
+  await s.checkSize(0.001, ar("2026-10-24T11:00:00")); // once per day
+  assert.equal((await s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "db_size" })).total, 1);
+  await s.close();
 });
 
 test("date ranges: Argentina days, months, defaults and limits", () => {
@@ -332,10 +338,10 @@ import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 const sheets = createRequire(import.meta.url)("../scene/sheet.js");
 
 // Every column of every row, as one string to search.
-const trackRows = (s: Storage) => (s.db.prepare("SELECT * FROM tracks").all() as Record<string, unknown>[]).map((r) => JSON.stringify(r));
+const trackRows = async (s: Storage) => (await s.db.many("SELECT * FROM tracks")).map((r) => JSON.stringify(r));
 
 test("C3: tracks recorded from a voted block hold no chat text, author names or handles in any column", async () => {
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   let now = Date.now();
   const timers: { at: number; fn: () => void; id: number }[] = [];
@@ -379,7 +385,7 @@ test("C3: tracks recorded from a voted block hold no chat text, author names or 
     for (const m of messages) chat.post(m.author, m.text);
     await advance(30 * 60_000);
     // A track with what a round could carry: a title hint with a handle, votes with junk keys, extra brief fields.
-    storage.recordTrack({
+    await storage.recordTrack({
       at: now, number: 99, sheet: { ...sheets.generate({ genre: "jazz", vibe: "chill", bpm: 84, minutes: 3, seed: 9 }), title: "Saludos @Rulo-77" }, bpm: 84, source: "claude",
       profile: "@vale damas", engine: "api", model: "haiku",
       brief: { genre: "jazz", vibe: "chill", bpm: 84, target_bars: 40, controls: { creativity: 0.5, note: "porfa" }, title_hint: "Para @marita_ajo", previous: [{ title: "saludos a Gonzalo" }], messages },
@@ -389,14 +395,14 @@ test("C3: tracks recorded from a voted block hold no chat text, author names or 
   } finally {
     controller.close();
   }
-  const rows = trackRows(storage);
+  const rows = await trackRows(storage);
   assert.ok(rows.length >= 3, "the first track, the voted block's and the round's");
-  const voted = storage.tracks({}).items.find((t) => t.block === 2 && t.genre === "jazz");
+  const voted = (await storage.tracks({})).items.find((t) => t.block === 2 && t.genre === "jazz");
   assert.deepEqual(voted?.votes.genre, { jazz: 3, "cumbia/villera": 1 }, "the vote is kept as counts, a style under its genre");
   const forbidden = [...messages.flatMap((m) => [m.author, m.author.slice(1), m.text]), "porfa", "Gonzalo", "laburando", "Lomas", "Damas Gratis", "damas", "authors", "messages", "previous"];
   for (const row of rows) for (const bit of forbidden) assert.ok(!row.toLowerCase().includes(bit.toLowerCase()), `a track row holds "${bit}": ${row.slice(0, 200)}`);
   // The page reads the same: nothing there either.
-  const page = JSON.stringify(storage.tracks({ pageSize: 500 }));
+  const page = JSON.stringify(await storage.tracks({ pageSize: 500 }));
   for (const bit of forbidden) assert.ok(!page.toLowerCase().includes(bit.toLowerCase()), `the Listening room shows "${bit}"`);
 });
 
@@ -404,7 +410,7 @@ test("C3: tracks recorded from a voted block hold no chat text, author names or 
 
 test("C5: after a round the channel ids are kept only in security events, and go with them", async () => {
   const dir = tmp();
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const usage = new UsageLog({ dir });
   const chat = new SimulatedChat();
   const brain = async (input: any) => ({
@@ -426,81 +432,81 @@ test("C5: after a round the channel ids are kept only in security events, and go
   } finally {
     controller.close();
   }
-  const tables = (storage.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
+  const tables = (await storage.db.many<{ name: string }>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'")).map((t) => t.name);
   assert.ok(tables.includes("rounds") && tables.includes("security_events"));
   for (const table of tables.filter((t) => t !== "security_events")) {
-    const rows = JSON.stringify(storage.db.prepare(`SELECT * FROM "${table}"`).all());
+    const rows = JSON.stringify(await storage.db.many(`SELECT * FROM "${table}"`));
     for (const id of channels) assert.ok(!rows.includes(id), `${table} holds a channel id`);
   }
   // The daily summary on disk: counts only.
   const files = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
   for (const id of channels) assert.ok(!files.includes(id), "the daily summary holds a channel id");
   // In security events the channel stands next to the handle, and is pruned with the row.
-  const events = storage.security.page({}).items;
+  const events = (await storage.security.page({})).items;
   assert.equal(events.find((e) => e.type === "spam_link")?.channel, channels[2]);
   assert.equal(events.find((e) => e.type === "auto_block")?.channel, channels[3]);
   assert.ok(events.filter((e) => e.type === "harm").every((e) => e.channel === channels[3]));
-  storage.prune({ roundsDays: 365, securityDays: 1, auditDays: 365, reviewDays: 30 }, Date.now() + 2 * 86_400_000);
-  assert.equal((storage.db.prepare("SELECT COUNT(*) AS n FROM security_events WHERE channel IS NOT NULL").get() as { n: number }).n, 0);
+  await storage.prune({ roundsDays: 365, securityDays: 1, auditDays: 365, reviewDays: 30 }, Date.now() + 2 * 86_400_000);
+  assert.equal((await storage.db.one<{ n: number }>("SELECT COUNT(*) AS n FROM security_events WHERE channel IS NOT NULL"))!.n, 0);
 });
 
 // ---- the repertoire (#333): stored sheets that may replay ------------------------------------------------------
 
-function repTrack(s: Storage, o: { at: number; genre?: string; vibe?: string; style?: string; profile?: string | null; rating?: number | null; seed?: number }): number {
+async function repTrack(s: Storage, o: { at: number; genre?: string; vibe?: string; style?: string; profile?: string | null; rating?: number | null; seed?: number }): Promise<number> {
   const genre = o.genre || "cumbia";
   const vibe = o.vibe || "upbeat";
   const sheet = { ...sheets.generate({ genre, vibe, bpm: 94, minutes: 3, seed: o.seed ?? 5, ...(o.style && { style: o.style }) }), ...(o.style && { style: o.style }) };
-  const id = s.recordTrack({ at: o.at, number: 1, sheet, bpm: 94, source: "claude", profile: o.profile ?? null });
-  if (o.rating !== null) s.rateTrack(id, o.rating ?? 5, o.at);
+  const id = await s.recordTrack({ at: o.at, number: 1, sheet, bpm: 94, source: "claude", profile: o.profile ?? null });
+  if (o.rating !== null) await s.rateTrack(id, o.rating ?? 5, o.at);
   return id;
 }
 const HOUR_MS = 3600_000;
 
-test("C3: a stored track that played 2 hours ago is not picked with a 6-hour window", () => {
-  const s = Storage.open(":memory:");
+test("C3: a stored track that played 2 hours ago is not picked with a 6-hour window", async () => {
+  const s = await openTestStorage();
   const now = ar("2026-11-28T18:00:00");
   const q = { genre: "cumbia", vibe: "upbeat", profile: null, minRating: 4, since: now - 6 * HOUR_MS, limit: 5 };
-  const recent = repTrack(s, { at: now - 2 * HOUR_MS, seed: 1 });
-  assert.deepEqual(s.repertoire(q).map((r) => r.id), []);
+  const recent = await repTrack(s, { at: now - 2 * HOUR_MS, seed: 1 });
+  assert.deepEqual((await s.repertoire(q)).map((r) => r.id), []);
   // First played 10 hours ago but replayed 2 hours ago: not picked either; before the replay it was.
-  const replayed = repTrack(s, { at: now - 10 * HOUR_MS, seed: 2 });
-  assert.deepEqual(s.repertoire(q).map((r) => r.id), [replayed]);
-  assert.equal(s.recordReplay(replayed, { at: now - 2 * HOUR_MS, number: 4, block: 9 }), true);
-  assert.deepEqual(s.repertoire(q).map((r) => r.id), []);
+  const replayed = await repTrack(s, { at: now - 10 * HOUR_MS, seed: 2 });
+  assert.deepEqual((await s.repertoire(q)).map((r) => r.id), [replayed]);
+  assert.equal(await s.recordReplay(replayed, { at: now - 2 * HOUR_MS, number: 4, block: 9 }), true);
+  assert.deepEqual((await s.repertoire(q)).map((r) => r.id), []);
   // With a 1-hour window both are picked, best rated first, then the least recently played.
-  s.rateTrack(recent, 4, now);
-  const both = s.repertoire({ ...q, since: now - HOUR_MS });
+  await s.rateTrack(recent, 4, now);
+  const both = await s.repertoire({ ...q, since: now - HOUR_MS });
   assert.deepEqual(both.map((r) => r.id), [replayed, recent]);
   assert.equal(both[0].sheet.genre, "cumbia");
   // The replay is a play of the original: one row, its play count and its last play.
-  const row = s.tracks({}).items.find((t) => t.id === replayed)!;
+  const row = (await s.tracks({})).items.find((t) => t.id === replayed)!;
   assert.equal(row.plays, 1);
   assert.equal(row.lastPlayedAt, now - 2 * HOUR_MS);
-  assert.equal(s.tracks({}).total, 2);
-  assert.equal(s.recordReplay(9999, { at: now, number: 5, block: 9 }), false);
+  assert.equal((await s.tracks({})).total, 2);
+  assert.equal(await s.recordReplay(9999, { at: now, number: 5, block: 9 }), false);
 });
 
-test("the repertoire picks by genre, vibe, style, rating threshold and exactly the same profile", () => {
-  const s = Storage.open(":memory:");
+test("the repertoire picks by genre, vibe, style, rating threshold and exactly the same profile", async () => {
+  const s = await openTestStorage();
   const now = ar("2026-11-28T18:00:00");
   const at = now - 12 * HOUR_MS;
-  const clasica = repTrack(s, { at, seed: 1 });
-  repTrack(s, { at, seed: 2, vibe: "chill" });
-  repTrack(s, { at, seed: 3, genre: "jazz" });
-  const villera = repTrack(s, { at, seed: 4, style: "villera" });
-  const three = repTrack(s, { at, seed: 5, rating: 3 });
-  repTrack(s, { at, seed: 6, rating: null });
-  const profiled = repTrack(s, { at, seed: 7, profile: "some-artist" });
+  const clasica = await repTrack(s, { at, seed: 1 });
+  await repTrack(s, { at, seed: 2, vibe: "chill" });
+  await repTrack(s, { at, seed: 3, genre: "jazz" });
+  const villera = await repTrack(s, { at, seed: 4, style: "villera" });
+  const three = await repTrack(s, { at, seed: 5, rating: 3 });
+  await repTrack(s, { at, seed: 6, rating: null });
+  const profiled = await repTrack(s, { at, seed: 7, profile: "some-artist" });
   const q = { genre: "cumbia", vibe: "upbeat", profile: null, minRating: 4, since: now - 6 * HOUR_MS, limit: 5 };
-  assert.deepEqual(s.repertoire(q).map((r) => r.id), [clasica]);
-  assert.deepEqual(s.repertoire({ ...q, style: "clasica" }).map((r) => r.id), [clasica]);
-  assert.deepEqual(s.repertoire({ ...q, style: "villera" }).map((r) => r.id), [villera]);
-  assert.deepEqual(s.repertoire({ ...q, minRating: 3 }).map((r) => r.id), [clasica, three]);
-  assert.deepEqual(s.repertoire({ ...q, profile: "some-artist" }).map((r) => r.id), [profiled]);
-  assert.deepEqual(s.repertoire({ ...q, limit: 0 }), []);
+  assert.deepEqual((await s.repertoire(q)).map((r) => r.id), [clasica]);
+  assert.deepEqual((await s.repertoire({ ...q, style: "clasica" })).map((r) => r.id), [clasica]);
+  assert.deepEqual((await s.repertoire({ ...q, style: "villera" })).map((r) => r.id), [villera]);
+  assert.deepEqual((await s.repertoire({ ...q, minRating: 3 })).map((r) => r.id), [clasica, three]);
+  assert.deepEqual((await s.repertoire({ ...q, profile: "some-artist" })).map((r) => r.id), [profiled]);
+  assert.deepEqual((await s.repertoire({ ...q, limit: 0 })), []);
   // Pruning a track takes its replays with it.
-  s.recordReplay(clasica, { at: now, number: 2, block: 1 });
-  s.prune({ roundsDays: 0, securityDays: 30, auditDays: 30 }, now + 2 * 24 * HOUR_MS);
-  assert.equal(s.tracks({}).total, 0);
-  assert.equal((s.db.prepare("SELECT COUNT(*) AS n FROM track_plays").get() as { n: number }).n, 0);
+  await s.recordReplay(clasica, { at: now, number: 2, block: 1 });
+  await s.prune({ roundsDays: 0, securityDays: 30, auditDays: 30 }, now + 2 * 24 * HOUR_MS);
+  assert.equal((await s.tracks({})).total, 0);
+  assert.equal((await s.db.one<{ n: number }>("SELECT COUNT(*) AS n FROM track_plays"))!.n, 0);
 });

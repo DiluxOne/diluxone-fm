@@ -1,5 +1,5 @@
-// Everything the radio keeps for later, in one SQLite file (FM_DATA_DIR/diluxone.db, on the data volume
-// that controller/paths.ts names): one row per round, the daily summary, security events and the admin audit log. Rounds keep numbers and
+// Everything the radio keeps for later, in PostgreSQL (#594: FM_DATABASE_URL's database, controller/store/connect.ts),
+// every row under the running station (FM_STATION_ID): one row per round, the daily summary, security events and the admin audit log. Rounds keep numbers and
 // normalized labels only, never chat text or authors; only security events keep an author and an excerpt of the
 // offending text (200 characters at most). The control center's settings stay in their JSON file
 // (controller/settings.ts): small, read at start, and easy to inspect or restore by hand.
@@ -9,17 +9,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
 import { SecurityLog, toCsv } from "./security.ts";
-import { backupTo, maintain, openDatabase, pruneBackupCopy, sizeOnDisk, version as dbVersion, type Db } from "./store/sqlite.ts";
+import zlib from "node:zlib";
+import { databaseSize, type Db } from "./store/db.ts";
+import { dumpLines } from "./store/dump.ts";
+import { openDatabase, stationId } from "./store/connect.ts";
+import { DEFAULT_STATION, checkStationId, ensureStation, migrate, schemaVersion } from "./store/migrations.ts";
 import { callCost, computeCosts, type CallRow, type CostsReport } from "./costs.ts";
 import type { Billing } from "./engine-settings.ts";
 import type { Settings } from "./settings.ts";
-import { AuditRepo, BACKLOG_STATUSES, BacklogRepo, CallsRepo, DailyRepo, ReviewsRepo, RoundsRepo, SecurityRepo, TracksRepo, UncoveredRepo, type BacklogRow, type ReviewRow, type UncoveredRow } from "./store/repos.ts";
+import { AuditRepo, BACKLOG_STATUSES, BacklogRepo, CallsRepo, DailyRepo, DemoRepo, ReviewsRepo, RoundsRepo, SecurityRepo, TracksRepo, UncoveredRepo, type BacklogRow, type ReviewRow, type UncoveredRow } from "./store/repos.ts";
 import catalog from "../scene/catalog.js";
 import genres from "../scene/genres.js";
 import sheets from "../scene/sheet.js";
 import { argentinaDate, emptyDay, requestLabel, type DayStats } from "./usage.ts";
 
-export { MIGRATIONS } from "./store/sqlite.ts";
+export { MIGRATIONS } from "./store/migrations.ts";
 export { parseRange } from "./dates.ts";
 
 export type Retention = { roundsDays: number; securityDays: number; auditDays: number; reviewDays?: number };
@@ -194,9 +198,9 @@ function cleanBrief(b: any): Record<string, unknown> {
   if (typeof b.title_hint === "string" && stripHandles(b.title_hint)) out.title_hint = stripHandles(b.title_hint).slice(0, TITLE_MAX);
   return out;
 }
-function styleOf(sheet: string): TrackStyle | null {
+function styleOf(sheet: unknown): TrackStyle | null {
   try {
-    const { key, mode, progression, grooves, instruments } = sheets.summary(JSON.parse(sheet));
+    const { key, mode, progression, grooves, instruments } = sheets.summary(parse(sheet));
     return { key, mode, progression, grooves, instruments };
   } catch {
     return null;
@@ -228,7 +232,7 @@ export function sumDays(days: Record<string, any>[]): Record<string, any> {
 
 export class Storage {
   readonly db: Db;
-  readonly file: string;
+  readonly station: string;
   readonly security: SecurityLog;
   #rounds: RoundsRepo;
   #audit: AuditRepo;
@@ -238,37 +242,56 @@ export class Storage {
   #backlog: BacklogRepo;
   #reviews: ReviewsRepo;
   #tracks: TracksRepo;
+  #demos: DemoRepo;
   #lastBackup: Backup | null = null;
 
-  private constructor(file: string, db: Db) {
-    this.file = file;
+  private constructor(db: Db, station: string) {
     this.db = db;
-    this.security = new SecurityLog(new SecurityRepo(db));
-    this.#rounds = new RoundsRepo(db);
-    this.#audit = new AuditRepo(db);
-    this.#daily = new DailyRepo(db);
-    this.#calls = new CallsRepo(db);
-    this.#uncovered = new UncoveredRepo(db);
-    this.#backlog = new BacklogRepo(db);
-    this.#reviews = new ReviewsRepo(db);
-    this.#tracks = new TracksRepo(db);
+    this.station = checkStationId(station);
+    this.security = new SecurityLog(new SecurityRepo(db, station));
+    this.#rounds = new RoundsRepo(db, station);
+    this.#audit = new AuditRepo(db, station);
+    this.#daily = new DailyRepo(db, station);
+    this.#calls = new CallsRepo(db, station);
+    this.#uncovered = new UncoveredRepo(db, station);
+    this.#backlog = new BacklogRepo(db, station);
+    this.#reviews = new ReviewsRepo(db, station);
+    this.#tracks = new TracksRepo(db, station);
+    this.#demos = new DemoRepo(db, station);
   }
 
-  static open(file: string): Storage {
-    return new Storage(file, openDatabase(file));
+  // The records of `station` in a database already migrated, with the station on record (controller/data-dir.ts
+  // checkDatabase does both at start).
+  static fromDb(db: Db, station = DEFAULT_STATION): Storage {
+    return new Storage(db, station);
   }
 
-  version(): number {
-    return dbVersion(this.db);
+  // The running station's records in FM_DATABASE_URL's database (controller/store/connect.ts), migrated and with the
+  // station on record. `open` replaces the pool (the tests).
+  static async connect(env: Record<string, string | undefined>, o: { open?: (env: Record<string, string | undefined>) => Db } = {}): Promise<Storage> {
+    const station = stationId(env);
+    const db = (o.open ?? openDatabase)(env);
+    try {
+      await migrate(db);
+      await ensureStation(db, station);
+    } catch (err) {
+      await db.close().catch(() => {});
+      throw err;
+    }
+    return new Storage(db, station);
   }
 
-  close(): void {
-    this.db.close();
+  version(): Promise<number> {
+    return schemaVersion(this.db);
+  }
+
+  close(): Promise<void> {
+    return this.db.close();
   }
 
   // ---- rounds ----------------------------------------------------------------------------------------
 
-  recordRound(r: RoundRecord): number {
+  async recordRound(r: RoundRecord): Promise<number> {
     const filteredBy: Record<string, number> = {};
     for (const d of r.dropped) filteredBy[d.reason] = (filteredBy[d.reason] || 0) + 1;
     const overflow = Math.max(0, Math.round(num(r.overflow)));
@@ -325,30 +348,31 @@ export class Storage {
     };
   }
 
-  rounds(q: PageQuery & { outcome?: string; q?: string }, now = Date.now()): Page<RoundRecord> {
+  async rounds(q: PageQuery & { outcome?: string; q?: string }, now = Date.now()): Promise<Page<RoundRecord>> {
     const range = parseRange(q, now);
     if (q.outcome && !(OUTCOMES as readonly string[]).includes(q.outcome)) throw new RangeError(`outcome: one of ${OUTCOMES.join(", ")}`);
     const { page, pageSize, offset } = paging(q);
     const filter = { ...range, outcome: (q.outcome as RoundRecord["outcome"]) || null, text: q.q ? q.q.slice(0, 100) : null };
     return {
       from: range.from, to: range.to, page, pageSize,
-      total: this.#rounds.count(filter),
-      items: this.#rounds.list(filter, { limit: pageSize, offset }).map((r) => this.#roundRow(r)),
+      total: await this.#rounds.count(filter),
+      items: (await this.#rounds.list(filter, { limit: pageSize, offset })).map((r) => this.#roundRow(r)),
     };
   }
 
-  round(id: number): RoundRecord | null {
-    const row = this.#rounds.get(id);
+  async round(id: number): Promise<RoundRecord | null> {
+    if (!Number.isSafeInteger(id)) return null;
+    const row = await this.#rounds.get(id);
     return row ? this.#roundRow(row) : null;
   }
 
   // ---- per-day stats (the daily summary, plus security counts) --------------------------------------
 
   // Every day of the range (empty days with zeros), the totals, and the top requests of the whole range.
-  stats(q: { from?: string; to?: string; month?: string }, now = Date.now()): { from: string; to: string; days: StatsDay[]; totals: Omit<StatsDay, "date">; top: { label: string; votes: number }[] } {
+  async stats(q: { from?: string; to?: string; month?: string }, now = Date.now()): Promise<{ from: string; to: string; days: StatsDay[]; totals: Omit<StatsDay, "date">; top: { label: string; votes: number }[] }> {
     const range = parseRange(q, now);
     const security = new Map<string, StatsDay["security"]>();
-    for (const e of this.security.countsByDay(range)) {
+    for (const e of await this.security.countsByDay(range)) {
       const s = security.get(e.day) || { total: 0, bySeverity: {}, byType: {} };
       s.total += e.n;
       s.byType[e.type] = (s.byType[e.type] || 0) + e.n;
@@ -359,7 +383,7 @@ export class Storage {
     const days: StatsDay[] = [];
     for (let t = range.startMs; t < range.endMs; t += DAY_MS) {
       const date = argentinaDate(t + 3_600_000);
-      const saved = store.load(date);
+      const saved = await store.load(date);
       days.push({ ...emptyDay(date), ...(saved || {}), date, security: security.get(date) || { total: 0, bySeverity: {}, byType: {} } });
     }
     const totals = sumDays(days);
@@ -375,18 +399,18 @@ export class Storage {
   dailyStore() {
     const daily = this.#daily;
     return {
-      load(date: string): DayStats | null {
-        const data = daily.load(date);
+      async load(date: string): Promise<DayStats | null> {
+        const data = await daily.load(date);
         return data ? JSON.parse(data) : null;
       },
-      save(day: DayStats): void {
-        daily.save(day.date, JSON.stringify(day));
+      async save(day: DayStats): Promise<void> {
+        await daily.save(day.date, JSON.stringify(day));
       },
     };
   }
 
   // The JSON files the daily summary used before (FM_DATA_DIR/stats/YYYY-MM-DD.json): imported once, never overwritten.
-  importStatsDir(dir: string): number {
+  async importStatsDir(dir: string): Promise<number> {
     if (!fs.existsSync(dir)) return 0;
     let imported = 0;
     for (const name of fs.readdirSync(dir)) {
@@ -394,9 +418,9 @@ export class Storage {
       if (!DATE.test(date) || !name.endsWith(".json")) continue;
       try {
         const data = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
-        if (this.#daily.insertIfMissing(date, JSON.stringify({ ...data, date }))) imported++;
+        if (await this.#daily.insertIfMissing(date, JSON.stringify({ ...data, date }))) imported++;
       } catch {
-        // A broken file is skipped; the day starts over in SQLite.
+        // A broken file is skipped; the day starts over in the records.
       }
     }
     return imported;
@@ -404,12 +428,12 @@ export class Storage {
 
   // ---- Claude calls and costs ----------------------------------------------------------------------
 
-  recordCall(c: Omit<CallRow, "day">): number {
+  recordCall(c: Omit<CallRow, "day">): Promise<number> {
     return this.#calls.insert({ ...c, day: argentinaDate(c.at), ok: c.ok ? 1 : 0, usageLimit: c.usageLimit ? 1 : 0 });
   }
 
-  calls(window: { startMs: number; endMs: number }): CallRow[] {
-    return this.#calls.between(window).map((r) => ({
+  async calls(window: { startMs: number; endMs: number }): Promise<CallRow[]> {
+    return (await this.#calls.between(window)).map((r) => ({
       at: r.at, day: r.day, kind: r.kind, model: r.model, engine: r.engine, billing: r.billing, durationMs: r.duration_ms,
       inputTokens: r.input_tokens, outputTokens: r.output_tokens, cacheReadTokens: r.cache_read_tokens, cacheCreationTokens: r.cache_creation_tokens,
       costUsd: r.cost_usd, ok: Boolean(r.ok), usageLimit: Boolean(r.usage_limit),
@@ -418,19 +442,19 @@ export class Storage {
 
   // Inicio's average per track: today's successful composer calls (Argentina day), how many and what they cost,
   // priced with callCost like the Costs view. A failed call composed no track (the generator wrote that sheet).
-  composerToday(now = Date.now()): { tracks: number; costUsd: number } {
+  async composerToday(now = Date.now()): Promise<{ tracks: number; costUsd: number }> {
     const startMs = dayStart(argentinaDate(now));
-    const calls = this.calls({ startMs, endMs: startMs + DAY_MS }).filter((c) => c.kind === "composer" && c.ok);
+    const calls = (await this.calls({ startMs, endMs: startMs + DAY_MS })).filter((c) => c.kind === "composer" && c.ok);
     return { tracks: calls.length, costUsd: calls.reduce((sum, c) => sum + callCost(c), 0) };
   }
 
-  costs(q: { from?: string; to?: string; month?: string }, settings: Settings, billing: Billing, now = Date.now()): CostsReport {
+  costs(q: { from?: string; to?: string; month?: string }, settings: Settings, billing: Billing, now = Date.now()): Promise<CostsReport> {
     return computeCosts(this, settings, billing, q, now);
   }
 
   // ---- admin audit -----------------------------------------------------------------------------------
 
-  audit(e: AuditEntry): AuditRow {
+  async audit(e: AuditEntry): Promise<AuditRow> {
     const at = e.at ?? Date.now();
     const row = {
       at,
@@ -441,18 +465,18 @@ export class Storage {
       ip: e.ip?.slice(0, 64) ?? null,
       details: json(e.details || {}),
     };
-    const id = this.#audit.insert(row);
+    const id = await this.#audit.insert(row);
     return { id, at, time: argentinaTime(at), actor: row.actor, action: row.action, target: row.target, ip: row.ip, details: e.details || {} };
   }
 
-  auditPage(q: PageQuery & { actor?: string; action?: string }, now = Date.now()): Page<AuditRow> {
+  async auditPage(q: PageQuery & { actor?: string; action?: string }, now = Date.now()): Promise<Page<AuditRow>> {
     const range = parseRange(q, now);
     const { page, pageSize, offset } = paging(q);
     const filter = { ...range, actor: q.actor || null, action: q.action || null };
     return {
       from: range.from, to: range.to, page, pageSize,
-      total: this.#audit.count(filter),
-      items: this.#audit.list(filter, { limit: pageSize, offset }).map((r) => ({
+      total: await this.#audit.count(filter),
+      items: (await this.#audit.list(filter, { limit: pageSize, offset })).map((r) => ({
         id: r.id, at: r.at, time: argentinaTime(r.at), actor: r.actor, action: r.action, target: r.target, ip: r.ip, details: parse(r.details),
       })),
     };
@@ -461,40 +485,41 @@ export class Storage {
   // ---- requests we don't cover (artists, songs, styles), and the catalog backlog --------------------------
 
   // From a round's report: one count per name and day, with up to 2 example texts without handles.
-  recordUncovered(r: { at: number; uncovered?: { kind: string; name: string; mapped_to: string | null; votes: number; example?: string }[] }): void {
+  async recordUncovered(r: { at: number; uncovered?: { kind: string; name: string; mapped_to: string | null; votes: number; example?: string }[] }): Promise<void> {
     const day = argentinaDate(r.at);
     for (const u of r.uncovered || []) {
       const key = uncoveredKey(u.name);
       if (!key || !UNCOVERED_KINDS.includes(u.kind)) continue;
       const example = u.example ? stripHandles(u.example).slice(0, 120) || null : null;
-      this.#uncovered.add({ day, at: r.at, kind: u.kind, key, name: stripHandles(u.name).slice(0, 60), mappedTo: u.mapped_to, count: Math.max(1, Math.round(num(u.votes))), example });
+      await this.#uncovered.add({ day, at: r.at, kind: u.kind, key, name: stripHandles(u.name).slice(0, 60), mappedTo: u.mapped_to, count: Math.max(1, Math.round(num(u.votes))), example });
     }
   }
 
-  uncovered(q: PageQuery, now = Date.now()): { from: string; to: string; items: UncoveredRow[] } {
+  async uncovered(q: PageQuery, now = Date.now()): Promise<{ from: string; to: string; items: UncoveredRow[] }> {
     const range = parseRange(q, now);
-    return { from: range.from, to: range.to, items: this.#uncovered.ranking(range, UNCOVERED_SHOWN) };
+    return { from: range.from, to: range.to, items: await this.#uncovered.ranking(range, UNCOVERED_SHOWN) };
   }
 
-  uncoveredCsv(q: PageQuery, now = Date.now()): string {
-    const { items } = this.uncovered(q, now);
+  async uncoveredCsv(q: PageQuery, now = Date.now()): Promise<string> {
+    const { items } = await this.uncovered(q, now);
     return toCsv([["tipo", "nombre", "pedidos", "se_toco", "primera_vez", "ultima_vez", "ejemplos"], ...items.map((u) => [u.kind, u.name, u.count, u.mappedTo || "", argentinaTime(u.firstAt), argentinaTime(u.lastAt), u.examples.join(" | ")])]);
   }
 
   // Into the backlog: the name, its kind and every count still on record. Nothing about who asked.
-  promoteUncovered(kind: string, name: string, now = Date.now()): BacklogRow {
+  async promoteUncovered(kind: string, name: string, now = Date.now()): Promise<BacklogRow> {
     const key = uncoveredKey(name);
     if (!key || !UNCOVERED_KINDS.includes(kind)) throw new RangeError("kind and name are required");
-    const id = this.#backlog.upsert(kind, key, stripHandles(name).slice(0, 60), this.#uncovered.total(kind, key), now);
-    return this.#backlog.list().find((b) => b.id === id)!;
+    const id = await this.#backlog.upsert(kind, key, stripHandles(name).slice(0, 60), await this.#uncovered.total(kind, key), now);
+    return (await this.#backlog.list()).find((b) => b.id === id)!;
   }
 
-  backlog(): BacklogRow[] {
+  backlog(): Promise<BacklogRow[]> {
     return this.#backlog.list();
   }
 
-  setBacklogStatus(id: number, status: string, now = Date.now()): boolean {
+  async setBacklogStatus(id: number, status: string, now = Date.now()): Promise<boolean> {
     if (!(BACKLOG_STATUSES as readonly string[]).includes(status)) throw new RangeError(`status: one of ${BACKLOG_STATUSES.join(", ")}`);
+    if (!Number.isSafeInteger(id)) return false;
     return this.#backlog.setStatus(id, status, now);
   }
 
@@ -502,26 +527,26 @@ export class Storage {
 
   // A message an admin marked as misunderstood: its text (handles stripped), what the radio understood and what
   // it should have been. Only while settings.review is on; never the author.
-  addReview(r: { at: number; text: string; understood: unknown; expected: Expectation; note?: string }): ReviewRow {
+  async addReview(r: { at: number; text: string; understood: unknown; expected: Expectation; note?: string }): Promise<ReviewRow> {
     const text = stripHandles(String(r.text || "")).slice(0, REVIEW_TEXT_MAX);
     if (!text) throw new RangeError("text: the message is required");
     const expected = cleanExpectation(r.expected);
-    const id = this.#reviews.insert({ at: r.at, day: argentinaDate(r.at), text, understood: json(r.understood ?? {}), expected: json(expected), note: r.note ? String(r.note).slice(0, 200) : null });
-    return this.#reviews.list(REVIEWS_SHOWN).find((x) => x.id === id)!;
+    const id = await this.#reviews.insert({ at: r.at, day: argentinaDate(r.at), text, understood: json(r.understood ?? {}), expected: json(expected), note: r.note ? String(r.note).slice(0, 200) : null });
+    return (await this.#reviews.list(REVIEWS_SHOWN)).find((x) => x.id === id)!;
   }
 
-  reviews(): ReviewRow[] {
+  reviews(): Promise<ReviewRow[]> {
     return this.#reviews.list(REVIEWS_SHOWN);
   }
 
-  deleteReview(id: number): boolean {
+  async deleteReview(id: number): Promise<boolean> {
+    if (!Number.isSafeInteger(id)) return false;
     return this.#reviews.delete(id);
   }
 
   // The cases as golden-dataset lines (tests/understanding/cases.jsonl): { id, text, expect, tags }.
-  reviewsJsonl(): string {
-    return this.#reviews
-      .list(REVIEWS_SHOWN)
+  async reviewsJsonl(): Promise<string> {
+    return (await this.#reviews.list(REVIEWS_SHOWN))
       .reverse()
       .map((r) => JSON.stringify({ id: `r${r.id}`, text: r.text, expect: r.expected, tags: ["review"], ...(r.note && { note: r.note }) }))
       .join("\n");
@@ -530,7 +555,7 @@ export class Storage {
   // ---- the Listening room: every track that played, and its rating -------------------------------------
 
   // Only enum values, numbers and brain-written texts without handles: never chat text or authors.
-  recordTrack(t: TrackInput): number {
+  async recordTrack(t: TrackInput): Promise<number> {
     const genre = String(t.sheet.genre);
     const vibe = String(t.sheet.vibe);
     if (!catalog.GENRES.includes(genre) || !catalog.VIBES.includes(vibe)) throw new RangeError("track: unknown genre or vibe");
@@ -557,7 +582,7 @@ export class Storage {
 
   // A track of the library on air (#485): its manifest id, its genre and vibe, and the catalog's own title ("Cumbia
   // tranqui"), never a file name or a prompt. No sheet; the vote as counts, as for a composed track.
-  recordLibraryTrack(t: { at: number; number: number; libraryId: string; genre: string; vibe: string; bpm: number; title: string; block?: number | null; round?: number | null; votes?: unknown }): number {
+  recordLibraryTrack(t: { at: number; number: number; libraryId: string; genre: string; vibe: string; bpm: number; title: string; block?: number | null; round?: number | null; votes?: unknown }): Promise<number> {
     if (!catalog.GENRES.includes(t.genre) || !catalog.VIBES.includes(t.vibe)) throw new RangeError("track: unknown genre or vibe");
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(t.libraryId) || t.libraryId.length > 80) throw new RangeError("track: not a library id");
     return this.#tracks.insert({
@@ -583,19 +608,19 @@ export class Storage {
   }
 
   // The library's plays since `since`, for the selection's no-repeat rule (controller/library.ts pickLibraryTrack).
-  libraryPlays(since: number): { id: string; at: number; block: number | null }[] {
+  libraryPlays(since: number): Promise<{ id: string; at: number; block: number | null }[]> {
     return this.#tracks.libraryPlays(since);
   }
-  libraryIdOf(id: number): string | null {
-    return Number.isInteger(id) ? this.#tracks.libraryIdOf(id) : null;
+  async libraryIdOf(id: number): Promise<string | null> {
+    return Number.isSafeInteger(id) ? this.#tracks.libraryIdOf(id) : null;
   }
 
-  tracks(q: { page?: number | string; pageSize?: number | string }): TrackPage {
+  async tracks(q: { page?: number | string; pageSize?: number | string }): Promise<TrackPage> {
     const { page, pageSize, offset } = paging(q);
     return {
       page, pageSize,
-      total: this.#tracks.count(),
-      items: this.#tracks.list({ limit: pageSize, offset }).map((r) => ({
+      total: await this.#tracks.count(),
+      items: (await this.#tracks.list({ limit: pageSize, offset })).map((r) => ({
         id: r.id, at: r.played_at, time: argentinaTime(r.played_at), number: r.number, title: r.title, genre: r.genre, vibe: r.vibe, bpm: r.bpm,
         style: styleOf(r.sheet), profile: r.profile, source: r.source, engine: r.engine, model: r.model, brief: parse(r.brief),
         round: r.round, block: r.block, votes: parse(r.votes), costUsd: r.cost_usd, rating: r.rating, ratedAt: r.rated_at,
@@ -604,61 +629,61 @@ export class Storage {
     };
   }
 
-  trackSheet(id: number): Record<string, unknown> | null {
-    if (this.#tracks.libraryIdOf(id)) return null; // a library track has no sheet: its player is the recording
-    const sheet = this.#tracks.sheet(id);
+  async trackSheet(id: number): Promise<Record<string, unknown> | null> {
+    if (!Number.isSafeInteger(id)) return null;
+    if (await this.#tracks.libraryIdOf(id)) return null; // a library track has no sheet: its player is the recording
+    const sheet = await this.#tracks.sheet(id);
     return sheet ? JSON.parse(sheet) : null;
   }
 
   // 1 to 5, or null to clear it. The old rating, for the audit; null when there is no such track.
-  rateTrack(id: number, rating: unknown, now = Date.now()): { id: number; old: number | null; rating: number | null } | null {
+  async rateTrack(id: number, rating: unknown, now = Date.now()): Promise<{ id: number; old: number | null; rating: number | null } | null> {
     if (rating !== null && !(RATINGS as readonly unknown[]).includes(rating)) throw new RangeError("rating: an integer from 1 to 5, or null");
-    if (!Number.isInteger(id) || id < 1) return null;
-    const r = this.#tracks.rate(id, rating as number | null, now);
+    if (!Number.isSafeInteger(id) || id < 1) return null;
+    const r = await this.#tracks.rate(id, rating as number | null, now);
     return r ? { id, old: r.old, rating: rating as number | null } : null;
   }
 
   // The Sala de escucha's demos (#372): each cumbia style, cuarteto, chacarera and zamba (simulator/listening.js),
   // rated 1 to 5 for the samples they played with (`samplesVersion`). The composer never reads them.
-  demoRatings(): { samples: string; items: { genre: string; style: string | null; rating: number; ratedAt: number }[] } {
+  async demoRatings(): Promise<{ samples: string; items: { genre: string; style: string | null; rating: number; ratedAt: number }[] }> {
     const samples = samplesVersion();
-    const rows = this.db.prepare("SELECT genre, style, rating, rated_at FROM demo_ratings WHERE samples = ? ORDER BY genre, style").all(samples) as { genre: string; style: string; rating: number; rated_at: number }[];
+    const rows = await this.#demos.list(samples);
     return { samples, items: rows.map((r) => ({ genre: r.genre, style: r.style || null, rating: r.rating, ratedAt: r.rated_at })) };
   }
 
   // 1 to 5, or null to clear it, for a demo of the list; the old rating, for the audit.
-  rateDemo(genre: unknown, style: unknown, rating: unknown, now = Date.now()): { genre: string; style: string | null; old: number | null; rating: number | null; samples: string } {
+  async rateDemo(genre: unknown, style: unknown, rating: unknown, now = Date.now()): Promise<{ genre: string; style: string | null; old: number | null; rating: number | null; samples: string }> {
     if (rating !== null && !(RATINGS as readonly unknown[]).includes(rating)) throw new RangeError("rating: an integer from 1 to 5, or null");
     const g = String(genre);
     const s = style === null || style === undefined || style === "" ? null : String(style);
     if (!DEMOS.some(([dg, ds]) => dg === g && ds === s)) throw new RangeError("no such demo");
     const samples = samplesVersion();
     const key = s ?? "";
-    const row = this.db.prepare("SELECT rating FROM demo_ratings WHERE genre = ? AND style = ? AND samples = ?").get(g, key, samples) as { rating: number } | undefined;
-    if (rating === null) this.db.prepare("DELETE FROM demo_ratings WHERE genre = ? AND style = ? AND samples = ?").run(g, key, samples);
-    else this.db.prepare("INSERT INTO demo_ratings (genre, style, samples, rating, rated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (genre, style, samples) DO UPDATE SET rating = excluded.rating, rated_at = excluded.rated_at").run(g, key, samples, rating, now);
-    return { genre: g, style: s, old: row ? row.rating : null, rating: rating as number | null, samples };
+    const old = await this.#demos.get(g, key, samples);
+    await this.#demos.set(g, key, samples, rating as number | null, now);
+    return { genre: g, style: s, old, rating: rating as number | null, samples };
   }
 
   // The best-rated (4 or 5) and the worst-rated (1 or 2) sheets of a genre and vibe with their bpm, `limit` of
   // each, for the composer (controller/composer.ts ratedInput). A genre with styles learns only from the style
   // that plays (the sheet's own `style`; none is the genre's first): a villera track teaches nothing to clásica.
-  ratedSheets(genre: string, vibe: string, style?: string, limit = 3): RatedSheets {
+  async ratedSheets(genre: string, vibe: string, style?: string, limit = 3): Promise<RatedSheets> {
     const read = (rows: { sheet: string; bpm: number }[]) => rows.map((r) => ({ sheet: JSON.parse(r.sheet), bpm: r.bpm }));
     const playing: string | null = genres.playing(genre, style);
     const first: string | null = genres.playing(genre, undefined);
     const only = playing && first ? { style: playing, first } : undefined;
-    return { best: read(this.#tracks.rated(genre, vibe, { min: 4, limit, only })), worst: read(this.#tracks.rated(genre, vibe, { max: 2, limit, only })) };
+    return { best: read(await this.#tracks.rated(genre, vibe, { min: 4, limit, only })), worst: read(await this.#tracks.rated(genre, vibe, { max: 2, limit, only })) };
   }
 
   // The repertoire (#333, controller/composer.ts): the stored sheets that may replay for a block, with the style
   // rule of ratedSheets (a villera track never replays for clásica) and exactly the block's profile (null: none).
   // A broken stored sheet is skipped here; the composer validates the rest before any plays.
-  repertoire(q: { genre: string; style?: string; vibe: string; profile: string | null; minRating: number; since: number; limit: number }): { id: number; sheet: any }[] {
+  async repertoire(q: { genre: string; style?: string; vibe: string; profile: string | null; minRating: number; since: number; limit: number }): Promise<{ id: number; sheet: any }[]> {
     const playing: string | null = genres.playing(q.genre, q.style);
     const first: string | null = genres.playing(q.genre, undefined);
     const only = playing && first ? { style: playing, first } : undefined;
-    const rows = this.#tracks.repertoire(q.genre, q.vibe, { profile: q.profile, min: q.minRating, since: q.since, limit: Math.max(0, Math.round(q.limit)), only });
+    const rows = await this.#tracks.repertoire(q.genre, q.vibe, { profile: q.profile, min: q.minRating, since: q.since, limit: Math.max(0, Math.round(q.limit)), only });
     return rows.flatMap((r) => {
       try {
         return [{ id: r.id, sheet: JSON.parse(r.sheet) }];
@@ -669,63 +694,64 @@ export class Storage {
   }
 
   // A replay from the repertoire, kept as a play of the original track; false when there is no such track.
-  recordReplay(trackId: number, p: { at: number; number: number; block?: number | null }): boolean {
-    if (!Number.isInteger(trackId) || trackId < 1) return false;
+  async recordReplay(trackId: number, p: { at: number; number: number; block?: number | null }): Promise<boolean> {
+    if (!Number.isSafeInteger(trackId) || trackId < 1) return false;
     return this.#tracks.recordPlay({ trackId, playedAt: p.at, day: argentinaDate(p.at), number: Math.max(0, Math.round(num(p.number))), block: intOrNull(p.block) });
   }
 
   // ---- retention, size and backups -------------------------------------------------------------------
 
   // Deletes what is older than each window (whole Argentina days), strips the chat-derived request labels from
-  // rounds and daily summaries older than CHAT_DERIVED_DAYS (their counts and costs stay), gives the space back,
-  // and returns how many rows went (and how many lost their labels).
-  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number; uncovered: number; reviews: number; tracks: number; labels: number } {
+  // rounds and daily summaries older than CHAT_DERIVED_DAYS (their counts and costs stay), and returns how many rows
+  // went (and how many lost their labels). Only this station's rows; PostgreSQL's autovacuum gives the space back.
+  async prune(retention: Retention, now = Date.now()): Promise<{ rounds: number; security: number; audit: number; daily: number; uncovered: number; reviews: number; tracks: number; labels: number }> {
     const cutoff = (days: number) => dayStart(argentinaDate(now)) - days * DAY_MS;
-    const removed = {
-      rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)) + this.#calls.deleteBefore(cutoff(retention.roundsDays)),
-      security: this.security.deleteBefore(cutoff(retention.securityDays)),
-      audit: this.#audit.deleteBefore(cutoff(retention.auditDays)),
-      daily: this.#daily.deleteBefore(argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),
-      uncovered: this.#uncovered.deleteBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),
-      reviews: this.#reviews.deleteBefore(cutoff(Math.min(retention.reviewDays ?? CHAT_DERIVED_DAYS, CHAT_DERIVED_DAYS))),
-      tracks: this.#tracks.deleteBefore(cutoff(retention.roundsDays)), // no YouTube data: kept like the call records
+    return {
+      rounds: (await this.#rounds.deleteBefore(cutoff(retention.roundsDays))) + (await this.#calls.deleteBefore(cutoff(retention.roundsDays))),
+      security: await this.security.deleteBefore(cutoff(retention.securityDays)),
+      audit: await this.#audit.deleteBefore(cutoff(retention.auditDays)),
+      daily: await this.#daily.deleteBefore(argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),
+      uncovered: await this.#uncovered.deleteBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),
+      reviews: await this.#reviews.deleteBefore(cutoff(Math.min(retention.reviewDays ?? CHAT_DERIVED_DAYS, CHAT_DERIVED_DAYS))),
+      tracks: await this.#tracks.deleteBefore(cutoff(retention.roundsDays)), // no YouTube data: kept like the call records
       labels:
-        this.#rounds.clearLabelsBefore(cutoff(CHAT_DERIVED_DAYS)) +
-        this.#daily.clearRequestsBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),
+        (await this.#rounds.clearLabelsBefore(cutoff(CHAT_DERIVED_DAYS))) +
+        (await this.#daily.clearRequestsBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000))),
     };
-    maintain(this.db);
-    return removed;
   }
 
-  // The file and its WAL on disk; over warnMb, one db_size security event per Argentina day.
-  checkSize(warnMb: number, now = Date.now()): { bytes: number; warnMb: number; over: boolean } {
-    const bytes = sizeOnDisk(this.file);
+  // The database's size; over warnMb, one db_size security event per Argentina day.
+  async checkSize(warnMb: number, now = Date.now()): Promise<{ bytes: number; warnMb: number; over: boolean }> {
+    const bytes = await this.size();
     const over = bytes > warnMb * MB;
-    if (over && !this.security.happenedOn(argentinaDate(now), "db_size")) {
-      this.security.record({ at: now, type: "db_size", details: { bytes, warnMb } });
+    if (over && !(await this.security.happenedOn(argentinaDate(now), "db_size"))) {
+      await this.security.record({ at: now, type: "db_size", details: { bytes, warnMb } });
     }
     return { bytes, warnMb, over };
   }
 
-  // An online copy to dir/diluxone-YYYY-MM-DD-HHMMSS.db (Argentina time), keeping the newest `keep`, none from
-  // `keep` or more days ago. Security events hold handles (30 days at most, YouTube API data rules): the copy
-  // keeps only the last 30 − keep days of them, so none is older than 30 days while the copy exists. `upload`
-  // is the hook for the off-site copy (Azure Blob, iteration 2); it gets the pruned copy.
+  // A copy of this station's records to dir/diluxone-YYYY-MM-DD-HHMMSS.jsonl.gz (Argentina time; one JSON line per
+  // row, the same dump as data:export), keeping the newest `keep`, none from `keep` or more days ago. Security
+  // events hold handles (30 days at most, YouTube API data rules): the copy keeps only the last 30 − keep days of
+  // them, so none is older than 30 days while the copy exists. `upload` is the hook for the off-site copy (Azure
+  // Blob, iteration 2); it gets the pruned copy.
   async backup(o: { dir: string; keep: number; at?: number; upload?: (file: string) => Promise<void> }): Promise<Backup> {
     const at = o.at ?? Date.now();
     const stamp = argentinaTime(at).replace(" ", "-").replace(/:/g, "");
-    const file = path.join(o.dir, `diluxone-${stamp}.db`);
-    // Pruned under a temporary name first: a failure never leaves an unpruned copy among the backups.
+    fs.mkdirSync(o.dir, { recursive: true });
+    const file = path.join(o.dir, `diluxone-${stamp}.jsonl.gz`);
+    // Written under a temporary name first: a failure never leaves a partial copy among the backups.
     const tmp = `${file}.tmp`;
     try {
-      await backupTo(this.db, tmp);
-      pruneBackupCopy(tmp, at - Math.max(0, SECURITY_MAX_DAYS - o.keep) * DAY_MS);
+      const lines: Buffer[] = [];
+      for await (const line of dumpLines(this.db, this.station, { securityFrom: at - Math.max(0, SECURITY_MAX_DAYS - o.keep) * DAY_MS })) lines.push(Buffer.from(line + "\n"));
+      fs.writeFileSync(tmp, zlib.gzipSync(Buffer.concat(lines)), { mode: 0o600 });
       fs.renameSync(tmp, file);
     } catch (err) {
       fs.rmSync(tmp, { force: true, recursive: true });
       throw err;
     }
-    const backups = fs.readdirSync(o.dir).filter((f) => /^diluxone-\d{4}-\d{2}-\d{2}-\d{6}\.db$/.test(f)).sort();
+    const backups = fs.readdirSync(o.dir).filter((f) => BACKUP_FILE.test(f)).sort();
     const expired = `diluxone-${argentinaDate(at - o.keep * DAY_MS)}-999999`; // by Argentina day: the daily job's hour varies
     for (const old of backups.slice(0, Math.max(0, backups.length - o.keep))) fs.rmSync(path.join(o.dir, old));
     for (const old of backups.slice(Math.max(0, backups.length - o.keep))) if (old < expired) fs.rmSync(path.join(o.dir, old));
@@ -746,7 +772,10 @@ export class Storage {
     return this.backup({ dir: o.dir, keep: o.keep, at: now, upload: o.upload });
   }
 
-  size(): number {
-    return sizeOnDisk(this.file);
+  // The whole database's size in bytes (every station's: the volume the warning is about).
+  async size(): Promise<number> {
+    return databaseSize(this.db);
   }
 }
+
+export const BACKUP_FILE = /^diluxone-\d{4}-\d{2}-\d{2}-\d{6}\.jsonl\.gz$/;

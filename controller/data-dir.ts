@@ -6,6 +6,9 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { dataDir, dataDirIsExplicit } from "./paths.ts";
+import { Storage } from "./storage.ts";
+import type { Db } from "./store/db.ts";
+import { describeTarget, openDatabase, stationId } from "./store/connect.ts";
 
 export type DataDirCheck = { ok: true } | { ok: false; reason: string };
 
@@ -94,4 +97,44 @@ export function startDataDir(env: Record<string, string | undefined>, fallback: 
   if (!dataDirIsExplicit(env)) fs.mkdirSync(dir, { recursive: true });
   const check = checkDataDir(dir, options);
   return check.ok ? { dir, check } : { dir, check, line: JSON.stringify({ dataDir: "refused", path: dir, reason: check.reason }) };
+}
+
+// ---- the records' database (#594) ----
+
+export type DatabaseCheck = { ok: true; storage: Storage } | { ok: false; reason: string };
+type DbOptions = { open?: (env: Record<string, string | undefined>) => Db };
+
+// Connects to the records' database, runs SELECT 1 and applies the migrations, with the station on record. A refusal
+// says "database unreachable at <host>: <code>", the host only: never the URL, the user, the password or a token.
+export async function checkDatabase(env: Record<string, string | undefined>, options: DbOptions = {}): Promise<DatabaseCheck> {
+  const where = describeTarget(env);
+  let db: Db | undefined;
+  try {
+    stationId(env);
+    db = (options.open ?? openDatabase)(env);
+    await db.query("SELECT 1");
+  } catch (err) {
+    await db?.close().catch(() => {});
+    return { ok: false, reason: `database unreachable at ${where}: ${errorCode(err)}` };
+  }
+  try {
+    return { ok: true, storage: await Storage.connect(env, { open: () => db! }) };
+  } catch (err) {
+    return { ok: false, reason: `database at ${where} could not be migrated: ${errorCode(err)}` };
+  }
+}
+
+// A driver's error code (ECONNREFUSED, 28P01, ENOTFOUND, …) or the error's kind: never its message, which may hold
+// the connection string.
+function errorCode(err: unknown): string {
+  const e = err as { code?: unknown; name?: unknown };
+  if (typeof e?.code === "string" && /^[A-Z0-9_]{1,40}$/i.test(e.code)) return e.code;
+  if (err instanceof RangeError || (err instanceof Error && /^no database|^FM_DATABASE_URL/.test(err.message))) return (err as Error).message.slice(0, 120);
+  return typeof e?.name === "string" ? e.name : "error";
+}
+
+// The entry points' records: one log line with the reason when the database is refused.
+export async function startDatabase(env: Record<string, string | undefined>, options: DbOptions = {}): Promise<{ storage?: Storage; line?: string }> {
+  const check = await checkDatabase(env, options);
+  return check.ok ? { storage: check.storage } : { line: JSON.stringify({ database: "refused", reason: check.reason }) };
 }

@@ -22,7 +22,7 @@ export type AdminGuard = {
   // set by the control server only for a GET or HEAD of an exact SCENE_FILES key: the Listening room's engine and
   // samples, counted in their own per-actor budget (sceneFilesPerMinute), never in the general one (#389).
   check(req: http.IncomingMessage, res: http.ServerResponse, opts?: { sceneFile?: boolean }): Promise<AdminIdentity | null>;
-  audit(who: AdminIdentity, action: string, o?: { target?: string; details?: Record<string, unknown> }): void;
+  audit(who: AdminIdentity, action: string, o?: { target?: string; details?: Record<string, unknown> }): Promise<void>;
 };
 // Where the production guard learns who is asking: Cloudflare Access (the VM's default) or Tailscale.
 export type AdminIdentitySource = { kind: "cloudflare" } | { kind: "tailscale"; allowedLogins: string[] };
@@ -117,13 +117,15 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     return null;
   };
 
-  const event = (type: string, e: { author?: string; details?: Record<string, unknown> }) => o.storage?.security.record({ type, at: now(), ...e });
+  // The records never stop a request: a failed write is logged by kind only.
+  const failed = (what: string) => (err: unknown) => console.error(JSON.stringify({ records_failed: what, error: (err as Error)?.name || "Error" }));
+  const event = (type: string, e: { author?: string; details?: Record<string, unknown> }) => void o.storage?.security.record({ type, at: now(), ...e }).catch(failed("security"));
 
   // The emergency door open at start: one high event with its closing time, for Seguridad and Inicio's alerts.
   if (o.localUntil !== undefined && now() < o.localUntil) event("local_door_open", { details: { until: new Date(o.localUntil).toISOString() } });
 
-  function audit(who: AdminIdentity, action: string, a: { target?: string; details?: Record<string, unknown> } = {}) {
-    o.storage?.audit({ at: now(), actor: who.actor, action, ip: who.ip, target: a.target, details: a.details });
+  async function audit(who: AdminIdentity, action: string, a: { target?: string; details?: Record<string, unknown> } = {}): Promise<void> {
+    await o.storage?.audit({ at: now(), actor: who.actor, action, ip: who.ip, target: a.target, details: a.details }).catch(failed("audit"));
   }
 
   // Development has no login, so it answers only to its own addresses: a page that re-binds its DNS name to
@@ -175,7 +177,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     const today = argentinaDate(now());
     if (seenToday.get(who.actor) !== today) {
       seenToday.set(who.actor, today);
-      audit(who, "login");
+      void audit(who, "login");
       event("admin_login", { author: who.actor, details: { ip: who.ip } });
     }
     return who;
@@ -187,7 +189,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     const who = { actor: "local", ip: remote, local: true };
     if (now() - lastLocal > LOCAL_LOG_MS) {
       lastLocal = now();
-      audit(who, "local_access", { details: { path: req.url } });
+      void audit(who, "local_access", { details: { path: req.url } });
       event("local_access", { details: { ip: remote } });
     }
     return who;

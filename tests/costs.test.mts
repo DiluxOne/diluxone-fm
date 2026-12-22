@@ -12,10 +12,14 @@ import { BudgetWatch, callCost, monthProjection } from "../controller/costs.ts";
 import { engineDefaults, type EngineSettings } from "../controller/engine-settings.ts";
 import * as settingsModule from "../controller/settings.ts";
 import { DEFAULTS, SettingsStore, mergeSettings, validateSettings } from "../controller/settings.ts";
-import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 import { UsageLog } from "../controller/usage.ts";
 
 const ar = (iso: string) => Date.parse(`${iso}-03:00`);
+// The controller writes its records and checks the budget after the pass, without waiting (#594): poll for it.
+async function until(cond: () => boolean, ms = 3000) {
+  for (let waited = 0; !cond() && waited < ms; waited += 10) await new Promise((r) => setTimeout(r, 10));
+}
 
 test("a call's cost: tokens × pricing.ts for the model on that date, or the recorded cost when no price applies", () => {
   const tokens = { inputTokens: 1_000_000, outputTokens: 100_000, cacheCreationTokens: 200_000, cacheReadTokens: 2_000_000 };
@@ -46,8 +50,8 @@ test("settings: budget (30 USD a month by default) and infra validated", () => {
   assert.equal(ok({ infra: { rates: { vmPerHour: -1 } } }), false);
 });
 
-function storageWithCalls() {
-  const s = Storage.open(":memory:");
+async function storageWithCalls() {
+  const s = await openTestStorage();
   const call = (iso: string, o: Record<string, unknown> = {}) =>
     s.recordCall({
       at: ar(iso), kind: "round", model: "claude-haiku-5-5", engine: "claude-code", billing: "api", durationMs: 5000,
@@ -56,14 +60,14 @@ function storageWithCalls() {
   return { s, call };
 }
 
-test("costs per day in the backoffice's shape: Claude by kind, API-equivalent, infra entered or estimated, totals and projection", () => {
-  const { s, call } = storageWithCalls();
-  call("2026-10-10T20:00:00"); // 1M input on Haiku: 0.1
-  call("2026-10-10T21:00:00", { kind: "composer", engine: "api", inputTokens: 0, outputTokens: 1_000_000 }); // 0.5
-  call("2026-10-11T20:00:00", { billing: "subscription", usageLimit: true, ok: false });
-  s.dailyStore().save({ date: "2026-10-11", brainOnMinutes: 600, brainOffMinutes: 120 } as any);
+test("costs per day in the backoffice's shape: Claude by kind, API-equivalent, infra entered or estimated, totals and projection", async () => {
+  const { s, call } = await storageWithCalls();
+  await call("2026-10-10T20:00:00"); // 1M input on Haiku: 0.1
+  await call("2026-10-10T21:00:00", { kind: "composer", engine: "api", inputTokens: 0, outputTokens: 1_000_000 }); // 0.5
+  await call("2026-10-11T20:00:00", { billing: "subscription", usageLimit: true, ok: false });
+  await s.dailyStore().save({ date: "2026-10-11", brainOnMinutes: 600, brainOffMinutes: 120 } as any);
   const settings = mergeSettings(DEFAULTS, { infra: { rates: { vmPerHour: 0.07, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6.2 } } } as any);
-  const c = s.costs({ from: "2026-10-10", to: "2026-10-11" }, settings, "api", ar("2026-10-11T12:00:00"));
+  const c = (await s.costs({ from: "2026-10-10", to: "2026-10-11" }, settings, "api", ar("2026-10-11T12:00:00")));
   const [d10, d11] = c.days;
   assert.deepEqual(d10.claude, {
     rounds_usd: 0.1, composer_usd: 0.5, equivalent_usd: 0.6, limit_warnings: 0, calls: { rounds: 1, composer: 1 },
@@ -82,7 +86,7 @@ test("costs per day in the backoffice's shape: Claude by kind, API-equivalent, i
   assert.equal(c.billing, "api");
   // Entered monthly figures win over the estimate, spread over the month's days.
   const entered = mergeSettings(settings, { infra: { monthly: [{ month: "2026-10", vmUsd: 31, egressUsd: 62, diskIpUsd: 6.2 }] } } as any);
-  const e = s.costs({ from: "2026-10-11", to: "2026-10-11" }, entered, "api", ar("2026-10-11T12:00:00"));
+  const e = (await s.costs({ from: "2026-10-11", to: "2026-10-11" }, entered, "api", ar("2026-10-11T12:00:00")));
   assert.deepEqual([e.days[0].infra_usd, e.days[0].infra_source], [3.2, "entered"]);
 });
 
@@ -94,7 +98,7 @@ function targetHelpers() {
   return { targetDefaults: m.targetDefaults as (env: Record<string, string | undefined>) => object, targetFromEnv: m.targetFromEnv as (env: Record<string, string | undefined>) => string };
 }
 
-test("C1: on the home target with no figures entered, infra is US$ 0 and the projection counts only Claude", () => {
+test("C1: on the home target with no figures entered, infra is US$ 0 and the projection counts only Claude", async () => {
   const { targetDefaults, targetFromEnv } = targetHelpers();
   assert.equal(targetFromEnv({}), "vm");
   assert.equal(targetFromEnv({ FM_TARGET: "vm" }), "vm");
@@ -104,13 +108,13 @@ test("C1: on the home target with no figures entered, infra is US$ 0 and the pro
   const home = new SettingsStore({ defaults: targetDefaults({ FM_TARGET: "home" }) as any, target: "home" } as any).get();
   assert.deepEqual(home.infra.rates, { vmPerHour: 0, egressGbPerHour: 0, egressPerGb: 0, diskIpPerMonth: 0 });
 
-  const { s, call } = storageWithCalls();
-  call("2026-10-10T20:00:00"); // 0.1
-  call("2026-10-11T09:00:00"); // 0.1
-  s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: 600, brainOffMinutes: 120 } as any);
-  s.dailyStore().save({ date: "2026-10-11", brainOnMinutes: 300, brainOffMinutes: 0 } as any);
+  const { s, call } = await storageWithCalls();
+  await call("2026-10-10T20:00:00"); // 0.1
+  await call("2026-10-11T09:00:00"); // 0.1
+  await s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: 600, brainOffMinutes: 120 } as any);
+  await s.dailyStore().save({ date: "2026-10-11", brainOnMinutes: 300, brainOffMinutes: 0 } as any);
   const now = ar("2026-10-11T12:00:00");
-  const c = s.costs({ from: "2026-10-01", to: "2026-10-11" }, home, "api", now);
+  const c = (await s.costs({ from: "2026-10-01", to: "2026-10-11" }, home, "api", now));
   for (const d of c.days) assert.equal(d.infra_usd, 0, d.date);
   assert.equal(c.month_to_date_usd, 0.2);
   assert.equal(c.projected_month_usd, monthProjection(0.2, now).projectedUsd);
@@ -143,14 +147,14 @@ test("C1: on the home target a saved settings.json with the VM's default rates l
   assert.deepEqual([vm.rates, vm.lines], [vmDefaults, []]);
 });
 
-test("C2: a day with no minutes on air gets no infra cost on either target, unless its month has entered figures", () => {
+test("C2: a day with no minutes on air gets no infra cost on either target, unless its month has entered figures", async () => {
   const { targetDefaults } = targetHelpers();
-  const { s } = storageWithCalls();
-  s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: 60, brainOffMinutes: 0 } as any);
+  const { s } = await storageWithCalls();
+  await s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: 60, brainOffMinutes: 0 } as any);
   const now = ar("2026-10-11T12:00:00");
   for (const env of [{}, { FM_TARGET: "home" }]) {
     const settings = mergeSettings(DEFAULTS, targetDefaults(env) as any);
-    const c = s.costs({ from: "2026-10-09", to: "2026-10-11" }, settings, "api", now);
+    const c = (await s.costs({ from: "2026-10-09", to: "2026-10-11" }, settings, "api", now));
     const [d9, d10, d11] = c.days;
     assert.deepEqual([d9.infra_usd, d11.infra_usd], [0, 0], JSON.stringify(env));
     assert.deepEqual([d9.hours_on_air, d11.hours_on_air], [0, 0]);
@@ -159,77 +163,77 @@ test("C2: a day with no minutes on air gets no infra cost on either target, unle
   }
   // Entered figures for the month: every day keeps its share, on air or not.
   const entered = mergeSettings(DEFAULTS, { infra: { monthly: [{ month: "2026-10", vmUsd: 31, egressUsd: 62, diskIpUsd: 6.2 }] } } as any);
-  const e = s.costs({ from: "2026-10-09", to: "2026-10-09" }, entered, "api", now);
+  const e = (await s.costs({ from: "2026-10-09", to: "2026-10-09" }, entered, "api", now));
   assert.deepEqual([e.days[0].infra_usd, e.days[0].infra_source, e.days[0].hours_on_air], [3.2, "entered", 0]);
 });
 
-test("C3: the cost per hour on air is null under 1 hour on air in the range, and the total over the hours from 1 hour", () => {
-  const { s, call } = storageWithCalls();
-  call("2026-10-10T20:00:00"); // 0.1
+test("C3: the cost per hour on air is null under 1 hour on air in the range, and the total over the hours from 1 hour", async () => {
+  const { s, call } = await storageWithCalls();
+  await call("2026-10-10T20:00:00"); // 0.1
   const settings = mergeSettings(DEFAULTS, { infra: { rates: { vmPerHour: 0, egressGbPerHour: 0, egressPerGb: 0, diskIpPerMonth: 0 } } } as any);
   const now = ar("2026-10-11T12:00:00");
-  const report = (minutes: number) => {
-    s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: minutes, brainOffMinutes: 0 } as any);
-    return s.costs({ from: "2026-10-01", to: "2026-10-11" }, settings, "api", now) as any;
+  const report = async (minutes: number) => {
+    await s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: minutes, brainOffMinutes: 0 } as any);
+    return (await s.costs({ from: "2026-10-01", to: "2026-10-11" }, settings, "api", now)) as any;
   };
-  const few = report(45);
+  const few = await report(45);
   assert.deepEqual([few.hours_on_air, few.min_hours_for_rate, few.cost_per_hour_usd], [0.75, 1, null]);
-  assert.equal(report(0).cost_per_hour_usd, null);
-  const hour = report(60);
+  assert.equal((await report(0)).cost_per_hour_usd, null);
+  const hour = await report(60);
   assert.deepEqual([hour.hours_on_air, hour.cost_per_hour_usd], [1, 0.1]);
-  assert.equal(report(240).cost_per_hour_usd, 0.025);
+  assert.equal((await report(240)).cost_per_hour_usd, 0.025);
 });
 
-test("C4: on the VM with no figures entered (no FM_TARGET), a day on air is estimated as before: hours × (0.068 + 1.4 × 0.08) + 6 / days in month", () => {
+test("C4: on the VM with no figures entered (no FM_TARGET), a day on air is estimated as before: hours × (0.068 + 1.4 × 0.08) + 6 / days in month", async () => {
   const { targetDefaults, targetFromEnv } = targetHelpers();
   const env = {};
   const settings = new SettingsStore({ defaults: targetDefaults(env) as any, target: targetFromEnv(env) } as any).get();
   assert.deepEqual(settings.infra.rates, { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 });
-  const { s } = storageWithCalls();
-  s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: 600, brainOffMinutes: 120 } as any);
-  s.dailyStore().save({ date: "2026-02-10", brainOnMinutes: 90, brainOffMinutes: 0 } as any);
-  const day = (date: string) => s.costs({ from: date, to: date }, settings, "api", ar("2026-10-11T12:00:00")).days[0];
+  const { s } = await storageWithCalls();
+  await s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: 600, brainOffMinutes: 120 } as any);
+  await s.dailyStore().save({ date: "2026-02-10", brainOnMinutes: 90, brainOffMinutes: 0 } as any);
+  const day = async (date: string) => (await s.costs({ from: date, to: date }, settings, "api", ar("2026-10-11T12:00:00"))).days[0];
   const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
-  assert.deepEqual([day("2026-10-10").infra_usd, day("2026-10-10").infra_source], [r4(12 * (0.068 + 1.4 * 0.08) + 6 / 31), "estimated"]);
-  assert.equal(day("2026-02-10").infra_usd, r4(1.5 * (0.068 + 1.4 * 0.08) + 6 / 28));
+  assert.deepEqual([(await day("2026-10-10")).infra_usd, (await day("2026-10-10")).infra_source], [r4(12 * (0.068 + 1.4 * 0.08) + 6 / 31), "estimated"]);
+  assert.equal((await day("2026-02-10")).infra_usd, r4(1.5 * (0.068 + 1.4 * 0.08) + 6 / 28));
 });
 
-test("budget alerts at 80% and 100%, once per day or month; optional stop at the daily and the monthly budget", () => {
-  const { s, call } = storageWithCalls();
+test("budget alerts at 80% and 100%, once per day or month; optional stop at the daily and the monthly budget", async () => {
+  const { s, call } = await storageWithCalls();
   // A model without a price: the recorded cost counts.
   const spend = (iso: string, usd: number) => call(iso, { model: "test-model", costUsd: usd });
   const settings = mergeSettings(DEFAULTS, { budget: { dailyUsd: 2, monthlyUsd: 3, stopAtMonthly: true } } as any);
   const watch = new BudgetWatch(s);
-  spend("2026-10-10T10:00:00", 1);
-  assert.deepEqual(watch.check(settings, ar("2026-10-10T10:00:01")), { stopUntil: null, tight: false, events: [] }); // 1 of 2 a day
-  spend("2026-10-10T11:00:00", 0.7);
-  const tight = watch.check(settings, ar("2026-10-10T11:00:01")); // 1.7 ≥ 1.6
+  await spend("2026-10-10T10:00:00", 1);
+  assert.deepEqual((await watch.check(settings, ar("2026-10-10T10:00:01"))), { stopUntil: null, tight: false, events: [] }); // 1 of 2 a day
+  await spend("2026-10-10T11:00:00", 0.7);
+  const tight = (await watch.check(settings, ar("2026-10-10T11:00:01"))); // 1.7 ≥ 1.6
   assert.deepEqual(tight.events, ["budget_daily_80"]);
   assert.equal(tight.tight, true); // rounds go back to the default interval
-  assert.deepEqual(watch.check(settings, ar("2026-10-10T11:00:02")).events, []); // once
-  spend("2026-10-10T12:00:00", 0.5); // 2.2: daily 100% and the day's stop, monthly 2.2 of 3 (73%)
-  const daily = watch.check(settings, ar("2026-10-10T12:00:01"));
+  assert.deepEqual((await watch.check(settings, ar("2026-10-10T11:00:02"))).events, []); // once
+  await spend("2026-10-10T12:00:00", 0.5); // 2.2: daily 100% and the day's stop, monthly 2.2 of 3 (73%)
+  const daily = (await watch.check(settings, ar("2026-10-10T12:00:01")));
   assert.deepEqual(daily.events, ["budget_daily_100", "budget_daily_stop"]);
   assert.equal(daily.stopUntil, ar("2026-10-11T00:00:00"));
-  assert.equal(watch.check(settings, ar("2026-10-10T12:00:02")).stopUntil, ar("2026-10-11T00:00:00")); // the event once
+  assert.equal((await watch.check(settings, ar("2026-10-10T12:00:02"))).stopUntil, ar("2026-10-11T00:00:00")); // the event once
   // Without the stop flag, the alerts only.
-  assert.equal(new BudgetWatch(s).check(mergeSettings(settings, { budget: { stopAtMonthly: false } } as any), ar("2026-10-10T12:00:03")).stopUntil, null);
-  spend("2026-10-11T12:00:00", 1); // monthly 3.2: 80% and 100%, and the stop
-  const r = watch.check(settings, ar("2026-10-11T12:00:01"));
+  assert.equal((await new BudgetWatch(s).check(mergeSettings(settings, { budget: { stopAtMonthly: false } } as any), ar("2026-10-10T12:00:03"))).stopUntil, null);
+  await spend("2026-10-11T12:00:00", 1); // monthly 3.2: 80% and 100%, and the stop
+  const r = (await watch.check(settings, ar("2026-10-11T12:00:01")));
   assert.deepEqual(r.events, ["budget_monthly_80", "budget_monthly_100", "budget_stop"]);
   assert.equal(r.stopUntil, ar("2026-11-01T00:00:00"));
-  assert.equal(s.security.page({ from: "2026-10-01", to: "2026-10-31", type: "budget_stop" }, ar("2026-10-11T13:00:00")).total, 1);
+  assert.equal((await s.security.page({ from: "2026-10-01", to: "2026-10-31", type: "budget_stop" }, ar("2026-10-11T13:00:00"))).total, 1);
   // Subscription calls never count against the budget.
-  const sub = storageWithCalls();
-  sub.call("2026-10-10T10:00:00", { billing: "subscription", model: "test-model", costUsd: 100 });
-  assert.deepEqual(new BudgetWatch(sub.s).check(settings, ar("2026-10-10T10:00:01")).events, []);
+  const sub = await storageWithCalls();
+  await sub.call("2026-10-10T10:00:00", { billing: "subscription", model: "test-model", costUsd: 100 });
+  assert.deepEqual((await new BudgetWatch(sub.s).check(settings, ar("2026-10-10T10:00:01"))).events, []);
   // Without a budget, nothing.
   const none = mergeSettings(DEFAULTS, { budget: { dailyUsd: 0, monthlyUsd: 0 } } as any);
-  assert.deepEqual(new BudgetWatch(s).check(none, ar("2026-10-11T12:00:02")), { stopUntil: null, tight: false, events: [] });
+  assert.deepEqual((await new BudgetWatch(s).check(none, ar("2026-10-11T12:00:02"))), { stopUntil: null, tight: false, events: [] });
 });
 
 test("the controller keeps every call with its engine and billing, and the stop turns Claude off with reason budget", async () => {
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 5, model: "test-model", engine: "claude-code" as const };
   const brain = async (input: any) => ({
@@ -242,7 +246,8 @@ test("the controller keeps every call with its engine and billing, and the stop 
   try {
     chat.post("@a", "más olas");
     await controller.runner.runRound();
-    const [c] = storage.calls({ startMs: 0, endMs: Date.now() + 1 });
+    await until(() => controller.brainStatus().reason === "budget");
+    const [c] = (await storage.calls({ startMs: 0, endMs: Date.now() + 1 }));
     assert.deepEqual([c.kind, c.model, c.engine, c.billing, c.costUsd], ["round", "test-model", "claude-code", "api", 5]);
     assert.equal(controller.brainStatus().reason, "budget");
     assert.equal(controller.brainStatus().on, false);
@@ -254,7 +259,7 @@ test("the controller keeps every call with its engine and billing, and the stop 
 // A controller on the default settings whose brain costs `costUsd` a call, on a mocked Date (no other timer).
 async function onDefaults(costUsd: number, nowMs: number) {
   mock.timers.enable({ apis: ["Date"], now: nowMs });
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd, model: "test-model", engine: "api" as const };
   const calls: unknown[] = [];
@@ -278,9 +283,10 @@ test("C1: on the default settings the month's spend reaching the monthly budget 
     assert.equal(t.controller.brainStatus().on, true);
     t.chat.post("@a", "más olas");
     await t.controller.runner.runRound(); // US$ 30 of 30
+    await until(() => t.controller.brainStatus().reason === "budget");
     assert.equal(t.calls.length, 1);
     assert.deepEqual(t.controller.brainStatus(), { on: false, reason: "budget", until: ar("2026-11-01T00:00:00") });
-    assert.equal(t.storage.security.page({ from: "2026-10-01", to: "2026-10-31", type: "budget_stop" }, Date.now()).total, 1);
+    assert.equal((await t.storage.security.page({ from: "2026-10-01", to: "2026-10-31", type: "budget_stop" }, Date.now())).total, 1);
     // A later pass makes no call and still runs on its own.
     mock.timers.setTime(ar("2026-10-25T12:00:00"));
     t.chat.post("@b", "más olas");
@@ -297,24 +303,25 @@ test("C1: on the default settings the month's spend reaching the monthly budget 
 
 test("C2: on the default settings the day's spend reaching the daily budget turns Claude off for the rest of the day", async () => {
   // The watch: US$ 2 by default, a stop until the next Argentina midnight and its event once that day.
-  const { s, call } = storageWithCalls();
+  const { s, call } = await storageWithCalls();
   const watch = new BudgetWatch(s);
-  call("2026-10-10T10:00:00", { model: "test-model", costUsd: 1.5 });
-  assert.equal(watch.check(DEFAULTS, ar("2026-10-10T10:00:01")).stopUntil, null);
-  call("2026-10-10T18:00:00", { model: "test-model", costUsd: 0.5 });
-  const r = watch.check(DEFAULTS, ar("2026-10-10T18:00:01"));
+  await call("2026-10-10T10:00:00", { model: "test-model", costUsd: 1.5 });
+  assert.equal((await watch.check(DEFAULTS, ar("2026-10-10T10:00:01"))).stopUntil, null);
+  await call("2026-10-10T18:00:00", { model: "test-model", costUsd: 0.5 });
+  const r = (await watch.check(DEFAULTS, ar("2026-10-10T18:00:01")));
   assert.equal(r.stopUntil, ar("2026-10-11T00:00:00"));
   assert.deepEqual(r.events, ["budget_daily_80", "budget_daily_100", "budget_daily_stop"]);
-  assert.equal(s.security.page({ from: "2026-10-10", to: "2026-10-10", type: "budget_daily_stop" }, ar("2026-10-10T19:00:00")).total, 1);
+  assert.equal((await s.security.page({ from: "2026-10-10", to: "2026-10-10", type: "budget_daily_stop" }, ar("2026-10-10T19:00:00"))).total, 1);
   // When both are spent, the later stop (the month's) wins.
-  call("2026-10-10T19:00:00", { model: "test-model", costUsd: 28 });
-  assert.equal(watch.check(DEFAULTS, ar("2026-10-10T19:00:01")).stopUntil, ar("2026-11-01T00:00:00"));
+  await call("2026-10-10T19:00:00", { model: "test-model", costUsd: 28 });
+  assert.equal((await watch.check(DEFAULTS, ar("2026-10-10T19:00:01"))).stopUntil, ar("2026-11-01T00:00:00"));
 
   // Through the controller: Claude off with reason budget, and back on its own the next day.
   const t = await onDefaults(2, ar("2026-10-20T21:00:00"));
   try {
     t.chat.post("@a", "más olas");
     await t.controller.runner.runRound(); // US$ 2 of 2 today, 2 of 30 this month
+    await until(() => t.controller.brainStatus().reason === "budget");
     assert.deepEqual(t.controller.brainStatus(), { on: false, reason: "budget", until: ar("2026-10-21T00:00:00") });
     t.chat.post("@b", "más olas");
     assert.equal((await t.controller.runner.runPass()).skipped, "brain-off");
@@ -328,7 +335,7 @@ test("C2: on the default settings the day's spend reaching the daily budget turn
 });
 
 async function server(mode: "production" | "development") {
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({});
@@ -369,7 +376,7 @@ test("account API: the engine settings' billing, which credentials are present (
     assert.equal(switched.status, 200);
     assert.equal(switched.body.billing, "api");
     assert.equal(dev.engine().billing, "api");
-    assert.deepEqual(dev.storage.auditPage({ action: "account.update" }).items[0].details, { billing: "api", previous: "subscription" });
+    assert.deepEqual((await dev.storage.auditPage({ action: "account.update" })).items[0].details, { billing: "api", previous: "subscription" });
   } finally {
     dev.close();
   }
@@ -380,7 +387,7 @@ test("account API: the engine settings' billing, which credentials are present (
     assert.equal(refused.status, 400);
     assert.match(refused.body.error, /subscription/);
     assert.equal(prod.engine().billing, "api");
-    assert.equal(prod.storage.auditPage({ action: "account.refused" }).total, 1);
+    assert.equal((await prod.storage.auditPage({ action: "account.refused" })).total, 1);
   } finally {
     prod.close();
   }
@@ -395,7 +402,7 @@ test("costs API and budgets: GET /api/costs (+ CSV), POST /api/costs/budgets", a
     const b = await dev.call("POST", "/api/costs/budgets", { daily_usd: 1.5, monthly_usd: 40, stop_brain_at_budget: true });
     assert.deepEqual(b.body, { daily_usd: 1.5, monthly_usd: 40, stop_brain_at_budget: true });
     assert.deepEqual(dev.settings.get().budget, { dailyUsd: 1.5, monthlyUsd: 40, stopAtMonthly: true });
-    assert.equal(dev.storage.auditPage({ action: "costs.budgets" }).total, 1);
+    assert.equal((await dev.storage.auditPage({ action: "costs.budgets" })).total, 1);
     assert.equal((await dev.call("POST", "/api/costs/budgets", { monthly_usd: -1 })).status, 400);
     const csv = await dev.call("GET", "/api/costs.csv");
     assert.equal(csv.status, 200);

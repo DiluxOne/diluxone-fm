@@ -67,3 +67,8 @@ export function poolDb(pool: pg.Pool): Db {
 
 // What a LIKE pattern needs escaped, with ESCAPE '\'.
 export const likeText = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+// The whole database's size in bytes (every station's).
+export async function databaseSize(db: Db): Promise<number> {
+  return (await db.one<{ n: number }>("SELECT pg_database_size(current_database()) AS n"))!.n;
+}

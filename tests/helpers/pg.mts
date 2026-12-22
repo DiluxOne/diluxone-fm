@@ -4,8 +4,11 @@
 import { after } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { wrapDb, type Db } from "../../controller/store/db.ts";
+import { DEFAULT_STATION, ensureStation, migrate } from "../../controller/store/migrations.ts";
+import { Storage } from "../../controller/storage.ts";
 
 let template: Promise<PGlite> | null = null;
+let migrated: Promise<PGlite> | null = null; // the template with every migration applied
 const open = new Set<PGlite>();
 
 // Numbers come back as numbers, like the pool's (controller/store/db.ts PG_TYPES): bigint (20) and numeric (1700).
@@ -19,8 +22,8 @@ function track(pg: PGlite): PGlite {
 after(async () => {
   for (const pg of open) await pg.close().catch(() => {});
   open.clear();
-  if (template) await (await template).close().catch(() => {});
-  template = null;
+  for (const t of [template, migrated]) if (t) await (await t).close().catch(() => {});
+  template = migrated = null;
 });
 
 type Querier = { query: PGlite["query"]; exec: PGlite["exec"] };
@@ -53,4 +56,22 @@ export async function openTestDb(): Promise<Db> {
   template ??= PGlite.create({ parsers });
   const pg = track(await (await template).clone());
   return pgliteDb(pg);
+}
+
+// A fresh database with every migration applied (a clone of a migrated template: no migration runs per test).
+export async function openMigratedDb(): Promise<Db> {
+  migrated ??= (async () => {
+    const pg = await PGlite.create({ parsers });
+    await migrate(pgliteDb(pg));
+    open.delete(pg);
+    return pg;
+  })();
+  return pgliteDb(track(await (await migrated).clone()));
+}
+
+// The records of `station` on a fresh throwaway database, as Storage.connect gives them to the radio.
+export async function openTestStorage(station = DEFAULT_STATION): Promise<Storage> {
+  const db = await openMigratedDb();
+  await ensureStation(db, station);
+  return Storage.fromDb(db, station);
 }

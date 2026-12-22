@@ -32,69 +32,69 @@ export async function handleRecords(route: string, url: URL, res: http.ServerRes
   try {
     switch (path) {
       case "/api/security":
-        json(200, { ...storage.security.page(q, now()), types: EVENT_TYPES });
+        json(200, { ...(await storage.security.page(q, now())), types: EVENT_TYPES });
         return true;
       case "/api/security.csv": {
-        const range = storage.security.page({ ...q, pageSize: 1 }, now());
-        csv(res, `diluxone-fm-seguridad-${range.from}-a-${range.to}.csv`, storage.security.csv(q, now()));
+        const range = await storage.security.page({ ...q, pageSize: 1 }, now());
+        csv(res, `diluxone-fm-seguridad-${range.from}-a-${range.to}.csv`, await storage.security.csv(q, now()));
         return true;
       }
       case "/api/rounds":
-        json(200, storage.rounds(q, now()));
+        json(200, await storage.rounds(q, now()));
         return true;
       case "/api/stats":
-        json(200, storage.stats(q, now()));
+        json(200, await storage.stats(q, now()));
         return true;
       case "/api/stats.csv": {
-        const stats = storage.stats(q, now());
+        const stats = await storage.stats(q, now());
         csv(res, `diluxone-fm-resumen-${stats.from}-a-${stats.to}.csv`, statsCsv(stats.days));
         return true;
       }
       case "/api/audit":
-        json(200, storage.auditPage(q, now()));
+        json(200, await storage.auditPage(q, now()));
         return true;
       // Requests we don't cover, most asked first, and the catalog backlog (docs/SPEC.md 4.6).
       case "/api/uncovered":
-        json(200, storage.uncovered(q, now()));
+        json(200, await storage.uncovered(q, now()));
         return true;
       case "/api/uncovered.csv": {
-        const range = storage.uncovered(q, now());
-        csv(res, `diluxone-fm-pedidos-sin-cubrir-${range.from}-a-${range.to}.csv`, storage.uncoveredCsv(q, now()));
+        const range = await storage.uncovered(q, now());
+        csv(res, `diluxone-fm-pedidos-sin-cubrir-${range.from}-a-${range.to}.csv`, await storage.uncoveredCsv(q, now()));
         return true;
       }
       case "/api/backlog":
-        json(200, { items: storage.backlog() });
+        json(200, { items: await storage.backlog() });
         return true;
       // "Lo entendió mal" cases, and the same as lines for tests/understanding/cases.jsonl.
       case "/api/review":
-        json(200, { items: storage.reviews() });
+        json(200, { items: await storage.reviews() });
         return true;
       // The Listening room: every track that played, newest first, and each one's sheet for the player.
       case "/api/tracks": {
-        const page = storage.tracks(q);
+        const page = await storage.tracks(q);
         if (library) for (const t of page.items) if (t.libraryId) t.rating = library.get(t.libraryId)?.rating ?? null;
         json(200, page);
         return true;
       }
       // The demos' ratings (#372), for the samples that ship now.
       case "/api/demos":
-        json(200, storage.demoRatings());
+        json(200, await storage.demoRatings());
         return true;
       case "/api/review.jsonl":
         res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": 'attachment; filename="diluxone-fm-casos-revisados.jsonl"', "cache-control": "no-store" });
-        res.end(storage.reviewsJsonl() + "\n");
+        res.end((await storage.reviewsJsonl()) + "\n");
         return true;
     }
     const sheet = TRACK_SHEET.exec(path);
     if (sheet || path.startsWith("/api/tracks/")) {
-      const found = sheet ? storage.trackSheet(Number(sheet[1])) : null;
+      const found = sheet ? await storage.trackSheet(Number(sheet[1])) : null;
       if (found) json(200, found);
       else json(404, { error: "no such track" });
       return true;
     }
     const detail = ROUND_DETAIL.exec(path);
     if (detail || path.startsWith("/api/rounds/")) {
-      const row = detail ? storage.round(Number(detail[1])) : null;
+      const row = detail ? await storage.round(Number(detail[1])) : null;
       if (row) json(200, row);
       else json(404, { error: "no such round" });
       return true;
