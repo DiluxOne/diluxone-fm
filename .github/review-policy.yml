@@ -37,6 +37,9 @@ pre-pr:
 # server, a socket or a timer (`--test-force-exit`): a test that never settles
 # fails at its timeout, with a JUnit report the check can judge, instead of
 # holding the way for its whole `minutes` with no verdict (#423).
+# The `playwright` way runs one Playwright spec of e2e/ in a real Chromium
+# (#602), with the same Node and the same steps as ci.yml's `e2e` job; the
+# spec boots its own stack (e2e/stack.ts) and its JUnit report is the verdict.
 repro:
   ways:
     node:
@@ -60,14 +63,39 @@ repro:
         tests/*.test.mts do: never the network, the YouTube API, a brain engine or a credential (the run
         has none). One or two `test(...)` named after the expectation; an `assert` failure is the verdict,
         any other exception is no verdict.
+    playwright:
+      layer: [ui]
+      noun: Playwright test
+      test: e2e/repro/issue-{n}.spec.ts
+      needs: [package.json, playwright.config.ts, e2e/stack.ts]
+      context: [playwright.config.ts, e2e/stack.ts, e2e/fixtures.ts]
+      setup:
+        - mkdir -p build && curl -fsSL https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz | tar -xJ -C build && mv build/node-v24.22.3-linux-x64 build/node
+        - PATH="$PWD/build/node/bin:$PATH" npm ci --ignore-scripts --no-audit --no-fund
+        - PATH="$PWD/build/node/bin:$PATH" npm rebuild better-sqlite3
+        - PATH="$PWD/build/node/bin:$PATH" npx playwright install --with-deps chromium
+      run: PATH="$PWD/build/node/bin:$PATH" PLAYWRIGHT_JUNIT_OUTPUT_NAME=build/dx-repro-junit.xml npx playwright test {test} --reporter=junit
+      junit: build/dx-repro-junit.xml
+      assertion: 'expect\(.*\)\.'
+      minutes: 20
+      list: ["e2e/**", "playwright.config.ts", "simulator/**", "scene/**", "site/public/**"]
+      example: e2e/vote.spec.ts
+      guide: |
+        A Playwright spec (`import { test, expect } from "../fixtures"`, `import { startStack } from "../stack"`),
+        in TypeScript as the other e2e/*.spec.ts are, that boots its own stack through e2e/stack.ts (its own
+        ports, data directory, fake YouTube and fake brain) and drives the page the report names in Chromium,
+        asserting what the reporter expected with `expect`, so it FAILS while the bug is there. Never the
+        network, the YouTube API, a brain engine or a credential (the run has none). One or two `test(...)`
+        named after the expectation; an `expect` failure is the verdict, any other exception is no verdict.
 
 # The "Test first" check (DiluxOne/.github, rules/test-first.md and
 # scripts/test-first.py): a fix or a feature here carries a node:test test
 # under tests/ that fails at the base and passes at the head, run by the
-# `node` way above, exactly as a reproduction runs. The way carries its own
-# setup. The helpers, fixtures and the fake YouTube server are never a test.
-# The Playwright specs in e2e/ need a way of their own (node --test cannot
-# run them), so they are not declared yet. Read from the base commit.
+# `node` way above, exactly as a reproduction runs; a Playwright spec in e2e/
+# is run by the `playwright` way, one spec per run, each booting its own stack
+# (#602). Each way carries its own setup. The helpers, fixtures, the fake
+# YouTube server, the stack and the fake brain are never a test. Read from the
+# base commit.
 # `setup` installs what the tests need from the runner's apt, the same package
 # ci.yml installs: node-web-audio-api (the offline render tests) loads
 # PipeWire's client library since #496. Only the library, no daemon (#535).
@@ -77,4 +105,6 @@ test-first:
   tests:
     - paths: ["tests/**/*.test.*"]
       way: node
-  not-tests: ["tests/helpers/**", "tests/fixtures/**", "tests/fake-youtube/**"]
+    - paths: ["e2e/**/*.spec.*"]
+      way: playwright
+  not-tests: ["tests/helpers/**", "tests/fixtures/**", "tests/fake-youtube/**", "e2e/fixtures.ts", "e2e/stack.ts", "e2e/public-site.ts", "e2e/site-feed.ts", "e2e/helpers/**", "e2e/bin/**"]
