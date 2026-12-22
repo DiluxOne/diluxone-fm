@@ -79,3 +79,19 @@ for (const mode of ["production", "development"] as const) {
     assert.equal((await get("/admin/app.js")).status, 404);
   });
 }
+
+test("C3: the coverage run counts admin/ as it counted the old folder, against the same target", () => {
+  const config = JSON.parse(fs.readFileSync(path.join(ROOT, "coverage.config.json"), "utf8"));
+  assert.ok(config.include.includes("admin/**/*.js"), "the unit and E2E coverage include admin/**/*.js");
+  assert.ok(!config.include.some((g: string) => g.includes(OLD)), "the old folder is no longer included");
+  assert.ok(!config.exclude.some((g: string) => g.startsWith("admin/")), "no admin/ file is left out");
+  assert.deepEqual(config.target, { lines: 90, branches: 87 }, "the target is unchanged");
+  assert.equal(config.enforce, true);
+  // The E2E coverage turns a control-page script's URL into its file under admin/ (http://…/app.js → admin/app.js).
+  const fixtures = fs.readFileSync(path.join(ROOT, "e2e", "fixtures.ts"), "utf8");
+  assert.match(fixtures, /for \(const dir of \["admin", "scene"\]\)/);
+  // Every script of the page is one the include reaches, and the two mapped folders share no file name.
+  const scripts = fs.readdirSync(path.join(ROOT, "admin")).filter((f) => f.endsWith(".js"));
+  assert.ok(scripts.length > 0);
+  for (const f of scripts) assert.ok(!fs.existsSync(path.join(ROOT, "scene", f)), `${f} is in both admin/ and scene/`);
+});
