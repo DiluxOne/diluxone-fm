@@ -46,6 +46,11 @@ export type Stack = Awaited<ReturnType<typeof bootStack>>;
 // scene addresses, or the local public site the development radio pushes its feed to, #463).
 // Several workers start stacks at once: a start that lost one of its ports to another worker (EADDRINUSE in its
 // output) is retried once with fresh ports, after killing what it started.
+// Where a stack's records database writes its URL: next to its data folder, never inside it.
+export function databaseUrlFile(dataDir: string): string {
+  return `${dataDir}.db-url`;
+}
+
 export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void, extraEnv?: (ports: Record<string, number>) => Record<string, string>) {
   try {
     return await bootStack(mode, settings, seed, extraEnv);
@@ -73,7 +78,6 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
   const brainDir = path.join(dataDir, "fake-claude");
   fs.mkdirSync(brainDir, { recursive: true });
   fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
-  seed?.(dataDir);
   const logs: string[] = [];
   const children: ChildProcess[] = [];
 
@@ -90,12 +94,24 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     return child;
   }
 
+  // The records (#594): a throwaway PostgreSQL of this stack's own, up before the seed, which writes into it
+  // (e2e/helpers/records.mts finds it by the data folder: databaseUrlFile).
+  const urlFile = databaseUrlFile(dataDir);
+  run("db", ["e2e/helpers/db-server.mts", urlFile], {});
+  for (let i = 0; !fs.existsSync(urlFile); i++) {
+    if (i > 300) throw new StartError(`the records' database did not start\n${logs.slice(-20).join("\n")}`, [...logs]);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const databaseEnv = { FM_DATABASE_URL: fs.readFileSync(urlFile, "utf8"), FM_DATABASE_POOL_MAX: "1" };
+  seed?.(dataDir);
+
   // The fake CLI is spawned like the real one; production's API billing needs a key, which only the fake sees.
   // A process that does not come up fails the spec with its own output, not just a timeout.
   const started = (url: string) =>
     waitFor(url).catch((err: Error) => {
       for (const child of children) killGroup(child, "SIGKILL");
       fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(databaseUrlFile(dataDir), { force: true });
       fs.rmSync(runDir, { recursive: true, force: true });
       throw new StartError(`${err.message} waiting for ${url}\n${logs.slice(-40).join("\n")}`, [...logs]);
     });
@@ -108,6 +124,7 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     FM_WS_PORT: String(ports.ws),
     FM_DATA_DIR: dataDir,
     FM_RUN_DIR: runDir,
+    ...databaseEnv,
     // A fixed breezy reading from the fake: real Mar de Ajó wind would cap the waves a test expects.
     FM_WEATHER_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/forecast`,
     ...brainEnv,
@@ -240,6 +257,7 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
       await Promise.race([Promise.all(children.map(exited)), new Promise((r) => setTimeout(r, process.env.NODE_V8_COVERAGE ? 5000 : 300))]);
       for (const child of children) killGroup(child, "SIGKILL");
       fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(databaseUrlFile(dataDir), { force: true });
       fs.rmSync(runDir, { recursive: true, force: true });
     },
   };

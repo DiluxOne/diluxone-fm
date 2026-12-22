@@ -323,7 +323,7 @@ One web app in two modes, served by the controller on 127.0.0.1 only. The page i
 
 **Claude off** (by hand, by schedule or by an override): passes with requests make no call (`skipped: "brain-off"`), greetings are still detected and shown, and the scene gets `{ "type": "status", "mode": "off" }`: it runs the autopilot schedule quietly, without the "siesta" note, which stays only for failures (`"autopilot"`).
 
-**Daily summary** (`controller/usage.ts`, one row per Argentina day in SQLite, 4.6). No raw history: only counts and normalized request labels, never message text and never authors' names.
+**Daily summary** (`controller/usage.ts`, one row per Argentina day and station in PostgreSQL, 4.6). No raw history: only counts and normalized request labels, never message text and never authors' names.
 
 | Group | What is counted |
 |---|---|
@@ -698,7 +698,7 @@ What the engine plays for one track; the composer's output and the generator's, 
 - All text from the chat or the brain is painted in the scene with `textContent`, never `innerHTML`.
 - Internal ports only on 127.0.0.1. NSG with SSH restricted to Dilo's IP.
 - The control center only through Cloudflare Tunnel + Access, with the Access JWT checked on every request (or, on the home target, `tailscale serve` with an allowed Tailscale login), CSRF protection, security headers, rate limits and an audit trail of every change with who made it (4.7).
-- Security events and the admin audit are kept in SQLite for audits, with CSV export (4.6).
+- Security events and the admin audit are kept in PostgreSQL (#594, every row under its station) for audits, with CSV export (4.6).
 - Secrets only in `/etc/diluxone/secrets.env`. Never in the repo or in logs.
 - The `diluxone` user has no sudo.
 - Automatic security updates (`unattended-upgrades`).

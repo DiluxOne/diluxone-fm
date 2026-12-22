@@ -44,7 +44,7 @@ It does only what is missing or different:
 2. the packages `xvfb pulseaudio ffmpeg jq git unattended-upgrades`, installing only the missing ones, and Node.js 26 from NodeSource when `node -v` is not v26.13.1 or a later 26 (no Node, Node 22 or an older 26 is moved to the newest 26.x). Not Claude Code: production runs the `api` engine (`docs/security/audit-2026-10.md`, F-16);
 3. the `diluxone` system user, with no sudo (it is taken out of `sudo` or `admin` if found there) and with linger, and its data directory `/var/lib/diluxone` (mode 750, the data volume, `FM_DATA_DIR`);
 4. `/etc/diluxone/secrets.env`, created only when missing, mode 600, owned by root, with the keys empty: `FM_REPO_TOKEN`, `ANTHROPIC_API_KEY`, `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`, `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`, `FM_SITE_INGEST_URL`, `FM_PUBLIC_FEED_TOKEN`. An existing file is never overwritten; its mode and owner are put back on every run;
-5. the repo, cloned from GitHub into `/opt/diluxone/fm` (owned by root, read-only for the services) at the ref, with `FM_REPO_TOKEN` from `secrets.env` (the repository is private; "The secrets", below). While that key is empty, it stops here, before any git call, with a message naming it: fill it in and run `provision.sh` again. git gets the token only through a `GIT_ASKPASS` helper that reads the file when asked, in a root-only temporary directory removed when the run ends, with no credential store, so it is never on a command line, in an environment, in a remote URL or in the clone's `.git/config`. It runs `npm ci --omit=dev --ignore-scripts` and `npm rebuild better-sqlite3` when the commit changed;
+5. the repo, cloned from GitHub into `/opt/diluxone/fm` (owned by root, read-only for the services) at the ref, with `FM_REPO_TOKEN` from `secrets.env` (the repository is private; "The secrets", below). While that key is empty, it stops here, before any git call, with a message naming it: fill it in and run `provision.sh` again. git gets the token only through a `GIT_ASKPASS` helper that reads the file when asked, in a root-only temporary directory removed when the run ends, with no credential store, so it is never on a command line, in an environment, in a remote URL or in the clone's `.git/config`. It runs `npm ci --omit=dev --ignore-scripts` when the commit changed (no native module to rebuild);
 6. Playwright's Chromium (at the repo's `@playwright/test` version) in `/opt/diluxone/browsers`, linked as `/opt/diluxone/bin/chromium`, with an AppArmor profile that lets its sandbox use user namespaces (Ubuntu 24.04 restricts them);
 7. on the home target only (`--home`), the X display in `/etc/diluxone/display.env` (below);
 8. the runtime folder `/run/diluxone` (#504, `FM_RUN_DIR`: the watchdog's trigger files and Monitor's frame, never on the data volume), from the tmpfiles.d entry `infra/tmpfiles/diluxone.conf` installed as `/etc/tmpfiles.d/diluxone.conf` (mode 0750, owned by `diluxone`, made again at every boot) and created now when missing; trigger files left in `/var/lib/diluxone` by an older controller are removed;
@@ -178,9 +178,9 @@ Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on the
 
 ## Moving DiloFM to another host
 
-DiloFM keeps everything it must carry to another host (an App Service-like host, a container platform or a VM) in one folder, the data volume `FM_DATA_DIR` (#504): `settings.json`, `diluxone.db` and its WAL, `library/` (the approved tracks and `library.json`), `stats/`, `backups/`, `youtube-chat.json`, and the `bench/` and `eval/` outputs. Nothing else is data: the watchdog's trigger files and Monitor's frame live in the machine's runtime folder `FM_RUN_DIR` (`/run/diluxone`), and the secrets come from the environment (`/etc/diluxone/secrets.env` on the VM and at home), never from the volume.
+DiloFM keeps everything it must carry to another host (an App Service-like host, a container platform or a VM) in one folder, the data volume `FM_DATA_DIR` (#504): `settings.json`, `library/` (the approved tracks and `library.json`), `stats/`, `backups/`, `youtube-chat.json`, and the `bench/` and `eval/` outputs. Nothing else is data: the watchdog's trigger files and Monitor's frame live in the machine's runtime folder `FM_RUN_DIR` (`/run/diluxone`), and the secrets come from the environment (`/etc/diluxone/secrets.env` on the VM and at home), never from the volume. The records are not on the volume either (#594): they live in PostgreSQL ("The records' database", below).
 
-**What the volume must support.** Block storage (a disk attached to the host) is the safe choice. A file share works only with POSIX locks (NFS with working locks, an SMB/Azure Files share mounted with locks that hold): SQLite in WAL mode needs them, and a share whose locking is fake corrupts the database later. The controller checks it on every start: it refuses a folder that is missing, read-only or where a short SQLite probe cannot lock and write its WAL, with the reason in one log line (`{"dataDir":"refused",...}`), and exits 1. It never creates a folder `FM_DATA_DIR` names, so mount the volume first.
+**What the volume must support.** Block storage (a disk attached to the host) is the safe choice. A file share works when a file written to it can be synced, renamed and read back. The controller checks it on every start: it refuses a folder that is missing, read-only or where a short probe cannot write, sync, rename and read back a file of its own, with the reason in one log line (`{"dataDir":"refused",...}`), and exits 1. It never creates a folder `FM_DATA_DIR` names, so mount the volume first.
 
 **Steps.**
 
@@ -189,6 +189,25 @@ DiloFM keeps everything it must carry to another host (an App Service-like host,
 3. On the new host, mount the volume (empty) and set `FM_DATA_DIR` to it, `FM_RUN_DIR` to a local folder the service user can write (`/run/diluxone` with the tmpfiles entry above), and the secrets in its own environment: they are set there, never copied in the archive.
 4. Restore: `FM_DATA_DIR=<the volume> npm run data:import -- dilofm.tar.gz`. It refuses a folder that is not empty (exit 1; the `lost+found` folder a freshly formatted volume holds at its root does not count, and stays), a missing archive, any entry outside the target, links, devices and any file whose bytes differ from the archive's manifest; it writes files at 600 and folders at 700 and runs the start-up check on the result. A failure midway leaves a partial folder: empty it and import again.
 5. Start the services and check Inicio: the same settings, records and library (Sala de escucha > Temas nuevos).
+
+## The records' database (PostgreSQL)
+
+The records (passes, tracks, Claude calls, the daily summary, security events, the audit and the rest; `controller/storage.ts`) live in PostgreSQL (#594), every row under its station (`FM_STATION_ID`, `mar-de-ajo` by default; a station that is not on record is added at start). The controller connects, runs `SELECT 1` and applies the numbered migrations (`controller/store/migrations.ts`, recorded in `schema_migrations`) before anything else; a database it cannot reach or migrate stops the start with one line, `{"database":"refused","reason":"database unreachable at <host:port/database>: <code>"}`, never the URL, the user, the password or a token.
+
+**Connecting.** Either `FM_DATABASE_URL` (a `postgres://user:password@host:port/database` URL, in `secrets.env`), or, on Azure with the machine's managed identity, `FM_DATABASE_AUTH=entra` with `FM_DATABASE_HOST`, `FM_DATABASE_NAME` and `FM_DATABASE_USER` (the role created for that identity in the server): the password is then a Microsoft Entra token from `DefaultAzureCredential`, asked again before it expires. TLS with the certificate checked is required unless the host is `127.0.0.1`, `localhost` or `::1`. `FM_DATABASE_POOL_MAX` (1 to 50, 10 by default) bounds the pool. The app's role needs only `CREATE` on its schema and `SELECT`, `INSERT`, `UPDATE`, `DELETE` on its tables.
+
+**Development (WSL or Linux).** Install the distribution's server and make a local database:
+
+```
+sudo apt install postgresql
+sudo -u postgres createuser --pwprompt dilofm
+sudo -u postgres createdb --owner dilofm dilofm_dev
+export FM_DATABASE_URL=postgres://dilofm:<password>@127.0.0.1/dilofm_dev
+```
+
+`npm run dev` refuses to start, with that line, while `FM_DATABASE_URL` is unset. The tests never touch it: they run on a throwaway in-process PostgreSQL (PGlite, `tests/helpers/pg.mts`).
+
+**Moving the old SQLite records.** `npm run data:migrate-sqlite -- /var/lib/diluxone/diluxone.db` copies every row of the old file into the empty database under `mar-de-ajo`, in one transaction, and prints the counts per table; it refuses a database that already holds records and never writes the file. `npm run data:export` and `data:import` carry the records as `database/<table>.jsonl` entries when `FM_DATABASE_URL` is set, and an old archive's `diluxone.db` is skipped with a note. The daily backups are `backups/diluxone-YYYY-MM-DD-HHMMSS.jsonl.gz`, the station's rows as JSON lines.
 
 ## Home trial: WSL2 on Windows
 
