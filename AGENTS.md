@@ -153,6 +153,7 @@ DiloFM (formerly DiluxOne FM; the repository, the units and the identifiers keep
 ## Scene rules
 
 - Estelita is drawn from the character sheet in `docs/SPEC.md`: black, big upright ears, narrow white chest stripe with a small cross, white toes on all four paws, grey muzzle, tongue out, sighthound body.
+- The beach groups in summer (`scene/families.js`, #577) come by the real date, hour and weather, at most 8 of their people: a child is never deeper than the knees (`CHILD_MAX_DEPTH`) nor farther than 3 m from an adult, and a group's ball is never floating: in a hand, at a foot, rolling, or on an arc with its shadow.
 - The fetch ball (`scene/ball.js`) is always on an anchor: Estelita's mouth point while she carries it, the person's hand at the throw and the pickup, and a ballistic arc with a shadow in between. Never a floating ball.
 - All text coming from the chat or the brain is painted with `textContent`, never `innerHTML`.
 - Parameter changes are interpolated; there are never abrupt jumps.

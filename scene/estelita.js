@@ -1452,6 +1452,10 @@
           if (state === "chasing_foam" || (state === "trotting" && rnd() < 0.4)) dog.chaseUntil = t + 2500;
         } else if ((interest.kind === "greet" || interest.kind === "visit") && rnd() < 0.35) {
           scheduleBarks(t + 300 + rnd() * 400, 1);
+        } else if (interest.kind === "family" && state !== "sitting" && rnd() < 0.3) {
+          // A beach group's ball or someone in the water (scene/families.js): now and then a few steps closer.
+          dog.approachUntil = t + 3000 + rnd() * 3000;
+          dog.watchAt = [dog.x + (interest.x - dog.x) * 0.3, dog.y + (interest.y - dog.y) * 0.3];
         }
       }
       dog.focus = interest;
@@ -1507,6 +1511,9 @@
       } else if (interest && interest.kind === "dog" && t < dog.approachUntil) {
         const side = Math.sign(dog.x - interest.x) || 1;
         goal = { at: validSpot(interest.x + side * 110, interest.y + 10, t, env), face: null, gait: "trot", still: "alert" };
+      } else if (interest && interest.kind === "family" && t < dog.approachUntil && dog.watchAt) {
+        // A little closer to watch, on the sand (validSpot keeps her out of the water), never up to their ball.
+        goal = { at: validSpot(dog.watchAt[0], dog.watchAt[1], t, env), face: null, gait: "stroll", still: "alert" };
       } else if (interest && interest.kind === "bird" && t < dog.chaseUntil) {
         goal = { at: [interest.x, interest.y + 6], face: null, gait: "run", still: "alert" };
       } else if (state === "chasing_foam") {
@@ -1781,7 +1788,7 @@
       v.neckHeading = v.shoulderHeading + dog.headTurn.x * 0.45;
 
       // ---- secondary motion on springs --------------------------------------------------------------
-      const excited = interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit") ? 1 : 0;
+      const excited = interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit") ? 1 : interest && interest.kind === "family" ? 0.6 : 0;
       spring(dog.playMouth, interest && interest.mouth ? interest.mouth * Math.sin(t / 160) ** 2 : 0, dt, 40, 9);
       spring(dog.excite, excited, dt, 6, 4);
       dog.exertion = clamp01(dog.exertion + (dog.speed / SPEED.run) * dt * 0.35 - dt * 0.03);

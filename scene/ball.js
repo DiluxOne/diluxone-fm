@@ -9,6 +9,11 @@
 // or the hand (lift) is within TOUCH_PX of it, and the throw and the drop start exactly on the hand and the mouth.
 // Nothing tweens it between two anchors, so it never jumps.
 //
+// A beach group's game (scene/families.js, #577) adds a foot as an anchor (footAnchor: the ball on the sand just ahead
+// of the feet) and the state "rolling" (on the sand or the water, slowing to a stop), and throws from a hand to a
+// hand with toss: the ball is then always in a hand ("held"), at a foot ("foot"), rolling, or on an arc ("flying")
+// with its shadow. Fetch keeps its own states as they were.
+//
 // Pure: create/step/pose take plain data (the dog's info() and the person's entity) and return plain data.
 (function (root) {
   const FM = (root.FM = root.FM || {});
@@ -41,6 +46,15 @@
     if (person.reachingFor) return { x: person.reachingFor[0], y: person.reachingFor[1], row: person.y };
     const ppm = FM.space.ppm(person.y);
     return { x: person.x + (person.dir || 1) * 0.25 * ppm, y: person.y - 1.0 * ppm, row: person.y };
+  }
+
+  // The point on the sand where a ball at someone's foot rests, in ground meters { X, Z }: person.footM meters (0.22 by
+  // default) ahead of their feet, the way they face (heading 0 is +X, π/2 toward the camera), so it turns with them.
+  function footAnchor(person) {
+    const g = FM.space.toGround(person.x, person.y);
+    const h = person.heading || 0;
+    const reach = person.footM === undefined ? 0.22 : person.footM;
+    return { X: g.X + Math.cos(h) * reach, Z: g.Z - Math.sin(h) * reach };
   }
 
   // The point on the sand under an anchor ({ x, row }) or a pose ({ sx, sy }), in meters.
@@ -78,6 +92,21 @@
     const h0 = Math.max(0, (person.y - hand.y) / FM.space.ppm(person.y) - R_M);
     const dist = Math.hypot(target.X - from.X, target.Z - from.Z);
     return { state: "flying", since: t, by, X0: from.X, Z0: from.Z, X: target.X, Z: target.Z, h0, dur: (0.9 + 0.1 * dist / 4) * 1000 };
+  }
+
+  // Thrown from one point to another on an arc: from and to are { X, Z, h } (ground meters, and the height of the
+  // ball's bottom above the sand), so a throw may end in a hand. opts: { apex (meters above the straight line), dur }.
+  function toss(from, to, t, by, opts) {
+    const o = opts || {};
+    const d = Math.hypot(to.X - from.X, to.Z - from.Z);
+    const dur = o.dur || (0.9 + (0.1 * d) / 4) * 1000;
+    return { state: "flying", since: t, by, X0: from.X, Z0: from.Z, X: to.X, Z: to.Z, h0: Math.max(0, from.h || 0), h1: Math.max(0, to.h || 0), apex: o.apex === undefined ? APEX_M : o.apex, dur };
+  }
+
+  // Kicked (or left to roll on) from one point on the sand to another, at speed m/s, slowing to a stop there.
+  function roll(from, to, t, by, speed) {
+    const d = Math.hypot(to.X - from.X, to.Z - from.Z);
+    return { state: "rolling", since: t, by, X0: from.X, Z0: from.Z, X: to.X, Z: to.Z, dur: Math.max(250, ((1.6 * d) / Math.max(0.1, speed || 2)) * 1000) };
   }
 
   const touching = (a, b) => Boolean(a && b) && Math.hypot(a.x - b.x, a.y - b.y) <= TOUCH_PX;
@@ -129,11 +158,25 @@
       case "flying":
       case "drop": {
         const k = clamp(age / ball.dur, 0, 1);
-        const apex = ball.state === "flying" ? APEX_M : 0.15;
-        return onSand(lerp(ball.X0, ball.X, k), lerp(ball.Z0, ball.Z, k), lerp(ball.h0, 0, k) + 4 * apex * k * (1 - k));
+        const apex = ball.apex !== undefined ? ball.apex : ball.state === "flying" ? APEX_M : 0.15;
+        return onSand(lerp(ball.X0, ball.X, k), lerp(ball.Z0, ball.Z, k), lerp(ball.h0, ball.h1 || 0, k) + 4 * apex * k * (1 - k));
       }
       case "ground":
         return onSand(ball.X, ball.Z, 0);
+      case "rolling": {
+        // Slowing down as it goes: 1 − (1 − k)².
+        const k = clamp(age / ball.dur, 0, 1);
+        const e = 1 - (1 - k) * (1 - k);
+        return onSand(lerp(ball.X0, ball.X, e), lerp(ball.Z0, ball.Z, e), 0);
+      }
+      case "foot": {
+        const f = footAnchor(person);
+        return onSand(f.X, f.Z, 0);
+      }
+      case "held": {
+        const h = handAnchor(person);
+        return { x: h.x, y: h.y, sx: h.x, sy: h.row, r: radius(h.row) };
+      }
       default: {
         const m = mouthAnchor(dog);
         return { x: m.x, y: m.y, sx: m.x, sy: m.row, r: radius(m.row) };
@@ -155,5 +198,5 @@
     FM.human.drawBall(ctx, q.x, q.y, q.r, tint);
   }
 
-  FM.ball = { mouthAnchor, handAnchor, touching, aimThrow, release, take, drop, lift, step, pose, paint, groundOf, DROP_MS, R_M, TOUCH_PX, MAX_THROW_M };
+  FM.ball = { mouthAnchor, handAnchor, footAnchor, touching, toss, roll, aimThrow, release, take, drop, lift, step, pose, paint, groundOf, DROP_MS, R_M, TOUCH_PX, MAX_THROW_M };
 })(typeof self !== "undefined" ? self : this);

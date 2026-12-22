@@ -102,6 +102,7 @@
       mode: state.mode,
       estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y },
       friend: FM.life.friend,
+      families: FM.life.families,
       visiting: FM.life.visiting,
       density: FM.life.density,
       clock: { ...state.clock },
