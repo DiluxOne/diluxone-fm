@@ -153,3 +153,27 @@ test("C2: Entra mode: another audience, issuer, an expired token or a bad signat
     assert.equal(failures(storage).length, 1, what);
   }
 });
+
+test("C3: Entra mode: X-MS-CLIENT-PRINCIPAL-NAME or -ID of an allowed user without a token is 401", async () => {
+  for (const headers of [
+    { "x-ms-client-principal-name": "dilo@example.com" },
+    { "x-ms-client-principal-name": "dilo@example.com", "x-ms-client-principal-id": PABLO_OID, "x-ms-client-principal-idp": "aad" },
+  ]) {
+    const { storage, guard } = entraGuard();
+    const r = fakeRequest("203.0.113.9", headers);
+    assert.equal(await guard.check(r.req, r.res), null);
+    assert.equal(r.answer.status, 401);
+    assert.equal(failures(storage).length, 1);
+    assert.match(failures(storage)[0].details.reason, /missing Entra ID token/);
+    assert.ok(!storage.auditPage({}, NOW).items.some((a) => a.action === "login"));
+  }
+  // Through the real server too, the body says unauthorized.
+  const p = await production();
+  try {
+    const r = await p.request("GET", "/api/config", { "x-ms-client-principal-name": "dilo@example.com" });
+    assert.equal(r.status, 401);
+    assert.deepEqual(JSON.parse(r.body), { error: "unauthorized" });
+  } finally {
+    p.close();
+  }
+});
