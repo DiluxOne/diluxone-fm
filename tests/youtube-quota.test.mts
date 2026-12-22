@@ -754,3 +754,18 @@ test("C5 (#513): raising reading's share live wakes a chat that spent it, withou
   assert.equal(chat.status().state, "live");
   assert.ok(fake.stats().calls.list > 0, "reading again out of the raised share");
 });
+
+// The close's fresh read (#587) is a reading call: it never spends the margin or the messages' share (#513).
+test("C4 (#513, #587): the close's read fits only inside reading's share, never the margin or the replies' units", () => {
+  const now = Date.parse(FOUR_AND_A_HALF_HOURS_LEFT);
+  const budget = new QuotaBudget(10_000, () => now);
+  assert.equal(budget.listFits(150, PASS_MS), true);
+  budget.spend(6_000 - COSTS.list);
+  assert.equal(budget.listFits(150, PASS_MS), true, "the last list call of reading's share fits");
+  budget.spend(COSTS.list);
+  assert.equal(budget.readingLeft(), 0);
+  assert.equal(budget.listFits(150, PASS_MS), false, "reading at its limit: the margin and the messages' share stay untouched");
+  const small = new QuotaBudget(1_100, () => now);
+  assert.equal(small.limits().reading, 0);
+  assert.equal(small.listFits(150, PASS_MS), false, "only the margin and the messages' share: no read, though 1,100 units are left");
+});

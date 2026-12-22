@@ -313,9 +313,10 @@ export class QuotaBudget {
     return (this.#streamUsed / elapsed) * msUntilPacificMidnight(this.#now()) <= free;
   }
 
-  // Whether one more list call fits after the replies still to come (the close's read, #587).
-  listFits(replyReserve: number): boolean {
-    return this.remaining() - this.#reserve(replyReserve) >= COSTS.list;
+  // Whether one more list call fits in reading's share, after the margin and the replies still possible (the close's
+  // read, #587, is a reading call like any other, #513).
+  listFits(replyReserve: number, passMs: number = PASS_MS): boolean {
+    return this.readingFree(replyReserve, passMs) >= COSTS.list;
   }
 
   remaining(): number {
@@ -517,10 +518,10 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   }
 
   status(): YouTubeStatus {
-    return { ...this.#status, reading: this.#reading(), quota: this.#quota.snapshot() };
+    return { ...this.#status, reading: this.#readingStatus(), quota: this.#quota.snapshot() };
   }
 
-  #reading(): ChatReading {
+  #readingStatus(): ChatReading {
     const pace = this.#pace().pace;
     if (this.#status.transport === "stream") return { transport: "stream", everyMs: null, reason: null, pace };
     const reason = this.#o.transport === "list" ? "configured" : this.#listReason;
@@ -594,7 +595,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   async readNow(): Promise<void> {
     if (!this.#onMessage || !this.#chat) return;
     if (this.#call) return new Promise<void>((resolve) => setImmediate(resolve));
-    if (this.#quota.exhaustedUntil() !== null || !this.#quota.listFits(this.#o.replyReserve())) return;
+    if (this.#quota.exhaustedUntil() !== null || !this.#quota.listFits(this.#o.replyReserve(), this.#o.passMs())) return;
     try {
       await this.#read();
     } catch (err) {
