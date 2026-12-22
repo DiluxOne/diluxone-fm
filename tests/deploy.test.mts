@@ -227,6 +227,12 @@ test("C3: with a pin in /etc/diluxone/deploy-hold, deploy.sh deploys nothing tho
   assert.deepEqual(s.provisions(), []);
   assert.equal(s.status().result, "held");
   assert.equal(s.status().hold, null);
+  // A ref longer than the status allows (200) still holds, shown with no ref, and the status stays valid for Inicio.
+  fs.writeFileSync(path.join(s.root, "etc/diluxone/deploy-hold"), `feat/${"x".repeat(250)}\n`);
+  assert.equal(s.deploy().status, 0);
+  assert.deepEqual(s.provisions(), []);
+  assert.equal(s.status().result, "held");
+  assert.equal(s.status().hold, null);
   // Released: main deploys.
   fs.rmSync(path.join(s.root, "etc/diluxone/deploy-hold"));
   assert.equal(s.deploy().status, 0);

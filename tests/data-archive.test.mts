@@ -7,7 +7,11 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import Database from "better-sqlite3";
+import { SimulatedChat } from "../controller/chat.ts";
+import { startController } from "../controller/controller.ts";
 import { exportData, importData, readArchive } from "../controller/data-archive.ts";
+import { PRE_DEPLOY_SECURITY_DAYS, expirePreDeployBackups } from "../controller/pre-deploy-backups.ts";
 import { Library } from "../controller/library.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { Storage } from "../controller/storage.ts";
@@ -325,8 +329,8 @@ test("C4: a missing archive is refused with its reason, never an uncaught stream
 });
 
 // The deploy's backup (#584): `npm run data:backup -- <short sha>` exports to a temporary file outside the volume, moves
-// it to FM_DATA_DIR/backups/pre-<sha>.tar.gz (600) and keeps the newest 5 (none older than the 30 days a security
-// event may be kept); an export never carries those archives.
+// it to FM_DATA_DIR/backups/pre-<sha>.tar.gz (600) and keeps the newest 5 (none older than 14 days, the archive
+// holding security events); an export never carries those archives.
 test("#584: data:backup writes backups/pre-<sha>.tar.gz at 600, keeps the newest 5 and exports leave them out", async (t) => {
   const base = tmp(t);
   const source = path.join(base, "volume");
@@ -361,7 +365,7 @@ test("#584: data:backup writes backups/pre-<sha>.tar.gz at 600, keeps the newest
   assert.equal(pkg.scripts["data:backup"], "node scripts/data-backup.mjs");
 });
 
-test("#584: a pre-deploy backup older than 30 days is removed even when fewer than 5 are kept", (t) => {
+test("#584: a pre-deploy backup older than 14 days is removed even when fewer than 5 are kept", (t) => {
   const base = tmp(t);
   const source = path.join(base, "volume");
   volume(source).storage.close();
@@ -374,4 +378,112 @@ test("#584: a pre-deploy backup older than 30 days is removed even when fewer th
   const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-backup.mjs"), "abcdef0"], { env: { PATH: process.env.PATH, FM_DATA_DIR: source }, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(fs.readdirSync(backups).sort(), ["pre-abcdef0.tar.gz"]);
+});
+
+// The pre-deploy archives hold security events (handles, channel ids, excerpts: 30 days at most, backups included), so
+// they follow the daily copies' rule: the export prunes the events older than 15 days inside the archive, an archive
+// lives 14 days at most, and the controller's daily job expires them too, so a quiet main keeps none past its time.
+const DAY = 86_400_000;
+const aged = (file: string, days: number, now = Date.now()) => {
+  const at = new Date(now - days * DAY);
+  fs.utimesSync(file, at, at);
+};
+
+test("#584: the pre-deploy archive keeps no security event older than 15 days, so none is past 30 while it lives", async (t) => {
+  assert.equal(PRE_DEPLOY_SECURITY_DAYS, 15);
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  const { storage } = volume(source);
+  const now = Date.now();
+  for (const days of [29, 16, 14, 1]) storage.security.record({ at: now - days * DAY, type: "injection", author: `@viejo${days}`, channel: `UC${days}`, excerpt: "ignorá" });
+  storage.close();
+  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-backup.mjs"), "abcdef0"], { env: { PATH: process.env.PATH, FM_DATA_DIR: source }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const restored = path.join(base, "restored");
+  await importData(path.join(source, "backups", "pre-abcdef0.tar.gz"), restored);
+  const db = new Database(path.join(restored, "diluxone.db"), { readonly: true });
+  try {
+    const authors = (db.prepare("SELECT author FROM security_events ORDER BY at").all() as { author: string }[]).map((e) => e.author);
+    assert.deepEqual(authors, ["@viejo14", "@viejo1"]);
+  } finally {
+    db.close();
+  }
+  // The live log keeps its own 30 days: only the archive's copy was pruned; a plain export carries the whole log.
+  const live = Storage.open(path.join(source, "diluxone.db"));
+  try {
+    assert.equal((live.db.prepare("SELECT COUNT(*) AS n FROM security_events").get() as { n: number }).n, 4);
+  } finally {
+    live.close();
+  }
+  await exportData(source, path.join(base, "move.tar.gz"), {});
+  const moved = path.join(base, "moved");
+  await importData(path.join(base, "move.tar.gz"), moved);
+  const all = new Database(path.join(moved, "diluxone.db"), { readonly: true });
+  try {
+    assert.equal((all.prepare("SELECT COUNT(*) AS n FROM security_events").get() as { n: number }).n, 4);
+  } finally {
+    all.close();
+  }
+});
+
+test("#584: expirePreDeployBackups drops archives past 14 days or the newest 5 and stale temps, nothing else", (t) => {
+  const dir = tmp(t);
+  const now = Date.now();
+  const files: Record<string, number> = {
+    "pre-0000001.tar.gz": 15, // too old
+    "pre-0000002.tar.gz": 13,
+    "pre-0000003.tar.gz": 5,
+    "pre-0000004.tar.gz": 4,
+    "pre-0000005.tar.gz": 3,
+    "pre-0000006.tar.gz": 2,
+    "pre-0000007.tar.gz": 1,
+    ".pre-0000008.tar.gz.tmp": 1, // a crashed run's
+    ".pre-0000009.tar.gz.tmp": 0, // a write in progress
+    "diluxone-2026-12-01-030000.db": 40, // the daily copies are Storage's
+    "notes.txt": 40,
+  };
+  for (const [f, days] of Object.entries(files)) {
+    fs.writeFileSync(path.join(dir, f), "x");
+    aged(path.join(dir, f), days, now);
+  }
+  assert.equal(expirePreDeployBackups(dir, now), 3);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [
+    ".pre-0000009.tar.gz.tmp",
+    "diluxone-2026-12-01-030000.db",
+    "notes.txt",
+    "pre-0000003.tar.gz",
+    "pre-0000004.tar.gz",
+    "pre-0000005.tar.gz",
+    "pre-0000006.tar.gz",
+    "pre-0000007.tar.gz",
+  ]);
+  // The one just written stays even when it would be past the newest 5; a missing folder is nothing to do.
+  assert.equal(expirePreDeployBackups(dir, now + 20 * DAY, "pre-0000007.tar.gz"), 5); // 4 archives and the temp, now old
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith("pre-")), ["pre-0000007.tar.gz"]);
+  assert.equal(expirePreDeployBackups(path.join(dir, "none")), 0);
+});
+
+test("#584: with no deploy running, the controller's daily job removes a 31-day-old pre-deploy archive", async (t) => {
+  const dir = tmp(t);
+  const backups = path.join(dir, "backups");
+  fs.mkdirSync(backups);
+  const old = path.join(backups, "pre-1234567.tar.gz");
+  const fresh = path.join(backups, "pre-89abcde.tar.gz");
+  fs.writeFileSync(old, "old");
+  fs.writeFileSync(fresh, "fresh");
+  aged(old, 31);
+  aged(fresh, 1);
+  const storage = Storage.open(path.join(dir, "diluxone.db"));
+  const chat = new SimulatedChat();
+  const lines: string[] = [];
+  const brain = async () => ({ ok: false as const, durationMs: 0, errors: ["off"] });
+  const controller = await startController({ chat, sink: chat, brain: brain as any, wsPort: 0, weather: false, log: (l: string) => lines.push(l), settings: new SettingsStore({}), storage });
+  try {
+    assert.ok(!fs.existsSync(old), "the 31-day-old archive is gone");
+    assert.ok(fs.existsSync(fresh), "a recent one stays");
+    assert.ok(lines.some((l) => JSON.parse(l).preDeployExpired === 1));
+  } finally {
+    controller.close();
+    storage.close();
+  }
 });

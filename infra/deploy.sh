@@ -60,7 +60,8 @@ main() {
 
   if [[ -e "$R$HOLD" ]]; then
     HOLD_REF="$(head -n 1 "$R$HOLD" | tr -d '\r')"
-    [[ "$HOLD_REF" =~ $REF_RE ]] || HOLD_REF=""
+    # The status shows at most 200 characters of it (schema/deploy-status.schema.json): a longer one holds, unnamed.
+    [[ "$HOLD_REF" =~ $REF_RE && ${#HOLD_REF} -le 200 ]] || HOLD_REF=""
     log "held at ${HOLD_REF:-an unreadable ref} ($HOLD): nothing deployed; run provision.sh with main to release it"
     finish held
     return

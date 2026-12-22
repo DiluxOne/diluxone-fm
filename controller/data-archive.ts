@@ -14,7 +14,7 @@ import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
 import Database from "better-sqlite3";
 import { PROBE_PREFIX, checkDataDir } from "./data-dir.ts";
-import { backupTo } from "./store/db.ts";
+import { backupTo, pruneBackupCopy } from "./store/db.ts";
 
 export const ARCHIVE_VERSION = 1;
 export const MANIFEST = "MANIFEST.json";
@@ -277,7 +277,9 @@ export class SecretError extends Error {
 }
 
 // Writes one archive of the data volume `dir` to `archive`. Refuses an archive that exists or sits inside the volume.
-export async function exportData(dir: string, archive: string, env: Record<string, string | undefined>): Promise<{ files: number; bytes: number }> {
+// With `securityBefore` (ms), the database's copy keeps no security event from before it, pruned and vacuumed before
+// it is hashed (the pre-deploy backups, #584); a move to another host leaves it out and carries the whole log.
+export async function exportData(dir: string, archive: string, env: Record<string, string | undefined>, o: { securityBefore?: number } = {}): Promise<{ files: number; bytes: number }> {
   const volume = path.resolve(dir);
   const out = path.resolve(archive);
   if (!fs.existsSync(volume) || !fs.statSync(volume).isDirectory()) throw new Error(`${volume}: not a data folder`);
@@ -304,6 +306,7 @@ export async function exportData(dir: string, archive: string, env: Record<strin
       } finally {
         single.close();
       }
+      if (o.securityBefore !== undefined) pruneBackupCopy(copy, o.securityBefore);
       sources.push({ name: DATABASE, file: copy });
     }
     for (const rel of files) sources.push({ name: rel, file: path.join(volume, rel) });
