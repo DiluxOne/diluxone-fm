@@ -138,3 +138,26 @@ test("C2: the playwright way's run, for one spec, runs that spec alone with the 
   assert.match("Error: expect(received).toBe(expected) // Object.is equality", assertion);
   assert.doesNotMatch("AssertionError [ERR_ASSERTION]: Expected values to be strictly equal", assertion);
 });
+
+// Every file under e2e/, relative to the repository.
+function e2eFiles(dir = "e2e"): string[] {
+  return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((d) => {
+    const rel = `${dir}/${d.name}`;
+    return d.isDirectory() ? e2eFiles(rel) : [rel];
+  });
+}
+
+test("C3: the e2e code that is not a spec (fixtures, stack, helpers, fake brain) is in test-first.not-tests", () => {
+  const { notTests } = testFirst();
+  const inNotTests = (file: string) => notTests.some((glob) => path.matchesGlob(file, glob));
+  for (const file of ["e2e/fixtures.ts", "e2e/stack.ts", "e2e/helpers/**", "e2e/bin/**"]) {
+    assert.ok(notTests.includes(file), `test-first.not-tests misses ${file}: ${JSON.stringify(notTests)}`);
+  }
+  const files = e2eFiles();
+  const specs = files.filter((f) => path.matchesGlob(f, "e2e/**/*.spec.*"));
+  assert.ok(specs.includes("e2e/vote.spec.ts"), `no spec found under e2e/: ${JSON.stringify(files)}`);
+  const code = files.filter((f) => !specs.includes(f) && (/\.(m|c)?[jt]s$/.test(f) || f.startsWith("e2e/bin/")));
+  assert.ok(code.includes("e2e/stack.ts") && code.includes("e2e/bin/claude"), JSON.stringify(code));
+  assert.deepEqual(code.filter((f) => !inNotTests(f)), [], "e2e code that is not a spec is not in test-first.not-tests");
+  assert.deepEqual(specs.filter(inNotTests), [], "a spec is in test-first.not-tests");
+});
