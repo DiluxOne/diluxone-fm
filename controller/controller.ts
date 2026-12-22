@@ -350,6 +350,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
         blockedAuthors: current.moderation.blockedAuthors,
         blockedChannels: current.moderation.blockedChannels,
         blockedWords: current.moderation.blockedWords,
+        replies: current.replies,
+        strikesToBlock: current.moderation.strikesToBlock,
       }),
       // A round that changes the music gets a new track, unless the dev center holds the music "a mano".
       // The style an artist request asked for holds for every track until the music changes without one.
@@ -773,7 +775,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const today = argentinaDate(Date.now());
     if (dailyOn === today) return;
     dailyOn = today;
-    // Blocked authors are handles: each block lasts 30 days unless an admin renews it.
+    // Blocked authors are handles: each block lasts `moderation.blockDays` (30 by default) unless an admin renews it.
     const expired = expireBlocked(current, Date.now());
     const gone =
       current.moderation.blockedAuthors.length - expired.moderation.blockedAuthors.length +

@@ -156,6 +156,32 @@ test("production: no Access token, no entry; a valid one gets in and its email s
   }
 });
 
+test("C4: the bot's replies, the strikes and the block days save through POST /api/settings and are audited by name", async () => {
+  const p = await production();
+  try {
+    const json = { ...p.jwt, "content-type": "application/json", origin: "https://fm.example.com" };
+    const text = "Pedí un género con su número, o que Estelita corra o duerma.";
+    const res = await p.request("POST", "/api/settings", json, JSON.stringify({ replies: { whatToAsk: text }, moderation: { strikesToBlock: 2, blockDays: 7 } }));
+    assert.equal(res.status, 200);
+    const saved = JSON.parse(res.body).settings;
+    assert.equal(saved.replies.whatToAsk, text);
+    assert.deepEqual([saved.moderation.strikesToBlock, saved.moderation.blockDays], [2, 7]);
+    const [entry] = p.storage.auditPage({ action: "settings.update" }, NOW).items;
+    assert.equal(entry.actor, "pablo@example.com");
+    assert.equal(entry.target, "replies,moderation");
+    // Each setting by its name; an admin's text is no YouTube user data, so it is kept as sent.
+    assert.deepEqual(entry.details.changed, { replies: { whatToAsk: text }, moderation: { strikesToBlock: 2, blockDays: 7 } });
+
+    // A refusal saves nothing and is not audited as a change.
+    const bad = await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockDays: 31 } }));
+    assert.equal(bad.status, 400);
+    assert.match(JSON.parse(bad.body).error, /moderation\.blockDays/);
+    assert.equal(p.storage.auditPage({ action: "settings.update" }, NOW).total, 1);
+  } finally {
+    p.close();
+  }
+});
+
 test("C3: production: a request with an invalid Access token gets 403 and is recorded, as one with none", async () => {
   const p = await production();
   try {
