@@ -27,7 +27,7 @@ function dataHooks(attrs: Map<string, string | null>): string {
   return out;
 }
 
-// The section an offset of simulator/index.html sits in: the nearest page (`data-page`), main view or tool panel
+// The section an offset of admin/index.html sits in: the nearest page (`data-page`), main view or tool panel
 // opened before it, else "header".
 function pageAt(html: string, offset: number): string {
   let page = "header";
@@ -347,11 +347,11 @@ const scriptsOf = (root: string, dir: string) =>
 // The whole inventory of the repository at root.
 export function repoInventory(root: string): Flow[] {
   const flows: Flow[] = [];
-  const index = read(root, "simulator/index.html");
-  flows.push(...routesIn(index, "simulator/index.html"));
-  for (const f of scriptsOf(root, "simulator")) flows.push(...routesIn(read(root, `simulator/${f}`), `simulator/${f}`));
+  const index = read(root, "admin/index.html");
+  flows.push(...routesIn(index, "admin/index.html"));
+  for (const f of scriptsOf(root, "admin")) flows.push(...routesIn(read(root, `admin/${f}`), `admin/${f}`));
   flows.push(...htmlControls(index, "index.html"));
-  for (const f of scriptsOf(root, "simulator")) flows.push(...scriptControls(read(root, `simulator/${f}`), f));
+  for (const f of scriptsOf(root, "admin")) flows.push(...scriptControls(read(root, `admin/${f}`), f));
   const scene: Record<string, string> = {};
   for (const f of scriptsOf(root, "scene")) scene[f] = read(root, `scene/${f}`);
   flows.push(...overlayFlows(read(root, "scene/index.html"), scene));

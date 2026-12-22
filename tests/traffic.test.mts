@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import traffic from "../simulator/traffic.js";
+import traffic from "../admin/traffic.js";
 import { filterMessages, isGreeting } from "../controller/filter.ts";
 
 type Msg = { author: string; text: string; kind: string; lang: string; option?: string };

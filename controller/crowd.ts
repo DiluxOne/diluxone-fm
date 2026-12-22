@@ -1,7 +1,7 @@
 // The dev center's audience emulator: posts fake viewers' messages into the simulated chat following the
-// settings of simulator/traffic.js. "once" spreads one message per viewer over a few seconds; "stream" posts
+// settings of admin/traffic.js. "once" spreads one message per viewer over a few seconds; "stream" posts
 // perMinute messages for `minutes` (0 = until stopped).
-import traffic from "../simulator/traffic.js";
+import traffic from "../admin/traffic.js";
 
 const TICK_MS = 250;
 const ONCE_PER_SECOND = 200; // how fast a "once" batch lands

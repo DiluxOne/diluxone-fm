@@ -1,4 +1,4 @@
-// Administración, Sala de escucha (simulator/listening.js) in the real control-center page: the tracks that played
+// Administración, Sala de escucha (admin/listening.js) in the real control-center page: the tracks that played
 // with their metadata, the player (the scene's engine, loaded from /scene/ on the first click) and the rating.
 const test = require("node:test");
 const assert = require("node:assert/strict");

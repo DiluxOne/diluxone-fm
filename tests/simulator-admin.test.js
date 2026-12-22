@@ -1,4 +1,4 @@
-// The admin pages (simulator/admin.js) in the real control-center page: each control sends the right request
+// The admin pages (admin/admin.js) in the real control-center page: each control sends the right request
 // (a stubbed fetch records it) and each page shows what comes back.
 const test = require("node:test");
 const assert = require("node:assert/strict");

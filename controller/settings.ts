@@ -176,7 +176,7 @@ const isInt = (v: unknown, [min, max]: readonly number[]) => Number.isInteger(v)
 const isBool = (v: unknown) => typeof v === "boolean";
 const isWordList = (v: unknown, max: number) =>
   Array.isArray(v) && v.length <= BLOCKED_MAX && v.every((w) => typeof w === "string" && w.trim().length > 0 && w.length <= max);
-// A channel id as YouTube sends it (UC + 22 characters) or the simulator's emulated one: no spaces around, no control characters.
+// A channel id as YouTube sends it (UC + 22 characters) or the control center's emulated one: no spaces around, no control characters.
 const isChannel = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= CHANNEL_MAX && v.trim() === v && !/\p{Cc}/u.test(v);
 const isDates = (v: unknown, keyMax: number) =>
   Boolean(v) && typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length <= BLOCKED_MAX &&

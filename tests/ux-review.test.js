@@ -1,5 +1,5 @@
 // The control center's UX review (docs/ux/review-2026-10.md) covers every page there is: each Administración link
-// of the "Secciones" menu in both modes and each Laboratorio tab of simulator/index.html, at the three sizes, with
+// of the "Secciones" menu in both modes and each Laboratorio tab of admin/index.html, at the three sizes, with
 // the keyboard and the screen reader results. The pages are the ones the review read, frozen: a later menu (#526)
 // has its own review.
 const test = require("node:test");
@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
-const html = fs.readFileSync(path.join(ROOT, "simulator", "index.html"), "utf8");
+const html = fs.readFileSync(path.join(ROOT, "admin", "index.html"), "utf8");
 const doc = fs.readFileSync(path.join(ROOT, "docs", "ux", "review-2026-10.md"), "utf8");
 const SIZES = ["1366×768", "1920×1080", "390×844"];
 

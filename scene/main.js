@@ -610,7 +610,7 @@
 
   // ---- audio -------------------------------------------------------------------------------------------
 
-  // Dev mute toggle: in the panel, inside the simulator's iframe, or while the browser blocks the audio.
+  // Dev mute toggle: in the panel, inside the control center's iframe, or while the browser blocks the audio.
   // On air (autoplay flag, no params) it never shows.
   const muteButton = document.getElementById("mute");
   function syncMute() {

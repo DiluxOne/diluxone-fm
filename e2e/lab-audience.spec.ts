@@ -181,7 +181,7 @@ test("C4: a spam wave is filtered: nothing of it reaches the screen, and the fil
   expect(since.filter((m) => LINK.test(JSON.stringify(m)))).toEqual([]);
 });
 
-// What the emulator writes in Portuguese (simulator/traffic.js), to tell the language of what the brain got.
+// What the emulator writes in Portuguese (admin/traffic.js), to tell the language of what the brain got.
 const PT_QUESTIONS = ["que música tem?", "como funciona isso?", "qual o nome da cachorra?"];
 
 test("C5: with the language sliders on Portuguese for most viewers, their messages reach the brain as data, and the reply follows them", async () => {

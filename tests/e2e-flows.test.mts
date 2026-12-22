@@ -33,14 +33,14 @@ test("C1: the two files are disjoint, sorted and point at this issue", () => {
   assert.match(missing().issue ?? "", /\/issues\/459$/);
 });
 
-// The real inventory with simulator/index.html or a script swapped for a changed copy.
+// The real inventory with admin/index.html or a script swapped for a changed copy.
 function withPage(index: string, scripts: Record<string, string> = {}) {
   const inventory = repoInventory(ROOT).filter((f) => !f.where.startsWith("index.html#") && !Object.keys(scripts).some((s) => f.where.startsWith(`${s}:`)));
   inventory.push(...htmlControls(index, "index.html"));
   for (const [file, source] of Object.entries(scripts)) inventory.push(...scriptControls(source, file));
   return compareFlows(unique(inventory), flows(), missing(), repoTitles(ROOT));
 }
-const INDEX = () => readFileSync(join(ROOT, "simulator/index.html"), "utf8");
+const INDEX = () => readFileSync(join(ROOT, "admin/index.html"), "utf8");
 
 test("C2: a new button with no entry on an Administración page fails and names the button and its page", () => {
   const page = INDEX().replace('<button id="moderation-save"', '<button class="btn danger" type="button">Borrar todo</button>\n          <button id="moderation-save"');
@@ -57,7 +57,7 @@ test("C2: a new button with an id or a data hook is named by it", () => {
 });
 
 test("C2: a button a script builds with no entry fails and names it, with its file and function", () => {
-  const admin = readFileSync(join(ROOT, "simulator/admin.js"), "utf8");
+  const admin = readFileSync(join(ROOT, "admin/admin.js"), "utf8");
   const changed = admin.replace("function renderPedidos(", 'function purgeAll(host) {\n    host.append(ui.button("Vaciar los pedidos", () => {}));\n  }\n  function renderPedidos(');
   const problems = withPage(INDEX(), { "admin.js": changed });
   assert.equal(problems.length, 1, problems.join("\n"));
