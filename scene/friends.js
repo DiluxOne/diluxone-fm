@@ -33,6 +33,17 @@
   const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
+  // The rest (#611): short and alive. Each dog lies on its own spot on open sand, this far from every pile's side,
+  // REST_MARGIN_M clear of the other's drawn outline; every FIDGET_MS one of them does something a viewer sees
+  // (FIDGETS, each FIDGET_DUR_MS long); the last REST_RISE_MS they get up and shake or stretch.
+  const REST_PILE_M = 1.5;
+  const REST_MARGIN_M = 0.3;
+  const REST_HALF = 0.8; // a lying dog's drawn half length (nose or rear to its middle), in withers
+  const REST_RISE_MS = 2400;
+  const FIDGET_MS = [2000, 4000];
+  const FIDGET_DUR_MS = [1000, 2500];
+  const FIDGETS = ["look_sea", "look_other", "look_owner", "ear_flick", "tail_thump", "paw_stretch", "roll_side"];
+  const LOOK_MIN = 0.5; // rad: a look closer than this to straight ahead would not read; another fidget then
   const TEMPERAMENTS = {
     playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [12, 16] },
     shy: { speed: 0.85, weights: { chase: 1, bows: 3, wrestle: 0.5, tug: 1, foam: 2, ball: 1.5 }, routines: [2, 4], rest: [14, 18] },
@@ -128,6 +139,8 @@
     const K = FM.estelita.K;
     // Nose to nose: her half length and the friend's (a puppy or a terrier comes closer than a shepherd).
     const NOSE_TO_NOSE = 0.74 * FM.space.SIZE.estelitaWithers + 0.75 * breed.withers;
+    // Lying side by side at rest: their middles this far apart, so neither outline is drawn over the other (#611).
+    const REST_GAP_M = REST_HALF * (FM.space.SIZE.estelitaWithers + breed.withers) + REST_MARGIN_M;
 
     const s = {
       temperament: temper, breedKey, name: options.name || null, ownerName: options.owner || null, wake: Boolean(options.wake),
@@ -203,6 +216,50 @@
       return { X: a.X + ((b.X - a.X) / l) * d, Z: a.Z + ((b.Z - a.Z) / l) * d };
     };
     const faceFrom = (a, b) => Math.atan2((P(b.X, b.Z)[1] - P(a.X, a.Z)[1]) / K, P(b.X, b.Z)[0] - P(a.X, a.Z)[0]);
+
+    // The rest's spots (#611): a middle on open sand, each dog REST_GAP_M / 2 from it along the shore, both on
+    // screen inside the EDGE_X bands, REST_PILE_M from every pile's side and out of the umbrella's shade. The
+    // nearest such middle to where they are; none (a beach with no room), the play spot as before.
+    function restSpots(t, env, her, fr) {
+      const piles = FM.pier && FM.pier.near ? FM.pier.near() : [];
+      const shade = FM.beach.UMBRELLA ? G(FM.beach.UMBRELLA[0], FM.beach.UMBRELLA[1]) : null;
+      const left = her.X <= fr.X;
+      const ok = (p) => {
+        const [x, y] = P(p.X, p.Z);
+        if (x < EDGE_X + 20 || x > W - EDGE_X - 20) return false;
+        if (y < FM.beach.shoreline(t, env.waves, x) + 22 || y > FM.life.LANE_BOTTOM - 4) return false;
+        if (piles.some((pile) => dist(p, G(pile.x, pile.y)) - pile.r < REST_PILE_M)) return false;
+        return !shade || dist(p, shade) >= FM.space.FOOTPRINT.umbrellaShade + 0.9;
+      };
+      const pair = (c) => {
+        const a = { X: c.X - REST_GAP_M / 2, Z: c.Z };
+        const b = { X: c.X + REST_GAP_M / 2, Z: c.Z };
+        return left ? { her: a, friend: b } : { her: b, friend: a };
+      };
+      const c0 = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+      for (let i = 0; i <= 64; i++) {
+        const dx = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.25;
+        for (const dz of [0, 0.5, -0.5, 1, -1]) {
+          const at = pair({ X: c0.X + dx, Z: c0.Z + dz });
+          if (ok(at.her) && ok(at.friend)) return at;
+        }
+      }
+      return pair(c0);
+    }
+
+    // The fidgets and the owner's beats draw from a stream of their own (by the dog, the time and a count, as
+    // scene/life.js's gestureRandom does), so the beach's seeded luck (who comes, what they play) stays as it was.
+    let beats = 0;
+    function beatRandom(t) {
+      let x = (Math.imul((s.dog && s.dog.id) || 1, 2654435761) ^ Math.imul(Math.floor(t), 40503) ^ Math.imul(++beats, 97)) >>> 0;
+      return () => {
+        x = (x + 0x6d2b79f5) >>> 0;
+        let z = x;
+        z = Math.imul(z ^ (z >>> 15), z | 1);
+        z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
+        return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+      };
+    }
 
     function start(name, t) {
       const [lo, hi] = name === "rest" ? T.rest : ROUTINES[name].seconds;
@@ -408,16 +465,41 @@
         }
         case "rest":
         default: {
-          // Lying down side by side, panting, both looking the same way along the beach.
-          if (!r.c) {
-            r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
-            r.face = her.X < fr.X ? 0 : Math.PI;
+          // A short rest (#611): each to its own spot on open sand, apart, and down ("settle"); lying there
+          // panting, one of them doing something every few seconds ("lying"); up again, Estelita shaking the sand
+          // off and the friend stretching in a bow ("rise"), then the next game. Both lie the same way, turned to
+          // the camera along the shore, so each one's outline reads on its own.
+          if (!r.stage) {
+            Object.assign(r, restSpots(t, env, her, fr), { stage: "settle", fidget: null });
+            r.face = her.X <= fr.X ? 0.95 : Math.PI - 0.95;
           }
-          return {
-            her: { at: r.c, gait: "trot", still: "down", face: r.face },
-            // Beside her, a little ahead and nearer the camera (the foam is behind them): never at her tail.
-            friend: { at: onSand(r.c.X + Math.cos(r.face) * 0.35, r.c.Z - 0.9, t, env), gait: "trot", still: "down", face: r.face },
-          };
+          if (r.stage !== "rise" && t > r.until - REST_RISE_MS) {
+            r.stage = "rise";
+            r.fidget = null;
+            r.riseAt = t;
+          } else if (r.stage === "settle" && s.herStill === "down" && s.dog && s.dog.rig.still === "down") {
+            r.stage = "lying";
+            r.nextFidget = t + 600 + beatRandom(t)() * 900;
+          }
+          if (r.stage === "rise") {
+            return {
+              her: { at: her, gait: "trot", still: "stand", face: r.face, shake: r.riseAt },
+              friend: { at: fr, gait: "trot", still: t - r.riseAt > 700 ? "bow" : "stand", face: r.face },
+            };
+          }
+          if (r.stage === "lying" && t >= r.nextFidget) {
+            const R = beatRandom(t);
+            const who = R() < 0.5 ? "her" : "friend";
+            let kind = FIDGETS[Math.floor(R() * FIDGETS.length)];
+            const from = who === "her" ? r.her : r.friend;
+            const look = kind === "look_sea" ? -Math.PI / 2 : kind === "look_other" ? faceFrom(from, who === "her" ? r.friend : r.her) : kind === "look_owner" ? faceFrom(from, owner) : null;
+            if (look !== null && Math.abs(angleTo(r.face, look)) < LOOK_MIN) kind = "ear_flick";
+            r.fidget = { who, kind, t0: t, dur: FIDGET_DUR_MS[0] + R() * (FIDGET_DUR_MS[1] - FIDGET_DUR_MS[0]), ...(kind.startsWith("look") && { look }) };
+            r.nextFidget = t + FIDGET_MS[0] + R() * (FIDGET_MS[1] - FIDGET_MS[0]);
+          }
+          const f = r.fidget && t < r.fidget.t0 + r.fidget.dur ? r.fidget : null;
+          const lie = (who) => ({ at: r[who], gait: "trot", still: "down", face: r.face, look: f && f.who === who && f.look !== undefined ? f.look : r.face, fidget: f && f.who === who ? f : null });
+          return { her: lie("her"), friend: lie("friend") };
         }
       }
     }
@@ -688,9 +770,10 @@
       let still = "stand";
       let pickup = null;
       d.goalFar = 0;
+      let far = Infinity;
       if (g) {
         let at = P(g.at.X, g.at.Z);
-        let far = dist(me, g.at);
+        far = dist(me, g.at);
         const q = g.approach ? ballPose() : null;
         if (q) {
           // Short of the ball by its mouth's reach; there, it stops and reaches down to it.
@@ -723,9 +806,10 @@
       d.y += Math.sin(d.heading) * d.vx * K * dt * sc;
       d.y = Math.min(d.y, FM.life.LANE_BOTTOM);
       const toBall = pickup ? Math.atan2((pickup[1] - d.y) / K, pickup[0] - d.x) : null;
-      const look = clamp(angleTo(d.heading, pickup ? toBall : toHer), -1.2, 1.2);
+      const lookAt = pickup ? toBall : g && typeof g.look === "number" && far <= 0.25 ? g.look : toHer;
+      const look = clamp(angleTo(d.heading, lookAt), -1.2, 1.2);
       const local = pickup ? [(pickup[0] - d.x) / (sc * d.rig.scale), (pickup[1] - (d.y - (FM.beach.liftAt ? FM.beach.liftAt(d.x, d.y) : 0))) / (sc * d.rig.scale)] : null;
-      d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega, heading: d.heading, look, excite: 1, mouth: g && (d.vx < 20 || g.gait === "run") ? g.mouth || 0 : 0, still, bpm: env.bpm, pickup: local });
+      d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega, heading: d.heading, look, excite: 1, mouth: g && (d.vx < 20 || g.gait === "run") ? g.mouth || 0 : 0, still, bpm: env.bpm, pickup: local, fidget: g && far <= 0.25 ? g.fidget : null });
       d.body = { mouth: d.rig.mouthAt(d.x, d.y, sc) };
       if (pickup) {
         // The last steps: its mouth onto the ball.
@@ -748,7 +832,10 @@
       if (s.phase !== "play" || picking) return;
       const me = G(d.x, d.y);
       const her = G(dogInfo.x, dogInfo.y);
-      const gap = (dogInfo.r || FM.space.FOOTPRINT.estelita) + (d.breed || breed).withers * 0.7;
+      // Lying at rest, their outlines apart (#611).
+      const r = s.routine;
+      const lying = r && r.name === "rest" && r.stage === "lying";
+      const gap = lying ? REST_GAP_M * 0.95 : (dogInfo.r || FM.space.FOOTPRINT.estelita) + (d.breed || breed).withers * 0.7;
       const apart = dist(me, her);
       if (apart >= gap || apart === 0) return;
       const back = toward(me, her, -Math.min(gap - apart, STEP_BACK_MS * dt));
@@ -796,7 +883,24 @@
         const spot = FM.estelita.pickupSpot(s.herInfo.x, s.herInfo.y, [q.x, q.sy], FM.estelita.scaleAt(q.sy));
         return { kind: "visit", friend: true, id: "ball", person: s.dog.id, x: q.x, y: q.sy, spot, gait: g.gait, still: g.still, face: null, wake: s.wake, ...(g.pickup && { pickup: [q.x, q.y] }) };
       }
-      return { kind: "visit", friend: true, id: s.dog.id, person: s.dog.id, x: s.dog.x, y: s.dog.y, spot: at, gait: g.gait === "walk" ? "stroll" : g.gait, still: g.still, face, mouth: g.mouth || 0, wake: s.wake };
+      return {
+        kind: "visit", friend: true, id: s.dog.id, person: s.dog.id, x: s.dog.x, y: s.dog.y, spot: at, gait: g.gait === "walk" ? "stroll" : g.gait, still: g.still, face, mouth: g.mouth || 0, wake: s.wake,
+        // At rest (#611): where she looks, her fidget, and the shake when she gets up.
+        ...(typeof g.look === "number" && { look: g.look }), ...(g.fidget && { fidget: g.fidget }), ...(g.shake && { shake: g.shake }),
+      };
+    }
+
+    // What a viewer sees move, for the tests and the dev center's debug state (#611): each dog's place, heading
+    // and pose signature (FM.estelita: head, ears, tail, near foreleg, roll, still, fidget).
+    function pose() {
+      const fr = s.dog;
+      const her = s.herInfo;
+      if (!fr || !her || !fr.rig) return null;
+      const round = (o) => JSON.parse(JSON.stringify(o, (k, v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v)));
+      return round({
+        her: { x: her.x, y: her.y, heading: her.heading, ...her.pose },
+        friend: { x: fr.x, y: fr.y, heading: fr.heading, ...fr.rig.signature },
+      });
     }
 
     // The stick and the ball, at their dogs or in the air.
@@ -845,7 +949,7 @@
       start("rest", t);
     }
 
-    return Object.assign(s, { update, settleBall, ballPose, updateOwner, updateDog, interest, draw, breed, playNow, unstick });
+    return Object.assign(s, { update, settleBall, ballPose, pose, updateOwner, updateDog, interest, draw, breed, playNow, unstick });
   }
 
   FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS };

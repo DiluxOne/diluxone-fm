@@ -220,4 +220,32 @@ function liveDayCheck(seed) {
   assert.ok(out.sim.life.stuck <= 2, `seed ${seed}: the watchdog freed ${out.sim.life.stuck} (${JSON.stringify(out.freed)})`);
 }
 
-module.exports = { simulate, place, meters, busyDay, byThePier, busyDayCheck, liveDayCheck };
+// #611: what reads as a visible movement between two samples of a pose signature (FM.life.friend.pose, and
+// FM.debug.state().friend.pose in a page). A dog: its screen position (> 2 px), heading or head (> 0.12 rad), an
+// ear or its tail (> 0.15), a foreleg (> 4 model units), a roll (> 0.12 rad), a new fidget or a new still. The
+// owner: their position (> 4 px), facing (> 0.3 rad), crouch (> 0.2), or a gesture starting or ending.
+const turn = (a, b) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+function dogMoved(a, b) {
+  if (!a || !b) return Boolean(a) !== Boolean(b);
+  return Math.hypot(b.x - a.x, b.y - a.y) > 2 || turn(a.heading, b.heading) > 0.12 || turn(a.head, b.head) > 0.12
+    || Math.abs(b.ears[0] - a.ears[0]) > 0.15 || Math.abs(b.ears[1] - a.ears[1]) > 0.15 || Math.abs(b.tail - a.tail) > 0.15
+    || Math.abs(b.paw - a.paw) > 4 || Math.abs(b.roll - a.roll) > 0.12 || (b.fidget !== null && b.fidget !== a.fidget) || b.still !== a.still;
+}
+function ownerMoved(a, b) {
+  if (!a || !b) return Boolean(a) !== Boolean(b);
+  const face = (o) => (o.face === null || o.face === undefined ? null : o.face);
+  const faced = face(a) === null || face(b) === null ? face(a) !== face(b) : turn(face(a), face(b)) > 0.3;
+  return Math.hypot(b.x - a.x, b.y - a.y) > 4 || faced || Math.abs(b.crouch - a.crouch) > 0.2 || b.gesture !== a.gesture;
+}
+// Follows one body's signature: moved(sig) says whether it made a visible movement since the last one (and takes
+// it as the new reference).
+function mover(moved) {
+  let ref = null;
+  return (sig) => {
+    if (ref && !moved(ref, sig)) return false;
+    ref = sig;
+    return true;
+  };
+}
+
+module.exports = { dogMoved, ownerMoved, mover, simulate, place, meters, busyDay, byThePier, busyDayCheck, liveDayCheck };

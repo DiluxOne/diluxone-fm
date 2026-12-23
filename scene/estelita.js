@@ -330,6 +330,28 @@
     return { wave: Math.sin(a), pant: 0.5 - 0.5 * Math.cos(a) };
   }
 
+  // A fidget of a dog lying at rest (#611, a friend's rest in scene/friends.js): { kind, t0, dur } on the beach's
+  // clock. Returns the offsets it puts on the pose at time t on a smooth envelope (no jump in or out), or null
+  // outside it: ear (one ear's spring target), tail (its height: quick beats on the sand), paw (the near foreleg
+  // reaching out, model units), roll (the head and the body leaning onto the side) and hip (the body lowering
+  // with it). The looks (look_sea, look_other, look_owner) only turn the head, toward the angle the beach gives.
+  function fidgetAt(f, t) {
+    if (!f || !(f.dur > 0)) return null;
+    const k = (t - f.t0) / f.dur;
+    if (k < 0 || k > 1) return null;
+    const e = Math.sin(Math.PI * k) ** 2;
+    const out = { ear: 0, tail: 0, paw: 0, roll: 0, hip: 0 };
+    if (f.kind === "ear_flick") out.ear = -0.65 * e;
+    else if (f.kind === "tail_thump") out.tail = 0.45 * e * Math.sin(Math.PI * 3 * k) ** 2;
+    else if (f.kind === "paw_stretch") out.paw = 18 * e;
+    else if (f.kind === "roll_side") {
+      out.roll = 0.5 * e;
+      out.hip = 5 * e;
+      out.paw = 6 * e;
+    }
+    return out;
+  }
+
   // How open the jaw is for a pant: a little open always (tongue out), wider and deeper after a run.
   function pantJaw(pant, exertion) {
     return 1.3 + pant * (0.35 + 0.9 * exertion);
@@ -1724,6 +1746,12 @@
         dog.shakeWet = true;
         dog.wet -= 0.35;
       }
+      // Up from a rest by a friend, she shakes the sand off (#611): once for each rest, on her feet.
+      if (interest && interest.shake && interest.shake !== dog.shookFor && dog.shake <= 0 && dog.still.name === "stand" && dog.still.k > 0.6 && dog.speed < 40) {
+        dog.shake = 1.1;
+        dog.shakeWet = false;
+        dog.shookFor = interest.shake;
+      }
       if (dog.shake > 0) {
         dog.shake = Math.max(0, dog.shake - dt);
         const env1 = Math.sin(Math.PI * (1 - dog.shake / 1.1));
@@ -1761,7 +1789,10 @@
       }
       if (dog.drops.length && dog.drops[0].life <= 0) dog.drops = dog.drops.filter((d) => d.life > 0);
 
-      pose = { ...pose, hip: [pose.hip[0] - 1.2 * bark, pose.hip[1]] };
+      // A fidget while she lies at rest by a friend (#611): a foreleg reaching out, the body leaning onto its side.
+      const fidget = interest && interest.kind === "visit" ? fidgetAt(interest.fidget, t) : null;
+      dog.fidgetNow = fidget ? interest.fidget.t0 : null;
+      pose = { ...pose, hip: [pose.hip[0] - 1.2 * bark, pose.hip[1] - (fidget ? fidget.hip : 0)], ...(fidget && fidget.paw && { fl: [pose.fl[0] + fidget.paw, pose.fl[1]] }) };
       dog.pose = pose;
 
       // ---- headings: shoulders lead, hips follow, the head leads them all ---------------------------
@@ -1771,6 +1802,7 @@
 
       let headTarget = 0;
       if (dog.cam) headTarget = clamp(angleTo(v.shoulderHeading, Math.PI / 2), -1.5, 1.5);
+      else if (interest && typeof interest.look === "number") headTarget = clamp(angleTo(v.shoulderHeading, interest.look), -1.2, 1.2); // where the beach has her look (#611)
       else if (interest) {
         const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
         headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
@@ -1793,6 +1825,7 @@
         : moving < 0.2 ? (dog.still.name === "alert" ? "alert" : "walking")
         : dog.speed > 100 ? "trotting" : "walking";
       driveTail(dog, v, dt, t, tailState, dog.excite.x, dog.speed, dog.sleepDepth.x);
+      if (fidget) v.tail += fidget.tail;
       // Biting the foam: how far the neck and head go down (0..1 of NECK_REACH and PITCH_REACH) for the nose
       // to reach the white band at the water's edge, found on the same geometry the drawing uses.
       const biting = state === "chasing_foam" && dog.play && (dog.play.mode === "bite" || t < (dog.play.runSnapUntil || 0));
@@ -1830,18 +1863,20 @@
       v.neck = pose.neck + (quick ? follow(dog.neckOff, neckTo, dt, SNAP_RATE) : spring(dog.neckOff, neckTo, dt, low ? 50 : 26, low ? 11 : 8)) + (picking ? 0 : alive * 0.6);
       const pitch = pose.pitch + (quick ? follow(dog.pitchOff, pitchTo, dt, SNAP_RATE * 0.8) : spring(dog.pitchOff, pitchTo, dt, low ? 55 : 30, low ? 12 : 9)) + (picking ? 0 : alive);
       const camTilt = dog.cam && t > dog.cam.start + 700 && t < dog.cam.end - 600 ? dog.cam.tilt : 0;
-      spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt + 0.16 * dog.petted.x * dog.touchSide, dt, 14, 6);
+      spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt + 0.16 * dog.petted.x * dog.touchSide + (fidget ? fidget.roll : 0), dt, 14, 6);
 
       if (t > dog.twitchAt) {
         (rnd() < 0.5 ? dog.earNear : dog.earFar).v -= 9;
         dog.twitchAt = t + 1800 + rnd() * 4200;
       }
       const earTarget = Math.max(0.15, pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x - 0.3 * dog.petted.x - 0.55 * dog.sheltered.x);
-      const earNear = spring(dog.earNear, earTarget, dt, 70, 9);
+      const earNear = spring(dog.earNear, earTarget + (fidget ? fidget.ear : 0), dt, 70, 9);
       const earFar = spring(dog.earFar, earTarget, dt, 70, 9);
 
       const { wave: breathWave, pant } = breathe(dog.breathing, dt, dog.exertion, moving, dog.sleepDepth.x);
       v.breath = 1 + (0.012 + 0.012 * dog.exertion + 0.01 * dog.sleepDepth.x) * breathWave;
+      // Lying down awake, the pant moves her back too: the torso rises and falls with each breath (#611).
+      if (dog.still.name === "down" && moving < 0.2) dog.pose.hip[1] += (0.6 + 1.2 * dog.exertion) * breathWave;
 
       if (t > dog.blinkAt) {
         dog.lastBlink = t;
@@ -1950,6 +1985,10 @@
           head: dog.headScreen ? [dog.headScreen[0], dog.headScreen[1]] : [dog.x, dog.y],
           get body() { return dog.body || null; }, // always the last drawn one, so what rides on her follows exactly
           headHeading: v.headHeading === undefined ? dog.heading : v.headHeading,
+          // The signature of her pose a viewer sees move (#611): head, ears, tail, near foreleg, roll, still, fidget.
+          get pose() {
+            return { head: v.headHeading, ears: v.face ? [v.face.ears[0], v.face.ears[1]] : [1, 1], tail: v.tail, paw: dog.pose.fl[0], roll: dog.roll.x, still: dog.still.name, fidget: dog.fidgetNow === undefined ? null : dog.fidgetNow };
+          },
           // The beach may push her out of someone's footprint (pixels).
           nudge(dx, dy) {
             dog.x += dx;
@@ -2011,13 +2050,15 @@
       neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 }, tail: { x: STAND.tail, v: 0 }, tailAmp: { x: 0, v: 0 }, tailHz: { x: 1, v: 0 }, tailPhase: 0, wagS: { x: 0, v: 0 }, ears: [{ x: 1, v: 0 }, { x: 1, v: 0 }],
       excite: { x: 0, v: 0 }, sniff: { x: 0, v: 0 }, blinkAt: 2000 + rnd() * 3000, lastBlink: -1000, twitchAt: 1500 + rnd() * 3000,
       still: { name: "stand", from: STAND, k: 1, down: false }, stillPose: STAND, mouth: { x: 0, v: 0 }, breathing: { phase: rnd(), rate: 0.3 },
+      rollS: { x: 0, v: 0 }, roll: 0, fidget: null,
     };
     const v = { hipHeading: 0, shoulderHeading: 0, neckHeading: 0, headHeading: 0, neck: STAND.neck, tail: STAND.tail, wag: 0, breath: 1, face: null };
     const scale = breedScale(breed);
 
     // o: { speed (own units/s), omega (rad/s), heading, look (radians relative, or null), sniff, excite, bpm,
     //      still: "stand" | "alert" | "sit" | "down" | "bow" when it stops (default "stand"), mouth: 0..1 (play),
-    //      pickup: [x, y] the point on the sand its mouth reaches down to (model units from its ground point) }
+    //      pickup: [x, y] the point on the sand its mouth reaches down to (model units from its ground point),
+    //      fidget: { kind, t0, dur } lying at rest (#611, fidgetAt), shake: a body shake's progress 0..1 or null }
     function update(dt, t, o) {
       const speed = o.speed || 0;
       // The pose it holds when still, changing like Estelita's (lying down and getting up take their time).
@@ -2040,7 +2081,12 @@
         const gaitPose = st.run > 0 ? mixPose(trot(st.phase, trotStride), gallop(st.phase, runStride), st.run) : trot(st.phase, trotStride);
         pose = mixPose(st.stillPose, gaitPose, ease(moving));
       }
-      st.pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2500) * (1 - moving), pose.hip[1]] };
+      const fidget = fidgetAt(o.fidget, t);
+      st.fidget = fidget ? o.fidget.t0 : null;
+      // A shake (up from a rest): the body wiggles from side to side, the head with it, on an envelope.
+      const shake = o.shake === null || o.shake === undefined ? 0 : Math.sin(o.shake * 38) * Math.sin(Math.PI * clamp01(o.shake));
+      st.roll = (fidget ? fidget.roll : 0) + 0.35 * shake;
+      st.pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2500) * (1 - moving) + 3 * shake, pose.hip[1] - (fidget ? fidget.hip : 0)], ...(fidget && fidget.paw && { fl: [pose.fl[0] + fidget.paw, pose.fl[1]] }) };
 
       spring(st.bend, clamp((o.omega || 0) * 0.32, -0.5, 0.5), dt, 30, 9);
       v.shoulderHeading = o.heading + st.bend.x * 0.5;
@@ -2058,6 +2104,7 @@
         : moving < 0.2 ? (st.still.name === "alert" ? "alert" : "walking")
         : speed > 100 ? "trotting" : "walking";
       driveTail(st, v, dt, t, tailState, st.excite.x, speed);
+      if (fidget) v.tail += fidget.tail;
       // Picking something up (the fetch ball): head down until the mouth is at its height.
       const down = o.pickup ? pickupReach(legPose(pose, breed), v, v.headHeading, o.pickup[1], breed.snout) : 0;
       v.neck = pose.neck + spring(st.neckOff, o.pickup ? -NECK_REACH * down : -1.0 * sniff, dt, o.pickup ? 50 : 18, o.pickup ? 11 : 7) + (o.pickup ? 0 : 0.02 * Math.sin(t / 1300));
@@ -2070,13 +2117,14 @@
       const earTarget = pose.ears + 0.06 * bob + 0.04 * st.excite.x;
       const { wave: breathWave, pant } = breathe(st.breathing, dt, st.exertion, moving, 0);
       v.breath = 1 + (0.012 + 0.012 * st.exertion) * breathWave;
+      if (st.still.name === "down" && moving < 0.2) st.pose.hip[1] += (0.6 + 1.2 * st.exertion) * breathWave; // the pant lifts the back (#611)
       if (t > st.blinkAt) {
         st.lastBlink = t;
         st.blinkAt = t + 2500 + rnd() * 4000;
       }
       v.face = {
-        heading: v.headHeading, pitch, roll: 0,
-        ears: [spring(st.ears[0], earTarget, dt, 70, 9), spring(st.ears[1], earTarget, dt, 70, 9)],
+        heading: v.headHeading, pitch, roll: spring(st.rollS, st.roll, dt, 14, 6),
+        ears: [spring(st.ears[0], earTarget + (fidget ? fidget.ear : 0), dt, 70, 9), spring(st.ears[1], earTarget, dt, 70, 9)],
         tongue: sniff > 0.5 ? 0 : pose.tongue * (0.6 + 0.5 * st.exertion), pant,
         jaw: pantJaw(pant, st.exertion) + 9 * spring(st.mouth, (o.mouth || 0) * Math.sin(t / 170) ** 2, dt, 40, 9),
         eyelid: Math.sin(Math.PI * clamp01((t - st.lastBlink) / 150)), widen: 1,
@@ -2139,6 +2187,11 @@
       get tail() {
         return { height: v.tail, hz: st.tailHz.x, wag: v.wag };
       },
+      // The signature of its pose a viewer sees move (#611): head, ears, tail, near foreleg, roll, still, fidget.
+      get signature() {
+        const f = v.face;
+        return { head: v.headHeading, ears: f ? [f.ears[0], f.ears[1]] : [1, 1], tail: v.tail, paw: st.pose.fl[0], roll: f ? f.roll : 0, still: st.still.name, fidget: st.fidget };
+      },
     };
   }
 
@@ -2161,7 +2214,7 @@
   FM.estelita = {
     create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, tailPose, tailPoints, withersUnits, pickupSpot, pickupStep, PICKUP_NEAR_M, PICKUP_STEP_MS,
     // Pure pieces of the body, for tests.
-    breathe, pantJaw, sectionAt, CHEST_CAP,
+    breathe, pantJaw, sectionAt, CHEST_CAP, fidgetAt,
     act: (action) => Boolean(live && live.act(action)),
     // The numbers tests and frame checks look at (see sample()), for the dog on screen.
     sample: () => (live ? live.sample() : null),
