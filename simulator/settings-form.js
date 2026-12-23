@@ -25,7 +25,7 @@
     if (kind === "bool") return f.node.checked;
     if (kind === "list") return f.node.value.split("\n").map((s) => s.trim()).filter(Boolean);
     if (kind === "number") return f.node.value === "" ? null : Number(f.node.value);
-    return f.node.value;
+    return f.trim ? f.node.value.trim() : f.node.value;
   }
   function fillField(f, value) {
     const kind = kindOf(f);
@@ -116,19 +116,27 @@
       c.savedAt = Date.now();
     }
     update(c);
-    if (ok) offerUndo(c, before, typeof c.done === "function" ? c.done(values) : c.done);
+    if (ok) offerUndo(c, before, values, typeof c.done === "function" ? c.done(values) : c.done);
   }
   // The save toast carries "Deshacer" for 10 s, for the card's last save only: pressed, it posts the values from before
   // the save through the same route, so the guard, validation and audit treat it as any other change.
-  function offerUndo(c, before, text) {
+  function offerUndo(c, before, after, text) {
     if (c.undo) c.undo.remove(); // an older save of this card can no longer be undone
-    const toast = ui.toast(text, "", { ms: UNDO_MS, action: { label: "Deshacer", onClick: () => undo(c, toast, before) } });
+    const toast = ui.toast(text, "", { ms: UNDO_MS, action: { label: "Deshacer", onClick: () => undo(c, toast, before, after) } });
     c.undo = toast;
   }
   // A newer draft in the card is the admin's own and stays: the saved values go back, the fields keep the draft.
-  async function undo(c, toast, before) {
+  // What is saved changed since this save (another admin, another page): Deshacer would overwrite it, so it saves
+  // nothing and says so.
+  async function undo(c, toast, before, after) {
     if (c.undo !== toast || c.busy) return;
     c.undo = null;
+    const saved = c.saved();
+    // (Still the values from before: the save's own echo has not come yet, and posting them changes nothing else.)
+    if (saved && !same(saved, after) && !same(saved, before)) {
+      ui.toast("No se deshizo: la configuración cambió después de guardar. Revisá los valores de la tarjeta.", "bad");
+      return;
+    }
     update(c);
     const draft = c.dirty;
     c.busy = true;
@@ -149,8 +157,8 @@
   }
 
   // spec: { id, root (a node or a list of them), save (its "Guardar"), factory? (its "Valores de fábrica"), status?,
-  // fields: [{ key, node, type?, label?(value) for its hint, anchor? where the hint goes }], read?/fill? (what the
-  // fields do not hold), hints? ([{ key, anchor, label }] for those), saved() → the saved values or null,
+  // fields: [{ key, node, type?, trim? (a text read without its outer spaces, as the server keeps it), label?(value)
+  // for its hint, anchor? where the hint goes }], read?/fill? (what the fields do not hold), hints? ([{ key, anchor, label }] for those), saved() → the saved values or null,
   // defaults?() → the factory values or null, post(values) → truthy when saved, done (the toast's text, or a
   // function of the values), onFill?(values) }.
   function register(spec) {

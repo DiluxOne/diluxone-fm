@@ -6,9 +6,12 @@ const assert = require("node:assert/strict");
 const { openSimulator, settle } = require("./helpers/simulator-page");
 
 const NOW = Date.UTC(2026, 11, 18, 15, 0);
+// The bot's template replies (#528), every key controller/reply-texts.ts has.
+const REPLIES = { whatToAsk: "Pedí música", whatElse: "Y más olas", optionsLine: "Escribí {opciones}.", winCrowd: "Ganó {cambios} con {votos}", winFew: "Va {cambios}", crowdFrom: 31, held: "{actual} sigue; {pedido} después", tie: "Empate {a} {b}", tieCommands: "Empate {a} {b}: {comando_a} o {comando_b}", realTime: "Es la hora de verdad", sheltered: "Llueve", visitCrowd: "Son muchos", visitOne: "Hola {nombres}", visitMany: "Hola {nombres}" };
 const settings = () => ({
   brain: { enabled: true, override: null, schedule: { enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] } },
   rounds: { repliesPerDay: 300 },
+  replies: { ...REPLIES },
   blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   vote: { mode: "closed" },
   onScreen: { greetings: true, kind: true, dedications: false },
@@ -74,7 +77,7 @@ test("C1: the cards that saved on change wait for their Guardar (replies, what g
   assert.equal(p.$("screen-save").disabled, false);
   p.click(p.$("replies-save"));
   await settle();
-  assert.deepEqual(posts(p).at(-1).body, { rounds: { repliesPerDay: 120 } });
+  assert.deepEqual(posts(p).at(-1).body, { rounds: { repliesPerDay: 120 }, replies: REPLIES });
   p.click(p.$("screen-save"));
   await settle();
   assert.deepEqual(posts(p).at(-1).body, { onScreen: { greetings: true, kind: true, dedications: true } });
@@ -111,7 +114,7 @@ test("C3: the default shows next to each saved setting that differs from it, and
   assert.equal(hint(p, "vote-mode").hidden, true);
   assert.equal(p.document.querySelector('[data-factory-for="screen-dedications"]').textContent, "de fábrica: apagado");
   assert.equal(hint(p, "blocked-words").textContent, "de fábrica: vacía", "an empty list reads vacía");
-  assert.equal(hint(p, "blocked-authors").hidden, true);
+  assert.equal(hint(p, "strikes-to-block").hidden, true, "#528's rules are the card's too");
   assert.equal(hint(p, "ret-rounds").textContent, "de fábrica: 365");
   assert.equal(hint(p, "ret-security").hidden, true);
   // Saved back to the default: the hint goes.
@@ -192,6 +195,39 @@ test("C4: Deshacer keeps a newer draft in the card: the saved values go back, th
   assert.equal(p.$("retention-save").disabled, false, "and it is still a change to save");
 });
 
+// The review of #540: Deshacer posts the card's values from before its save; when what is saved changed since (another
+// admin, another page), that would overwrite the newer change, so it saves nothing and says so.
+test("C4: Deshacer saves nothing when the setting changed after the save, and says so", async () => {
+  const p = await open();
+  choose(p, "ret-rounds", "90", "input");
+  p.click(p.$("retention-save"));
+  await settle();
+  // The save's echo, then someone else's change.
+  p.app.state.settings = { ...settings(), retention: { roundsDays: 90, securityDays: 30, auditDays: 365 } };
+  p.app.emit("settings");
+  p.app.state.settings = { ...settings(), retention: { roundsDays: 90, securityDays: 10, auditDays: 365 } };
+  p.app.emit("settings");
+  const before = posts(p).length;
+  p.click(undoButton(p));
+  await settle();
+  assert.equal(posts(p).length, before, "nothing posted");
+  assert.match(toastText(p), /No se deshizo: la configuración cambió/);
+  assert.equal(undoButton(p), undefined);
+});
+
+test("C4: Deshacer after the save's own echo still puts the values from before back", async () => {
+  const p = await open();
+  choose(p, "ret-rounds", "90", "input");
+  p.click(p.$("retention-save"));
+  await settle();
+  p.app.state.settings = { ...settings(), retention: { roundsDays: 90, securityDays: 30, auditDays: 365 } };
+  p.app.emit("settings");
+  p.click(undoButton(p));
+  await settle();
+  assert.deepEqual(posts(p).at(-1).body, { retention: { roundsDays: 365, securityDays: 30, auditDays: 365 } });
+  assert.match(toastText(p), /Deshecho/);
+});
+
 test("C4: Deshacer is gone after 10 s, and only the card's last save can be undone", async () => {
   const p = await open();
   choose(p, "ret-rounds", "90", "input");
@@ -199,13 +235,21 @@ test("C4: Deshacer is gone after 10 s, and only the card's last save can be undo
   await settle();
   p.timers.tick(10_500);
   assert.equal(undoButton(p), undefined, "after 10 s there is nothing to undo");
+  // Each save's echo from the server, as the live stream brings it.
+  const echo = (roundsDays) => {
+    p.app.state.settings = { ...settings(), retention: { roundsDays, securityDays: 30, auditDays: 365 } };
+    p.app.emit("settings");
+  };
+  echo(90);
   choose(p, "ret-rounds", "80", "input");
   p.click(p.$("retention-save"));
   await settle();
+  echo(80);
   const first = undoButton(p);
   choose(p, "ret-rounds", "70", "input");
   p.click(p.$("retention-save"));
   await settle();
+  echo(70);
   assert.equal([...p.$("toasts").querySelectorAll("button")].filter((b) => b.textContent === "Deshacer").length, 1, "one Deshacer: the last save's");
   assert.equal(first.isConnected, false);
   p.click(undoButton(p));

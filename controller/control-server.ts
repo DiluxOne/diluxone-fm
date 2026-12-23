@@ -26,7 +26,6 @@ import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
 import { RANGES, factoryDefaults, type Settings, type SettingsPatch } from "./settings.ts";
 import { screenMessageDefaults } from "./screen-messages.ts";
-import { REPLY_DEFAULTS } from "./reply-texts.ts";
 import type { Storage } from "./storage.ts";
 import type { UsageLog } from "./usage.ts";
 
@@ -197,7 +196,6 @@ export function startControlServer(o: ControlServerOptions) {
     screenMessageDefaults: screenMessageDefaults(),
     // What each setting's factory value is (#527): shown next to a changed setting, filled by "Valores de fábrica".
     settingsDefaults: factoryDefaults(controller.store.target),
-    replyDefaults: REPLY_DEFAULTS,
     storage: storageState(),
     brain: controller.brainStatus(),
     block: controller.block(),

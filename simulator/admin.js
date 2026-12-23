@@ -396,7 +396,7 @@
   // Chat › Respuestas del bot (#528, settings.json's `replies`): the template replies and the crowd cut-off, saved
   // with the replies a day by the card's one "Guardar" (#527). A refusal ("replies.held: missing {pedido}") shows
   // next to its field.
-  const replyFields = () => [...document.querySelectorAll("[data-reply-text]")].map((node) => ({ key: node.dataset.replyText, node }));
+  const replyFields = () => [...document.querySelectorAll("[data-reply-text]")].map((node) => ({ key: node.dataset.replyText, node, trim: true }));
   function showReplyErrors(error) {
     for (const p of document.querySelectorAll("#replies-card .field-error")) p.textContent = "";
     for (const part of String(error || "").split("; ")) {
@@ -411,7 +411,7 @@
     return { repliesPerDay: s.rounds.repliesPerDay, ...Object.fromEntries(replyFields().map((f) => [f.key, replies[f.key] ?? ""])), crowdFrom: replies.crowdFrom ?? null };
   }
   async function saveReplies(v) {
-    const replies = { ...Object.fromEntries(replyFields().map((f) => [f.key, String(v[f.key] ?? "").trim()])), crowdFrom: v.crowdFrom };
+    const replies = { ...Object.fromEntries(replyFields().map((f) => [f.key, v[f.key]])), crowdFrom: v.crowdFrom };
     const res = await api.settings({ rounds: { repliesPerDay: v.repliesPerDay }, replies });
     showReplyErrors(res && res.error);
     return Boolean(res && res.settings);

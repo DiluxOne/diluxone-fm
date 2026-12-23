@@ -22,10 +22,9 @@
   ]);
 
   const listeners = {};
-  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, screenMessageDefaults: null, settingsDefaults: null, replyDefaults: null, block: null, reports: [] };
+  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, screenMessageDefaults: null, settingsDefaults: null, block: null, reports: [] };
   let route = null;
   let entry = 0; // the history entry the shown page is on (#527: Cancelar undoes a step without duplicating it)
-  let entries = 0; // history.length when that page was shown
 
   const app = {
     state,
@@ -68,7 +67,7 @@
   };
 
   function applyState(s) {
-    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults", "settingsDefaults", "replyDefaults", "youtube", "localDoor"]) if (s[key] !== undefined) state[key] = s[key];
+    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults", "settingsDefaults", "youtube", "localDoor"]) if (s[key] !== undefined) state[key] = s[key];
     if (s.sceneState) state.sceneState = s.sceneState;
     if (s.brainDown !== undefined) state.brainDown = s.brainDown;
     if (s.weatherOverride !== undefined) state.weather = s.weatherOverride; // the simulated weather, or null (real)
@@ -90,19 +89,20 @@
     if (page === LAB && !state.dev) page = "inicio"; // production has no Laboratorio
     if (page !== LAB && !PAGES.includes(page)) page = "inicio";
     // "Cancelar": the page stays, and so does its hash, by undoing the browser's own step: a link or a typed hash
-    // pushed an entry (not stamped yet), so it goes back over it; Back or Forward moved to a stamped one, so it moves
-    // the other way. Only a hash set without a new entry is put back in place. No entry is ever duplicated.
+    // pushed an entry, the only way to reach one the page has not stamped (the page never sets a hash without its
+    // stamp), so it goes back over it; Back or Forward moved to a stamped one, so it moves the other way. The step is
+    // never read from history.length, which stays the same after Back and a new link, or once the history is full.
+    // No entry is ever duplicated.
     if (route && page !== route && stays()) {
       const at = history.state && Number.isInteger(history.state.fmAt) ? history.state.fmAt : null;
-      if (at === null && history.length > entries) history.back();
-      else if (at !== null && at !== entry) history.go(entry - at);
+      if (at === null) history.back();
+      else if (at !== entry) history.go(entry - at);
       else history.replaceState({ fmAt: entry }, "", `#/${route}`);
       return;
     }
     const stamped = history.state && Number.isInteger(history.state.fmAt) ? history.state.fmAt : null;
     if (stamped !== null) entry = stamped;
-    else if (route !== null && history.length > entries) entry += 1; // a new entry after the current one
-    entries = history.length;
+    else if (route !== null) entry += 1; // a new entry after the current one
     history.replaceState({ fmAt: entry }, "", `#/${page}`);
     const changed = page !== route;
     const previous = route;

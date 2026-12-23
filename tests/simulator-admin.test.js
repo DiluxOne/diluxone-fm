@@ -9,9 +9,12 @@ const { openSimulator, settle } = require("./helpers/simulator-page");
 const NOW = Date.UTC(2026, 9, 20, 15, 0);
 const today = () => new Date(NOW - 3 * 3600_000).toISOString().slice(0, 10);
 const catalog = { genres: ["cumbia", "rock"], genreLabels: { cumbia: "Cumbia", rock: "Rock" }, vibeLabels: { chill: "Tranqui" } };
+// The bot's template replies (#528), every key controller/reply-texts.ts has.
+const REPLIES = { whatToAsk: "Pedí música", whatElse: "Y más olas", optionsLine: "Escribí {opciones}.", winCrowd: "Ganó {cambios} con {votos}", winFew: "Va {cambios}", crowdFrom: 31, held: "{actual} sigue; {pedido} después", tie: "Empate {a} {b}", tieCommands: "Empate {a} {b}: {comando_a} o {comando_b}", realTime: "Es la hora de verdad", sheltered: "Llueve", visitCrowd: "Son muchos", visitOne: "Hola {nombres}", visitMany: "Hola {nombres}" };
 const settings = () => ({
   brain: { enabled: true, override: null, schedule: { enabled: true, windows: [{ days: [1, 2], from: "10:00", to: "18:00" }] } },
   rounds: { repliesPerDay: 5 },
+  replies: { ...REPLIES },
   blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   onScreen: { dedications: true, greetings: false, kind: true },
   moderation: { blockedAuthors: ["ana"], blockedWords: ["feo"], strikesToBlock: 3, blockDays: 30 },
@@ -88,7 +91,8 @@ test("Claude: the block, pass and close controls save through the settings route
   change("replies-per-day", "9");
   p.click(p.$("replies-save"));
   await settle();
-  assert.deepEqual(lastBody(p, "/api/settings"), { rounds: { repliesPerDay: 9 } });
+  // The card's one Guardar (#527) saves its whole section: the replies a day and the template replies (#528).
+  assert.deepEqual(lastBody(p, "/api/settings"), { rounds: { repliesPerDay: 9 }, replies: REPLIES });
 });
 
 // Calidad de audio (#428): the setting shows what is saved, saves the whole quality, puts the defaults back, and shows
@@ -1238,11 +1242,33 @@ test("C2: without an on-air frame (development) Monitor says where it exists, an
   assert.equal(p.$("monitor-scene").getAttribute("src"), null, "the local scene stops when Monitor is left");
 });
 
-test("Respuestas del bot: «Volver a los textos originales» before the defaults load sends nothing and says so", async () => {
-  const p = await open({ routes: { "POST /api/settings": ok() }, state: { replyDefaults: null } });
+test("Respuestas del bot: Valores de fábrica waits for the defaults, then fills the texts for review; Guardar saves them with the replies a day (#527, #528)", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { settingsDefaults: null } });
+  assert.equal(p.$("replies-defaults").disabled, true, "before the defaults load there is nothing to fill");
   p.click(p.$("replies-defaults"));
   await settle();
   assert.equal(p.sent("POST", "/api/settings").length, 0, "no empty patch saved");
-  assert.match(p.$("toasts").textContent, /Todavía no cargaron los textos originales/);
-  assert.doesNotMatch(p.$("toasts").textContent, /Respuestas originales/);
+  const factory = { ...REPLIES, whatToAsk: "Podés pedir música", crowdFrom: 40 };
+  p.app.state.settingsDefaults = { ...settings(), rounds: { repliesPerDay: 300 }, replies: factory };
+  p.handlers.settings();
+  p.click(p.$("replies-defaults"));
+  assert.equal(p.$("reply-whatToAsk").value, "Podés pedir música");
+  assert.equal(p.$("reply-crowdFrom").value, "40");
+  assert.equal(p.sent("POST", "/api/settings").length, 0, "filled, not saved");
+  p.click(p.$("replies-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { rounds: { repliesPerDay: 300 }, replies: factory });
+  assert.match(p.$("toasts").textContent, /Respuestas guardadas/);
+});
+
+test("Respuestas del bot: a refused text shows its reason next to its field, and the draft stays to fix (#528)", async () => {
+  const p = await open({ routes: { "POST /api/settings": { status: 400, body: { error: "replies.whatElse: contains a link; replies.held: missing {pedido}" } } } });
+  p.$("reply-whatElse").value = "  Mirá radio.example.com  ";
+  p.fire(p.$("reply-whatElse"), "input");
+  p.click(p.$("replies-save"));
+  await settle();
+  assert.equal(lastBody(p, "/api/settings").replies.whatElse, "Mirá radio.example.com", "texts go trimmed");
+  assert.equal(p.text("reply-whatElse-error"), "contains a link");
+  assert.equal(p.text("reply-held-error"), "missing {pedido}");
+  assert.equal(p.$("replies-save").disabled, false, "not saved: still to save");
 });
