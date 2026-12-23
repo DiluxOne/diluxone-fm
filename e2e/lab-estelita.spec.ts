@@ -81,6 +81,39 @@ test("C1: each action and game of Estelita shows its busy label and an Actividad
   }
 });
 
+// #611: a friend's rest read as a frozen scene on air. Started from the Laboratorio's "Descanso", the dogs and the
+// owner keep moving: two captures of the pose signature the scene reports (FM.debug.state().friend.pose), 4 s apart,
+// differ by a visible movement of a dog's body, head, ear, tail or paw, or of the owner's place, facing, crouch or
+// gesture.
+test("C6: Descanso starts a rest with the friend, and the dogs' or the owner's pose differs 4 s apart", async () => {
+  await openTool(page, "Estelita y visitas");
+  const button = page.locator("#actions button", { hasText: "Descanso" });
+  await expect(button).toBeVisible();
+  const turn = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+  const dogMoved = (a: any, b: any) =>
+    Math.hypot(b.x - a.x, b.y - a.y) > 2 || turn(a.heading, b.heading) > 0.12 || turn(a.head, b.head) > 0.12 || Math.abs(b.ears[0] - a.ears[0]) > 0.15
+    || Math.abs(b.ears[1] - a.ears[1]) > 0.15 || Math.abs(b.tail - a.tail) > 0.15 || Math.abs(b.paw - a.paw) > 4 || Math.abs(b.roll - a.roll) > 0.12
+    || (b.fidget !== null && b.fidget !== a.fidget) || b.still !== a.still;
+  const ownerMoved = (a: any, b: any) =>
+    Math.hypot(b.x - a.x, b.y - a.y) > 4 || turn(a.face, b.face) > 0.3 || Math.abs(b.crouch - a.crouch) > 0.2 || b.gesture !== a.gesture;
+  await sceneStep(page, async () => {
+    await button.click();
+    await expect(button).toHaveClass(/busy/);
+    // A friend comes for it (or the one on the beach rests now): the rest starts, with its pose signature.
+    await expect.poll(async () => { const f = (await sceneState(page)).friend; return f ? `${f.phase}:${f.routine}:${Boolean(f.pose)}` : "none"; }, { timeout: 45_000 }).toBe("play:rest:true");
+    const first = (await sceneState(page)).friend;
+    await page.waitForTimeout(4_000);
+    const second = (await sceneState(page)).friend;
+    expect(second.routine, "still resting 4 s later").toBe("rest");
+    const moved = { her: dogMoved(first.pose.her, second.pose.her), friend: dogMoved(first.pose.friend, second.pose.friend), owner: ownerMoved(first.pose.owner, second.pose.owner) };
+    expect(moved.her || moved.friend || moved.owner, `no visible change in 4 s: ${JSON.stringify({ first: first.pose, second: second.pose })}`).toBe(true);
+  });
+  // The friend goes home, so the next tests start on an empty beach.
+  await openTool(page, "Playa y vida");
+  await page.locator("#clear").click();
+  await expect.poll(async () => (await sceneState(page)).friend, { timeout: 5_000 }).toBeNull();
+});
+
 test("C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene", async () => {
   await openTool(page, "Playa y vida");
   // An empty beach first: the friend of the games goes home, so "Un amigo para Estelita" brings a new one.

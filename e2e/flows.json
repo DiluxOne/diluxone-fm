@@ -595,6 +595,7 @@
       "C1: each action and game of Estelita shows its busy label and an Actividad line, and reaches the scene within 5 s",
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene",
       "C1: each visit kind shows its busy label and an Actividad line, and its visitor reaches the scene within 5 s",
+      "C6: Descanso starts a rest with the friend, and the dogs' or the owner's pose differs 4 s apart",
       "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn"
     ],
     "control:ui.js:drawer:\"Cerrar\"": [

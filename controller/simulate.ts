@@ -141,7 +141,7 @@ const control = startControlServer({
   guard,
   chat,
   chatInfo: { source: "simulated", connected: true },
-  extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, routines: ["chase", "wrestle", "tug", "ball"], plans: dev.matrix(), speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, weatherPresets: weatherModel.PRESETS, musicRanges: MUSIC_RANGES }),
+  extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, routines: ["chase", "wrestle", "tug", "ball", "rest"], plans: dev.matrix(), speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, weatherPresets: weatherModel.PRESETS, musicRanges: MUSIC_RANGES }),
   extraState: devState,
   async routes(route, req, { json, readBody, push }) {
     switch (route) {
