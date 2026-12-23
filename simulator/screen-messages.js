@@ -229,8 +229,15 @@
 
   // "Tamaño de la franja" (#564): how big the band's text is on air.
   function sizeCard() {
-    const box = $("sm-size");
-    if (!box) return;
+    // The card is made here, right before the vote panel's, so the page's HTML stays as it is.
+    let box = $("sm-size");
+    if (!box) {
+      const panel = $("sm-panel");
+      if (!panel) return;
+      box = el("div", "card");
+      box.id = "sm-size";
+      panel.parentNode.insertBefore(box, panel);
+    }
     box.hidden = !sizeDraft;
     if (!sizeDraft) return box.replaceChildren();
     const select = el("select");
