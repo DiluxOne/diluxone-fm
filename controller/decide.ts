@@ -11,6 +11,7 @@ import weatherModel from "../scene/weather-model.js";
 import type { Request } from "./audience.ts";
 import type { Interaction } from "./validation.ts";
 import { fromName } from "./names.ts";
+import { fillReply, REPLY_DEFAULTS, type ReplyTexts } from "./reply-texts.ts";
 import { styleFor } from "./artists.ts";
 import { artistById, understand, type Understanding } from "./understand.ts";
 import { BPM_STEP_MAX, WAVES_STEP_MAX, type Decision, type Group, type Music, type Scene } from "./validation.ts";
@@ -340,38 +341,38 @@ export function describe(o: Outcome, visits: { tier: string; names: string[] } &
 
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-// A short Rioplatense reply from the outcome alone: what changed, what holds, the ties, the visits.
-export const WHAT_TO_ASK = "Podés pedir música (rock, cumbia, reggae, jazz, lofi…) o que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!";
+// A short Rioplatense reply from the outcome alone: what changed, what holds, the ties, the visits. Its texts are
+// settings (controller/reply-texts.ts, #528): `texts` defaults to the ones the radio always wrote.
+export const WHAT_TO_ASK = REPLY_DEFAULTS.whatToAsk;
 
 // The closed vote's options in the chat (#486): "Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop."
-export function optionsLine(options: readonly { n: number; label: string }[]): string {
+export function optionsLine(options: readonly { n: number; label: string }[], texts: ReplyTexts = REPLY_DEFAULTS): string {
   const list = options.map((o) => `${o.n} ${o.label}`);
-  return `Para la próxima: escribí ${list.slice(0, -1).join(", ")} o ${list.at(-1)}.`;
+  return fillReply(texts.optionsLine, { opciones: `${list.slice(0, -1).join(", ")} o ${list.at(-1)}` });
 }
 // Whether a reply names every option (its label), so it need not be added.
 export function listsOptions(text: string, options: readonly { label: string }[]): boolean {
   const lower = text.toLowerCase();
   return options.every((o) => lower.includes(o.label.toLowerCase()));
 }
-const WHAT_ELSE = "También podés pedir que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!";
 
 // `options` (#486): the closed vote's, listed when someone asked what to ask or asked for a genre outside them
 // (`outside`: how many); without them, today's answer to the question.
-export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false, options: readonly { n: number; label: string }[] | null = null, outside = 0): string | null {
-  const parts: string[] = options && (asked || outside) ? [asked ? `${optionsLine(options)} ${WHAT_ELSE}` : optionsLine(options)] : asked ? [WHAT_TO_ASK] : [];
+export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false, options: readonly { n: number; label: string }[] | null = null, outside = 0, texts: ReplyTexts = REPLY_DEFAULTS): string | null {
+  const parts: string[] = options && (asked || outside) ? [asked ? `${optionsLine(options, texts)} ${texts.whatElse}` : optionsLine(options, texts)] : asked ? [texts.whatToAsk] : [];
   if (o.changes.length) {
-    const what = o.changes.map((c) => label(c.field, c.value));
-    parts.push(audience > 30 ? `¡Ganó ${what.join(" y ")} con ${o.changes[0].votes} votos!` : `¡Va ${what.join(" y ")}!`);
+    const cambios = o.changes.map((c) => label(c.field, c.value)).join(" y ");
+    parts.push(audience >= texts.crowdFrom ? fillReply(texts.winCrowd, { cambios, votos: o.changes[0].votes }) : fillReply(texts.winFew, { cambios }));
   }
-  for (const h of o.held) parts.push(`${cap(label(h.field, h.current))} sigue un rato más; si siguen pidiendo ${label(h.field, h.asked)}, entra en la próxima.`);
+  for (const h of o.held) parts.push(cap(fillReply(texts.held, { actual: label(h.field, h.current), pedido: label(h.field, h.asked) })));
   for (const tie of o.ties) {
     const [a, b] = tie.values.map((v) => label(tie.field, v));
-    parts.push(tie.commands ? `Empate entre ${a} y ${b}: escribí ${tie.commands[0]} o ${tie.commands[1]}.` : `Empate entre ${a} y ${b}: ¡desempaten!`);
+    parts.push(tie.commands ? fillReply(texts.tieCommands, { a, b, comando_a: tie.commands[0], comando_b: tie.commands[1] }) : fillReply(texts.tie, { a, b }));
   }
-  if (o.realTime.length) parts.push("Acá el cielo y la hora son los de verdad: es Mar de Ajó en vivo 🌊");
-  if (o.sheltered.length) parts.push("Con esta lluvia Estelita no sale de abajo de la sombrilla ☔ Cuando pare, sale.");
-  if (visits.tier === "crowd") parts.push("¡Son un montón! Estelita los saluda a todos desde la orilla.");
-  else if (visits.names.length) parts.push(`¡${visits.names.slice(0, 3).join(", ")} pasa${visits.names.length > 1 ? "n" : ""} a saludar a Estelita!`);
+  if (o.realTime.length) parts.push(texts.realTime);
+  if (o.sheltered.length) parts.push(texts.sheltered);
+  if (visits.tier === "crowd") parts.push(texts.visitCrowd);
+  else if (visits.names.length) parts.push(fillReply(visits.names.length > 1 ? texts.visitMany : texts.visitOne, { nombres: visits.names.slice(0, 3).join(", ") }));
   let text = "";
   for (const p of parts) if ((text ? `${text} ${p}` : p).length <= 200) text = text ? `${text} ${p}` : p;
   return text || null;

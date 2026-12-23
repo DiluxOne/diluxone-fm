@@ -13,7 +13,7 @@
   const SEVERITY = { info: ["Información", "badge info"], warn: ["Aviso", "badge warn"], high: ["Alta", "badge danger"] };
   const CHAT_MAX = 400;
   const GROUP_VISITS = { greet_group: "Visita en grupo", crowd_greet: "Saludo a la tribuna" };
-  const STRIKES = "harm,abuse,sexual,auto_block"; // each one is a strike; the third in a day blocks the author
+  const STRIKES = "harm,abuse,sexual,auto_block"; // each one is a strike; `moderation.strikesToBlock` in a day block the author
   const errorText = (err) => `No se pudo cargar: ${err.message}`;
 
   let app = null;
@@ -75,9 +75,34 @@
     const q = yt.quota;
     const pct = q.perDay > 0 ? Math.round((q.used / q.perDay) * 100) : 0;
     const used = `${n(q.used)} / ${n(q.perDay)} unidades (${pct} %)`;
-    if (yt.state === "quota-exhausted") return healthCard("Cuota de YouTube", "Sin cuota", `${used} · sin cuota hasta ${ui.clockTime(q.exhaustedUntil || q.resetAt)}; la radio sigue sonando.`, "danger", "#/monitor");
+    // The day's spend by share (#513): reading, the replies and the margin nobody spends.
+    const sh = q.shares;
+    const split = sh && sh.reading && sh.messages ? ` Lectura ${n(sh.reading.used)} / ${n(sh.reading.limit)} · respuestas ${n(sh.messages.used)} / ${n(sh.messages.limit)} · margen ${n(sh.margin)} sin tocar.` : "";
+    if (yt.state === "quota-exhausted" && yt.lastError === "readingShareSpent") return healthCard("Cuota de YouTube", "Lectura sin cuota", `${used} · la lectura del chat gastó su parte hasta las ${ui.clockTime(q.resetAt)}; las respuestas siguen con la suya.${split}`, "warn", "#/monitor");
+    if (yt.state === "quota-exhausted") return healthCard("Cuota de YouTube", "Sin cuota", `${used} · sin cuota hasta ${ui.clockTime(q.exhaustedUntil || q.resetAt)}; la radio sigue sonando.${split}`, "danger", "#/monitor");
     const over = q.used > q.perDay * 0.8;
-    return healthCard("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${ui.clockTime(q.resetAt)}.`, over ? "warn" : "ok", "#/monitor");
+    return healthCard("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${ui.clockTime(q.resetAt)}.${split}`, over ? "warn" : "ok", "#/monitor");
+  }
+  // How the chat is read (controller/youtube.ts status().reading, #513): the stream, near real time, or list polling
+  // every N s and why. Counts and fixed words only; a warning while list polling is not by configuration.
+  const READING_WHY = { quota: "por la cuota", "stream-failing": "el stream de YouTube falla y se vuelve a probar solo", configured: "como está configurado en el servidor", cheaper: "con este ritmo del chat cuesta menos que el stream" };
+  // How the chat is (#513), which sets how often the list looks.
+  const PACE_WORDS = { active: " El chat está votando.", quiet: " El chat está tranquilo.", empty: " No hay nadie mirando." };
+  function readingCard(yt) {
+    const r = yt.reading;
+    const pace = PACE_WORDS[r.pace] || "";
+    if (r.transport === "stream") return healthCard("Lectura del chat", "Por stream", `Por stream, casi en tiempo real.${pace}`, "ok", "#/monitor");
+    const every = typeof r.everyMs === "number" && Number.isFinite(r.everyMs) && r.everyMs > 0 ? ` cada ${n(Math.round(r.everyMs / 1000))} s` : "";
+    let detail = `Por lista${every}.`;
+    if (r.reason === "quota") detail = `Por lista${every} por la cuota: el stream vuelve cuando entre (se renueva a las ${ui.clockTime(yt.quota.resetAt)}).`;
+    else if (r.reason === "stream-failing") detail = `Por lista${every}: ${READING_WHY["stream-failing"]}.`;
+    else if (r.reason === "configured") detail = `Por lista${every}, ${READING_WHY.configured}.`;
+    else if (r.reason === "cheaper") detail = `Por lista${every}: ${READING_WHY.cheaper}.`;
+    detail += pace;
+    // The variable is for whoever runs the server: only inside the collapsed "Detalles técnicos".
+    const tech = r.reason === "configured" ? "FM_YOUTUBE_TRANSPORT=list" : null;
+    const fine = r.reason === "configured" || r.reason === "cheaper";
+    return healthCard("Lectura del chat", "Por lista", detail, fine ? "ok" : "warn", "#/monitor", tech);
   }
   // The public site's feed (#331): counts only. Off without its settings; retrying while the site does not answer.
   function feedCard(f) {
@@ -119,6 +144,7 @@
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
     if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
+    if (s.youtube && s.youtube.reading && s.youtube.quota) cards.push(readingCard(s.youtube));
     if (s.youtube && s.youtube.chatWarning) cards.push(silentChatCard(s.youtube.chatWarning));
     if (s.youtube && s.youtube.broadcastRecovery) cards.push(broadcastRecoveryCard(s.youtube.broadcastRecovery));
     const b = s.brain;
@@ -397,12 +423,40 @@
     renderBlocks(s.blocks);
     renderVote(s.vote);
     if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
+    renderYouTubeQuota(s.youtube, first);
+    showRepliesCap();
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
-    if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
     if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
+    renderBlockRules(s.moderation, first);
     renderBlocked(s.moderation);
     renderMusic(s.music, first);
     renderAudio(s.audio, first);
+    renderReplies(s.replies, first);
+  }
+  // Chat › Respuestas del bot (#528, settings.json's `replies`): the template replies and the crowd cut-off. A refusal
+  // ("replies.held: missing {pedido}") shows next to its field.
+  const replyFields = () => [...document.querySelectorAll("[data-reply-text]")];
+  const repliesDraft = () => ({ ...Object.fromEntries(replyFields().map((f) => [f.dataset.replyText, f.value.trim()])), crowdFrom: Number($("reply-crowdFrom").value) });
+  function showReplyErrors(error) {
+    for (const p of document.querySelectorAll("#replies-card .field-error")) p.textContent = "";
+    for (const part of String(error || "").split("; ")) {
+      const m = /^replies\.(\w+): (.*)$/.exec(part);
+      const box = m && $(`reply-${m[1]}-error`);
+      if (box) box.textContent = box.textContent ? `${box.textContent}; ${m[2]}` : m[2];
+    }
+  }
+  function renderReplies(replies, first) {
+    if (!replies || (!first && $("replies-card").contains(document.activeElement))) return;
+    for (const f of replyFields()) f.value = replies[f.dataset.replyText] ?? "";
+    $("reply-crowdFrom").value = String(replies.crowdFrom);
+  }
+  async function saveReplies(replies, done) {
+    const res = await api.settings({ replies });
+    showReplyErrors(res && res.error);
+    if (res && res.settings) {
+      renderReplies(res.settings.replies, true);
+      ui.toast(done);
+    }
   }
   // Calidad de audio (#428, settings.json's `audio`): what the music costs the stream browser's audio thread, and the
   // render load the kiosk measured with it (controller/music-health.ts `render`), next to it.
@@ -445,11 +499,23 @@
     for (const [id, key] of REPERTOIRE_FIELDS) $(id).value = String(rep[key]);
     showRepertoireShare();
   }
-  // Each block lasts 30 days (handles are kept 30 days at most): the days left, and a renewal the admin confirms.
+  // Each block lasts moderation.blockDays (#528; 30 at most, as handles are kept 30 days at most): the days left, and a
+  // renewal the admin confirms. A block happens on its own at moderation.strikesToBlock strikes in a day.
   const BLOCK_DAYS = 30;
+  const blockDays = () => app.state.settings?.moderation?.blockDays ?? BLOCK_DAYS;
+  const strikesToBlock = () => app.state.settings?.moderation?.strikesToBlock ?? 3;
+  const ORDINALS = ["primera", "segunda", "tercera", "cuarta", "quinta", "sexta", "séptima", "octava", "novena", "décima"];
+  const atStrike = () => (strikesToBlock() === 1 ? "a la primera advertencia del día" : `a la ${ORDINALS[strikesToBlock() - 1] ?? `${strikesToBlock()}ª`} advertencia del día`);
   const channelNames = new Map(); // channel id → the handle seen with it (in memory only, for the blocked channels table)
-  const daysLeft = (at) => Math.max(0, Math.ceil(BLOCK_DAYS - (Date.now() - (at ?? Date.now())) / 86_400_000));
+  const daysLeft = (at) => Math.max(0, Math.ceil(blockDays() - (Date.now() - (at ?? Date.now())) / 86_400_000));
   const daysText = (d) => `${n(d)} ${d === 1 ? "día" : "días"}`;
+  const renewLabel = () => `Renovar ${daysText(blockDays())}`;
+  function renderBlockRules(m, first) {
+    if (first || document.activeElement !== $("strikes-to-block")) $("strikes-to-block").value = String(m.strikesToBlock ?? 3);
+    if (first || document.activeElement !== $("block-days")) $("block-days").value = String(m.blockDays ?? BLOCK_DAYS);
+    $("blocked-authors-note").textContent = `Cada bloqueo dura ${daysText(blockDays())} y después se borra solo, salvo que lo renueves.`;
+    $("blocked-channels-note").textContent = `Un canal bloqueado sigue afuera aunque cambie de nombre. Se bloquea solo ${atStrike()}, o desde la tabla de advertencias. También dura ${daysText(blockDays())}.`;
+  }
   const tableButton = (label, onClick, cls = "btn") => {
     const b = el("button", cls, label);
     b.type = "button";
@@ -464,7 +530,11 @@
       columns: [
         { label: "Usuario", value: (name) => name, nowrap: true },
         { label: "Quedan", value: (name) => daysText(left(name)), num: true, nowrap: true },
-        { label: "", value: (name) => tableButton("Renovar 30 días", () => renewBlock(name)) },
+        { label: "", value: (name) => {
+          const actions = el("span");
+          actions.append(tableButton(renewLabel(), () => renewBlock(name)), tableButton("Quitar", () => removeName(name), "btn ghost"));
+          return actions;
+        } },
       ],
       rows: m.blockedAuthors,
       empty: "Nadie bloqueado.",
@@ -479,7 +549,7 @@
         { label: "Quedan", value: (id) => daysText(daysLeft(channelSince[id])), num: true, nowrap: true },
         { label: "", value: (id) => {
           const actions = el("span");
-          actions.append(tableButton("Renovar 30 días", () => renewChannel(id)), tableButton("Desbloquear", () => unblockChannel(id), "btn ghost"));
+          actions.append(tableButton(renewLabel(), () => renewChannel(id)), tableButton("Desbloquear", () => unblockChannel(id), "btn ghost"));
           return actions;
         } },
       ],
@@ -489,12 +559,19 @@
   }
   const channelName = (id) => channelNames.get(id) || "este canal";
   async function renewBlock(name) {
-    if (!window.confirm(`¿Bloquear a ${name} 30 días más, desde hoy?`)) return;
+    if (!window.confirm(`¿Bloquear a ${name} ${daysText(blockDays())} más, desde hoy?`)) return;
     const res = await api.settings({ moderation: { blockedSince: { [name.toLowerCase()]: Date.now() } } });
     if (res && res.settings) ui.toast("Bloqueo renovado");
   }
+  // The older block by name (#528): listed only, and removed one by one; nothing adds a name any more.
+  async function removeName(name) {
+    if (!window.confirm(`¿Quitar a ${name} de los usuarios bloqueados por nombre?`)) return;
+    const list = app.state.settings.moderation.blockedAuthors || [];
+    const res = await api.settings({ moderation: { blockedAuthors: list.filter((a) => a !== name) } });
+    if (res && res.settings) ui.toast("Nombre quitado");
+  }
   async function renewChannel(id) {
-    if (!window.confirm(`¿Bloquear el canal de ${channelName(id)} 30 días más, desde hoy?`)) return;
+    if (!window.confirm(`¿Bloquear el canal de ${channelName(id)} ${daysText(blockDays())} más, desde hoy?`)) return;
     const res = await api.settings({ moderation: { blockedChannelsSince: { [id]: Date.now() } } });
     if (res && res.settings) ui.toast("Bloqueo renovado");
   }
@@ -505,7 +582,7 @@
     if (res && res.settings) ui.toast("Canal desbloqueado");
   }
   async function blockChannel(id, actor) {
-    if (!window.confirm(`¿Bloquear el canal de ${actor} 30 días? Sigue bloqueado aunque cambie de nombre.`)) return;
+    if (!window.confirm(`¿Bloquear el canal de ${actor} ${daysText(blockDays())}? Sigue bloqueado aunque cambie de nombre.`)) return;
     const list = app.state.settings.moderation.blockedChannels || [];
     if (list.includes(id)) return;
     const res = await api.settings({ moderation: { blockedChannels: [...list, id] } });
@@ -534,6 +611,43 @@
       v.mode === "closed"
         ? "Cada bloque ofrece 3 géneros numerados de la biblioteca y el chat vota con el número o el nombre; con menos de 3 géneros con temas aprobados, la votación es abierta. Rige desde la próxima votación."
         : "El chat pide cualquier género del catálogo. Rige desde la próxima votación.";
+  }
+  // Cuota de YouTube (#513, settings.json's `youtube`): the margin nobody spends, the replies' share and reading's paces;
+  // reading gets the rest of the 10,000 units a day. Saved together with "Guardar", applied live, audited.
+  const YT_FIELDS = [["yt-margin", "marginUnits"], ["yt-messages", "messagesUnits"], ["yt-active", "activeSeconds"], ["yt-quiet", "quietSeconds"], ["yt-empty", "emptySeconds"]];
+  const YT_SPLIT_MAX = 10000;
+  function renderYouTubeQuota(yt, first) {
+    if (!yt) return;
+    const editing = YT_FIELDS.some(([id]) => document.activeElement === $(id));
+    if (first || !editing) for (const [id, key] of YT_FIELDS) $(id).value = yt[key];
+    showYouTubeSplit();
+  }
+  function youTubeDraft() {
+    return Object.fromEntries(YT_FIELDS.map(([id, key]) => [key, Number($(id).value)]));
+  }
+  function showYouTubeSplit() {
+    const d = youTubeDraft();
+    const reading = YT_SPLIT_MAX - d.marginUnits - d.messagesUnits;
+    $("yt-note").textContent =
+      reading < 0
+        ? `El margen y las respuestas suman más de ${n(YT_SPLIT_MAX)} unidades: bajá alguno de los dos.`
+        : `Lectura: ${n(reading)} unidades por día, el resto de las ${n(YT_SPLIT_MAX)}. La parte de las respuestas alcanza para ${n(repliesFitting(d.messagesUnits))} respuestas por día (${REPLY_UNITS} unidades cada una). El margen no lo gasta nadie; la lectura nunca usa la parte de las respuestas ni el margen, y al revés.`;
+    showRepliesCap();
+  }
+  // The replies a day are the lower of "Respuestas del bot por día" and what the messages' share pays for (#513):
+  // `QuotaBudget.canReply` skips a reply once that share has under 20 units left.
+  const REPLY_UNITS = 20;
+  function repliesFitting(messagesUnits) {
+    return Math.max(0, Math.floor((Number(messagesUnits) || 0) / REPLY_UNITS));
+  }
+  function showRepliesCap() {
+    if ($("yt-messages").value === "") return void ($("replies-note").textContent = ""); // no quota settings yet
+    const cap = Number($("replies-per-day").value) || 0;
+    const fit = repliesFitting($("yt-messages").value);
+    $("replies-note").textContent =
+      fit < cap
+        ? `Hoy rigen ${n(fit)} por día: la parte de las respuestas de la cuota (${n(Number($("yt-messages").value) || 0)} unidades) alcanza para ${n(fit)}. Para más, subila en Cuota de YouTube.`
+        : "";
   }
   function renderPace() {
     $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
@@ -582,6 +696,12 @@
       $(id).addEventListener("change", (e) => api.settings({ blocks: { [key]: Number(e.target.value) } }));
     }
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
+    $("replies-per-day").addEventListener("input", showRepliesCap);
+    for (const [id] of YT_FIELDS) $(id).addEventListener("input", showYouTubeSplit);
+    $("yt-save").addEventListener("click", async () => {
+      const res = await api.settings({ youtube: youTubeDraft() });
+      if (res && res.settings) ui.toast("Cuota de YouTube guardada: rige desde ya");
+    });
     $("vote-mode").addEventListener("change", async (e) => {
       const res = await api.settings({ vote: { mode: e.target.value } });
       if (res && res.settings) ui.toast(e.target.value === "closed" ? "Votación cerrada desde la próxima" : "Votación abierta desde la próxima");
@@ -598,6 +718,12 @@
         renderAudio(res.settings.audio, true);
         ui.toast("Calidad de audio de fábrica: el sonido de siempre");
       }
+    });
+    $("replies-save").addEventListener("click", () => saveReplies(repliesDraft(), "Respuestas guardadas: se usan desde la próxima pasada"));
+    $("replies-defaults").addEventListener("click", () => {
+      // The defaults come with the page's state; before they load there is nothing to go back to.
+      if (!app.state.replyDefaults) return ui.toast("Todavía no cargaron los textos originales: probá de nuevo en un momento", "bad");
+      saveReplies({ ...app.state.replyDefaults }, "Respuestas originales: las de siempre");
     });
     $("admin-music-save").addEventListener("click", async () => {
       const music = Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, Number($(`admin-music-${key}`).value)]));
@@ -687,7 +813,8 @@
     }
     const lines = (id) => $(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
     $("moderation-save").addEventListener("click", async () => {
-      const res = await api.settings({ moderation: { blockedAuthors: lines("blocked-authors"), blockedWords: lines("blocked-words") } });
+      const rules = { strikesToBlock: Number($("strikes-to-block").value), blockDays: Number($("block-days").value) };
+      const res = await api.settings({ moderation: { blockedWords: lines("blocked-words"), ...rules } });
       if (res && res.settings) {
         $("moderation-saved").textContent = `Guardado a las ${ui.clockTime(Date.now())}.`;
         ui.toast("Moderación guardada");
@@ -695,7 +822,7 @@
     });
   }
   // Today's strikes (harm, insults or threats, sexual content) by viewer (their channel, or the handle when an event
-  // has none); the third in a day blocks the channel. Each row can block the channel by hand.
+  // has none); `moderation.strikesToBlock` in a day block the channel. Each row can block the channel by hand.
   async function loadStrikes() {
     const t = ui.today();
     const box = $("strikes");
@@ -706,8 +833,8 @@
       box.replaceChildren(el("p", "muted", errorText(err)));
       return;
     }
-    // The handles the blocked channels were seen with in the last 30 days (newest first: the latest name wins).
-    const seen = await api.security({ from: ui.addDays(t, -(BLOCK_DAYS - 1)), to: t, type: `${STRIKES},blocked_author`, pageSize: 500 }).catch(() => null);
+    // The handles the blocked channels were seen with while a block lasts (newest first: the latest name wins).
+    const seen = await api.security({ from: ui.addDays(t, -(blockDays() - 1)), to: t, type: `${STRIKES},blocked_author`, pageSize: 500 }).catch(() => null);
     for (const e of [...(seen?.items || []), ...data.items].reverse()) if (e.channel && e.actor) channelNames.set(e.channel, e.actor);
     const by = new Map();
     for (const e of data.items) {
@@ -721,7 +848,7 @@
       by.set(key, row);
     }
     const blockedChannels = new Set(app.state.settings.moderation.blockedChannels || []);
-    const intro = el("p", "muted", "Hoy: cada mensaje contra Estelita, con insultos o amenazas, o sexual, es una advertencia. A la tercera en el día, el canal del autor queda bloqueado solo, aunque cambie de nombre.");
+    const intro = el("p", "muted", `Hoy: cada mensaje contra Estelita, con insultos o amenazas, o sexual, es una advertencia. ${atStrike().replace(/^a/, "A").replace(" advertencia del día", " en el día")}, el canal del autor queda bloqueado solo, aunque cambie de nombre.`);
     const holder = el("div");
     ui.table(holder, {
       caption: "Advertencias de hoy",
