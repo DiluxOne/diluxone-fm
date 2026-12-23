@@ -13,6 +13,7 @@
 // - longest: the longest of each, in seconds.
 const BOX_X = 0.55; // m to each side of a person's feet, along the beach
 const BOX_Z = 0.6; // m in depth
+const DOG_X = 0.75; // m to each side of a dog's (or Estelita's) feet
 const LEAN_M = 0.35; // m the box reaches forward along the heading at a full crouch
 const CROUCHING = 0.3; // crouch above this: the body leans, the box grows
 const BEHIND_M = 1.5; // m behind a crouching person's back
@@ -32,15 +33,16 @@ function groundOf(FM, e) {
 
 // A drawn body's box on the ground: [left, right] along the beach, [near, far] in depth. A person's spans BOX_X to
 // each side of their feet and BOX_Z in depth; crouching, it reaches further toward their heading by the lean.
-function box(g, crouch) {
+// half: the box's half width along the beach (a dog's or Estelita's is DOG_X: they are long).
+function box(g, crouch, half = BOX_X) {
   const lean = crouch > CROUCHING ? LEAN_M * Math.min(1, crouch) * g.fx : 0;
-  return [g.X - BOX_X + Math.min(0, lean), g.X + BOX_X + Math.max(0, lean), g.Z - BOX_Z / 2, g.Z + BOX_Z / 2];
+  return [g.X - half + Math.min(0, lean), g.X + half + Math.max(0, lean), g.Z - BOX_Z / 2, g.Z + BOX_Z / 2];
 }
 
-// Do crouching c's box and o's box overlap?
-function inBox(c, o, crouch, oCrouch = 0) {
+// Do crouching c's box and o's box overlap? oHalf: o's half width (DOG_X for a dog).
+function inBox(c, o, crouch, oCrouch = 0, oHalf = BOX_X) {
   const a = box(c, crouch);
-  const b = box(o, oCrouch);
+  const b = box(o, oCrouch, oHalf);
   return a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
 }
 
@@ -136,4 +138,4 @@ function bodyOverlapDayCheck(seed) {
   return { out, r };
 }
 
-module.exports = { bodyOverlapDayCheck, watch, box, inBox, behindFacing, groundOf, BOX_X, BOX_Z, LEAN_M, CROUCHING, BEHIND_M, BEHIND_SIDE_M, FACING, OVER_S, STILL_S };
+module.exports = { bodyOverlapDayCheck, watch, box, inBox, DOG_X, behindFacing, groundOf, BOX_X, BOX_Z, LEAN_M, CROUCHING, BEHIND_M, BEHIND_SIDE_M, FACING, OVER_S, STILL_S };

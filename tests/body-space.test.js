@@ -5,14 +5,23 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load, seeded } = require("./helpers/scene-sandbox.js");
-const { inBox, groundOf, CROUCHING } = require("./helpers/body-overlap.js");
+const { box, inBox, groundOf, CROUCHING, DOG_X, BOX_X } = require("./helpers/body-overlap.js");
+
+const MARGIN_M = 0.15; // the space a crouching person keeps: their box and this much round it
+
+// Is o's drawn body (half width oHalf) in the space crouching c keeps?
+function inSpace(c, o, oHalf = BOX_X) {
+  const a = box(c, 1);
+  const b = box(o, 0, oHalf);
+  return a[0] - MARGIN_M < b[1] && b[0] < a[1] + MARGIN_M && a[2] - MARGIN_M < b[3] && b[2] < a[3] + MARGIN_M;
+}
 
 const FILES = ["estelita.js", "human.js", "pier.js", "ball.js", "friends.js", "life.js"];
 const STEP = 1 / 15;
 
 // A quiet beach (nobody walks by on their own), the real dune and piles, Estelita awake. options: seed, seconds,
 // her ([x, y] to place her at the start), setup(sim), onFrame(sim) (return true to stop).
-function beach({ seed = 3, seconds = 120, her = null, setup, onFrame }) {
+function beach({ seed = 3, seconds = 120, her = null, waves = 0.4, setup, onFrame }) {
   const random = Math.random;
   Math.random = seeded(seed + 7919);
   try {
@@ -21,7 +30,7 @@ function beach({ seed = 3, seconds = 120, her = null, setup, onFrame }) {
     const life = FM.life.create({ random: seeded(seed) });
     const dog = FM.estelita.create({ random: seeded(seed + 1) });
     FM.life.setDensity(0);
-    const env = { estelita: "watching_sea", waves: 0.4, bpm: 90, light: 1, period: "day", life, weather: { precipitation: 0, temperature: 22 } };
+    const env = { estelita: "watching_sea", waves, bpm: 90, light: 1, period: "day", life, weather: { precipitation: 0, temperature: 22 } };
     const sim = { FM, life, dog, env, t: 0, her: null };
     if (her) {
       dog.update(STEP, 0, env);
@@ -226,3 +235,79 @@ test("C2: picking up the fetch ball with someone standing over it, they wait sta
   }
 });
 
+
+// A walker (style "walk" or "leash") brought in and put on `row` at ground X, walking `dir`.
+function walkerAt(sim, who, X, row, dir) {
+  const Z = sim.FM.space.toGround(640, row).Z;
+  const [x, y] = sim.FM.space.fromGround(X, Z);
+  Object.assign(who, { x, y, lane: y, dir, heading: dir === 1 ? 0 : Math.PI, avoidY: undefined, greet: null, sitAt: null });
+  const dog = sim.life.entities.find((e) => e.kind === "dog" && e.owner === who);
+  if (dog) {
+    const [dx, dy] = sim.FM.space.fromGround(X + dir * 0.9, sim.FM.space.toGround(640, Math.min(y + 8, sim.FM.life.LANE_BOTTOM)).Z);
+    Object.assign(dog, { x: dx, y: dy, lane: dy, dir, heading: dir === 1 ? 0 : Math.PI, avoidY: undefined });
+  }
+}
+
+// A petting visit crouched over Estelita on a narrow strip of dry sand (big waves: no lane beside them to go round
+// by), and a walker of `style` coming to them along the beach from `side` (-1: from the left, 1: from the right),
+// 3.2 m off on their row. Returns how long the walker's drawn body (or its dog's) was in the space the crouching
+// person keeps, and how near it came.
+function reach(seed, style, side) {
+  let visitor = null;
+  let walker = null;
+  let placed = false;
+  let over = 0;
+  let longest = 0;
+  let nearest = Infinity;
+  let after = 0;
+  const w = {};
+  beach({
+    seed,
+    seconds: 40,
+    waves: 1.25,
+    setup: (sim) => sim.FM.life.interaction({ kind: "pet", name: "Ana" }),
+    onFrame: (sim) => {
+      visitor = visitor || sim.life.entities.find((e) => e.visit);
+      if (!visitor) return false;
+      if (!placed && visitor.visit.state === "with" && visitor.crouch > 0.6) {
+        if (!w.asked) {
+          w.asked = true;
+          w.before = new Set(people(sim.life).map((e) => e.id));
+          sim.FM.life.trigger(style);
+          return false;
+        }
+        walker = people(sim.life).find((e) => !w.before.has(e.id));
+        if (!walker) return false;
+        const g = sim.FM.space.toGround(visitor.x, visitor.y);
+        walkerAt(sim, walker, g.X + side * 3.2, visitor.y, -side);
+        placed = true;
+      }
+      if (!placed) return false;
+      after += STEP;
+      const c = groundOf(sim.FM, visitor);
+      const o = groundOf(sim.FM, walker);
+      const dog = sim.life.entities.find((e) => e.kind === "dog" && e.owner === walker);
+      nearest = Math.min(nearest, Math.hypot(c.X - o.X, c.Z - o.Z));
+      const inWay = inSpace(c, o) || Boolean(dog && inSpace(c, groundOf(sim.FM, dog), DOG_X));
+      if (visitor.crouch > CROUCHING && inWay) over += STEP;
+      else over = 0;
+      longest = Math.max(longest, over);
+      return after > 12 || visitor.visit.state === "bye";
+    },
+  });
+  return { placed, longest, nearest, after };
+}
+
+for (const [style, who] of [["person", "a walker"], ["leash", "a person walking a dog on the leash"]]) {
+  test(`C3: ${who} reaching a crouching person from either side goes round or stops outside their space`, () => {
+    for (const seed of [3, 5, 9]) {
+      for (const side of [-1, 1]) {
+        const out = reach(seed, style, side);
+        const label = `seed ${seed}, from the ${side < 0 ? "left" : "right"}`;
+        assert.ok(out.placed, `${label}: the walker never came`);
+        assert.ok(out.nearest < 3, `${label}: the walker never got near (${out.nearest.toFixed(2)} m)`);
+        assert.ok(out.longest <= 0.1, `${label}: in the crouching person's space for ${out.longest.toFixed(2)} s`);
+      }
+    }
+  });
+}
