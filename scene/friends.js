@@ -42,6 +42,7 @@
   const WRESTLE_CHORD_M = 0.42; // m: each shift moves the friend at least this much
   const WRESTLE_STEP_M = [0.15, 0.25]; // m: her small step now and then, kept within WRESTLE_ROAM_M of the start
   const WRESTLE_ROAM_M = 0.5;
+  const WRESTLE_SHIFT_PX = 12; // a shift of the friend shorter than this on screen does not read: she steps too
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
   // The rest (#611): short and alive. Each dog lies on its own spot on open sand, this far from every pile's side,
   // REST_MARGIN_M clear of the other's drawn outline; every FIDGET_MS one of them does something a viewer sees
@@ -425,12 +426,17 @@
           if (t > r.next) {
             // Side to side round her front: the other way at the end of the arc.
             if (Math.abs(r.th + r.dir * r.shift - r.th0) > WRESTLE_ARC) r.dir = -r.dir;
+            const was = arcSpot(r.at, r.th);
             r.th = clamp(r.th + r.dir * r.shift, r.th0 - WRESTLE_ARC, r.th0 + WRESTLE_ARC);
+            // Across the screen's depth (the friend level with her, the arc running up and down) a shift is
+            // foreshortened to a few pixels: she takes her small step with it then, so the game still reads.
+            const now = arcSpot(r.at, r.th);
+            const flat = Math.hypot(P(now.X, now.Z)[0] - P(was.X, was.Z)[0], P(now.X, now.Z)[1] - P(was.X, was.Z)[1]) < WRESTLE_SHIFT_PX;
             r.next = t + 2200 + rnd() * 2300;
             r.paw = rnd() < 0.3 ? t + 900 : 0;
             // Now and then she takes a small step too, toward the friend's side, or back toward where the game
             // began once she is half her room away from it; never where the arc would leave the sand.
-            if (rnd() < 1 / 3) {
+            if (rnd() < 1 / 3 || flat) {
               const home = dist(r.at, r.at0) > WRESTLE_ROAM_M / 2;
               const a = home ? Math.atan2(r.at0.Z - r.at.Z, r.at0.X - r.at.X) : r.th + (rnd() - 0.5) * 0.8;
               const d = WRESTLE_STEP_M[0] + rnd() * (WRESTLE_STEP_M[1] - WRESTLE_STEP_M[0]);
