@@ -57,6 +57,153 @@
     return { kind: g.kind, amount, swing: Math.sin(g.phase + Math.max(0, dt) * g.speed) };
   }
 
+  // ---- the throw (#553) ---------------------------------------------------------------------------------
+  // A throw uses the whole body, in continuous phases: the wind-up (the hand down and back, the shoulders
+  // turned away, the weight on the back foot, the other arm forward), the step with the front foot as the hips
+  // and then the shoulders turn toward the target, the swing, the release, the follow-through and the settle
+  // back to standing. The hand's progress along the swing has a bell-shaped speed centred on the release, so
+  // the ball leaves the hand when it is in front of the shoulder and at its fastest toward the target.
+  //
+  // Points are in the body's own frame, in shares of the height: f toward the target from the neck, l lateral
+  // (+ the throwing side), h from the shoulders' height. `tangent` is the hand's direction at the release.
+  const THROW_STYLES = {
+    // An easy toss: a pendulum from behind the hip, let go in front of the body at chest height, forward and up.
+    underarm: {
+      durMs: 1050, release: 0.5, span: 0.4, yaw: [0.3, -0.2], pelvis: [0.15, -0.15], lean: [0.03, 0.1], hips: [-0.02, 0.035], step: 0.15,
+      back: [-0.12, 0.13, -0.27], at: [0.18, 0.1, -0.15], end: [0.22, 0.03, 0.02], tangent: [1, 0, 0.7],
+      other: [[0.16, -0.13, -0.18], [-0.04, -0.16, -0.27]],
+    },
+    // A long throw: the arm nearly straight, on an arc around the shoulder from behind and above it, over and
+    // let go in front of the head, moving forward and a little up, then down across the body. `arc`: its radius
+    // (share of H), its angles from straight up (rad, forward +) at the start, the release and the end, how the
+    // swing speeds up to the release (power), and how far out (+) or across (-) the hand goes.
+    overarm: {
+      durMs: 1600, release: 0.6, span: 0.48, yaw: [0.55, -0.45], pelvis: [0.3, -0.3], lean: [-0.06, 0.18], hips: [-0.03, 0.05], step: 0.2,
+      arc: { r: 0.25, back: -0.9, at: 0.8, end: 2.6, power: 1.5, out: [0.04, -0.12] },
+      other: [[0.22, -0.12, -0.05], [-0.06, -0.17, -0.27]],
+    },
+  };
+  const UNDERARM_MAX_M = 5; // a toss up to about this far, a throw beyond (each person's own threshold ±1 m)
+
+  // A throw planned from the person's own stream `rnd` (always three draws, so the beach's luck never moves):
+  // the style from the distance to the landing spot, the person's timing (±10%) and hand height (±8% of H).
+  function throwPlan(rnd, { distM } = {}) {
+    const threshold = UNDERARM_MAX_M + (rnd() * 2 - 1);
+    const pace = 1 + (rnd() * 2 - 1) * 0.1;
+    const lift = (rnd() * 2 - 1) * 0.08;
+    const style = (distM || 0) > threshold ? "overarm" : "underarm";
+    const S = THROW_STYLES[style];
+    const s0 = S.release - S.span / 2;
+    const s1 = S.release + S.span / 2;
+    return {
+      style, durMs: Math.round(S.durMs * pace), release: S.release, lift,
+      phases: { windup: [0, s0], step: [s0 - 0.15, S.release - 0.08], swing: [s0, s1], settle: [s1, 1] },
+    };
+  }
+
+  // A value eased (zero speed at each key) between keyframes [[k, v], ...].
+  function keyed(k, keys) {
+    if (k <= keys[0][0]) return keys[0][1];
+    for (let i = 1; i < keys.length; i++) {
+      const [k1, v1] = keys[i];
+      if (k <= k1) {
+        const [k0, v0] = keys[i - 1];
+        return lerp(v0, v1, ease(clamp((k - k0) / (k1 - k0 || 1), 0, 1)));
+      }
+    }
+    return keys[keys.length - 1][1];
+  }
+
+  // Cubic Hermite from p0 to p1 with tangents m0, m1 (per unit x).
+  const hermite = (p0, p1, m0, m1, x) => {
+    const x2 = x * x;
+    const x3 = x2 * x;
+    return (2 * x3 - 3 * x2 + 1) * p0 + (x3 - 2 * x2 + x) * m0 + (-2 * x3 + 3 * x2) * p1 + (x3 - x2) * m1;
+  };
+
+  // The hand on the swing at progress u (0 the wound-up hand, 0.5 the release, 1 the follow-through's end). Toward
+  // the target the hand goes at an even pace up to the release, then slows down smoothly (its speed continuous);
+  // across and up it follows a smooth curve whose direction at the release is the style's tangent.
+  function swingPoint(S, lift, u) {
+    if (S.arc) return arcPoint(S.arc, lift, u);
+    const B = S.back;
+    const R = [S.at[0], S.at[1], S.at[2] + lift];
+    const F = S.end;
+    const run = R[0] - B[0];
+    const m = [run, (S.tangent[1] / S.tangent[0]) * run, (S.tangent[2] / S.tangent[0]) * run]; // per half
+    if (u <= 0.5) {
+      const x = u * 2;
+      return [lerp(B[0], R[0], x), hermite(B[1], R[1], R[1] - B[1], m[1], x), hermite(B[2], R[2], R[2] - B[2], m[2], x)];
+    }
+    const x = u * 2 - 1;
+    const n = run / Math.max(1e-3, F[0] - R[0]); // the same speed toward the target at the release, then slowing
+    return [R[0] + (F[0] - R[0]) * (1 - Math.pow(1 - x, n)), hermite(R[1], F[1], m[1], F[1] - R[1], x), hermite(R[2], F[2], m[2], F[2] - R[2], x)];
+  }
+
+  // The overarm hand, from the shoulder: on its arc, the angle speeding up to the release and then easing out
+  // (its speed continuous), the hand's height shifted by the person's `lift` most at the release.
+  function arcPoint(A, lift, u) {
+    const run = A.at - A.back;
+    let a;
+    let out;
+    if (u <= 0.5) {
+      a = A.back + run * Math.pow(u * 2, A.power);
+      out = A.out[0];
+    } else {
+      const x = u * 2 - 1;
+      a = hermite(A.at, A.end, run * A.power, 0, x);
+      out = hermite(A.out[0], A.out[1], 0, 0, x);
+    }
+    return [A.r * Math.sin(a), out, A.r * Math.cos(a) + lift * Math.sin(Math.PI * u)];
+  }
+
+  // The overarm hand before and after the swing, from the shoulder: the arm goes back and up from hanging to
+  // the wound-up hand (k 0 → 1), and from the follow-through on down to hanging (k 1 → 0), on the same arc.
+  const HANG = [Math.PI - 0.08, 0.31, 0.01]; // the arm hanging: angle, reach, out
+  function arcWind(A, k, after) {
+    const [a0, r0, o0] = after ? [A.end, A.r, A.out[1]] : [2 * Math.PI + A.back, A.r, A.out[0]];
+    const a = lerp(HANG[0], a0, k);
+    const r = lerp(HANG[1], r0, k);
+    return [r * Math.sin(a), lerp(HANG[2], o0, k), r * Math.cos(a)];
+  }
+
+  // The whole body at k (0..1) of a throw: how far the hand is from its rest to the swing (`handK`) and where
+  // on it (`hand`), the other arm likewise, the pelvis and shoulder yaw, the lean, the front foot's step (share
+  // of H forward, and lift) and the weight shift of the hips. Everything eases in and out: at 0 and 1 it is
+  // the standing pose.
+  function throwPose(plan, k) {
+    const S = THROW_STYLES[plan.style] || THROW_STYLES.overarm;
+    const r = plan.release;
+    const [s0, s1] = plan.phases.swing;
+    const [a, b] = plan.phases.step;
+    const kk = clamp(k, 0, 1);
+    const u = ease(clamp((kk - s0) / (s1 - s0), 0, 1));
+    const inK = ease(clamp(kk / s0, 0, 1));
+    const outK = 1 - ease(clamp((kk - s1) / (1 - s1), 0, 1));
+    let handK = kk < s0 ? inK : outK;
+    let hand = swingPoint(S, plan.lift || 0, u);
+    if (S.arc && (kk < s0 || kk > s1)) {
+      // Along the arc, eased in from (and out to) the hanging arm where the pose starts and ends.
+      hand = arcWind(S.arc, handK, kk > s1);
+      handK = ease(clamp(handK * 2, 0, 1));
+    }
+    const other = [0, 1, 2].map((i) => lerp(S.other[0][i], S.other[1][i], u));
+    const stepIn = ease(clamp((kk - a) / (b - a), 0, 1));
+    const stepOut = ease(clamp((kk - s1) / (1 - s1), 0, 1));
+    const stepK = stepIn * (1 - stepOut);
+    const stepping = (kk > a && kk < b) || (kk > s1 && kk < 1);
+    const stepLift = stepping ? Math.sin(Math.PI * (kk < b ? stepIn : stepOut)) * (kk < b ? 0.05 : 0.03) : 0;
+    return {
+      handK, hand, fromShoulder: Boolean(S.arc), otherK: kk < s0 ? inK : outK, other,
+      shoulderYaw: keyed(kk, [[0, 0], [s0, S.yaw[0]], [s1, S.yaw[1]], [1, 0]]),
+      pelvisYaw: keyed(kk, [[0, 0], [s0 - 0.04, S.pelvis[0]], [r, S.pelvis[1]], [s1, S.pelvis[1]], [1, 0]]),
+      lean: keyed(kk, [[0, 0], [s0, S.lean[0]], [s1, S.lean[1]], [1, 0]]),
+      hips: keyed(kk, [[0, 0], [s0, S.hips[0]], [s1, S.hips[1]], [1, 0]]),
+      step: stepK * S.step, stepLift,
+      holds: kk < r,
+    };
+  }
+
   const UMBRELLAS = ["#c0392b", "#2f5d8a", "#2a2a2a", "#3c6e47", "#7a4a8c"];
   // Rain gear: an umbrella (most) or a hood.
   function rainGear(rnd) {
@@ -295,6 +442,8 @@
       const p = state.phase;
       const stride = strideFor(state.speed || 0);
       const duty = lerp(0.6, 0.36, jog);
+      // A throw (#553): the front foot (the one opposite the throwing hand) steps toward the target and back.
+      const tp = o.throwPlan && o.throwK > 0 && sit < 0.5 ? throwPose(o.throwPlan, o.throwK) : null;
 
       // Feet: left at phase p, right half a cycle later. Standing still they rest side by side.
       const feet = [0, 0.5].map((off, i) => {
@@ -311,6 +460,10 @@
         f = lerp(f, 0.3 * H + side * 0.01 * H, sit);
         h = lerp(h, 0.045 * H, sit);
         pitch = lerp(pitch, 0, sit);
+        if (tp && side === -1) {
+          f += tp.step * H;
+          h += tp.stepLift * H;
+        }
         return { side, f, h, pitch, lift };
       });
 
@@ -318,12 +471,18 @@
       let hipH = Math.min(standHip, reach(H, feet[0].f, feet[0].h), reach(H, feet[1].f, feet[1].h));
       hipH = lerp(hipH, 0.27 * H, crouch);
       hipH = lerp(hipH, 0.27 * H, sit);
-      const hipF = lerp(0, -0.12 * H, crouch) + lerp(0, -0.02 * H, sit);
-      for (const ft of feet) [ft.knee, ft.ankle] = solve([hipF, hipH], [ft.f, ft.h], 0.225 * H, 0.235 * H, 1);
-      // Pelvis and shoulders counter-rotate a little with the walk (never more than about 10° apart); the
-      // whole body otherwise shares one heading.
+      const hipF = lerp(0, -0.12 * H, crouch) + lerp(0, -0.02 * H, sit) + (tp ? tp.hips * H : 0);
+      // Pelvis and shoulders counter-rotate a little with the walk (never more than about 10° apart), and turn
+      // with a throw; the whole body otherwise shares one heading.
       const cyc = p * Math.PI * 2;
-      return { feet, hipH, hipF, moving, pelvisYaw: 0.07 * Math.sin(cyc) * moving, shoulderYaw: -0.1 * Math.sin(cyc) * moving };
+      const pelvisYaw = 0.07 * Math.sin(cyc) * moving + (tp ? tp.pelvisYaw : 0);
+      const shoulderYaw = -0.1 * Math.sin(cyc) * moving + (tp ? tp.shoulderYaw : 0);
+      const hipW = 0.05 * H * Math.min(1.15, L.bulk);
+      for (const ft of feet) {
+        ft.hip = [hipF + Math.sin(pelvisYaw) * ft.side * hipW * 0.8, hipH];
+        [ft.knee, ft.ankle] = solve(ft.hip, [ft.f, ft.h], 0.225 * H, 0.235 * H, 1);
+      }
+      return { feet, hipH, hipF, moving, pelvisYaw, shoulderYaw, throw: tp };
     }
 
     // Draws the person with their feet on the ground at the current transform (origin on the ground, units).
@@ -339,8 +498,8 @@
       const sit = o.sit || 0;
       const jog = state.jog;
       const cyc = state.phase * Math.PI * 2;
-      const { feet, hipH, hipF, moving, pelvisYaw, shoulderYaw } = legs(o);
-      const lean = lerp(0.04, 0.16, jog) * moving + crouch * 0.85 - sit * 0.05 + reachLean(o, crouch);
+      const { feet, hipH, hipF, moving, pelvisYaw, shoulderYaw, throw: tp } = legs(o);
+      const lean = lerp(0.04, 0.16, jog) * moving + crouch * 0.85 - sit * 0.05 + reachLean(o, crouch) + (tp ? tp.lean : 0);
       const hipW = 0.05 * H * Math.min(1.15, L.bulk);
 
       const parts = [];
@@ -350,11 +509,11 @@
       // Legs.
       for (const ft of feet) {
         const l = ft.side * hipW;
-        const hipFwd = hipF + Math.sin(pelvisYaw) * l * 0.8;
+        const hipFwd = ft.hip[0];
         const top = project(hipFwd, l, hipH, heading);
         parts.push([top[2], () => {
           const near = top[2] >= 0;
-          const [knee, ankle] = solve([hipFwd, hipH], [ft.f, ft.h], 0.225 * H, 0.235 * H, 1);
+          const { knee, ankle } = ft;
           const a = project(hipFwd, l, hipH, heading);
           const b = project(knee[0], l, knee[1], heading);
           const c = project(ankle[0], l, ankle[1], heading);
@@ -464,7 +623,7 @@
 
       // Arms: each hand goes to a target for the pose or activity, and a two-bone IK places the elbow
       // hanging down, back and a little out (up and out when waving). Hands are always drawn.
-      const chains = armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog, cyc, shoulderYaw, feet, hipW, heading });
+      const chains = armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog, cyc, shoulderYaw, feet, hipW, heading, throwPose: tp });
       for (const arm of chains) {
         const hd = heading + shoulderYaw;
         const top = project(arm.S[0], arm.S[1], arm.S[2], hd);
@@ -752,7 +911,8 @@
       for (const side of [1, -1]) {
         const l = side * shoulderW;
         const near = Math.cos(b.heading || 0) >= 0 ? 1 : -1; // the arm on the camera's side
-        const sf = b.neckBase[0] + Math.sin(b.shoulderYaw) * l * 0.6;
+        const tp = b.throwPose;
+        const sf = b.neckBase[0] + Math.sin(b.shoulderYaw - (tp ? tp.shoulderYaw : 0)) * l * 0.6; // the walk's counter-swing
         const S = [sf, l, shoulderH];
         // Walking swing (forward kinematics), the base for everything else.
         const legPhase = side === 1 ? b.cyc : b.cyc + Math.PI;
@@ -838,19 +998,21 @@
           to(o.reach ? [o.reach[0] - 0.045 * H, o.reach[1], o.reach[2] - 0.01 * H] : [b.hipF + 0.34 * H, l * 0.3, b.hipH + 0.07 * H], o.offer);
           holds = "treat";
         }
-        // A ball in hand; throwing it: the hand goes back behind the head, then swings forward and up.
-        if (o.ball && side === 1) {
-          holds = o.throwK > 0.62 ? null : "ball";
-          if (o.throwK > 0) {
-            // Wind up (0–0.5), swing and let go (0.5–0.85), the arm comes down (0.85–1).
-            const k = o.throwK;
-            const back = [sf - 0.1 * H, l * 1.05, shoulderH + 0.1 * H];
-            const out = [sf + 0.28 * H, l * 0.8, shoulderH + 0.08 * H];
-            const swing = ease(clamp((k - 0.5) / 0.35, 0, 1));
-            const reach = k < 0.5 ? ease(k / 0.5) : k < 0.85 ? 1 : 1 - (k - 0.85) / 0.15;
-            to([lerp(back[0], out[0], swing), lerp(back[1], out[1], swing), lerp(back[2], out[2], swing)], reach);
-            pole = [-0.2, side * 0.6, -0.5];
-          }
+        // A ball in hand; throwing it (#553): both arms follow the throw's pose (throwPose), the throwing hand
+        // along the swing and the other arm forward for balance, then tucked in; the ball leaves at the release.
+        if (o.ball && side === 1) holds = tp && !tp.holds ? null : "ball";
+        if (tp && sit < 0.5) {
+          const c = Math.cos(b.shoulderYaw);
+          const s = Math.sin(b.shoulderYaw);
+          // The throw's points are in the body's frame; the arm's chain is in the shoulders' (turned by the yaw).
+          const rest = [T[0] * c - T[1] * s, T[0] * s + T[1] * c, T[2]];
+          const pt = side === 1 ? tp.hand : tp.other;
+          const w = side === 1 ? tp.handK : tp.otherK;
+          // From the neck, or (an overarm hand) from the shoulder as it turns.
+          const base = side === 1 && tp.fromShoulder ? [S[0] * c - S[1] * s, S[0] * s + S[1] * c] : [b.neckBase[0], 0];
+          const goal = [base[0] + pt[0] * H, base[1] + pt[1] * H, shoulderH + pt[2] * H].map((v, i) => lerp(rest[i], v, w));
+          T = [goal[0] * c + goal[1] * s, -goal[0] * s + goal[1] * c, goal[2]]; // armIK keeps it within reach
+          if (side === 1) pole = [lerp(pole[0], -0.2, w), lerp(pole[1], side * 0.6, w), lerp(pole[2], -0.5, w)]; // eased: the elbow never jumps
         }
 
         // Seated activities.
@@ -1100,16 +1262,16 @@
     function arms(o) {
       const crouch = o.crouch || 0;
       const sit = o.sit || 0;
-      const { feet, hipH, hipF, moving, shoulderYaw } = legs(o);
+      const { feet, hipH, hipF, moving, shoulderYaw, throw: tp } = legs(o);
       const hipW = 0.05 * H * Math.min(1.15, L.bulk);
-      const lean = lerp(0.04, 0.16, state.jog) * moving + crouch * 0.85 - sit * 0.05 + reachLean(o, crouch);
+      const lean = lerp(0.04, 0.16, state.jog) * moving + crouch * 0.85 - sit * 0.05 + reachLean(o, crouch) + (tp ? tp.lean : 0);
       // h is the height on the body standing up: the torso keeps its length when the hips go down.
       const torsoAt = (h) => [hipF + (h - STAND_HIP * H) * Math.sin(lean), hipH + (h - STAND_HIP * H) * Math.cos(lean)];
       const neckBase = torsoAt(0.81 * H);
       const dip = nodDip(o);
       const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H + dip * 0.6;
       const headH = neckBase[1] + 0.12 * H - dip;
-      return armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog: state.jog, cyc: state.phase * Math.PI * 2, shoulderYaw, feet, hipW, heading: o.heading });
+      return armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog: state.jog, cyc: state.phase * Math.PI * 2, shoulderYaw, feet, hipW, heading: o.heading, throwPose: tp });
     }
 
     return {
@@ -1125,5 +1287,5 @@
     };
   }
 
-  FM.human = { create, randomLook, lookFrom, LOOK, foot, reach, project, drawBall, K, greeting, gestureAt, GESTURE_MAX_S, chairPose, CHAIR_MS, SEATED };
+  FM.human = { create, randomLook, lookFrom, LOOK, foot, reach, project, drawBall, K, greeting, gestureAt, GESTURE_MAX_S, throwPlan, throwPose, chairPose, CHAIR_MS, SEATED };
 })(typeof self !== "undefined" ? self : this);

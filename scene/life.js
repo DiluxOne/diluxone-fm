@@ -63,6 +63,8 @@
   const ARC = [[1.6, 0.3], [2.3, -0.9], [3.0, 0.4], [3.5, -1.1]];
   const VISITS_WAITING = 3; // the scene's own short line; the controller keeps the long one
   const THROWS = 3;
+  const AIM_MS = 1500; // a thrower still turning to the landing spot after this turns the rest quicker (#553)
+  const AIM_OFF = (20 * Math.PI) / 180; // ... and winds up once standing and facing it this closely
   const PICK_REACH_M = 0.5; // how far from their feet a crouched person's hand reaches a ball on the sand
   // Held still (giveWay's speed factor under HELD): a detour round a static obstacle after DETOUR_MS, and
   // turning back after GIVE_UP_MS (SHADE_GIVE_UP_MS under the umbrella).
@@ -1411,14 +1413,37 @@
           if ((v.given && t - v.given > 3500) || elapsed > 14000) go("bye");
         } else if (elapsed > (v.kind === "pet" ? 9000 : v.kind === "play" ? 3500 : 7000)) go("bye");
       } else if (v.state === "throw") {
-        // Wind up and throw past her, along the beach.
-        p.throwK = Math.min(1, elapsed / 900);
-        if (p.ball && p.throwK > 0.62) {
+        // Throw past her, along the beach, with the whole body (#553): the landing spot and the plan first (the
+        // style from its distance, the person's own timing); then they aim (back on their feet and turned to the
+        // spot), then the swing, the ball leaving the hand at the plan's release with the hand's movement.
+        if (!v.plan) {
+          v.target = throwTarget(p, env, dogInfo);
+          v.plan = FM.human.throwPlan(gestureRandom(p, t), { distM: Math.hypot(v.target.X - me.X, v.target.Z - me.Z) });
+          v.step = "aim";
+          v.stepSince = t;
+        }
+        const [tx, ty] = FM.space.fromGround(v.target.X, v.target.Z);
+        p.face = Math.atan2((ty - p.y) / FM.estelita.K, tx - p.x);
+        if (v.step === "aim") {
+          const off = Math.abs(Math.atan2(Math.sin(p.face - p.heading), Math.cos(p.face - p.heading)));
+          const waited = t - v.stepSince;
+          // Still turning after a while: the rest of the turn, quicker (still smooth); never a wait for ever.
+          if (waited > AIM_MS) steer(p, p.face, 6, dt);
+          if ((p.crouch < 0.05 && off < AIM_OFF) || waited > AIM_MS * 2) {
+            v.step = "swing";
+            v.stepSince = t;
+          }
+        }
+        p.throwPlan = v.plan;
+        p.throwK = v.step === "swing" ? Math.min(1, (t - v.stepSince) / v.plan.durMs) : 0;
+        if (p.ball && p.throwK >= v.plan.release) {
           p.ball = false;
-          throwBall(p, t, env, dogInfo);
+          throwBall(p, t, v.target);
         }
         if (p.throwK >= 1) {
           p.throwK = 0;
+          p.throwPlan = null;
+          v.plan = v.target = v.step = null;
           go("fetch");
         }
       } else if (v.state === "fetch") {
@@ -1631,16 +1656,21 @@
       return [W / 2, LANE_BOTTOM - 8];
     }
 
-    // The ball leaves the hand toward a spot a few meters past Estelita, on the sand: on screen, on dry sand
-    // above the overlay cards, within a person's throw (scene/ball.js aimThrow).
-    function throwBall(p, t, env, dogInfo) {
+    // Where the ball will land: a few meters past Estelita, on the sand: on screen, on dry sand above the overlay
+    // cards, within a person's throw (scene/ball.js aimThrow).
+    function throwTarget(p, env, dogInfo) {
       const me = FM.space.toGround(p.x, p.y);
       const her = FM.space.toGround(dogInfo.x, dogInfo.y);
       const way = Math.sign(her.X - me.X) || p.dir;
       const X = her.X + way * (2 + rnd() * 2);
       const Z = clamp(her.Z + (rnd() - 0.5) * 3, 1, 1e3);
-      const target = FM.ball.aimThrow(me, { X, Z }, throwBounds(env));
-      ball = FM.ball.release(p, target, t, p.id); // leaves the hand where it is on screen
+      return FM.ball.aimThrow(me, { X, Z }, throwBounds(env));
+    }
+
+    // The ball leaves the hand where it is on screen, moving on the way the hand moved over the last frame.
+    function throwBall(p, t, target) {
+      const launch = p.hand && p.handPrev ? { x: p.hand[0] - p.handPrev[0], y: p.hand[1] - p.handPrev[1] } : null;
+      ball = FM.ball.release(p, target, t, p.id, launch);
       if (sfx && sfx.whoosh) sfx.whoosh();
     }
 
@@ -1700,6 +1730,8 @@
       const base = { kind: "visit", id: p.id, person: p.id, x: p.x, y: p.y, wake: true, gait: "trot" };
       if (v.state === "leaving") return null;
       if (v.state === "walking") return { ...base, spot: [x, y], still: "sit" };
+      // The wind-up (#553): ready, she looks at the ball in their hand until it leaves.
+      if (v.state === "throw" && p.ball && p.hand) return { ...base, id: "ball", x: p.hand[0], y: p.hand[1], spot: greetSpot(p), still: "alert" };
       if (v.state === "throw" || v.state === "fetch" || v.state === "pickup" || v.state === "collect") {
         if (ball && (ball.state === "flying" || (ball.state === "ground" && v.state === "fetch"))) {
           // Run to where it lands (the spot on the sand under it while it flies), and pick it up with her mouth.
@@ -2147,12 +2179,15 @@
         chairInHand: chair ? chair.inHand : undefined, chairOpen: chair ? chair.open : undefined,
         heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, gesture: p.gesture || p.lastGesture || null, sit: p.sit, pet: p.pet,
         waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash" && (!p.friendSession || p.friendState !== "standing"), dogNear: p.dogNear,
-        offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, clap: p.clap || 0,
+        offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, throwPlan: p.throwPlan || null, clap: p.clap || 0,
         reach: p.touch ? p.touch.local : null, pick: p.pickK > 0.01 && p.pickAt ? p.pickAt : null, pickK: p.pickK || 0,
       });
       ctx.restore();
       const hand = p.human.hand;
-      if (hand) p.hand = [p.x + hand[0] * s, p.y - lift + hand[1] * s];
+      if (hand) {
+        p.handPrev = p.hand; // where it was a frame ago: its movement goes with a thrown ball
+        p.hand = [p.x + hand[0] * s, p.y - lift + hand[1] * s];
+      }
       // The dog is loose: the leash stays in the owner's hand, hanging in a loose loop.
       if (p.leash && p.leash.held && !p.leash.onDog && p.hand) {
         const [hx, hy] = p.hand;
@@ -2409,7 +2444,9 @@
         if (crowd) return { kind: "crowd_greet", names: crowd.names, count: crowd.count, state: crowd.state, text: crowdText(crowd) };
         if (group) return { kind: "greet_group", names: group.members.map((p) => p.visit.name), state: group.state, turn: group.turn };
         const e = entities.find((x) => x.visit);
-        return e ? { kind: e.visit.kind, name: e.visit.name, state: e.visit.state, throws: e.visit.throws } : null;
+        if (!e) return null;
+        const v = e.visit;
+        return { kind: v.kind, name: v.name, state: v.state, throws: v.throws, step: v.step || null, style: v.plan ? v.plan.style : null, throwK: e.throwK || 0 };
       },
       get ball() {
         if (!ball) return null;
@@ -2457,6 +2494,10 @@
     },
     get friend() {
       return live ? live.friend : null;
+    },
+    // The fetch ball when it is not in a hand ({ state, x, y, shadowY, r }), for the dev center.
+    get ball() {
+      return live ? live.ball : null;
     },
     // How many walkers and dogs the watchdog freed since the page loaded (#368).
     get stuck() {

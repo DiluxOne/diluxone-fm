@@ -1950,6 +1950,7 @@
           head: dog.headScreen ? [dog.headScreen[0], dog.headScreen[1]] : [dog.x, dog.y],
           get body() { return dog.body || null; }, // always the last drawn one, so what rides on her follows exactly
           headHeading: v.headHeading === undefined ? dog.heading : v.headHeading,
+          focus: dog.focus ? dog.focus.id : null, // what has her attention (an id: the ball, a visitor, a dog)
           // The beach may push her out of someone's footprint (pixels).
           nudge(dx, dy) {
             dog.x += dx;

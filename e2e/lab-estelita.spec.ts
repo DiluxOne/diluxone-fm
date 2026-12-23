@@ -2,7 +2,7 @@
 // Actividad line) and its effect reaches the scene, read from what the scene says (#stage, FM.debug), never pixels.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { activityLines, expectActivity, openLab, openTool, resetStream, sceneState, sceneStep, stage } from "./helpers/lab";
+import { activityLines, expectActivity, openLab, openTool, resetStream, sceneEval, sceneState, sceneStep, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -244,4 +244,72 @@ test("C6: three visits from the visit buttons: one walks in, the other two wait 
     await expect(line).toContainText("Ahora en la playa: Caro la acaricia");
     await expect(line).toContainText("Esperando: nadie");
   });
+});
+
+// A play visit's throw (#553): the scene's own record of it, sampled in the scene every 25 ms from the dev view
+// (FM.debug, FM.life.ball): the visit's step and throwK, the ball's state and what Estelita looks at. The frames
+// of the wind-up, the release and the follow-through are taken from the scene's canvas at that very moment, in the
+// scene, so a slow screenshot never misses a phase that lasts a fraction of a second.
+type ThrowSample = { at: number; state: string | null; step: string | null; style: string | null; throwK: number; throws: number; ball: string | null; focus: string | null };
+type ThrowShots = Partial<Record<"wind-up" | "release" | "follow-through", string>>;
+
+test("C5: a play visit throws with the whole body; Estelita looks at the ball before it leaves and brings it back", async ({}, testInfo) => {
+  test.setTimeout(150_000); // she walks up, the visitor throws, she runs and brings it back
+  await openTool(page, "Estelita y visitas");
+  const record = () => sceneEval(page, () => ({ samples: ((window as any).__throws ?? []) as ThrowSample[], shots: ((window as any).__shots ?? {}) as ThrowShots }));
+  let seen: ThrowSample[] = [];
+  let shots: ThrowShots = {};
+  await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    await expect(stage(page)).toHaveAttribute("data-visit", "");
+    await sceneEval(page, () => {
+      const w = window as any;
+      w.__throws = [];
+      w.__shots = {};
+      const canvas = document.getElementById("canvas") as HTMLCanvasElement;
+      const t0 = performance.now();
+      let releasedAt = -1;
+      setInterval(() => {
+        const s = w.FM?.debug?.state();
+        const v = s?.visiting;
+        if (!v || v.kind !== "play") return;
+        const ball = w.FM.life.ball;
+        const sample = { at: Math.round(performance.now() - t0), state: v.state, step: v.step, style: v.style, throwK: v.throwK, throws: v.throws, ball: ball ? ball.state : null, focus: s.estelita.focus ?? null, bx: ball ? Math.round(ball.x) : null, by: ball ? Math.round(ball.y) : null, ex: Math.round(s.estelita.x), ey: Math.round(s.estelita.y), still: s.estelita.still, sp: s.estelita.speed } as any;
+        w.__throws.push(sample);
+        if (w.__throws.length > 6000) w.__throws.splice(0, 1000);
+        const shot = (name: string) => { if (!w.__shots[name]) w.__shots[name] = canvas.toDataURL("image/png"); };
+        if (sample.state !== "throw" || sample.step !== "swing") return;
+        if (!ball && sample.throwK > 0.15) shot("wind-up");
+        else if (ball && ball.state === "flying") {
+          if (releasedAt < 0) { releasedAt = sample.throwK; shot("release"); }
+          else if (sample.throwK >= Math.min(0.95, releasedAt + (1 - releasedAt) / 2)) shot("follow-through");
+        }
+      }, 25);
+    });
+    await page.locator("#visit-name").fill("Beto");
+    await page.locator("#visit-kinds button").nth(VISITS.findIndex(([kind]) => kind === "play")).click();
+    await expect(stage(page)).toHaveAttribute("data-visit", "play:Beto", { timeout: 5_000 });
+    // The three moments of the first throw, then she brings it back and drops it at their feet: they pick it up.
+    await expect.poll(async () => Object.keys((await record()).shots).sort().join(","), { timeout: 60_000, intervals: [250] }).toBe("follow-through,release,wind-up");
+    await expect.poll(async () => (await record()).samples.some((x) => x.state === "pickup"), { timeout: 60_000, intervals: [250] }).toBe(true);
+    ({ samples: seen, shots } = await record());
+  });
+  for (const [name, url] of Object.entries(shots)) await testInfo.attach(`throw-${name}.png`, { body: Buffer.from(url!.split(",")[1], "base64"), contentType: "image/png" });
+  console.log("DBG", JSON.stringify(seen.filter((s, i) => i === 0 || s.state !== seen[i - 1].state || s.ball !== seen[i - 1].ball || s.step !== seen[i - 1].step)));
+  const first = seen.findIndex((s) => s.ball === "flying");
+  expect(first).toBeGreaterThan(0);
+  const before = seen.slice(0, first);
+  // They wound up before letting go, with a style chosen for the throw (standing and facing the spot first, which may
+  // take a single frame when they already are: tests/throw.test.js C4).
+  expect(before.some((s) => s.step === "swing" && s.throwK > 0)).toBe(true);
+  expect(["underarm", "overarm"]).toContain(before.findLast((s) => s.style)?.style);
+  // Estelita looks at the ball in the hand during the wind-up, before it leaves...
+  const windUp = before.filter((s) => s.state === "throw" && s.step === "swing");
+  expect(windUp.length).toBeGreaterThan(0);
+  expect(windUp.every((s) => s.focus === "ball")).toBe(true);
+  // ... and runs after it once it flies, still on the ball.
+  expect(seen[first].focus).toBe("ball");
+  // She brought it back: carried, then dropped at their feet for the pickup. A ball that lands by their feet is
+  // carried for a single frame, shorter than a sample, so the drop (380 ms, only ever from her mouth) proves it too.
+  expect(seen.slice(first).some((s) => s.ball === "carried" || s.ball === "drop")).toBe(true);
 });
