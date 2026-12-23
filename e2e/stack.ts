@@ -2,7 +2,6 @@
 // mode (npm run control) wired to the fake YouTube, or in development mode (npm run dev). The brain is the fake
 // `claude` in e2e/bin unless FM_E2E_REAL_BRAIN=1. Everything listens on 127.0.0.1, on ports of its own.
 import { spawn, type ChildProcess } from "node:child_process";
-import net from "node:net";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
