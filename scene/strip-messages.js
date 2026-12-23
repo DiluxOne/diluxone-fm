@@ -110,11 +110,18 @@
     return top;
   }
 
+  // A closed vote nobody voted (#587): what stays and the one countdown, "Seguimos con Pop · cambia en 3:04", in the band
+  // and the vote panel alike; never a line that says nobody is there. `left`: ms until the music's change.
+  function keepsText(result, left) {
+    return `Seguimos con ${result.label} · cambia en ${clock(left)}`;
+  }
+
   // The band's vote line from the latest vote message (controller/block.ts), labels and counts only, with the one
   // countdown on air (#515): "Votación: [1] Cumbia 4 votos · [2] Rock 2 votos · [3] Pop 0 votos · cierra en 3:12" in the
   // closed vote (the "votos" words go first when it does not fit), "Votación: cumbia 4 · reggae 2 · cierra en 3:12" in
   // the open one. After the close, the final counts of the result, "cambia en m:ss" and what comes next ("· sigue
-  // Pop"); "nadie votó" when nobody did. Null with no votes and no result.
+  // Pop"); when nobody voted, what stays (#587: keepsText, "Seguimos con Pop · cambia en 3:04"). Null with no votes and
+  // no result.
   function voteText(vote, now) {
     if (!vote || !Array.isArray(vote.fields)) return null;
     const result = now >= vote.closesAt && vote.result ? vote.result : null;
@@ -122,11 +129,11 @@
       const tail = ` · cambia en ${clock(vote.endsAt - now)} · sigue ${result.label}`;
       const head = "Votación cerrada: ";
       if (result.options) {
-        if (!result.options.some((o) => o.votes > 0)) return fit([`${head}nadie votó${tail}`]);
+        if (!result.options.some((o) => o.votes > 0)) return fit([keepsText(result, vote.endsAt - now)]);
         return fit([`${head}${optionsText(result.options)}${tail}`, `${head}${optionsText(result.options, true)}${tail}`, `Votación cerrada${tail}`]);
       }
       const top = mostVoted(result.fields || []);
-      if (!top) return fit([`${head}nadie votó${tail}`]);
+      if (!top) return fit([keepsText(result, vote.endsAt - now)]);
       return fit([`${head}${topValues(top, head, tail)}${tail}`, `Votación cerrada${tail}`]);
     }
     const left = now < vote.closesAt ? `cierra en ${clock(vote.closesAt - now)}` : `cambia en ${clock(vote.endsAt - now)}`;
@@ -139,5 +146,5 @@
     return fit([`Votación: ${topValues(top, "Votación: ", ` · ${left}`)} · ${left}`]);
   }
 
-  return { LIMITS, KINDS, BUILT_IN, ORDER, SIZES, SIZE_DEFAULT, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, voteText };
+  return { LIMITS, KINDS, BUILT_IN, ORDER, SIZES, SIZE_DEFAULT, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, keepsText, voteText };
 });
