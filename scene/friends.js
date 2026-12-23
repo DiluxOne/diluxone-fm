@@ -32,6 +32,16 @@
   const SPOT_NEAR_M = 0.5; // m: Estelita this close to her spot has reached it
   const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
+  // #606: the small moves of bows and wrestle (goals marked step: true) are walked to within this much of the
+  // spot, not stopped 0.25 m short of it as a run is: a lunge or a shift shorter than that was never walked.
+  const STEP_NEAR_M = 0.06;
+  const FAR_M = 0.25; // m: any other goal this close is reached
+  const LUNGE_M = 0.55; // m: a fake lunge of bows, toward the other dog and back
+  const BOW_GAP = 0.85; // m from the middle of bows to each dog's spot
+  const WRESTLE_ARC = 0.7; // rad: the friend shifts this far either way round her front
+  const WRESTLE_CHORD_M = 0.42; // m: each shift moves the friend at least this much
+  const WRESTLE_STEP_M = [0.15, 0.25]; // m: her small step now and then, kept within WRESTLE_ROAM_M of the start
+  const WRESTLE_ROAM_M = 0.5;
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
   // The rest (#611): short and alive. Each dog lies on its own spot on open sand, this far from every pile's side,
   // REST_MARGIN_M clear of the other's drawn outline; every FIDGET_MS one of them does something a viewer sees
@@ -103,7 +113,13 @@
   const REACH_SLACK_M = 0.08; // m: crouched, a nudge this far from the ball does not stand them up
   const STEP_IN_M = 1.0; // the ball this close: the owner steps straight to it, not along the beach (#368)
   const STEP_IN_MS = 0.6; // m/s: that step
+  const STEP_STALL_MS = 1500; // stepping in to it and no closer this long: they reach for it from there (#606)
   const CLIP_MS = 1500;
+  const IDLE_MS = [5000, 10000]; // the owner watching bows or wrestle changes posture this often (#606)
+  const IDLE_KINDS = ["shift", "clap", "wave"];
+  const IDLE_FOR_MS = { shift: 1600, clap: 1200, wave: 1500 };
+  const SHIFT_M = 0.1; // the weight shift's step to the side, and back
+  const SHIFT_MS = 0.3; // m/s: that step
   const CALL_MS = 1200; // the arm gesture lasts at least this long
   const CLIP_DIST = 1.1; // m between owner and dog to clip it on
   const LEASH_FLAGS = {
@@ -270,6 +286,12 @@
       };
     }
 
+    // The dogs' footprints, her own and the friend's: closer than this their bodies overlap (keepApart's gap).
+    const footGap = () => FM.space.FOOTPRINT.estelita + breed.withers * 0.7;
+    // A goal of the game `far` meters away is reached: a step's own threshold for the small moves, FAR_M for the
+    // rest (the walk and moveOn's "short of the spot" agree on it).
+    const arrivedAt = (g, far) => far <= (g && g.step ? STEP_NEAR_M : FAR_M);
+
     function start(name, t) {
       const [lo, hi] = name === "rest" ? T.rest : ROUTINES[name].seconds;
       s.routine = { name, t0: t, until: t + (lo + rnd() * (hi - lo)) * 1000 };
@@ -347,39 +369,82 @@
           return pair(run(r.runTo, weave), run(lx - r.dir * 85, 0.7 - weave * 0.3));
         }
         case "bows": {
+          // Play bows and fake lunges, by turns: each 3.2 s one dog bows on its spot while the other makes a
+          // quick lunge toward it and bounces back to its own spot (#606: steps the dogs really walk).
           if (!r.c) r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
-          const a = { X: r.c.X - 0.85, Z: r.c.Z };
-          const b = { X: r.c.X + 0.85, Z: r.c.Z };
-          const herLeft = her.X < fr.X;
-          const mineH = herLeft ? a : b;
-          const mineF = herLeft ? b : a;
+          const a = { X: r.c.X - BOW_GAP, Z: r.c.Z };
+          const b = { X: r.c.X + BOW_GAP, Z: r.c.Z };
+          if (r.herLeft === undefined) r.herLeft = her.X < fr.X;
+          const mineH = r.herLeft ? a : b;
+          const mineF = r.herLeft ? b : a;
           const cycle = Math.floor(k / 3.2);
           const u = k % 3.2;
           const bowing = cycle % 2 ? "her" : "friend";
-          const lunge = (spot, to) => (u > 1.3 && u < 2.0 ? toward(spot, to, 0.45) : spot);
-          const g = (who, spot, to) => ({
-            at: who === bowing ? spot : lunge(spot, to), gait: "trot", still: who === bowing && u < 1.3 ? "bow" : "alert", face: other, mouth: u > 1.3 && u < 2 ? 0.6 : 0,
-          });
+          const lunging = u >= 1.0 && u < 1.7;
+          // The lunge stops short of the other dog by both footprints, so they never overlap.
+          const lunge = (spot, to) => toward(spot, to, Math.max(0, Math.min(LUNGE_M, dist(spot, to) - footGap() - 0.1)));
+          const g = (who, spot, to) => {
+            const mine = who === bowing;
+            return { at: !mine && lunging ? lunge(spot, to) : spot, step: true, gait: "trot", still: mine ? (u < 1.3 ? "bow" : "alert") : "stand", face: other, mouth: lunging ? 0.6 : 0 };
+          };
           return { her: g("her", mineH, mineF), friend: g("friend", mineF, mineH) };
         }
         case "wrestle": {
           // Face to face, heads together, play-biting with open mouths. She holds her ground and turns to
           // follow; the friend shifts around her front from side to side (never behind her).
+          // The friend's spot at angle th round her front, at `at`, and how far the sand (its edges, the foam, the
+          // piles) pushes the arc's ends and middle in: by the screen's edge, a shift there would not move it.
+          const arcSpot = (at, th) => ({ X: at.X + Math.cos(th) * NOSE_TO_NOSE, Z: at.Z + Math.sin(th) * NOSE_TO_NOSE * 0.7 });
+          const arcPush = (at) => {
+            const push = { X: 0, Z: 0 };
+            for (const th of [r.th0 - WRESTLE_ARC, r.th0, r.th0 + WRESTLE_ARC]) {
+              const p = arcSpot(at, th);
+              const q = onSand(p.X, p.Z, t, env);
+              push.X += q.X - p.X;
+              push.Z += q.Z - p.Z;
+            }
+            return push;
+          };
           if (!r.at) {
-            r.at = { X: her.X, Z: her.Z };
             r.th0 = Math.atan2(fr.Z - her.Z, fr.X - her.X);
+            // Where she stands, moved off the sand's edge until the whole arc fits on the sand.
+            let at = { X: her.X, Z: her.Z };
+            for (let i = 0; i < 4; i++) {
+              const push = arcPush(at);
+              if (Math.hypot(push.X, push.Z) < 0.02) break;
+              at = { X: at.X + push.X, Z: at.Z + push.Z };
+            }
+            r.at = at;
+            r.at0 = at;
             r.th = r.th0;
+            r.dir = rnd() < 0.5 ? -1 : 1;
             r.next = t;
+            // Each shift a fixed share of the arc, enough for a chord of WRESTLE_CHORD_M round her front (#606).
+            r.shift = Math.min(WRESTLE_ARC, 2 * Math.asin(Math.min(1, WRESTLE_CHORD_M / (2 * 0.7 * NOSE_TO_NOSE))));
           }
           if (t > r.next) {
-            r.th = clamp(r.th + (rnd() < 0.5 ? -1 : 1) * (0.2 + rnd() * 0.25), r.th0 - 0.7, r.th0 + 0.7);
-            r.next = t + 2200 + rnd() * 1600;
+            // Side to side round her front: the other way at the end of the arc.
+            if (Math.abs(r.th + r.dir * r.shift - r.th0) > WRESTLE_ARC) r.dir = -r.dir;
+            r.th = clamp(r.th + r.dir * r.shift, r.th0 - WRESTLE_ARC, r.th0 + WRESTLE_ARC);
+            r.next = t + 2200 + rnd() * 2300;
             r.paw = rnd() < 0.3 ? t + 900 : 0;
+            // Now and then she takes a small step too, toward the friend's side, or back toward where the game
+            // began once she is half her room away from it; never where the arc would leave the sand.
+            if (rnd() < 1 / 3) {
+              const home = dist(r.at, r.at0) > WRESTLE_ROAM_M / 2;
+              const a = home ? Math.atan2(r.at0.Z - r.at.Z, r.at0.X - r.at.X) : r.th + (rnd() - 0.5) * 0.8;
+              const d = WRESTLE_STEP_M[0] + rnd() * (WRESTLE_STEP_M[1] - WRESTLE_STEP_M[0]);
+              const to = { X: r.at.X + Math.cos(a) * d, Z: r.at.Z + Math.sin(a) * d };
+              const step = dist(to, r.at0) <= WRESTLE_ROAM_M ? to : toward(r.at0, to, WRESTLE_ROAM_M);
+              const push = arcPush(step);
+              if (Math.hypot(push.X, push.Z) < 0.05) r.at = step;
+            }
           }
-          const f = onSand(r.at.X + Math.cos(r.th) * NOSE_TO_NOSE, r.at.Z + Math.sin(r.th) * NOSE_TO_NOSE * 0.7, t, env);
+          const spot = arcSpot(r.at, r.th);
+          const f = onSand(spot.X, spot.Z, t, env);
           return {
-            friend: { at: f, gait: "walk", still: r.paw && t < r.paw ? "bow" : "stand", face: other, mouth: 1 },
-            her: { at: r.at, gait: "stroll", still: "stand", face: other, mouth: 1 },
+            friend: { at: f, step: true, gait: "walk", still: r.paw && t < r.paw ? "bow" : "stand", face: other, mouth: 1 },
+            her: { at: r.at, step: true, gait: "stroll", still: "stand", face: other, mouth: 1 },
           };
         }
         case "tug": {
@@ -393,7 +458,12 @@
             r.mode = "run";
             r.winner = rnd() < 0.5 ? "her" : "friend";
             const w = r.winner === "her" ? her : fr;
-            r.wp = onSand(w.X + (rnd() < 0.5 ? -1 : 1) * (2.5 + rnd() * 1.5), w.Z + (rnd() - 0.5) * 1.5, t, env);
+            const side = rnd() < 0.5 ? -1 : 1;
+            const run = 2.5 + rnd() * 1.5;
+            const dz = (rnd() - 0.5) * 1.5;
+            r.wp = onSand(w.X + side * run, w.Z + dz, t, env);
+            // By the screen's edge the run would end where it stands (the sand's edge): it runs the other way (#606).
+            if (dist(w, r.wp) < 1.5) r.wp = onSand(w.X - side * run, w.Z + dz, t, env);
             report({ kind: "friend", phase: "stick", winner: r.winner });
           } else if (r.mode === "run") {
             const w = r.winner === "her" ? her : fr;
@@ -520,6 +590,8 @@
     // mouths and the hand are where they are drawn.
     const THROW_MS = 900 + 0.62 * 900; // the wind-up, to the moment the hand lets go (scene/human.js)
     const DROP_AT_M = 0.65; // a carried ball is dropped with the mouth this close to the owner's feet
+    const CARRY_HELD_MS = 3000; // a carrier this long within CARRY_MOVED_PX of one place drops the ball there (#606)
+    const CARRY_MOVED_PX = 6;
     function settleBall(t, env, dogInfo) {
       const r = s.routine;
       const owner = s.owner;
@@ -586,7 +658,11 @@
         // Its mouth within reach of the owner's hand: it drops it there (or, after a while near them, where it
         // is: the owner steps over to it). Not yet: a step closer.
         const tired = t - b.since > 6000 && (b.carrier === "her" ? c.speed : c.vx || 0) < 120 && mouth < 1.5;
-        if ((slow && mouth < DROP_AT_M) || tired) b = { ...FM.ball.drop(b, c, owner, t), back: true };
+        // Held still on its way back (someone standing in its way): it drops it there, and the owner comes for it (#606).
+        const w = s.carryStill;
+        if (!w || w.ball !== b.since || Math.hypot(c.x - w.x, c.y - w.y) > CARRY_MOVED_PX) s.carryStill = { ball: b.since, x: c.x, y: c.y, t };
+        const held = s.carryStill.t < t - CARRY_HELD_MS;
+        if ((slow && mouth < DROP_AT_M) || tired || held) b = { ...FM.ball.drop(b, c, owner, t), back: true };
         else if (there && dist(s.ballFront, ow) > 0.7) s.ballFront = toward(s.ballFront, ow, 0.1);
       }
       s.ball = b;
@@ -695,18 +771,24 @@
           const reach = PICK_REACH_M * (s.reachShort ? REACH_SHORTER : 1);
           const beside = s.reachShort > 1 ? sideOf(g) : null;
           const off = beside ? dist(beside, me) : dist(g, me) - reach;
-          s.ownerDown = q.state === "ground" && off <= (beside ? 0.04 : 0) + (s.ownerDown ? REACH_SLACK_M : 0);
+          // A step or two from it and no closer for STEP_STALL_MS (the wet sand by the foam, a body in the way
+          // pushes them back as they step): they crouch where they are, and the hand closes on it (#606).
+          const aim = beside ? off : dist(g, me);
+          if (q.state !== "ground" || s.ownerDown || aim >= STEP_IN_M) s.stepIn = null;
+          else if (!s.stepIn || aim < s.stepIn.d - 0.05) s.stepIn = { d: aim, t };
+          else if (t - s.stepIn.t > STEP_STALL_MS) s.stalled = true;
+          s.ownerDown = q.state === "ground" && (s.stalled || off <= (beside ? 0.04 : 0) + (s.ownerDown ? REACH_SLACK_M : 0));
           // On their way to it and held short of it (a body by the ball pushing them back, now that they step about
           // during the visit, #611): after REACH_SHORT_MS without getting closer, the next try, as when crouched short.
-          if (q.state === "ground" && !s.ownerDown) {
-            if (!s.stepIn || dist(me, s.stepIn.at) > 0.05) s.stepIn = { at: me, t };
-            else if (t - s.stepIn.t > REACH_SHORT_MS) {
+          if (q.state === "ground" && !s.ownerDown && aim >= STEP_IN_M) {
+            if (!s.heldShort || dist(me, s.heldShort.at) > 0.05) s.heldShort = { at: me, t };
+            else if (t - s.heldShort.t > REACH_SHORT_MS) {
               s.reachShort = (s.reachShort || 0) + 1;
               if (s.reachShort >= REACH_TRIES) s.handOn = true;
               s.reachSide = s.reachShort > 2 ? -(s.reachSide || 1) : Math.sign(me.X - g.X) || 1;
-              s.stepIn = null;
+              s.heldShort = null;
             }
-          } else s.stepIn = null;
+          } else s.heldShort = null;
           if (q.state === "ground" && !s.ownerDown && beside) {
             // Beside the ball, on its row: a few short steps there, facing it.
             const to = toward(me, beside, Math.min(STEP_IN_MS * dt, off));
@@ -744,6 +826,7 @@
           } else {
             down = 1;
             p.face = Math.atan2((q.sy - p.y) / K, q.x - p.x);
+            if (s.stalled && q.state === "ground" && p.crouch > 0.97) s.handOn = true;
             if (q.state === "ground" && options.pickFor) p.pick = options.pickFor(p, q);
             if (q.state !== "ground" || p.crouch < 0.97) s.pickSince = 0;
             else if (!s.pickSince) s.pickSince = t;
@@ -764,24 +847,31 @@
           s.reachShort = 0;
           s.handOn = false;
           s.ownerDown = false;
+          s.stalled = false;
+          s.stepIn = null;
+          s.heldShort = null;
           if (s.ownerDir) {
             p.dir = s.ownerDir;
             s.ownerDir = 0;
           }
         }
-        // Not handling the ball or the leash: the owner's beat (#611).
+        // Not handling the ball or the leash: the owner's beat (#611), and in bows or wrestle their posture changes
+        // too (#606); one waits for the other, so they never move the owner at once.
         const handling = Boolean(s.held || (q && q.back) || s.leash.state !== "free");
         s.ownerHandling = handling;
-        const beat = ownerBeat(p, t, env, me, handling);
+        const idleFree = !q && !s.held && down === 0 && s.leash.state === "free" && p.crouch < 0.05;
+        const beat = ownerBeat(p, t, env, me, handling, Boolean(s.ownerIdle && s.ownerIdle.kind));
         if (beat && beat.down) down = 1;
         if (beat && beat.speed) speed = beat.speed;
+        const idle = ownerIdle(p, dt, t, me, idleFree, Boolean(s.beat));
         if (p.gesture && t / 1000 >= p.gesture.start + p.gesture.duration) {
           p.lastGesture = p.gesture; // the arm still coming down keeps its own swing
           p.gesture = null;
         }
         const arm = p.gesture && p.gesture.kind !== "nod" ? FM.human.gestureAt(p.gesture, t / 1000).amount : 0;
         p.crouch = lerp(p.crouch, down, 1 - Math.exp(-dt * (down > p.crouch ? 3 : 4)));
-        p.wave = lerp(p.wave, Math.max(s.leash.wave, arm), 1 - Math.exp(-dt * 5));
+        p.wave = lerp(p.wave, Math.max(s.leash.wave, arm, idle.wave), 1 - Math.exp(-dt * 5));
+        p.clap = idle.clap;
       } else {
         speed = p.speed;
         p.ball = false;
@@ -792,7 +882,8 @@
 
     // The owner's beat (#611), while they stand and handle neither the ball nor the leash. Returns what it asks of
     // updateOwner: { speed } for a step, { down: 1 } for a crouch, or null; it sets their facing and gesture.
-    function ownerBeat(p, t, env, me, handling) {
+    // wait: the owner's #606 posture change is on; a beat starts only after it.
+    function ownerBeat(p, t, env, me, handling, wait) {
       if (handling) {
         endBeat(p);
         s.beatAt = t + 1500 + beatRandom(t)() * 1500;
@@ -802,7 +893,7 @@
       if (!s.beatAt) s.beatAt = t + 1500;
       if (s.beat && t > s.beat.until) endBeat(p);
       let b = s.beat;
-      if (!b && t >= s.beatAt) {
+      if (!b && !wait && t >= s.beatAt) {
         const R = beatRandom(t);
         const fr = s.dog;
         const near = fr && dist(me, G(fr.x, fr.y)) < BEAT_CROUCH_M;
@@ -866,7 +957,45 @@
       return g && t / 1000 >= g.start && t / 1000 < g.start + g.duration ? g.start : null;
     }
 
-    // The dog friend loose on the sand: turns toward where it goes and only walks where it faces, like everyone.
+
+    // The owner watching bows or wrestle (#606): they already follow the dogs with the head (p.face); every
+    // IDLE_MS they change posture too: a weight shift (a short step to the side and back), a short clap or a wave.
+    // Each change is kept on p.idleGesture ({ kind, t }); a new one waits while `busy` (the owner's #611 beat).
+    // Returns the clap and the wave it asks for now.
+    function ownerIdle(p, dt, t, me, free, busy) {
+      const r = s.routine;
+      const none = { clap: 0, wave: 0 };
+      if (!free || s.phase !== "play" || !r || (r.name !== "bows" && r.name !== "wrestle")) {
+        s.ownerIdle = null;
+        return none;
+      }
+      let g = s.ownerIdle;
+      if (!g || g.routine !== r) g = s.ownerIdle = { routine: r, next: t + IDLE_MS[0] + rnd() * (IDLE_MS[1] - IDLE_MS[0]), kind: null };
+      if (!g.kind && !busy && t >= g.next) {
+        Object.assign(g, { kind: IDLE_KINDS[Math.floor(rnd() * IDLE_KINDS.length)], since: t, from: me, side: rnd() < 0.5 ? -1 : 1 });
+        p.idleGesture = { kind: g.kind, t };
+      }
+      if (!g.kind) return none;
+      const k = (t - g.since) / IDLE_FOR_MS[g.kind];
+      if (k >= 1) {
+        g.kind = null;
+        g.next = t + IDLE_MS[0] + rnd() * (IDLE_MS[1] - IDLE_MS[0]);
+        return none;
+      }
+      if (g.kind === "clap") return { clap: Math.sin(Math.PI * k), wave: 0 };
+      if (g.kind === "wave") return { clap: 0, wave: 1 };
+      // The weight shift: a short step to the side, then back, as their other short steps.
+      const to = k < 0.5 ? { X: g.from.X + g.side * SHIFT_M, Z: g.from.Z } : g.from;
+      const step = toward(me, to, Math.min(SHIFT_MS * dt, dist(me, to)));
+      const [x, y] = P(step.X, step.Z);
+      p.x = x;
+      p.y = Math.min(y, FM.life.LANE_BOTTOM);
+      p.lane = p.y;
+      p.avoidY = undefined;
+      return none;
+    }
+
+    // The friend loose on the sand: turns toward where it goes and only walks where it faces, like everyone.
     function updateDog(d, dt, t, env, dogInfo) {
       const g = goals && goals.friend;
       const sc = FM.estelita.scaleAt(d.y);
@@ -895,12 +1024,13 @@
         d.picking = Boolean(pickup);
         d.goalFar = far; // meters still to go (the beach's watchdog and its tests read it)
         const want = Math.atan2((at[1] - d.y) / K, at[0] - d.x);
-        if (far > 0.25) {
+        if (!arrivedAt(g, far)) {
+          // Turned toward it, it steps there; a small move of the game at least at a walk, so it gets there.
           const err = angleTo(d.heading, want);
           const rate = d.vx < 30 ? 3.2 : 4.5;
           omega = clamp(err * 4, -rate, rate);
           const top = (GAIT_MS[g.gait] || GAIT_MS.trot) * T.speed;
-          speed = (top * clamp(far / 0.9, 0.2, 1) * clamp(Math.cos(err), 0, 1)) / FM.estelita.UNIT_M;
+          speed = (top * clamp(far / 0.9, g.step ? 0.35 : 0.2, 1) * clamp(Math.cos(err), 0, 1)) / FM.estelita.UNIT_M;
         } else {
           const face = g.face === "other" ? toHer : g.face;
           if (face !== null && face !== undefined) omega = clamp(angleTo(d.heading, face) * 3, -3, 3);
@@ -962,7 +1092,7 @@
       }
       const me = G(d.x, d.y);
       const her = G(dogInfo.x, dogInfo.y);
-      const short = (d.goalFar || 0) > 0.25 || dist(her, goals.her.at) > SPOT_NEAR_M;
+      const short = !arrivedAt(g, d.goalFar || 0) || dist(her, goals.her.at) > SPOT_NEAR_M;
       const w = d.spotWait;
       if (!short || !w || w.routine !== s.routine || dist(me, w.me) > SPOT_MOVED_M || dist(her, w.her) > SPOT_MOVED_M) {
         d.spotWait = short ? { routine: s.routine, t, me, her } : null;

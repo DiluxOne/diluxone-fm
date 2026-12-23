@@ -193,18 +193,55 @@ function friendVisits(out, spans) {
   return spans.concat(spans.open === null ? [] : [Math.round((out.sim.t - spans.open) / 1000)]);
 }
 
-// #391: six hours of the live beach for one seed: the watchdog resets twice at most.
+// #606: a friend's game frozen on air while nobody was supposed to be walking. Every frame of a friend's play,
+// outside `rest`: the longest stretch with both dogs within MOVE_PX of where they were, and the longest with their
+// bodies closer than both footprints (keepApart's gap). Returns the frame's watcher; `.worst` holds both, with
+// the routine and the time of each.
+function playWatch() {
+  const w = { still: null, overlap: null, worst: { still: 0, stillAt: null, overlap: 0, overlapAt: null } };
+  w.frame = (sim) => {
+    const fd = sim.life.entities.find((e) => e.kind === "dog" && e.friendSession && !e.leashed);
+    const s = fd && fd.friendSession;
+    const her = sim.her;
+    if (!s || s.phase !== "play" || !s.routine || s.routine.name === "rest" || !her) {
+      w.still = w.overlap = null;
+      return;
+    }
+    const routine = s.routine.name;
+    const t = sim.t;
+    const st = w.still;
+    if (!st || st.routine !== s.routine || Math.hypot(her.x - st.her[0], her.y - st.her[1]) > MOVE_PX || Math.hypot(fd.x - st.fr[0], fd.y - st.fr[1]) > MOVE_PX) {
+      w.still = { routine: s.routine, since: t, her: [her.x, her.y], fr: [fd.x, fd.y] };
+    } else if ((t - st.since) / 1000 > w.worst.still) {
+      w.worst.still = (t - st.since) / 1000;
+      w.worst.stillAt = { routine, at: Math.round(st.since / 1000), x: Math.round(fd.x), y: Math.round(fd.y) };
+    }
+    const gap = (her.r || sim.FM.space.FOOTPRINT.estelita) + fd.breed.withers * 0.7;
+    if (meters(sim.FM, [her.x, her.y], [fd.x, fd.y]) >= gap) w.overlap = null;
+    else if (!w.overlap) w.overlap = { since: t };
+    else if ((t - w.overlap.since) / 1000 > w.worst.overlap) {
+      w.worst.overlap = (t - w.overlap.since) / 1000;
+      w.worst.overlapAt = { routine, at: Math.round(w.overlap.since / 1000) };
+    }
+  };
+  return w;
+}
+
+// #391: six hours of the live beach for one seed: the watchdog resets twice at most. #606: outside `rest`, a
+// friend's game never has both dogs still over 8 s, nor their bodies overlapping over 2 s.
 // Returns the longest stretch (s) with a friend's visit on and the two dogs and the owner all without a visible
 // movement (#611, dogMoved and ownerMoved on FM.life.friend.pose), with where it ended, and how long (s) it watched.
 function liveDayCheck(seed) {
   const spans = [];
   spans.open = null;
+  const play = playWatch();
   const still = { longest: 0, at: null, since: null, her: null, friend: null, owner: null, frames: 0 };
   const out = liveDay({
     seed,
     hours: 6,
     startHour: 14,
     onFrame: (sim) => {
+      play.frame(sim);
       const f = sim.FM.life.friend;
       const pose = f && f.pose;
       if (!pose || !pose.owner) {
@@ -233,6 +270,9 @@ function liveDayCheck(seed) {
   // Every friend's visit ends (the longest plans last about 12 minutes): a game that never ends is a pile.
   assert.ok(visits.every((v) => v < 1200), `seed ${seed}: friends' visits ${JSON.stringify(visits)} s`);
   assert.ok(out.sim.life.stuck <= 2, `seed ${seed}: the watchdog freed ${out.sim.life.stuck} (${JSON.stringify(out.freed)})`);
+  const w = play.worst;
+  assert.ok(w.still <= 8, `seed ${seed}: both dogs still ${w.still.toFixed(1)} s at play (${JSON.stringify(w.stillAt)})`);
+  assert.ok(w.overlap <= 2, `seed ${seed}: the dogs overlapped ${w.overlap.toFixed(1)} s (${JSON.stringify(w.overlapAt)})`);
   return { stillest: still.longest, stillAt: still.at, measured: (still.frames * out.sim.step), visits };
 }
 
@@ -264,4 +304,4 @@ function mover(moved) {
   };
 }
 
-module.exports = { dogMoved, ownerMoved, mover, simulate, place, meters, busyDay, byThePier, busyDayCheck, liveDayCheck };
+module.exports = { dogMoved, ownerMoved, mover, simulate, place, meters, busyDay, byThePier, busyDayCheck, liveDayCheck, playWatch };

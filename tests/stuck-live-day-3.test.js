@@ -8,7 +8,7 @@ const SEEDS = [3];
 
 // #611: the same run measures the longest stretch with the two dogs and the owner of a friend's visit all still: a
 // rest that lasted up to a minute, the owner planted, read as a frozen scene on air. 8 s at most.
-test("C1: six hours of the live beach (visits, friends' dogs, fetch, day into night): the watchdog resets twice at most, and a friend's visit is never all still over 8 s (seed 3)", { timeout: 300_000 }, () => {
+test("C1: six hours of the live beach (visits, friends' dogs, fetch, day into night): the watchdog resets twice at most, and a friend's game never freezes, and a friend's visit is never all still over 8 s (seed 3)", { timeout: 300_000 }, () => {
   for (const seed of SEEDS) {
     const out = liveDayCheck(seed) || {};
     assert.ok(out.measured > 600, `seed ${seed}: the run watched friends' visits ${Math.round(out.measured || 0)} s (FM.life.friend.pose)`);
