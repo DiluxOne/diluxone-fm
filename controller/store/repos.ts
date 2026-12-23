@@ -161,7 +161,8 @@ export class AuditRepo extends Repo {
     return this.db.many(`SELECT * FROM admin_audit WHERE ${w.clause} ORDER BY at DESC, id DESC LIMIT ${w.next()} OFFSET $${w.args.length + 2}`, [...w.args, s.limit, s.offset]);
   }
   async deleteBefore(ms: number): Promise<number> {
-    return (await this.db.query("DELETE FROM admin_audit WHERE station_id = $1 AND at < $2", [this.station, ms])).rowCount;
+    // An entry of no station is every station's: the running one's retention applies to it too.
+    return (await this.db.query("DELETE FROM admin_audit WHERE (station_id = $1 OR station_id IS NULL) AND at < $2", [this.station, ms])).rowCount;
   }
 }
 
