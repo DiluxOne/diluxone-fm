@@ -23,7 +23,8 @@ test.afterEach(async ({}, testInfo) => {
   if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
 });
 
-// What each group is seen doing on the scene, from FM.life.families.
+// What each group is seen doing on the scene, from FM.life.families. The scene advances at most 0.1 s a frame, so on a
+// loaded host its time runs slower than the wall clock: the polls leave room for it.
 const doing = (activity: string) =>
   sceneEval(page, (a: string) => {
     const st = (window as any).FM.life.families;
@@ -35,7 +36,7 @@ const doing = (activity: string) =>
   }, activity);
 
 test("C8: each beach-group button brings its group to the scene, which does it, with its Actividad line", async () => {
-  test.setTimeout(150_000);
+  test.setTimeout(360_000);
   await openTool(page, "Playa y vida");
   // An empty beach first, so each group is the one the button asked for.
   await sceneEval(page, () => {
@@ -53,8 +54,8 @@ test("C8: each beach-group button brings its group to the scene, which does it, 
       // Its busy label is checked with every life kind in e2e/lab-estelita.spec.ts.
       await button.click();
       await expectActivity(page, /Llega una familia a la playa/);
-      await expect.poll(() => doing(kind.slice(7)), { timeout: 40_000 }).toBe(what);
-      await expectActivity(page, line, 20_000);
+      await expect.poll(() => doing(kind.slice(7)), { timeout: 90_000 }).toBe(what);
+      await expectActivity(page, line, 30_000);
     });
   }
 });
