@@ -486,32 +486,24 @@
       return crouchFree(p) ? target : 0;
     }
 
-    // Whoever stands in the space a crouching person keeps steps out of it, the shortest way that stays on the
-    // lane band and on screen, at most UNPILE_MS: a pile comes apart walking, never with a jump.
+    // Whoever stands in the space a crouching person keeps (or right behind their back) steps out of it, the shortest
+    // way that stays on the lane band and on screen, at most UNPILE_MS: a pile comes apart walking, never with a jump.
     function unpile(dt, env) {
       const max = UNPILE_MS * dt;
       const [zLo, zHi] = laneBand(env);
       for (const c of entities) {
         if (!keeps(c)) continue;
-        const k = FM.bodySpace.keep(c);
         for (const o of entities) {
           if (o === c || o.kind !== "person" || o.sit > 0.5) continue;
           if (keeps(o) && goesFirst(o, c)) continue; // o keeps its crouch; c waits standing (crouchGate)
-          const b = FM.bodySpace.box(o);
-          if (!(k[0] < b[1] && b[0] < k[1] && k[2] < b[3] && b[2] < k[3])) continue;
           const g = FM.space.toGround(o.x, o.y);
-          const ways = [
-            [0, k[3] - b[2] + 0.02],
-            [0, k[2] - b[3] - 0.02],
-            [k[1] - b[0] + 0.02, 0],
-            [k[0] - b[1] - 0.02, 0],
-          ].filter(([dX, dZ]) => {
+          const way = FM.bodySpace.wayOut(c, o).find(([dX, dZ]) => {
             const Z = g.Z + dZ;
             const sx = FM.space.fromGround(g.X + dX, Math.max(1, Z))[0];
             return Z >= zLo - 0.02 && Z <= zHi + 0.02 && sx > 20 && sx < W - 20;
           });
-          if (!ways.length) continue;
-          const [dX, dZ] = ways.sort((a, q) => Math.hypot(a[0], a[1]) - Math.hypot(q[0], q[1]))[0];
+          if (!way) continue;
+          const [dX, dZ] = way;
           const f = Math.min(1, max / (Math.hypot(dX, dZ) || 1));
           const [x, y] = FM.space.fromGround(g.X + dX * f, Math.max(1, g.Z + dZ * f));
           o.x = x;

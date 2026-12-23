@@ -9,6 +9,7 @@
 // - inKeep(c, o): is o's body inside the space crouching c keeps, or right behind c's back?
 // - behindFacing(c, o): does o stand right behind c's back, facing it?
 // - freeToCrouch(e, at, heading, others): may e crouch at `at` facing `heading`, with others where they are?
+// - wayOut(c, o): the steps that take o out of the space crouching c keeps, shortest first.
 // A body is { kind: "person" | "dog" | "estelita", x, y (screen, its feet), heading, crouch }.
 (function (root) {
   const FM = (root.FM = root.FM || {});
@@ -84,5 +85,37 @@
     return true;
   }
 
-  FM.bodySpace = { HALF_X, DEPTH_M, LEAN_M, CROUCHING, MARGIN_M, BEHIND_M, BEHIND_SIDE_M, FACING, CROWD_M, CROWD_MAX, PILE_MEET_M, ground, box, keep, overlaps, inKeep, behindFacing, freeToCrouch };
+  // The ways out of the space crouching c keeps for o, each a step [dX, dZ] in ground meters that leaves o clear of
+  // it (out of the box to either side or in depth, out of the reach behind c's back), shortest first; [] when o is
+  // not in it.
+  function wayOut(c, o) {
+    if (!inKeep(c, o)) return [];
+    const k = keep(c);
+    const b = box(o);
+    const gc = ground(c);
+    const ways = [[0, k[3] - b[2] + 0.02], [0, k[2] - b[3] - 0.02], [k[1] - b[0] + 0.02, 0], [k[0] - b[1] - 0.02, 0]];
+    const bh = behindOf(c, o);
+    if (bh) {
+      const more = BEHIND_M + 0.05 - bh.back;
+      ways.push([-gc.fx * more, -gc.fz * more]);
+      const side = Math.sign(-bh.dx * gc.fz + bh.dz * gc.fx) || 1;
+      const out = BEHIND_SIDE_M + 0.05 - bh.side;
+      ways.push([-gc.fz * side * out, gc.fx * side * out]);
+    }
+    const go = ground(o);
+    const clear = (w) => {
+      const [x, y] = FM.space.fromGround(go.X + w[0], Math.max(1, go.Z + w[1]));
+      return !inKeep(c, { kind: kindOf(o), x, y, heading: o.heading, crouch: o.crouch });
+    };
+    // A step out of one part may land in the other: lengthen it along its way until it is clear of both.
+    return ways
+      .map((w) => {
+        for (let i = 0; i < 8 && !clear(w); i++) w = [w[0] * 1.25 + Math.sign(w[0]) * 0.05, w[1] * 1.25 + Math.sign(w[1]) * 0.05];
+        return w;
+      })
+      .filter(clear)
+      .sort((a, q) => Math.hypot(a[0], a[1]) - Math.hypot(q[0], q[1]));
+  }
+
+  FM.bodySpace = { HALF_X, DEPTH_M, LEAN_M, CROUCHING, MARGIN_M, BEHIND_M, BEHIND_SIDE_M, FACING, CROWD_M, CROWD_MAX, PILE_MEET_M, ground, box, keep, overlaps, inKeep, behindFacing, freeToCrouch, wayOut };
 })(typeof self !== "undefined" ? self : this);

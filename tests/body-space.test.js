@@ -1,0 +1,228 @@
+// #609: on air a person crouched right against another one who stood behind, Estelita and a second dog pressed
+// into the same spot, and the bodies drawn on top of each other read as a pile. The feet were apart; the drawn
+// bodies were not. These tests place people in the space a crouching person keeps (scene/body-space.js) and check
+// the drawn bodies with the measure of tests/helpers/body-overlap.js, the one the six-hour runs use.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { load, seeded } = require("./helpers/scene-sandbox.js");
+const { inBox, groundOf, CROUCHING } = require("./helpers/body-overlap.js");
+
+const FILES = ["estelita.js", "human.js", "pier.js", "ball.js", "friends.js", "life.js"];
+const STEP = 1 / 15;
+
+// A quiet beach (nobody walks by on their own), the real dune and piles, Estelita awake. options: seed, seconds,
+// her ([x, y] to place her at the start), setup(sim), onFrame(sim) (return true to stop).
+function beach({ seed = 3, seconds = 120, her = null, setup, onFrame }) {
+  const random = Math.random;
+  Math.random = seeded(seed + 7919);
+  try {
+    const FM = load(FILES, { beach: true });
+    FM.activity = { emit: () => {} };
+    const life = FM.life.create({ random: seeded(seed) });
+    const dog = FM.estelita.create({ random: seeded(seed + 1) });
+    FM.life.setDensity(0);
+    const env = { estelita: "watching_sea", waves: 0.4, bpm: 90, light: 1, period: "day", life, weather: { precipitation: 0, temperature: 22 } };
+    const sim = { FM, life, dog, env, t: 0, her: null };
+    if (her) {
+      dog.update(STEP, 0, env);
+      const info = dog.info();
+      info.nudge(her[0] - info.x, her[1] - info.y);
+    }
+    if (setup) setup(sim);
+    for (let i = 0; i < seconds / STEP; i++) {
+      sim.t = i * STEP * 1000;
+      dog.update(STEP, sim.t, env);
+      sim.her = dog.info();
+      life.update(STEP, sim.t, env, sim.her);
+      if (onFrame && onFrame(sim)) break;
+    }
+    return sim;
+  } finally {
+    Math.random = random;
+  }
+}
+
+const people = (life) => life.entities.filter((e) => e.kind === "person");
+
+// Someone to place in the way, brought in when needed: FM.life.trigger("person") the first time it is asked for,
+// then the walker it brought (not one of `mine`) once it is on the beach, or null until then.
+function newcomer(sim, w, mine) {
+  if (!w.asked) {
+    w.asked = true;
+    w.before = new Set(people(sim.life).map((e) => e.id));
+    sim.FM.life.trigger("person");
+    return null;
+  }
+  return people(sim.life).find((e) => !w.before.has(e.id) && !mine(e)) || null;
+}
+
+// Someone standing at ground (X, Z), facing `dir`: a passer-by who stopped there to greet Estelita and waits for
+// her (a greeting that does not time out), so they do not walk on by themselves.
+function standAt(sim, who, X, Z, dir = 1) {
+  const [x, y] = sim.FM.space.fromGround(X, Z);
+  Object.assign(who, { x, y, lane: y, vx: 0, dir, heading: dir === 1 ? 0 : Math.PI, avoidY: undefined, greet: { state: "waiting", since: Infinity, stopGap: 0 } });
+}
+
+// Do two people's drawn boxes overlap, with c crouching as it is?
+function drawnOver(FM, c, o) {
+  return inBox(groundOf(FM, c), groundOf(FM, o), c.crouch, o.crouch || 0);
+}
+
+// Watches a person `who()` who is about to crouch, from the frame someone is placed in their way: how long their
+// drawn bodies overlapped while they crouched, whether they crouched while the other was in their way, and whether
+// they crouched at all once free.
+function crouchWatch(FM) {
+  const w = { over: 0, longest: 0, crouchedInWay: false, crouched: false, wasFree: false, jump: 0 };
+  let last = null;
+  w.frame = (c, o) => {
+    if (!c || !o) return;
+    const inWay = inBox(groundOf(FM, c), groundOf(FM, o), 1, o.crouch || 0);
+    if (c.crouch > CROUCHING && drawnOver(FM, c, o)) w.over += STEP;
+    else w.over = 0;
+    w.longest = Math.max(w.longest, w.over);
+    if (c.crouch > 0.6) w.crouched = true;
+    if (!inWay) w.wasFree = true;
+    if (c.crouch > CROUCHING && inWay && !w.wasFree) w.crouchedInWay = true;
+    const g = FM.space.toGround(o.x, o.y);
+    if (last) w.jump = Math.max(w.jump, Math.hypot(g.X - last.X, g.Z - last.Z) / STEP);
+    last = g;
+  };
+  return w;
+}
+
+function checkCrouch(label, w) {
+  assert.ok(w.placed, `${label}: nobody was placed in the way`);
+  assert.ok(!w.crouchedInWay, `${label}: crouched with someone in their space`);
+  assert.ok(w.longest <= 0.5, `${label}: drawn over for ${w.longest.toFixed(2)} s`);
+  assert.ok(w.crouched, `${label}: never crouched once the space was free`);
+}
+
+test("C2: a petting visit with someone standing right behind waits standing, and crouches once the space is free", () => {
+  for (const seed of [3, 5]) {
+    let w = null;
+    let visitor = null;
+    let other = null;
+    beach({
+      seed,
+      seconds: 60,
+      setup: (sim) => {
+        sim.FM.life.interaction({ kind: "pet", name: "Ana" });
+        w = crouchWatch(sim.FM);
+      },
+      onFrame: (sim) => {
+        visitor = visitor || sim.life.entities.find((e) => e.visit);
+        if (!visitor) return false;
+        if (!w.placed && visitor.visit.state === "waiting") other = other || newcomer(sim, w, (e) => Boolean(e.visit));
+        if (!w.placed && other) {
+          // Right behind them, along the beach (away from her), on their row.
+          const g = sim.FM.space.toGround(visitor.x, visitor.y);
+          standAt(sim, other, g.X - visitor.dir * 0.8, g.Z, visitor.dir);
+          w.placed = true;
+        }
+        if (w.placed) w.frame(visitor, other);
+        return w.placed && visitor.visit.state === "leaving";
+      },
+    });
+    checkCrouch(`pet, seed ${seed}`, w);
+  }
+});
+
+test("C2: a friend's owner with someone in their space clips the leash off only once it is free", () => {
+  for (const seed of [3, 6]) {
+    let w = null;
+    let owner = null;
+    let other = null;
+    let unclipped = false;
+    beach({
+      seed,
+      seconds: 60,
+      setup: (sim) => {
+        sim.FM.life.trigger("friend", { friend: { plan: ["rest"] } });
+        w = crouchWatch(sim.FM);
+      },
+      onFrame: (sim) => {
+        owner = owner || sim.life.entities.find((e) => e.friendSession);
+        if (!owner) return false;
+        if (!w.placed && owner.friendState === "walking" && owner.x > 60 && owner.x < 1220) other = other || newcomer(sim, w, (e) => Boolean(e.friendSession));
+        if (!w.placed && other && owner.friendState === "standing") {
+          // Beside them on their row, a step away: inside the space they keep to crouch.
+          const g = sim.FM.space.toGround(owner.x, owner.y);
+          standAt(sim, other, g.X + 0.7, g.Z, -1);
+          w.placed = true;
+        }
+        if (w.placed) w.frame(owner, other);
+        if (owner.leash && owner.leash.state === "free") unclipped = true;
+        return unclipped && w.crouched && owner.crouch < 0.1;
+      },
+    });
+    checkCrouch(`unclipping, seed ${seed}`, w);
+    assert.ok(unclipped, `unclipping, seed ${seed}: the leash never came off`);
+  }
+});
+
+test("C2: a friend's owner calling their dog back clips the leash on only once nobody is in their space", () => {
+  for (const seed of [3, 4]) {
+    let w = null;
+    let owner = null;
+    let other = null;
+    let away = false;
+    beach({
+      seed,
+      seconds: 120,
+      setup: (sim) => {
+        sim.FM.life.trigger("friend", { friend: { plan: ["rest"] } });
+        w = crouchWatch(sim.FM);
+      },
+      onFrame: (sim) => {
+        owner = owner || sim.life.entities.find((e) => e.friendSession);
+        if (!owner) return false;
+        const s = owner.friendSession;
+        if (s.phase === "play") s.leaveEarly = true; // the game ends at once: they call the dog back
+        if (!w.placed && owner.leash && owner.leash.state === "calling") other = other || newcomer(sim, w, (e) => Boolean(e.friendSession));
+        if (!w.placed && other) {
+          const g = sim.FM.space.toGround(owner.x, owner.y);
+          standAt(sim, other, g.X - 0.7, g.Z, 1);
+          w.placed = true;
+        }
+        if (w.placed) w.frame(owner, other);
+        if (owner.leash && owner.leash.state === "away") away = true;
+        return away;
+      },
+    });
+    checkCrouch(`clipping, seed ${seed}`, w);
+    assert.ok(away, `clipping, seed ${seed}: they never clipped the leash on and left`);
+  }
+});
+
+test("C2: picking up the fetch ball with someone standing over it, they wait standing and pick it up once free", () => {
+  for (const seed of [3, 8]) {
+    let w = null;
+    let visitor = null;
+    let other = null;
+    let picked = false;
+    beach({
+      seed,
+      seconds: 120,
+      setup: (sim) => {
+        sim.FM.life.interaction({ kind: "play", name: "Leo" });
+        w = crouchWatch(sim.FM);
+      },
+      onFrame: (sim) => {
+        visitor = visitor || sim.life.entities.find((e) => e.visit);
+        if (!visitor) return false;
+        if (!w.placed && visitor.visit.state === "pickup" && visitor.crouch < 0.1) other = other || newcomer(sim, w, (e) => Boolean(e.visit));
+        if (!w.placed && other) {
+          const g = sim.FM.space.toGround(visitor.x, visitor.y);
+          standAt(sim, other, g.X + 0.75 * Math.sign(Math.cos(visitor.heading) || 1), g.Z, -1);
+          w.placed = true;
+        }
+        if (w.placed) w.frame(visitor, other);
+        if (w.placed && visitor.visit.throws > 0 && visitor.ball) picked = true;
+        return picked && visitor.visit.state !== "pickup";
+      },
+    });
+    checkCrouch(`ball, seed ${seed}`, w);
+    assert.ok(picked, `ball, seed ${seed}: the ball was never picked up`);
+  }
+});
+
