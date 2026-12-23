@@ -573,6 +573,10 @@ details.card > summary { cursor: pointer; list-style: revert; }
 }
 @media (max-width: 600px) {
   .brand-name { display: none; }
+  /* "RADIO" is wider than the old "FM" (#578): a smaller badge and a tighter switch keep the top bar as wide as it was at 390px. */
+  .brand .fm { font-size: var(--fs-sm); padding: 0 4px 1px; margin-left: 0; }
+  .view-switch a { padding: var(--s1) 6px; }
+  .env { gap: var(--s2); }
   .view-switch .long { display: none; }
   .view-switch .short { display: inline; }
   .env-tag { font-size: var(--fs-xs); letter-spacing: 0.04em; padding: var(--s1) var(--s2); }
