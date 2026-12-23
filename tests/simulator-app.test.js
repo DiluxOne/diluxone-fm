@@ -32,7 +32,7 @@ test("development: the shell reads the config, tags the environment and starts b
   same(p.log.map(([name]) => name).slice(0, 2), ["admin.init", "lab.init"]);
   same(shown(p), ["inicio"]);
   assert.equal(p.window.location.hash, "#/inicio");
-  assert.match(p.document.title, /^Inicio · DiloFM \(desarrollo\)$/);
+  assert.match(p.document.title, /^Inicio · Dilo Radio \(desarrollo\)$/);
   assert.equal(p.app.state.settings, SETTINGS);
   assert.equal(p.sources()[0].url, "/api/events");
 });
@@ -45,7 +45,7 @@ test("production: no laboratorio at all, not even by URL", async () => {
   assert.equal(p.$("lab"), null, "its markup is removed from the page");
   assert.equal(p.log.some(([name]) => name.startsWith("lab")), false);
   assert.equal(p.window.location.hash, "#/inicio");
-  assert.match(p.document.title, /\(producción\)$/);
+  assert.match(p.document.title, /^Inicio · Dilo Radio \(producción\)$/);
 });
 
 test("routing: pages are shown by hash, unknown ones fall back to inicio, the laboratorio swaps the views", async () => {
@@ -53,7 +53,7 @@ test("routing: pages are shown by hash, unknown ones fall back to inicio, the la
   const go = (hash) => { p.window.location.hash = hash; p.window.dispatchEvent(new p.window.Event("hashchange")); };
   go("#/monitor");
   assert.equal(shown(p).at(-1), "monitor");
-  assert.equal(p.document.title, "Monitor · DiloFM (desarrollo)");
+  assert.equal(p.document.title, "Monitor · Dilo Radio (desarrollo)");
   go("#/nada");
   assert.equal(p.window.location.hash, "#/inicio");
   assert.equal(shown(p).at(-1), "inicio");
@@ -228,4 +228,20 @@ test("the block and Claude status lines", async () => {
   assert.equal(app.brainLine({ reason: "schedule", on: false }), "Claude apagado (horario)");
   assert.equal(app.brainLine({ reason: "schedule", on: true, until: window.Date.now() + 60_000 }), "Claude prendido (horario) hasta las 12:01");
   assert.equal(app.brainLine({ reason: "override", on: false, until: window.Date.now() + 86_400_000 }), "Claude apagado (excepción) hasta el miércoles a las 12:00");
+});
+
+// #578: the control center is Dilo Radio's in both modes: the page's title, the brand ("Dilo" with the badge, which
+// shows "RADIO" through text-transform like the scene's) and the lab's scene frame; no old name is left.
+test("C5 (#578): the control center's title, brand and lab frame say Dilo Radio", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "..", "simulator", "index.html"), "utf8");
+  assert.match(html, /<title>Dilo Radio · centro de control<\/title>/);
+  assert.match(html, /<div class="brand"><span class="brand-name">Dilo<\/span> <span class="fm">Radio<\/span><small>Centro de control<\/small><\/div>/);
+  assert.match(html, /<iframe id="lab-scene" title="Escena de Dilo Radio \(laboratorio\)"/);
+  assert.doesNotMatch(html, /DiloFM|DiluxOne FM|>FM</);
+  const css = fs.readFileSync(path.join(__dirname, "..", "simulator", "styles.css"), "utf8");
+  assert.match(css, /\.brand \.fm \{[^}]*text-transform: uppercase;/, "the badge shows RADIO");
+  const app = fs.readFileSync(path.join(__dirname, "..", "simulator", "app.js"), "utf8");
+  assert.match(app, /· Dilo Radio \(\$\{state\.dev \? "desarrollo" : "producción"\}\)`/);
 });

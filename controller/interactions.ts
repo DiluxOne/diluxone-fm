@@ -79,7 +79,8 @@ export function requestersOf(messages: { author: string; channel?: string; text:
     seen.add(key);
     // A handle named like the radio still visits, but the scene never paints that name.
     const handle = sanitizeName(m.author.replace(/^@/, ""));
-    const name = handle && !impersonatesBot(handle) ? handle : "Alguien";
+    // The author as written too: sanitizeName drops digits, so "D1lo R4dio" would read "D lo R dio" (#578).
+    const name = handle && !impersonatesBot(handle) && !impersonatesBot(m.author) ? handle : "Alguien";
     out.push({ author: m.author, ...(m.channel && { channel: m.channel }), kind, name, look: fromName(name) });
   }
   return out;

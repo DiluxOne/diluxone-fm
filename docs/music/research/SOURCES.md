@@ -1,4 +1,4 @@
-# Fuentes · Biblia de géneros DiloFM
+# Fuentes · Biblia de géneros Dilo Radio
 
 Investigación hecha el 2026-10-25 con búsqueda web. Estados:
 
@@ -16,7 +16,7 @@ Licencias: [Loyola IPBytes](https://blogs.luc.edu/ipbytes/is-a-rhythm-copyrighta
 | [Adam Tully — Intro to tango accompaniment rhythms](https://adamtully.com/single-post/2017/04/27/intro-to-accompaniment-rhythm) | consultada | `tango`, `electrotango` |
 | [Alfred — Brazilian rhythms excerpt (partido alto, percusión)](https://content.alfred.com/catpages/01-ADV14845.pdf) | consultada | `bossa_nova`, `samba` |
 | [Argentina.gob.ar — Leonor Marzano, la madre del cuarteto cordobés](https://www.argentina.gob.ar/noticias/leonor-marzano-la-madre-del-cuarteto-cordobes) | consultada | `cuarteto` |
-| [DiloFM — issue #349: la cumbia bailable argentina va a ♩ 95-115 (escucha al aire, 2026-11)](https://github.com/DiluxOne/diluxone-fm/issues/349) | contexto | `cumbia_argentina` (tempo 95-115; la tranqui 88-94). El cuarteto pasa a 105-130, el ♩ real que su ficha ya traía. |
+| [Dilo Radio — issue #349: la cumbia bailable argentina va a ♩ 95-115 (escucha al aire, 2026-11)](https://github.com/DiluxOne/diluxone-fm/issues/349) | contexto | `cumbia_argentina` (tempo 95-115; la tranqui 88-94). El cuarteto pasa a 105-130, el ♩ real que su ficha ya traía. |
 | [Bandcamp Daily — Guide to Palenque Records (champeta)](https://daily.bandcamp.com/lists/palaneque-records-label-guide) | consultada | `champeta` |
 | [Bandcamp Daily — Migration of a Groove: the Dembow Rhythm (2022)](https://daily.bandcamp.com/lists/dembow-rhythm-list) | consultada | `reggaeton` |
 | [Bangor University — Can a rhythm be owned? What a reggaeton lawsuit reveals (feb. 2026)](https://www.bangor.ac.uk/news/2026-02-20-can-a-rhythm-be-owned-what-a-reggaeton-lawsuit-reveals-about-how-copyright) | consultada | `reggaeton` |

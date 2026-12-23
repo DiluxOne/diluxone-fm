@@ -54,10 +54,10 @@ fi
 body="$(mktemp)"
 trap 'rm -f "$body"' EXIT
 status="$(curl -sS --proto =https --max-time 20 -o "$body" -w '%{http_code}' "https://$HOST/" 2>/dev/null || true)"
-if [[ "$status" == "200" ]] && grep -q "El sitio de DiluxOne FM" "$body"; then
-  ok "https://$HOST/ serves the placeholder page"
+if [[ "$status" == "200" ]] && grep -q "<title>Dilo Radio" "$body"; then
+  ok "https://$HOST/ serves the Dilo Radio page"
 else
-  bad "https://$HOST/ does not serve the placeholder page (HTTP ${status:-no answer})"
+  bad "https://$HOST/ does not serve the Dilo Radio page (HTTP ${status:-no answer})"
 fi
 
 status="$(curl -sS --proto =https --max-time 20 -o /dev/null -w '%{http_code}' "https://$HOST/healthz" 2>/dev/null || true)"

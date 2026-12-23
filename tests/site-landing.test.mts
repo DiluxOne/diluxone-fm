@@ -76,7 +76,7 @@ test("C1: the call to action links to the channel's live on YouTube, or to a sea
   assert.match(live.getAttribute("rel") || "", /noopener/);
   for (const bad of ["", '"><script>alert(1)</script>', "UC123"]) {
     const a = new JSDOM(page(bad)).window.document.querySelector("a.cta-chat")!;
-    assert.equal(a.getAttribute("href"), "https://www.youtube.com/results?search_query=DiloFM", JSON.stringify(bad));
+    assert.equal(a.getAttribute("href"), "https://www.youtube.com/results?search_query=Dilo+Radio", JSON.stringify(bad));
   }
   assert.doesNotMatch(page('"><script>alert(1)</script>'), /<script>alert/);
 });

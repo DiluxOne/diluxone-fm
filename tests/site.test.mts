@@ -69,17 +69,17 @@ test("with FM_SITE_YOUTUBE_CHANNEL the page embeds that live from youtube-nocook
   assert.doesNotMatch(bad, /<iframe|alert/);
 });
 
-// #421: the radio is DiloFM on its public site too: the title, the header's brand with its tag line (#445), the meta
+// #421, #578: the radio is Dilo Radio on its public site too: the title, the header's brand with its tag line (#445), the meta
 // description and the footer, with or without the embed, and no text with the old name.
-test("the page says DiloFM in its title, tag, meta and footer, and never DiluxOne (C2, #421)", async (t) => {
+test("the page says Dilo Radio in its title, tag, meta and footer, and never DiloFM or DiluxOne (C2, #421, #578)", async (t) => {
   for (const opts of [{}, { youtubeChannel: "UC" + "b".repeat(22) }] as SiteOpts[]) {
     const { base } = await site(t, opts);
     const html = await (await fetch(`${base}/`)).text();
-    assert.match(html, /<title>DiloFM · radio con IA<\/title>/);
-    assert.match(html, /<meta name="description" content="DiloFM, una radio con IA desde Mar de Ajó/);
-    assert.match(html, /<header class="site-header">[\s\S]*<span class="brand-name"><span class="flourish">Dilo<\/span>FM<\/span> <span class="tag">radio con IA<\/span>[\s\S]*<\/header>/);
-    assert.match(html, /<footer class="site-footer">\s*<div>\s*<p>DiloFM · radio con IA desde Mar de Ajó\./);
-    assert.doesNotMatch(html, /diluxone/i);
+    assert.match(html, /<title>Dilo Radio · Música y Contenido con IA<\/title>/);
+    assert.match(html, /<meta name="description" content="Dilo Radio, música y contenido con IA desde Mar de Ajó/);
+    assert.match(html, /<header class="site-header">[\s\S]*<span class="brand-name"><span class="flourish">Dilo<\/span> Radio<\/span> <span class="tag">Música y Contenido con IA<\/span>[\s\S]*<\/header>/);
+    assert.match(html, /<footer class="site-footer">\s*<div>\s*<p>Dilo Radio · Música y Contenido con IA desde Mar de Ajó\./);
+    assert.doesNotMatch(html, /diluxone|dilofm/i);
   }
 });
 
@@ -328,7 +328,7 @@ test("the page keeps the live, every section in its tab, the AI disclosure and t
   assert.match(html, /inteligencia artificial en tiempo real/);
   const header = /<header\b[\s\S]*?<\/header>/.exec(html)?.[0] || "";
   assert.match(header, /<a\b[^>]*\bhref="https:\/\/pablodiloreto\.com"/, "the header links to the blog");
-  assert.match(header, /radio con IA/, "the AI disclosure in the header");
+  assert.match(header, /Música y Contenido con IA/, "the AI disclosure in the header");
   const footer = /<footer\b[\s\S]*?<\/footer>/.exec(html)?.[0] || "";
   assert.ok(footer.includes("Clima: Open-Meteo.com (CC BY 4.0)"), "the weather's CC BY credit in the footer");
   assert.match(footer, /inteligencia artificial en tiempo real/);

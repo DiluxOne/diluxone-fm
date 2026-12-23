@@ -184,3 +184,18 @@ test("C5: the 'Ver más' link is stretched over its tile, which holds it", () =>
   assert.ok(declarations(top, ".stat-more:focus-visible::after").get("outline"), "a focus ring on the tile");
   assert.equal([...HTML.matchAll(/<a class="stat-more" href="#[a-z]+">Ver más<\/a>/g)].length, 4);
 });
+
+// #578: the radio is Dilo Radio, with "Música y Contenido con IA" next to its name. The title, the header (its own style:
+// "Dilo" with the flourish, then "Radio") and the footer say both, and nothing on the page says DiloFM any more; the
+// sentence at the top describes the radio and stays. e2e/site-layout.spec.ts reads the same at 360, 390 and 1366 px.
+test("C2 (#578): the title, the header and the footer say Dilo Radio and \"Música y Contenido con IA\", never DiloFM", () => {
+  assert.match(HTML, /<title>Dilo Radio · Música y Contenido con IA<\/title>/);
+  assert.match(HTML, /<meta name="description" content="Dilo Radio, música y contenido con IA desde Mar de Ajó/);
+  const header = /<header class="site-header">[\s\S]*?<\/header>/.exec(HTML)?.[0] || "";
+  assert.match(header, /<span class="brand-name"><span class="flourish">Dilo<\/span> Radio<\/span> <span class="tag">Música y Contenido con IA<\/span>/);
+  const footer = /<footer class="site-footer">[\s\S]*?<\/footer>/.exec(HTML)?.[0] || "";
+  assert.match(footer, /<p>Dilo Radio · Música y Contenido con IA desde Mar de Ajó\./);
+  assert.match(HTML, /<h1 id="page-title">Una radio con IA: escribís en el chat de YouTube y la música cambia<\/h1>/, "the sentence at the top stays");
+  assert.doesNotMatch(HTML, /dilofm|diluxone|>FM</i);
+  assert.doesNotMatch(HTML, /<span class="tag">radio con IA/, "the old tag line is gone");
+});

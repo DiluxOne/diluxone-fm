@@ -1130,7 +1130,7 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
   const page = p.document.querySelector('#content > .page[data-page="escucha"]');
   assert.equal(page.hidden, false);
   assert.ok(p.document.body.classList.contains("env-prod"));
-  assert.match(p.document.title, /^Sala de escucha · DiloFM \(producción\)$/);
+  assert.match(p.document.title, /^Sala de escucha · Dilo Radio \(producción\)$/);
   assert.ok(p.sent("GET", "/api/tracks").length >= 1);
   assert.match(page.textContent, /Mate en la orilla/);
   // Nothing of the Laboratorio: the view is gone, the page has no emulation control and calls no dev route.

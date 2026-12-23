@@ -62,9 +62,10 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   border-radius: 11px;
   transform: rotate(-3deg);
   margin-left: 7px;
+  text-transform: uppercase; /* #578: "Radio" in the page, "RADIO" on screen */
 }
 
-/* The scene is what people came to see: the overlay is quiet. Only the logo (with "Radio con IA" under it, the AI
+/* The scene is what people came to see: the overlay is quiet. Only the logo (with "Música y Contenido con IA" under it, the AI
    disclosure, always on) and the "En vivo" pill stay on screen, sized to read on a phone watching the 720p stream
    (e2e/overlay.spec.ts checks the floors). The pill sits small at the top right against the frame's top edge, and the
    logo at the same distance from the top at the top left (#435). The weather sits in one small, fainter line right under
@@ -244,7 +245,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .mute {
   position: absolute;
   left: var(--safe);
-  top: 112px; /* under "Radio con IA" */
+  top: 112px; /* under "Música y Contenido con IA" */
   width: 38px;
   height: 38px;
   display: grid;

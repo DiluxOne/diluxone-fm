@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://diluxone.fm/schema/genre-preset.schema.json",
-  "title": "DiloFM · genre preset library",
+  "title": "Dilo Radio · genre preset library",
   "description": "Presets de género: restricciones musicales (ritmo, bajo, armonía, comping, orquestación, forma, vibes) que el compositor IA respeta y varía. Claves y enums en inglés; textos descriptivos en español rioplatense.",
   "type": "object",
   "required": [

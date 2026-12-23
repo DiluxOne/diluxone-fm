@@ -1,4 +1,4 @@
-/* DiloFM's public page (#331), a section of pablodiloreto.com (#445, #477). No external font or asset: the fonts are
+/* Dilo Radio's public page (#331), a section of pablodiloreto.com (#445, #477). No external font or asset: the fonts are
    self-hosted under /fonts/ (OFL, fonts/README.md). The tokens are the blog's; tests/site-contrast.test.mts reads them
    from here and checks WCAG AA in light and dark. */
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/inter-latin-400-normal.woff2") format("woff2"); }
