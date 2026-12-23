@@ -113,6 +113,7 @@
   // The drawn bodies (#609, scene/body-space.js): someone standing in the space a crouching person keeps steps out
   // of it at most UNPILE_MS, a walk, never a jump.
   const UNPILE_MS = 1.0;
+  const PILE_EDGE_PX = 180; // by the pier, left of this x on screen there is little room: nobody meets her there
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
   // "Leo, Caro y Meli".
@@ -343,7 +344,7 @@
       friend = FM.friends.createSession({
         // Asked for (from the chat, the dev center or the "playing_with_friend" state) it wakes her up; a friend
         // who comes on their own lets her sleep.
-        rnd, report, underShade, pickFor, crouchGate, crouchFree, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item),
+        rnd, report, underShade, pickFor, crouchGate, crouchFree, byPiles, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item),
         temperament: f.temperament, plan: f.plan,
       });
       friend.startedAt = t;
@@ -372,6 +373,14 @@
         const clear = !pole || Math.abs(her.X - d * Math.min(reach, 1.9) - pole.X) >= 1.2;
         return x > 90 && x < W - 90 && clear;
       };
+      // By the pier's piles (or the left edge), they come in on the side away from them, so they meet her further
+      // into the beach (#609).
+      const piles = FM.pier && FM.pier.near ? FM.pier.near() : [];
+      if (byPiles(her)) {
+        const pile = piles.length ? piles.map((p) => FM.space.toGround(p.x, p.y)).sort((a, b) => Math.abs(a.X - her.X) - Math.abs(b.X - her.X))[0] : { X: -Infinity };
+        const away = pile.X <= her.X ? -1 : 1;
+        if (good(away) || !good(-away)) return away;
+      }
       const dir = dogInfo.x < W / 2 ? 1 : -1;
       return good(dir) || !good(-dir) ? dir : -dir;
     }
@@ -514,6 +523,29 @@
       }
     }
 
+    // The people within CROWD_M of her.
+    function crowdOf(dogInfo) {
+      if (!dogInfo || !Number.isFinite(dogInfo.x)) return [];
+      const her = FM.space.toGround(dogInfo.x, dogInfo.y);
+      return entities.filter((e) => {
+        if (e.kind !== "person") return false;
+        const g = FM.space.toGround(e.x, e.y);
+        return Math.hypot(g.X - her.X, g.Z - her.Z) < FM.bodySpace.CROWD_M;
+      });
+    }
+
+    // Is a ground point by the pier's piles on the sand (within PILE_MEET_M of one's side) or by the screen's left
+    // edge? Visits and friends meet her further into the beach (#609).
+    function byPiles(g) {
+      const [x] = FM.space.fromGround(g.X, Math.max(1, g.Z));
+      if (x < PILE_EDGE_PX) return true;
+      if (!FM.pier || !FM.pier.near) return false;
+      return FM.pier.near().some((p) => {
+        const q = FM.space.toGround(p.x, p.y);
+        return Math.hypot(g.X - q.X, g.Z - q.Z) - p.r < FM.bodySpace.PILE_MEET_M;
+      });
+    }
+
     // Footprints of everyone but Estelita, for her steering. A walker (someone who wants to walk) carries its
     // dir, so whoever meets it head-on knows which side to keep to; the umbrella and the piles are static.
     function obstacles() {
@@ -573,7 +605,11 @@
       // A friend's owner and dog on their way home, squeezing past after the long wait: she steps aside too
       // (separate). She stands seeing her friend off, and would wait there for them as they wait for her (#368).
       // With no way round her for a while, a walker squeezes past her too, as it would past anyone (#429).
-      if (!ignoreEstelita && !(waited && lead.friendState === "leaving") && !(lead.squeezeHer > t)) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
+      // Two people already close round her (#609): a walker passing by keeps CROWD_M from her, slowing or stopping
+      // short like for anyone (the "crowd" holds it: it never squeezes past, and turns back after its wait).
+      const crowded = e.kind === "person" && !ignoreEstelita && !group && herCrowd.length >= FM.bodySpace.CROWD_MAX && !herCrowd.includes(e);
+      if (crowded) bodies.push({ id: "crowd", x: dogInfo.x, y: dogInfo.y, r: Math.max(dogInfo.r || FM.space.FOOTPRINT.estelita, FM.bodySpace.CROWD_M + 0.05 - r - 0.2) });
+      else if (!ignoreEstelita && !(waited && lead.friendState === "leaving") && !(lead.squeezeHer > t)) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
       const [zLo, zHi] = laneBand(env);
       const up = e.climb && e.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
       // Walkers and runners passing by swerve; a visit or a friend's owner walks to their spot by her, as before.
@@ -1016,6 +1052,7 @@
 
     let forceFisherman = 0;
     let frameBodies = []; // everyone's footprint this frame, computed once
+    let herCrowd = []; // the people within CROWD_M of her this frame (#609)
     let lastDog = null;
     let lastEnv = null; // the beach's env as of the last update (her interests read the weather from it) // Estelita as of the last update (for the ball in her mouth)
 
@@ -1074,6 +1111,7 @@
 
       updateFisherman(dt, t, env);
       frameBodies = obstacles();
+      herCrowd = crowdOf(dogInfo);
       lastDog = dogInfo;
       lastEnv = env;
 
@@ -1460,7 +1498,9 @@
         p.lane = lerp(p.lane, clamp(dogInfo.y - 4, dryLine(env) + 6, LANE_BOTTOM), 1 - Math.exp(-dt));
         const ahead = (her.X - me.X) * p.dir;
         const onScreen = p.x > 70 && p.x < W - 70;
-        if (onScreen && ahead < 1.9 && !underShade(p)) go("waiting");
+        // Never into the piles' corner (#609): they wait for her where it begins, she comes to them.
+        const corner = onScreen && ahead < 3.5 && !byPiles(me) && byPiles(FM.space.toGround(p.x + p.dir * units(0.3) * scaleAt(p.y), p.y));
+        if (onScreen && (ahead < 1.9 || corner) && !underShade(p)) go("waiting");
         else if (ahead < 3.5) speed *= clamp((ahead - 1.9) / 1.6, 0.3, 1);
       }
       if (v.state !== "walking" && v.state !== "leaving" && v.state !== "collect") p.face = Math.atan2((dogInfo.y - p.y) / FM.estelita.K, dogInfo.x - p.x);

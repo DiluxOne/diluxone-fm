@@ -311,3 +311,83 @@ for (const [style, who] of [["person", "a walker"], ["leash", "a person walking 
     }
   });
 }
+
+// #609: on air it happened by the pier at the left of the beach. Estelita by the pier's first piles, a viewer's
+// visit, a friend's dog and walkers passing both ways: at most two people within 1.5 m of her at once, and the
+// visit and the friend meet her away from the piles and the screen's left edge, further into the beach.
+const CROWD_M = 1.5;
+const CROWD_MAX = 2;
+const PILE_MEET_M = 0.9 + 1.5; // from a pile's side to where they meet her
+const LEFT_EDGE_PX = 180;
+const WALKERS = [[2, "person"], [10, "leash"], [18, "person"], [28, "jogger"], [38, "person"], [50, "leash"], [62, "person"], [75, "jogger"], [90, "person"], [105, "leash"], [120, "person"]];
+
+function byThePiles(seed) {
+  const out = { crowd: 0, crowdAt: null, spots: [], visited: false, friended: false, called: false };
+  let pile = null;
+  let visitor = null;
+  let owner = null;
+  beach({
+    seed,
+    seconds: 180,
+    setup: (sim) => {
+      const piles = sim.FM.pier.near();
+      pile = piles[piles.length - 1];
+      sim.dog.update(STEP, 0, sim.env);
+      const her = sim.dog.info();
+      her.nudge(pile.x + 40 - her.x, pile.y + 10 - her.y);
+      sim.FM.life.interaction({ kind: "pet", name: "Ana" });
+    },
+    onFrame: (sim) => {
+      const s = sim.t / 1000;
+      // The friend comes after the visit, and finds her by the piles again.
+      if (visitor && visitor.visit.state === "leaving" && !out.called) {
+        out.called = true;
+        sim.her.nudge(pile.x + 40 - sim.her.x, pile.y + 10 - sim.her.y);
+        sim.FM.life.trigger("friend");
+      }
+      // Walkers passing both ways, one at a time, a little more often than the beach brings them by itself.
+      WALKERS.forEach(([at, kind]) => Math.abs(s - at) < STEP / 2 && sim.FM.life.trigger(kind));
+      const her = sim.FM.space.toGround(sim.her.x, sim.her.y);
+      const near = people(sim.life).filter((e) => {
+        const g = sim.FM.space.toGround(e.x, e.y);
+        return Math.hypot(g.X - her.X, g.Z - her.Z) < CROWD_M;
+      });
+      if (near.length > out.crowd) {
+        out.crowd = near.length;
+        out.crowdAt = { s: Math.round(s), who: near.map((e) => (e.visit ? `visit:${e.visit.state}` : e.friendSession ? `owner:${e.friendState}` : `walker:${e.style}`)) };
+      }
+      visitor = visitor || sim.life.entities.find((e) => e.visit);
+      owner = owner || sim.life.entities.find((e) => e.friendSession);
+      const spot = (label, e) => {
+        const g = sim.FM.space.toGround(e.x, e.y);
+        const gap = Math.min(...sim.FM.pier.near().map((p) => {
+          const q = sim.FM.space.toGround(p.x, p.y);
+          return Math.hypot(g.X - q.X, g.Z - q.Z) - p.r;
+        }));
+        out.spots.push({ label, x: Math.round(e.x), gap: Math.round(gap * 100) / 100 });
+      };
+      if (visitor && visitor.visit.state === "with" && !out.visited) {
+        out.visited = true;
+        spot("visit", visitor);
+      }
+      if (owner && owner.friendState === "standing" && !out.friended) {
+        out.friended = true;
+        spot("friend's owner", owner);
+      }
+      return false;
+    },
+  });
+  return out;
+}
+
+test("C4: Estelita by the pier's first piles, a visit, a friend's dog and walkers: at most two people near her, the meeting away from the piles", () => {
+  for (const seed of [3, 4, 7]) {
+    const out = byThePiles(seed);
+    assert.ok(out.visited && out.friended, `seed ${seed}: the visit or the friend never met her (${JSON.stringify(out.spots)})`);
+    assert.ok(out.crowd <= CROWD_MAX, `seed ${seed}: ${out.crowd} people within ${CROWD_M} m of her (${JSON.stringify(out.crowdAt)})`);
+    for (const s of out.spots) {
+      assert.ok(s.gap >= PILE_MEET_M - 0.05, `seed ${seed}: the ${s.label} met her ${s.gap} m from a pile`);
+      assert.ok(s.x >= LEFT_EDGE_PX, `seed ${seed}: the ${s.label} met her at x ${s.x}, by the screen's left edge`);
+    }
+  }
+});

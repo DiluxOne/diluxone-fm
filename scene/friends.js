@@ -184,6 +184,12 @@
       }
       return p;
     }
+    // A spot for her out of the piles' corner: toward the friend, step by step, until it is clear of it (#609).
+    function awayFromPiles(her, fr) {
+      let p = her;
+      for (let i = 0; i < 12 && options.byPiles(p); i++) p = toward(p, fr, Math.min(0.4, Math.max(0.05, dist(p, fr) - NOSE_TO_NOSE)));
+      return p;
+    }
     // The umbrella's pole and shade are no place for the game: a point inside them is pushed out to their edge.
     function clearOfUmbrella(p) {
       const at = FM.beach.UMBRELLA;
@@ -219,9 +225,11 @@
       const r = s.routine;
       const other = "other";
       if (s.phase === "hello") {
-        // Nose to nose, a sniff, a bow: the only greeting.
-        const meet = toward(her, fr, NOSE_TO_NOSE);
-        return { friend: { at: meet, gait: "trot", still: t - r.t0 > 3500 ? "bow" : "stand", face: other }, her: { at: her, gait: "trot", still: "stand", face: other } };
+        // Nose to nose, a sniff, a bow: the only greeting. By the pier's piles she steps out from them first, toward
+        // the friend, and they meet further into the beach (#609).
+        if (!r.at) r.at = options.byPiles && options.byPiles(her) ? awayFromPiles(her, fr) : her;
+        const meet = toward(r.at, fr, NOSE_TO_NOSE);
+        return { friend: { at: meet, gait: "trot", still: t - r.t0 > 3500 ? "bow" : "stand", face: other }, her: { at: r.at, gait: "trot", still: "stand", face: other } };
       }
       if (s.phase === "leaving") {
         const front = toward(owner, fr, 0.8);
@@ -588,7 +596,9 @@
       if (p.friendState === "walking") {
         speed = p.speed;
         const ahead = (her.X - me.X) * p.dir;
-        if (ahead < 3.6 && p.x > 80 && p.x < W - 80 && !(options.underShade && options.underShade(p))) p.friendState = "standing";
+        // Never into the corner by the pier's piles (#609): they stop where it begins.
+        const corner = ahead < 5 && options.byPiles && !options.byPiles(me) && options.byPiles(G(p.x + p.dir * 0.3 * FM.space.ppm(p.y), p.y));
+        if ((ahead < 3.6 || corner) && p.x > 80 && p.x < W - 80 && !(options.underShade && options.underShade(p))) p.friendState = "standing";
         else if (ahead < 5) speed *= clamp((ahead - 3.6) / 1.4, 0.3, 1);
       } else if (p.friendState === "standing") {
         const fr = s.dog;
