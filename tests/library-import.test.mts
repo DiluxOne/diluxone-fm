@@ -12,6 +12,13 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { Library, mp3Info, parseTrackName } from "../controller/library.ts";
 import { fakeFfmpeg, mp3Bytes } from "./helpers/library-fixtures.mjs";
+import { after } from "node:test";
+import { startPgServer, type PgServer } from "./helpers/pg-server-child.mts";
+
+// The CLI opens the records' database (#594): one throwaway PostgreSQL over the wire for this file's runs.
+let server: Promise<PgServer> | null = null;
+const pg = () => (server ??= startPgServer());
+after(async () => (server ? (await server).stop() : undefined));
 
 const run = promisify(execFile);
 const ROOT = path.join(import.meta.dirname, "..");
@@ -26,7 +33,7 @@ function tmp(t: { after: (fn: () => void) => void }) {
 async function importCli(folder: string, dataDir: string, bin: string) {
   try {
     const r = await run(process.execPath, [path.join(ROOT, "scripts/library-import.mjs"), folder], {
-      env: { ...process.env, FM_DATA_DIR: dataDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+      env: { ...process.env, ...(await pg()).env, FM_DATA_DIR: dataDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
     });
     return { code: 0, stdout: r.stdout, stderr: r.stderr };
   } catch (err) {
