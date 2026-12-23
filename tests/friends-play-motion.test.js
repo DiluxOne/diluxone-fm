@@ -80,3 +80,32 @@ test("C1: in bows each dog lunges at least 0.25 m toward the other and comes bac
   const still = { her: longestStill(track.her.filter(([k]) => k > 4)), friend: longestStill(track.friend.filter(([k]) => k > 4)) };
   assert.ok(still.her <= 6 && still.friend <= 6, `planted for ${JSON.stringify(still)} s`);
 });
+
+test("C2: in wrestle the friend shifts round her front at least 0.25 m every 6 s, and her heading follows it", () => {
+  const track = []; // [k, x, y]
+  let FMr = null;
+  let facing = 0;
+  let frames = 0;
+  play("wrestle", 45, ({ FM, k, her, fd }) => {
+    FMr = FM;
+    track.push([k, fd.x, fd.y]);
+    if (k < 3) return;
+    // Her heading toward the friend (on the ground: the screen's y is foreshortened by K).
+    const to = Math.atan2((fd.y - her.y) / FM.estelita.K, fd.x - her.x);
+    frames++;
+    if (Math.cos(to - her.heading) > Math.cos(0.8)) facing++;
+  });
+  const end = track[track.length - 1][0];
+  // In every 6 s it goes from one place to another at least 0.25 m away (the widest move within the window).
+  const pts = track.filter(([k], i) => k >= 3 && i % 3 === 0);
+  let worst = Infinity;
+  for (let i = 0; i < pts.length && pts[i][0] + 6 <= end; i++) {
+    const win = pts.filter(([k]) => k >= pts[i][0] && k <= pts[i][0] + 6);
+    let spread = 0;
+    for (const p of win) for (const q of win) spread = Math.max(spread, meters(FMr, p.slice(1), q.slice(1)));
+    if (spread < worst) worst = spread;
+    assert.ok(spread >= 0.25, `from ${pts[i][0].toFixed(1)} s the friend's place changed only ${spread.toFixed(2)} m in 6 s`);
+  }
+  assert.ok(end >= 40, `wrestle ran ${end.toFixed(0)} s`);
+  assert.ok(facing / frames > 0.75, `she faced the friend ${((100 * facing) / frames).toFixed(0)}% of the time`);
+});

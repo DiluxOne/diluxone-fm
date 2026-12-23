@@ -39,7 +39,7 @@
   const LUNGE_M = 0.55; // m: a fake lunge of bows, toward the other dog and back
   const BOW_GAP = 0.85; // m from the middle of bows to each dog's spot
   const WRESTLE_ARC = 0.7; // rad: the friend shifts this far either way round her front
-  const WRESTLE_CHORD_M = 0.32; // m: each shift moves the friend at least this much
+  const WRESTLE_CHORD_M = 0.42; // m: each shift moves the friend at least this much
   const WRESTLE_STEP_M = [0.15, 0.25]; // m: her small step now and then, kept within WRESTLE_ROAM_M of the start
   const WRESTLE_ROAM_M = 0.5;
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
@@ -322,19 +322,35 @@
           // follow; the friend shifts around her front from side to side (never behind her).
           if (!r.at) {
             r.at = { X: her.X, Z: her.Z };
+            r.at0 = r.at;
             r.th0 = Math.atan2(fr.Z - her.Z, fr.X - her.X);
             r.th = r.th0;
+            r.dir = rnd() < 0.5 ? -1 : 1;
             r.next = t;
+            // Each shift a fixed share of the arc, enough for a chord of WRESTLE_CHORD_M round her front (#606).
+            r.shift = Math.min(WRESTLE_ARC, 2 * Math.asin(Math.min(1, WRESTLE_CHORD_M / (2 * 0.7 * NOSE_TO_NOSE))));
           }
           if (t > r.next) {
-            r.th = clamp(r.th + (rnd() < 0.5 ? -1 : 1) * (0.2 + rnd() * 0.25), r.th0 - 0.7, r.th0 + 0.7);
-            r.next = t + 2200 + rnd() * 1600;
+            // Side to side round her front: the other way at the end of the arc.
+            if (Math.abs(r.th + r.dir * r.shift - r.th0) > WRESTLE_ARC) r.dir = -r.dir;
+            r.th = clamp(r.th + r.dir * r.shift, r.th0 - WRESTLE_ARC, r.th0 + WRESTLE_ARC);
+            r.next = t + 2200 + rnd() * 2300;
             r.paw = rnd() < 0.3 ? t + 900 : 0;
+            // Now and then she takes a small step too, toward the friend's side, or back toward where the game
+            // began once she is half her room away from it.
+            if (rnd() < 1 / 3) {
+              const home = dist(r.at, r.at0) > WRESTLE_ROAM_M / 2;
+              const a = home ? Math.atan2(r.at0.Z - r.at.Z, r.at0.X - r.at.X) : r.th + (rnd() - 0.5) * 0.8;
+              const d = WRESTLE_STEP_M[0] + rnd() * (WRESTLE_STEP_M[1] - WRESTLE_STEP_M[0]);
+              const to = { X: r.at.X + Math.cos(a) * d, Z: r.at.Z + Math.sin(a) * d };
+              const off = dist(to, r.at0);
+              r.at = off <= WRESTLE_ROAM_M ? to : toward(r.at0, to, WRESTLE_ROAM_M);
+            }
           }
           const f = onSand(r.at.X + Math.cos(r.th) * NOSE_TO_NOSE, r.at.Z + Math.sin(r.th) * NOSE_TO_NOSE * 0.7, t, env);
           return {
-            friend: { at: f, gait: "walk", still: r.paw && t < r.paw ? "bow" : "stand", face: other, mouth: 1 },
-            her: { at: r.at, gait: "stroll", still: "stand", face: other, mouth: 1 },
+            friend: { at: f, step: true, gait: "walk", still: r.paw && t < r.paw ? "bow" : "stand", face: other, mouth: 1 },
+            her: { at: r.at, step: true, gait: "stroll", still: "stand", face: other, mouth: 1 },
           };
         }
         case "tug": {
