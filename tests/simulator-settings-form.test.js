@@ -228,6 +228,33 @@ test("C4: Deshacer after the save's own echo still puts the values from before b
   assert.match(toastText(p), /Deshecho/);
 });
 
+// The review of #540: the stack holds at most 4 toasts; a burst of plain ones must not drop a live Deshacer.
+test("C4: a burst of toasts keeps the save's Deshacer within its 10 s", async () => {
+  const p = await open();
+  choose(p, "ret-rounds", "90", "input");
+  p.click(p.$("retention-save"));
+  await settle();
+  const undo = undoButton(p);
+  for (let i = 0; i < 6; i += 1) p.window.FMUI.toast(`Aviso ${i}`, "");
+  assert.equal(p.$("toasts").querySelectorAll(".toast").length, 4, "the stack still holds 4");
+  assert.ok(undo.isConnected, "Deshacer stays");
+  assert.match(toastText(p), /Aviso 5/);
+});
+
+// The review of #540: the staleness check must not depend on the order of the keys the server sends back.
+test("C4: Deshacer after an echo with its keys in another order still puts the values from before back", async () => {
+  const p = await open();
+  choose(p, "ret-rounds", "90", "input");
+  p.click(p.$("retention-save"));
+  await settle();
+  p.app.state.settings = { ...settings(), retention: { auditDays: 365, securityDays: 30, roundsDays: 90 } };
+  p.app.emit("settings");
+  p.click(undoButton(p));
+  await settle();
+  assert.deepEqual(posts(p).at(-1).body, { retention: { roundsDays: 365, securityDays: 30, auditDays: 365 } });
+  assert.match(toastText(p), /Deshecho/);
+});
+
 test("C4: Deshacer is gone after 10 s, and only the card's last save can be undone", async () => {
   const p = await open();
   choose(p, "ret-rounds", "90", "input");

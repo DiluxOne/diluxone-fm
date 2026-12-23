@@ -9,7 +9,12 @@
 (function () {
   const ui = window.FMUI;
   const cards = new Map(); // id → the card's registration and its state
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // Equal values, whatever the order of an object's keys (the server may send them back in another order).
+  const canonical = (v) =>
+    Array.isArray(v) ? v.map(canonical)
+      : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])]))
+        : v;
+  const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
   const UNDO_MS = 10_000; // how long the save toast offers "Deshacer"
   const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
