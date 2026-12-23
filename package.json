@@ -14,6 +14,7 @@
     "library:import": "node scripts/library-import.mjs",
     "data:export": "node scripts/data-export.mjs",
     "data:import": "node scripts/data-import.mjs",
+    "data:migrate-sqlite": "node scripts/data-migrate-sqlite.mjs",
     "library:name": "node scripts/library-name.mjs",
     "test": "node --test --test-concurrency=4 \"tests/**/*.test.{js,mts}\" && node --test --test-concurrency=1 tests/music-render-cost.test.cjs tests/music-render-load.test.cjs",
     "e2e": "playwright test",
