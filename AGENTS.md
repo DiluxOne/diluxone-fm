@@ -153,6 +153,7 @@ DiloFM (formerly DiluxOne FM; the repository, the units and the identifiers keep
 ## Scene rules
 
 - Estelita is drawn from the character sheet in `docs/SPEC.md`: black, big upright ears, narrow white chest stripe with a small cross, white toes on all four paws, grey muzzle, tongue out, sighthound body.
+- Nobody is drawn over a crouching person (#609, `scene/body-space.js`): the beach keeps the drawn bodies apart, not only the feet. Someone crouching (petting, a treat, a friend's leash, the ball) keeps their box and a margin round it, and 1.5 m behind their back: walkers go round or stop outside it, a person crouches only once it is free (waiting standing), and whoever is in it steps out at a walk. At most two people within 1.5 m of Estelita at once, a group greeting's arc aside; by the pier's first piles and the left edge, visits and friends meet her further into the beach. A pile comes apart in steps, never a jump. `tests/body-overlap-live-day-*.test.js` measure it on six hours of the live beach.
 - The fetch ball (`scene/ball.js`) is always on an anchor: Estelita's mouth point while she carries it, the person's hand at the throw and the pickup, and a ballistic arc with a shadow in between. Never a floating ball.
 - All text coming from the chat or the brain is painted with `textContent`, never `innerHTML`.
 - Parameter changes are interpolated; there are never abrupt jumps.
