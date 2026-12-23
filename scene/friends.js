@@ -34,10 +34,10 @@
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
   const TEMPERAMENTS = {
-    playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [30, 45] },
-    shy: { speed: 0.85, weights: { chase: 1, bows: 3, wrestle: 0.5, tug: 1, foam: 2, ball: 1.5 }, routines: [2, 4], rest: [40, 60] },
-    hyper: { speed: 1.1, weights: { chase: 4, bows: 1, wrestle: 2, tug: 2, foam: 3, ball: 3 }, routines: [4, 6], rest: [20, 30] },
-    puppy: { speed: 0.8, size: 0.6, weights: { chase: 2, bows: 4, wrestle: 2, tug: 3, foam: 1, ball: 1 }, routines: [3, 4], rest: [35, 50] },
+    playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [12, 16] },
+    shy: { speed: 0.85, weights: { chase: 1, bows: 3, wrestle: 0.5, tug: 1, foam: 2, ball: 1.5 }, routines: [2, 4], rest: [14, 18] },
+    hyper: { speed: 1.1, weights: { chase: 4, bows: 1, wrestle: 2, tug: 2, foam: 3, ball: 3 }, routines: [4, 6], rest: [10, 13] },
+    puppy: { speed: 0.8, size: 0.6, weights: { chase: 2, bows: 4, wrestle: 2, tug: 3, foam: 1, ball: 1 }, routines: [3, 4], rest: [12, 17] },
   };
   // The repertoire: how long each routine lasts (s) and the moves in it.
   const ROUTINES = {
@@ -48,7 +48,7 @@
     tug: { seconds: [40, 75], moves: ["grab_stick", "pull", "win_and_run", "chase_the_stick"] },
     foam: { seconds: [50, 100], moves: ["run_to_foam", "run_from_foam"] },
     ball: { seconds: [60, 120], moves: ["throw", "race", "carry_back", "chase_the_carrier", "drop"] },
-    rest: { seconds: [30, 60], moves: ["lie_down", "pant"] },
+    rest: { seconds: [10, 18], moves: ["lie_down", "pant", "fidget", "rise"] }, // short and alive (#611)
   };
   // Coat colors a viewer can ask for ("un golden", "una perrita negra").
   const COATS = { black: "#221e1b", brown: "#7a4a2a", chocolate: "#4a2f1c", golden: "#d49a55", cream: "#e8d3a8", white: "#efeae2", grey: "#8a8a86" };
