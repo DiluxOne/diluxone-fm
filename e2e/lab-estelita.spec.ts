@@ -2,7 +2,7 @@
 // Actividad line) and its effect reaches the scene, read from what the scene says (#stage, FM.debug), never pixels.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { activityLines, expectActivity, openLab, openTool, resetStream, sceneState, sceneStep, stage } from "./helpers/lab";
+import { activityLines, expectActivity, openLab, openTool, resetStream, sceneEval, sceneState, sceneStep, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -243,5 +243,62 @@ test("C6: three visits from the visit buttons: one walks in, the other two wait 
     await expect(stage(page)).toHaveAttribute("data-visit", "pet:Caro", { timeout: 45_000 });
     await expect(line).toContainText("Ahora en la playa: Caro la acaricia");
     await expect(line).toContainText("Esperando: nadie");
+  });
+});
+
+// #609: nobody is drawn over a person who crouches. A petting visit and walkers sent from the Laboratorio while the
+// visitor walks in; the scene's drawn bodies (FM.life.bodies(), no names) are read about every 150 ms while she is
+// petted and measured with the scene's own measure (FM.bodySpace.overlaps): no person's box overlaps the crouching
+// one's for more than half a second.
+test("C7: a petting visit and a walker sent from the Laboratorio: no person is drawn over the one crouching", async () => {
+  test.setTimeout(150_000); // the visit walks in, waits for her to lie down and pets her about 9 s
+  await openTool(page, "Estelita y visitas");
+  await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    await expect(stage(page)).toHaveAttribute("data-visit", "");
+    await page.locator("#visit-name").fill("Dani");
+    const pet = page.locator("#visit-kinds button").nth(VISITS.findIndex(([kind]) => kind === "pet"));
+    await pet.click();
+    await expect(stage(page)).toHaveAttribute("data-visit", "pet:Dani", { timeout: 5_000 });
+    await openTool(page, "Playa y vida");
+    const walker = page.locator("#kinds button").nth(Object.keys(LIFE).indexOf("person"));
+    await expect(walker.locator("b")).toHaveText(LIFE.person[0]);
+    await walker.click();
+    await expectActivity(page, LIFE.person[1]);
+    const seen = { samples: 0, crouched: 0, walkers: 0, longest: 0, worst: "" };
+    let run = 0;
+    let last = Date.now();
+    let sentAgain = false;
+    const start = Date.now();
+    while (Date.now() - start < 90_000) {
+      const frame = await sceneEval(page, () => {
+        const FM = (window as any).FM;
+        const B = FM.bodySpace;
+        const people = FM.life.bodies().filter((b: any) => b.kind === "person" && b.sit < 0.5 && b.x > -40 && b.x < 1320);
+        const crouching = people.filter((b: any) => b.crouch > B.CROUCHING);
+        const over = crouching.flatMap((c: any) => people.filter((o: any) => o.id !== c.id && B.overlaps(c, o)).map((o: any) => `${c.id}/${o.id}`));
+        return { people: people.length, walking: people.filter((b: any) => b.walking).length, crouching: crouching.length, over, visit: FM.life.visiting && FM.life.visiting.state };
+      });
+      const now = Date.now();
+      seen.samples++;
+      if (frame.crouching) seen.crouched++;
+      if (frame.crouching && frame.walking) seen.walkers++;
+      run = frame.over.length ? run + (now - last) : 0;
+      if (run > seen.longest) {
+        seen.longest = run;
+        seen.worst = frame.over.join(", ");
+      }
+      last = now;
+      // Another walker once she is being petted, so one walks by during it.
+      if (frame.crouching && !sentAgain) {
+        sentAgain = true;
+        await walker.click();
+      }
+      if (seen.crouched > 10 && (frame.visit === "bye" || frame.visit === "leaving" || !frame.visit)) break;
+      await page.waitForTimeout(150);
+    }
+    expect(seen.crouched, `petting seen in ${seen.samples} samples`).toBeGreaterThan(10);
+    expect(seen.walkers, "a walker on the beach while she was petted").toBeGreaterThan(0);
+    expect(seen.longest, `drawn over the one crouching (${seen.worst})`).toBeLessThanOrEqual(500);
   });
 });
