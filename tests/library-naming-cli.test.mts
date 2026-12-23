@@ -2,7 +2,7 @@
 // through the brain's engine (no tools, structured output), and `npm run library:name` names the tracks that have
 // none; each call is recorded in `calls` as kind `naming`. The input carries the catalog label, vibe, bpm and key,
 // never the ACE-Step prompt; a name that fails the checks goes back once; existing names are never touched.
-import test from "node:test";
+import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -13,17 +13,30 @@ import { Library } from "../controller/library.ts";
 import { nameTracks } from "../controller/library-names.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
+import { startPgServer, type PgServer } from "./helpers/pg-server-child.mts";
 import { fakeClaude, fakeFfmpeg, libraryTrack, mp3Bytes, writeLibrary } from "./helpers/library-fixtures.mjs";
 
 const run = promisify(execFile);
 const ROOT = path.join(import.meta.dirname, "..");
 const PROMPT = "relaxed instrumental pop, SECRETPROMPTWORD, warm keys";
 
+// The CLIs keep their records in PostgreSQL (#594): one wire server for the file, and each test its own station in
+// it, so a test reads back only the calls its own runs recorded.
+let pg: PgServer;
+before(async () => {
+  pg = await startPgServer();
+});
+after(() => pg?.stop());
+const stations = new Map<string, string>();
+
 function tmp(t: { after: (fn: () => void) => void }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-naming-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  stations.set(dir, `naming-${stations.size + 1}`);
   return dir;
 }
+const dbEnv = (dir: string) => ({ ...pg.env, FM_STATION_ID: stations.get(dir) });
 
 // Runs a CLI as npm does, in development (the subscription needs no key), with the fakes first on the PATH.
 async function cli(script: string, args: string[], dir: string) {
@@ -32,7 +45,7 @@ async function cli(script: string, args: string[], dir: string) {
   fakeClaude(bin);
   const config = path.join(dir, "claude-config");
   fs.mkdirSync(config, { recursive: true });
-  const env: Record<string, string | undefined> = { ...process.env, FM_MODE: "development", FM_DATA_DIR: path.join(dir, "data"), CLAUDE_CONFIG_DIR: config, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  const env: Record<string, string | undefined> = { ...process.env, FM_MODE: "development", FM_DATA_DIR: path.join(dir, "data"), CLAUDE_CONFIG_DIR: config, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...dbEnv(dir) };
   delete env.FM_BRAIN_ENGINE;
   delete env.FM_BRAIN_BILLING;
   try {
@@ -47,12 +60,12 @@ const calls = (dir: string) => {
   const file = path.join(dir, "claude-config", "calls.jsonl");
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
 };
-const namingCalls = (dir: string) => {
-  const storage = Storage.open(path.join(dir, "data", "diluxone.db"));
+const namingCalls = async (dir: string) => {
+  const storage = await Storage.connect(dbEnv(dir));
   try {
-    return storage.calls({ startMs: 0, endMs: Date.now() + 60_000 }).filter((c) => c.kind === "naming");
+    return (await storage.calls({ startMs: 0, endMs: Date.now() + 60_000 })).filter((c) => c.kind === "naming");
   } finally {
-    storage.close();
+    await storage.close();
   }
 };
 
@@ -87,7 +100,7 @@ test("C2: library:import names every new track in one Claude call, unique, and r
   assert.match(r.stdout, /named 3/);
 
   // Its usage is recorded as a naming call.
-  const recorded = namingCalls(dir);
+  const recorded = await namingCalls(dir);
   assert.equal(recorded.length, 1);
   assert.equal(recorded[0].inputTokens, 700);
   assert.equal(recorded[0].outputTokens, 90);
@@ -119,7 +132,7 @@ test("C2: a name that fails the checks goes back once with its reason; Claude of
   const dir = tmp(t);
   const lib = writeLibrary(path.join(dir, "library"), [libraryTrack("pop-tranqui-01"), libraryTrack("pop-tranqui-02")]);
   const library = new Library({ dir: lib });
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   t.after(() => storage.close());
   const settings = new SettingsStore();
   const inputs: any[] = [];
@@ -139,7 +152,7 @@ test("C2: a name that fails the checks goes back once with its reason; Claude of
   assert.deepEqual(result.unnamed.map((u) => u.id), ["pop-tranqui-01"]);
   assert.match(result.unnamed[0].reason, /already/);
   assert.equal(library.get("pop-tranqui-01")?.name, undefined);
-  assert.equal(storage.calls({ startMs: 0, endMs: Date.now() + 1 }).filter((c) => c.kind === "naming").length, 2);
+  assert.equal((await storage.calls({ startMs: 0, endMs: Date.now() + 1 })).filter((c) => c.kind === "naming").length, 2);
 
   // Claude switched off by hand: no call, every track listed as unnamed.
   settings.update({ brain: { enabled: false } });
@@ -181,14 +194,14 @@ test("C3: library:name names only the unnamed tracks, keeps existing names byte 
     const { name: _o, ...was } = before.tracks[i];
     assert.deepEqual(rest, was);
   }
-  assert.equal(namingCalls(dir).length, 1);
+  assert.equal((await namingCalls(dir)).length, 1);
 
   const bytes = fs.readFileSync(manifestFile);
   const second = await cli("library-name.mjs", [], dir);
   assert.equal(second.code, 0, second.stderr);
   assert.equal(calls(dir).length, 1, "no call when every track has a name");
   assert.deepEqual(fs.readFileSync(manifestFile), bytes);
-  assert.equal(namingCalls(dir).length, 1);
+  assert.equal((await namingCalls(dir)).length, 1);
   assert.match(second.stdout, /named 0, unnamed 0, 0 Claude calls/);
 });
 

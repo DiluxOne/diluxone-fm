@@ -14,8 +14,8 @@ import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
 import { ENGINE_DEFAULTS } from "../controller/engine-settings.ts";
 import { MUSIC_DEFAULTS, musicFromSettings } from "../controller/music-settings.ts";
-import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const TEAM = "diluxone.cloudflareaccess.com";
@@ -32,7 +32,7 @@ function sign() {
 }
 
 async function production() {
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
@@ -54,8 +54,18 @@ async function production() {
     });
   const post = (body: unknown) => request("POST", "/api/settings", body);
   const get = async (url: string) => JSON.parse((await request("GET", url)).body);
-  const audits = () => storage.auditPage({ action: "settings.update" }, NOW).items;
-  return { storage, controller, post, get, audits, close: () => (control.close(), controller.close()) };
+  // A tick lets an audit written on the response's "finish" land before the page is read.
+  const audits = async () => {
+    await new Promise((r) => setImmediate(r));
+    return (await storage.auditPage({ action: "settings.update" }, NOW)).items;
+  };
+  const close = async () => {
+    control.close();
+    controller.close();
+    await controller.flushRecords();
+    await storage.close();
+  };
+  return { storage, controller, post, get, audits, close };
 }
 
 test("C1: an admin's music settings are saved, audited with who, and the next composed track uses them", async () => {
@@ -86,7 +96,7 @@ test("C1: an admin's music settings are saved, audited with who, and the next co
     assert.equal(inputs[0].controls.repetition, 0.3);
     assert.equal(inputs[0].controls.complexity, 0.9);
 
-    const audit = p.audits()[0];
+    const audit = (await p.audits())[0];
     assert.equal(audit.actor, "dilo@example.com");
     assert.deepEqual(audit.details.changed.music, music);
 
@@ -94,12 +104,12 @@ test("C1: an admin's music settings are saved, audited with who, and the next co
     const rep = await p.post({ music: { repertoire: { mode: "unavailable", windowHours: 8 } } });
     assert.equal(rep.status, 200, rep.body);
     assert.deepEqual(settings().repertoire, { mode: "unavailable", share: 0, minRating: 4, windowHours: 8 });
-    assert.deepEqual(p.audits()[0].details.changed.music.repertoire, { mode: "unavailable", windowHours: 8 });
+    assert.deepEqual((await p.audits())[0].details.changed.music.repertoire, { mode: "unavailable", windowHours: 8 });
     const bad = await p.post({ music: { repertoire: { mode: "always" } } });
     assert.equal(bad.status, 400);
     assert.match(JSON.parse(bad.body).error, /music\.repertoire\.mode/);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -107,17 +117,17 @@ test("C2: an invalid music value is refused with 400, and neither the settings n
   const p = await production();
   try {
     const before = p.controller.store.get();
-    const audited = p.audits().length;
+    const audited = (await p.audits()).length;
     for (const music of [{ creativity: 2 }, { model: "opus" }, { complexity: "high" }, { creativity: 0.9, model: "opus" }]) {
       const r = await p.post({ music });
       assert.equal(r.status, 400, JSON.stringify(music));
       assert.match(JSON.parse(r.body).error, /music\./);
     }
     assert.deepEqual(p.controller.store.get(), before);
-    assert.equal(p.audits().length, audited);
+    assert.equal((await p.audits()).length, audited);
     assert.deepEqual(musicFromSettings(p.controller.store.get().music), MUSIC_DEFAULTS);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -128,12 +138,12 @@ test("C3: the state's usage carries today's composer calls (count and cost) for 
     const call = (at: number, kind: string, costUsd: number, more: Record<string, unknown> = {}) =>
       p.storage.recordCall({ at, kind, model: "no-price-model", engine: "api", billing: "api", durationMs: 9000, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd, ok: true, usageLimit: false, ...more } as any);
     const now = Date.now();
-    assert.deepEqual(p.storage.composerToday(now), { tracks: 0, costUsd: 0 });
-    for (const cost of [0.01, 0.012, 0.008]) call(now, "composer", cost);
-    call(now, "round", 0.5); // a round is not a track
-    call(now - 86_400_000 * 2, "composer", 1); // nor is a track of another day
-    call(now, "composer", 0, { ok: false }); // nor is a failed call (the generator wrote that sheet)
-    const today = p.storage.composerToday(now);
+    assert.deepEqual(await p.storage.composerToday(now), { tracks: 0, costUsd: 0 });
+    for (const cost of [0.01, 0.012, 0.008]) await call(now, "composer", cost);
+    await call(now, "round", 0.5); // a round is not a track
+    await call(now - 86_400_000 * 2, "composer", 1); // nor is a track of another day
+    await call(now, "composer", 0, { ok: false }); // nor is a failed call (the generator wrote that sheet)
+    const today = await p.storage.composerToday(now);
     assert.equal(today.tracks, 3);
     assert.ok(Math.abs(today.costUsd - 0.03) < 1e-9);
     // Served with the daily summary, which Inicio reads.
@@ -141,7 +151,7 @@ test("C3: the state's usage carries today's composer calls (count and cost) for 
     assert.equal(usage.composerToday.tracks, 3);
     assert.ok(Math.abs(usage.composerToday.costUsd - 0.03) < 1e-9);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -151,13 +161,13 @@ test("C3: the composer's cost today is the Costs view's figure (callCost reprice
   try {
     const now = Date.now();
     const row = { at: now, kind: "composer", model: "claude-sonnet-5-5", engine: "api", billing: "api", durationMs: 9000, inputTokens: 20_000, outputTokens: 4_000, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 9, ok: true, usageLimit: false };
-    p.storage.recordCall(row as any);
-    const today = p.storage.composerToday(now);
+    await p.storage.recordCall(row as any);
+    const today = await p.storage.composerToday(now);
     assert.equal(today.tracks, 1);
     assert.notEqual(callCost(row as any), 9); // the model has a price, so the recorded figure is not the one shown
     assert.ok(Math.abs(today.costUsd - callCost(row as any)) < 1e-9);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 

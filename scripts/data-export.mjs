@@ -7,8 +7,7 @@
 import path from "node:path";
 import { exportData } from "../controller/data-archive.ts";
 import { dataDir } from "../controller/paths.ts";
-import { openDatabase } from "../controller/store/connect.ts";
-import { stationId } from "../controller/store/db.ts";
+import { Storage } from "../controller/storage.ts";
 
 // npm runs scripts from the repository: a relative path is the caller's, from where npm was run (INIT_CWD).
 const arg = process.argv[2];
@@ -18,15 +17,15 @@ if (!archive) {
   process.exit(2);
 }
 const dir = dataDir(process.env, path.join(import.meta.dirname, "..", "data", "dev"));
-let db;
+let storage;
 try {
-  db = await openDatabase(process.env);
-  const { files, bytes, rows } = await exportData(dir, archive, process.env, { db, station: stationId(process.env) });
-  console.log(`data:export: ${files} file(s), ${bytes} bytes, from ${dir} and ${db.target} to ${archive}`);
+  storage = await Storage.connect(process.env);
+  const { files, bytes, rows } = await exportData(dir, archive, process.env, { db: storage.db, station: storage.station });
+  console.log(`data:export: ${files} file(s), ${bytes} bytes, from ${dir} and ${storage.db.target} to ${archive}`);
   for (const [table, n] of Object.entries(rows || {})) console.log(`data:export: ${table}: ${n}`);
 } catch (err) {
   console.error(`data:export: ${err.message}`);
   process.exitCode = 1;
 } finally {
-  await db?.close();
+  await storage?.close();
 }

@@ -16,7 +16,7 @@ import { startController } from "../controller/controller.ts";
 import { Library, libraryTitle, VIBES } from "../controller/library.ts";
 import { checkFeedBody, checkFeedMessage } from "../controller/public-feed.ts";
 import { SettingsStore } from "../controller/settings.ts";
-import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 import { UsageLog } from "../controller/usage.ts";
 import { screenTextProblem } from "../controller/validation.ts";
 import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
@@ -74,7 +74,7 @@ test("C5: on air, the scene, the records and the public feed carry the catalog t
   );
   writeLibrary(dir, tracks);
   const library = new Library({ dir });
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   let now = Date.now();
   let id = 0;
@@ -110,7 +110,7 @@ test("C5: on air, the scene, the records and the public feed carry the catalog t
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   ws.on("message", (d) => seen.push(JSON.parse(String(d))));
   await new Promise((r) => ws.on("open", r));
-  t.after(() => (ws.terminate(), controller.close()));
+  t.after(async () => (ws.terminate(), controller.close(), await storage.close()));
   for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
   await advance(30 * MIN);
   await advance(3 * MIN);
@@ -124,7 +124,8 @@ test("C5: on air, the scene, the records and the public feed carry the catalog t
   const sceneText = JSON.stringify(seen);
   for (const f of forbidden) assert.doesNotMatch(sceneText, f);
 
-  const rows = storage.tracks({ pageSize: 50 }).items.filter((r) => r.source === "library");
+  await controller.flushRecords();
+  const rows = (await storage.tracks({ pageSize: 50 })).items.filter((r) => r.source === "library");
   assert.equal(rows.length, lib.length);
   for (const r of rows) {
     assert.match(r.title, /^Jazz (tranqui|arriba|de noche)$/);
@@ -151,14 +152,14 @@ test("C5: Sala de escucha's history shows a library row with its title and id, a
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   writeLibrary(dir, [libraryTrack("cumbia-tranqui-01", { rating: 2 })]);
   const library = new Library({ dir });
-  const storage = Storage.open(":memory:");
-  const rowId = storage.recordLibraryTrack({ at: Date.now(), number: 3, libraryId: "cumbia-tranqui-01", genre: "cumbia", vibe: "chill", bpm: 90, title: "Cumbia tranqui", block: 2, votes: { genre: { cumbia: 3 } } });
+  const storage = await openTestStorage();
+  const rowId = await storage.recordLibraryTrack({ at: Date.now(), number: 3, libraryId: "cumbia-tranqui-01", genre: "cumbia", vibe: "chill", bpm: 90, title: "Cumbia tranqui", block: 2, votes: { genre: { cumbia: 3 } } });
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development", storage });
   const control = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, library });
   await new Promise((r) => control.server.once("listening", r));
-  t.after(() => (control.close(), controller.close()));
+  t.after(async () => (control.close(), controller.close(), await storage.close()));
   const base = `http://127.0.0.1:${(control.server.address() as { port: number }).port}`;
   const list = await (await fetch(`${base}/api/tracks`)).json();
   const row = list.items.find((x: any) => x.id === rowId);

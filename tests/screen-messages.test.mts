@@ -307,7 +307,7 @@ test("C7: through Administración's settings route, switching a kind off is audi
   const { SimulatedChat } = await import("../controller/chat.ts");
   const { startControlServer } = await import("../controller/control-server.ts");
   const { startController } = await import("../controller/controller.ts");
-  const { Storage } = await import("../controller/storage.ts");
+  const { openTestStorage } = await import("./helpers/pg.mts");
   const { UsageLog } = await import("../controller/usage.ts");
   const TEAM = "diluxone.cloudflareaccess.com";
   const AUD = "a1b2c3d4e5f6";
@@ -319,7 +319,7 @@ test("C7: through Administración's settings route, switching a kind off is audi
   const p = b64({ aud: [AUD], iss: `https://${TEAM}`, email: "dilo@example.com", sub: "u1", iat: NOW / 1000 - 10, nbf: NOW / 1000 - 10, exp: NOW / 1000 + 3600 });
   const jwt = `${h}.${p}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${p}`), privateKey).toString("base64url")}`;
 
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
@@ -355,7 +355,7 @@ test("C7: through Administración's settings route, switching a kind off is audi
     assert.equal(sent[0].items.find((i: ScreenMessage) => i.kind === "howto").enabled, false);
     assert.equal(controller.store.get().screenMessages.items.find((i) => i.kind === "howto")?.enabled, false);
     // Audited, with who made it and what changed.
-    const audit = storage.auditPage({ action: "settings.update" }, NOW).items;
+    const audit = (await storage.auditPage({ action: "settings.update" }, NOW)).items;
     assert.equal(audit.length, 1);
     assert.equal(audit[0].actor, "dilo@example.com");
     assert.equal(audit[0].target, "screenMessages");
@@ -364,6 +364,8 @@ test("C7: through Administración's settings route, switching a kind off is audi
     ws.close();
     control.close();
     controller.close();
+    await controller.flushRecords();
+    await storage.close();
   }
 });
 

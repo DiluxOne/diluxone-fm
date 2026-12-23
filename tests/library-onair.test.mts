@@ -16,7 +16,7 @@ import { startController } from "../controller/controller.ts";
 import { Library, libraryBucket, pickLibraryTrack, bucketForMusic, type LibraryTrack } from "../controller/library.ts";
 import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { SettingsStore } from "../controller/settings.ts";
-import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
 
 const require = createRequire(import.meta.url);
@@ -157,9 +157,9 @@ function composer(calls: { genre: string; vibe: string }[]) {
   });
 }
 
-async function voteJazz(t: { after: (fn: () => void) => void }, approved: number, named = false) {
+async function voteJazz(t: { after: (fn: () => unknown) => void }, approved: number, named = false) {
   const library = jazzLibrary(t, approved, named);
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const clock = fakeClock(START);
   const calls: { genre: string; vibe: string }[] = [];
@@ -171,9 +171,10 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
     engine: () => ({ engine: "api", billing: "api", composerEffort: "low", roundEffort: "low", thinking: false }) as any,
   });
   const scene = await listen(controller.wsPort());
-  t.after(() => {
+  t.after(async () => {
     scene.close();
     controller.close();
+    await storage.close();
   });
   await new Promise((r) => setTimeout(r, 50));
   for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
@@ -210,7 +211,8 @@ test("C3: a block whose bucket has minApproved approved tracks plays them, cross
   assert.equal(scene.messages.filter((m) => m.type === "track_sheet").length, sheetsBefore, "no sheet meanwhile");
   assert.equal(calls.filter((c) => c.genre === "jazz").length, 0);
   // Each kept in the records as the library's, with its id.
-  const kept = storage.tracks({ pageSize: 50 }).items.filter((x) => x.source === "library");
+  await controller.flushRecords();
+  const kept = (await storage.tracks({ pageSize: 50 })).items.filter((x) => x.source === "library");
   assert.deepEqual(kept.map((x) => x.libraryId).sort(), [...ids].sort());
   assert.ok(kept.every((x) => x.genre === "jazz" && x.title === first.title));
 
@@ -404,7 +406,7 @@ test("C3: a late track_ended for an id picked again since never skips it", async
 // ---- the track's own name on air (#501) --------------------------------------------------------------------
 
 test("C4: a named library track goes on air as \"<template> · <name>\", and the scene takes the longer title", async (t) => {
-  const { scene, storage } = await voteJazz(t, 6, true);
+  const { scene, storage, controller } = await voteJazz(t, 6, true);
   const first = scene.messages.filter((m) => m.type === "library_track").at(-1);
   assert.ok(first, "a library track went to the scene");
   const vibe = first.id.includes("arriba") ? "arriba" : first.id.includes("noche") ? "de noche" : "tranqui";
@@ -418,7 +420,8 @@ test("C4: a named library track goes on air as \"<template> · <name>\", and the
   assert.deepEqual(messages.validate(first), first);
   assert.deepEqual(messages.validate(track), track);
   // The records keep the whole title.
-  const kept = storage.tracks({ pageSize: 5 }).items.find((x) => x.libraryId === first.id);
+  await controller.flushRecords();
+  const kept = (await storage.tracks({ pageSize: 5 })).items.find((x) => x.libraryId === first.id);
   assert.equal(kept?.title, first.title);
 });
 

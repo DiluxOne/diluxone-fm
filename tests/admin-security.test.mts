@@ -9,8 +9,9 @@ import { BOT_PREFIX, SimulatedChat, stripBotPrefix, withBotPrefix } from "../con
 import { nearlySame } from "../controller/reply.ts";
 import { markBot, startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
-import { Storage } from "../controller/storage.ts";
+import type { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 
 const TEAM = "diluxone.cloudflareaccess.com";
 const AUD = "a1b2c3d4e5f6";
@@ -74,10 +75,13 @@ test("a service token's common_name is the identity when there is no email", asy
 // A production control server with the guard, a real controller and in-memory storage.
 async function production(o: { localUntil?: number | null; rate?: number; now?: () => number; onAirFrame?: string } = {}) {
   const wsPort = 0; // ephemeral ports: nothing to clash with other test files or the previous server
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort, weather: false, log: () => {}, mode: "production", storage });
+  // The start's prune runs on the real clock: let it finish before the guard records at the test's NOW, older than
+  // the retention, or it would remove the door's event the guard writes at its creation.
+  await controller.flushRecords();
   const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch: certsFetch().fetch, now: () => NOW });
   const guard = createAdminGuard({
     mode: "production", verifier, storage, localUntil: o.localUntil ?? undefined, publicOrigin: "https://fm.example.com",
@@ -96,13 +100,20 @@ async function production(o: { localUntil?: number | null; rate?: number; now?: 
       req.end(body);
     });
   const jwt = { "cf-access-jwt-assertion": sign({}), "cf-connecting-ip": "203.0.113.5", "cf-ray": "abc" };
-  return {
-    storage, request, jwt,
-    close() {
-      control.close();
-      controller.close();
-    },
+  // The per-route audit is written on the response's "finish" and the guard's security events fire and forget:
+  // a tick lets what a request started land (PGlite runs queries in order), then the records are read.
+  const read = async <T,>(q: (s: Storage) => Promise<T>): Promise<T> => {
+    await new Promise((r) => setImmediate(r));
+    await controller.flushRecords();
+    return q(storage);
   };
+  const close = async () => {
+    control.close();
+    controller.close();
+    await controller.flushRecords();
+    await storage.close();
+  };
+  return { storage, request, jwt, read, close };
 }
 
 test("production: no Access token, no entry; a valid one gets in and its email signs every change", async () => {
@@ -110,7 +121,7 @@ test("production: no Access token, no entry; a valid one gets in and its email s
   try {
     const denied = await p.request("GET", "/api/config", { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" });
     assert.equal(denied.status, 403);
-    assert.equal(p.storage.security.page({}, NOW).items[0].type, "auth_failure");
+    assert.equal((await p.read((s) => s.security.page({}, NOW))).items[0].type, "auth_failure");
 
     const ok = await p.request("GET", "/api/config", p.jwt);
     assert.equal(ok.status, 200);
@@ -120,39 +131,39 @@ test("production: no Access token, no entry; a valid one gets in and its email s
     assert.equal(changed.status, 200);
     // The block settings apply and come back in the state (C6).
     assert.equal(JSON.parse(changed.body).settings.blocks.blockMinutes, 45);
-    const audit = p.storage.auditPage({}, NOW).items;
+    const audit = (await p.read((s) => s.auditPage({}, NOW))).items;
     const settings = audit.find((a) => a.action === "settings.update")!;
     assert.equal(settings.actor, "pablo@example.com");
     assert.equal(settings.ip, "203.0.113.5");
     // A block change is kept as counts, never the handles (C2); blocked words are no user data and stay.
     assert.deepEqual(settings.details.changed, { blocks: { blockMinutes: 45 }, moderation: { blockedAuthors: { added: 1, removed: 0, total: 1 }, blockedWords: ["feo"] } });
     assert.ok(audit.some((a) => a.action === "login" && a.actor === "pablo@example.com"));
-    const types = p.storage.security.page({}, NOW).items.map((e) => e.type);
+    const types = (await p.read((s) => s.security.page({}, NOW))).items.map((e) => e.type);
     for (const t of ["admin_login", "admin_settings", "admin_block_added"]) assert.ok(types.includes(t), t);
 
-    const added = p.storage.security.page({ type: "admin_block_added" }, NOW).items;
+    const added = (await p.read((s) => s.security.page({ type: "admin_block_added" }, NOW))).items;
     assert.deepEqual(added.map((e) => e.details).sort((x, y) => x.list.localeCompare(y.list)), [{ list: "blockedAuthors", count: 1 }, { list: "blockedWords", items: ["feo"] }]);
 
     // "Renovar 30 días" and the removal: counts again.
     await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockedSince: { "@troll": NOW } } }));
     await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockedAuthors: [] } }));
-    const removed = p.storage.security.page({ type: "admin_block_removed" }, NOW).items;
+    const removed = (await p.read((s) => s.security.page({ type: "admin_block_removed" }, NOW))).items;
     assert.deepEqual(removed.map((e) => e.details), [{ list: "blockedAuthors", count: 1 }]);
-    const changes = p.storage.auditPage({ action: "settings.update" }, NOW).items.map((a) => a.details.changed.moderation);
+    const changes = (await p.read((s) => s.auditPage({ action: "settings.update" }, NOW))).items.map((a) => a.details.changed.moderation);
     assert.deepEqual(changes.slice(0, 2), [{ blockedAuthors: { added: 0, removed: 1, total: 0 } }, { blockedSince: { renewed: 1 } }]);
     // A channel block is audited the same way: counts, never the id.
     await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockedChannels: ["UCtroll0000000000000000"] } }));
     await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockedChannelsSince: { UCtroll0000000000000000: NOW } } }));
-    const channelChanges = p.storage.auditPage({ action: "settings.update" }, NOW).items.map((a) => a.details.changed.moderation);
+    const channelChanges = (await p.read((s) => s.auditPage({ action: "settings.update" }, NOW))).items.map((a) => a.details.changed.moderation);
     assert.deepEqual(channelChanges.slice(0, 2), [{ blockedChannelsSince: { renewed: 1 } }, { blockedChannels: { added: 1, removed: 0, total: 1 } }]);
-    assert.deepEqual(p.storage.security.page({ type: "admin_block_added" }, NOW).items[0].details, { list: "blockedChannels", count: 1 });
-    const everything = JSON.stringify([p.storage.auditPage({}, NOW).items, p.storage.security.page({}, NOW).items]);
+    assert.deepEqual((await p.read((s) => s.security.page({ type: "admin_block_added" }, NOW))).items[0].details, { list: "blockedChannels", count: 1 });
+    const everything = JSON.stringify([(await p.read((s) => s.auditPage({}, NOW))).items, (await p.read((s) => s.security.page({}, NOW))).items]);
     assert.ok(!everything.toLowerCase().includes("troll"), "the audit or a block event holds the handle or the channel");
 
     await p.request("POST", "/api/round-now", json, "{}");
-    assert.ok(p.storage.auditPage({ action: "round.now" }, NOW).total === 1);
+    assert.ok((await p.read((s) => s.auditPage({ action: "round.now" }, NOW))).total === 1);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -166,7 +177,7 @@ test("C4: the bot's replies, the strikes and the block days save through POST /a
     const saved = JSON.parse(res.body).settings;
     assert.equal(saved.replies.whatToAsk, text);
     assert.deepEqual([saved.moderation.strikesToBlock, saved.moderation.blockDays], [2, 7]);
-    const [entry] = p.storage.auditPage({ action: "settings.update" }, NOW).items;
+    const [entry] = (await p.read((s) => s.auditPage({ action: "settings.update" }, NOW))).items;
     assert.equal(entry.actor, "pablo@example.com");
     assert.equal(entry.target, "replies,moderation");
     // Each setting by its name; an admin's text is no YouTube user data, so it is kept as sent.
@@ -176,9 +187,9 @@ test("C4: the bot's replies, the strikes and the block days save through POST /a
     const bad = await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockDays: 31 } }));
     assert.equal(bad.status, 400);
     assert.match(JSON.parse(bad.body).error, /moderation\.blockDays/);
-    assert.equal(p.storage.auditPage({ action: "settings.update" }, NOW).total, 1);
+    assert.equal((await p.read((s) => s.auditPage({ action: "settings.update" }, NOW))).total, 1);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -199,7 +210,7 @@ test("C3: production: a request with an invalid Access token gets 403 and is rec
       assert.equal(r.status, 403, ip);
       assert.doesNotMatch(r.body, /settings/);
     }
-    const events = p.storage.security.page({ type: "auth_failure" }, NOW).items;
+    const events = (await p.read((s) => s.security.page({ type: "auth_failure" }, NOW))).items;
     for (const [ip, , reason] of invalid) {
       const e = events.find((x) => x.details.ip === ip);
       assert.ok(e, `no auth_failure for ${ip}`);
@@ -207,9 +218,9 @@ test("C3: production: a request with an invalid Access token gets 403 and is rec
       assert.equal(e.details.path, "/api/config");
     }
     // Nothing got in: no login was audited.
-    assert.ok(!p.storage.auditPage({}, NOW).items.some((a) => a.action === "login"));
+    assert.ok(!(await p.read((s) => s.auditPage({}, NOW))).items.some((a) => a.action === "login"));
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -223,10 +234,10 @@ test("CSRF: a state change from another origin, or not as JSON, is refused", asy
     assert.equal(crossSite.status, 403);
     const form = await p.request("POST", "/api/settings", { ...p.jwt, "content-type": "application/x-www-form-urlencoded", origin: "https://fm.example.com" }, "a=1");
     assert.equal(form.status, 415);
-    assert.equal(p.storage.auditPage({ action: "settings.update" }, NOW).total, 0);
-    assert.ok(p.storage.security.page({ type: "csrf_blocked" }, NOW).total >= 2);
+    assert.equal((await p.read((s) => s.auditPage({ action: "settings.update" }, NOW))).total, 0);
+    assert.ok((await p.read((s) => s.security.page({ type: "csrf_blocked" }, NOW))).total >= 2);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -251,7 +262,7 @@ test("security headers on every answer, size limits and a rate limit", async () 
     for (let i = 0; i < 10; i++) if ((await p.request("GET", "/api/usage", p.jwt)).status === 429) limited++;
     assert.ok(limited >= 4, String(limited));
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -262,19 +273,19 @@ test("emergency local access: only while the door is open, only straight from lo
   try {
     assert.equal((await closed.request("GET", "/api/config")).status, 403);
   } finally {
-    closed.close();
+    await closed.close();
   }
   const open = await production({ localUntil: NOW + HOUR });
   try {
     assert.equal((await open.request("GET", "/api/config")).status, 200);
     // Through the tunnel (Cloudflare headers present) the local door does not apply.
     assert.equal((await open.request("GET", "/api/config", { "cf-ray": "abc", "cf-connecting-ip": "203.0.113.9" })).status, 403);
-    const audit = open.storage.auditPage({ action: "local_access" }, NOW).items;
+    const audit = (await open.read((s) => s.auditPage({ action: "local_access" }, NOW))).items;
     assert.equal(audit.length, 1);
     assert.equal(audit[0].actor, "local");
-    assert.equal(open.storage.security.page({ type: "local_access" }, NOW).total, 1);
+    assert.equal((await open.read((s) => s.security.page({ type: "local_access" }, NOW))).total, 1);
   } finally {
-    open.close();
+    await open.close();
   }
 });
 
@@ -298,9 +309,9 @@ test("C3: FM_ALLOW_LOCAL_UNTIL in the past, or more than 4 hours ahead, keeps th
     try {
       assert.equal((await p.request("GET", "/api/config")).status, 403, value);
       assert.equal((await p.request("POST", "/api/round-now", { "content-type": "application/json" }, "{}")).status, 403, value);
-      assert.equal(p.storage.auditPage({ action: "round.now" }, NOW).total, 0);
+      assert.equal((await p.read((s) => s.auditPage({ action: "round.now" }, NOW))).total, 0);
     } finally {
-      p.close();
+      await p.close();
     }
   }
 
@@ -312,7 +323,7 @@ test("C3: FM_ALLOW_LOCAL_UNTIL in the past, or more than 4 hours ahead, keeps th
     clock = NOW + HOUR;
     assert.equal((await p.request("GET", "/api/config")).status, 403);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -322,19 +333,19 @@ test("C4: FM_ALLOW_LOCAL_UNTIL one hour ahead: loopback gets in, and one high lo
   const p = await production({ localUntil: until });
   try {
     for (let i = 0; i < 3; i++) assert.equal((await p.request("GET", "/api/config")).status, 200);
-    const opened = p.storage.security.page({ type: "local_door_open" }, NOW).items;
+    const opened = (await p.read((s) => s.security.page({ type: "local_door_open" }, NOW))).items;
     assert.equal(opened.length, 1);
     assert.equal(opened[0].severity, "high");
     assert.deepEqual(opened[0].details, { until: new Date(NOW + HOUR).toISOString() });
   } finally {
-    p.close();
+    await p.close();
   }
   // A closed door records nothing.
   const closed = await production();
   try {
-    assert.equal(closed.storage.security.page({ type: "local_door_open" }, NOW).total, 0);
+    assert.equal((await closed.read((s) => s.security.page({ type: "local_door_open" }, NOW))).total, 0);
   } finally {
-    closed.close();
+    await closed.close();
   }
 });
 
@@ -345,10 +356,10 @@ test("C5: FM_ALLOW_LOCAL=1 alone no longer opens the door", async () => {
   const p = await production({ localUntil: until });
   try {
     assert.equal((await p.request("GET", "/api/config")).status, 403);
-    assert.equal(p.storage.security.page({ type: "local_door_open" }, NOW).total, 0);
-    assert.equal(p.storage.security.page({ type: "auth_failure" }, NOW).total, 1);
+    assert.equal((await p.read((s) => s.security.page({ type: "local_door_open" }, NOW))).total, 0);
+    assert.equal((await p.read((s) => s.security.page({ type: "auth_failure" }, NOW))).total, 1);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -364,7 +375,7 @@ const sheets = createRequire(import.meta.url)("../scene/sheet.js");
 test("C5: production: the Listening room's routes and the scene files it plays with refuse without a valid Access JWT", async () => {
   const p = await production();
   try {
-    const id = p.storage.recordTrack({ at: NOW, number: 1, sheet: sheets.generate({ genre: "bossa", vibe: "chill", bpm: 84, minutes: 3, seed: 1 }), bpm: 84, source: "procedural" });
+    const id = await p.storage.recordTrack({ at: NOW, number: 1, sheet: sheets.generate({ genre: "bossa", vibe: "chill", bpm: 84, minutes: 3, seed: 1 }), bpm: 84, source: "procedural" });
     const stranger = { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" };
     const forged = { ...stranger, "cf-access-jwt-assertion": `${sign({}).slice(0, -4)}AAAA` };
     const json = { "content-type": "application/json", origin: "https://fm.example.com" };
@@ -375,7 +386,7 @@ test("C5: production: the Listening room's routes and the scene files it plays w
       assert.equal((await p.request("GET", "/scene/samples/piano/C3.ogg", headers)).status, 403);
       assert.equal((await p.request("POST", "/api/tracks/rate", { ...headers, ...json }, JSON.stringify({ id, rating: 5 }))).status, 403);
     }
-    assert.equal(p.storage.tracks({}).items[0].rating, null, "nothing rated");
+    assert.equal((await p.read((s) => s.tracks({}))).items[0].rating, null, "nothing rated");
 
     // With a valid token: the list, the sheet and the engine's files, and nothing else of the scene.
     const list = await p.request("GET", "/api/tracks", p.jwt);
@@ -400,7 +411,7 @@ test("C5: production: the Listening room's routes and the scene files it plays w
     assert.equal([...SCENE_FILES.keys()].filter((k) => k.endsWith(".ogg")).length, inventory);
     assert.ok([...SCENE_FILES.values()].every((f) => fs.existsSync(f)));
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -421,7 +432,7 @@ test("C1 #389: three loads of the Listening room and every scene file three time
     // And they were never added to the general budget: the page and the API still answer.
     assert.equal((await p.request("GET", "/api/usage", p.jwt)).status, 200);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -455,7 +466,7 @@ test("C2 #389: past the per-minute limit, a path outside SCENE_FILES and a chang
     assert.equal((await p.request("GET", "/api/usage", p.jwt)).status, 200);
     assert.equal((await p.request("GET", "/scene/genres.js", p.jwt)).status, 200);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -465,7 +476,7 @@ test("#389: a request whose URL does not parse is refused by the guard, and the 
     assert.equal((await p.request("GET", "http://[::", { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" })).status, 403);
     assert.equal((await p.request("GET", "/scene/music.js", p.jwt)).status, 200);
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -478,7 +489,7 @@ test("C4 #389: the control page's CSP is today's plus exactly worker-src 'self' 
     assert.equal(page.headers["content-security-policy"], `${today}; worker-src 'self' blob:`);
     assert.match(String(page.headers["content-security-policy"]), /(^|; )script-src 'self';/, "script-src unchanged");
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -505,7 +516,7 @@ test("C3 #392: production: the monitor frame and its status refuse without a val
       }
     }
     // Recorded like any refused request.
-    const failures = p.storage.security.page({ type: "auth_failure" }, NOW).items.filter((e) => String(e.details.path).startsWith("/api/monitor/"));
+    const failures = (await p.read((s) => s.security.page({ type: "auth_failure" }, NOW))).items.filter((e) => String(e.details.path).startsWith("/api/monitor/"));
     assert.ok(failures.length >= 1, "the refusals are security events (one per address a minute)");
 
     // With a valid token: the status and the frame itself.
@@ -518,14 +529,14 @@ test("C3 #392: production: the monitor frame and its status refuse without a val
     assert.equal(frame.headers["content-type"], "image/jpeg");
     assert.ok(frame.body.includes(MARK));
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
 test("C5: production: the rate POST needs our own origin and JSON, and is audited with the Access email", async () => {
   const p = await production();
   try {
-    const id = p.storage.recordTrack({ at: NOW, number: 1, sheet: sheets.generate({ genre: "bossa", vibe: "chill", bpm: 84, minutes: 3, seed: 1 }), bpm: 84, source: "procedural" });
+    const id = await p.storage.recordTrack({ at: NOW, number: 1, sheet: sheets.generate({ genre: "bossa", vibe: "chill", bpm: 84, minutes: 3, seed: 1 }), bpm: 84, source: "procedural" });
     const body = JSON.stringify({ id, rating: 5 });
     const cross = await p.request("POST", "/api/tracks/rate", { ...p.jwt, "content-type": "application/json", origin: "https://evil.example" }, body);
     assert.equal(cross.status, 403);
@@ -533,19 +544,19 @@ test("C5: production: the rate POST needs our own origin and JSON, and is audite
     assert.equal(site.status, 403);
     const form = await p.request("POST", "/api/tracks/rate", { ...p.jwt, "content-type": "application/x-www-form-urlencoded", origin: "https://fm.example.com" }, `id=${id}&rating=5`);
     assert.ok(form.status >= 400);
-    assert.equal(p.storage.tracks({}).items[0].rating, null);
-    assert.ok(p.storage.security.page({ type: "csrf_blocked" }, NOW).items.length >= 1);
+    assert.equal((await p.read((s) => s.tracks({}))).items[0].rating, null);
+    assert.ok((await p.read((s) => s.security.page({ type: "csrf_blocked" }, NOW))).items.length >= 1);
 
     const ok = await p.request("POST", "/api/tracks/rate", { ...p.jwt, "content-type": "application/json", origin: "https://fm.example.com" }, body);
     assert.equal(ok.status, 200);
-    assert.equal(p.storage.tracks({}).items[0].rating, 5);
-    const rated = p.storage.auditPage({ action: "track.rate" }, NOW).items;
+    assert.equal((await p.read((s) => s.tracks({}))).items[0].rating, 5);
+    const rated = (await p.read((s) => s.auditPage({ action: "track.rate" }, NOW))).items;
     assert.equal(rated.length, 1);
     assert.equal(rated[0].actor, "pablo@example.com");
     assert.equal(rated[0].ip, "203.0.113.5");
     assert.deepEqual(rated[0].details, { id, old: null, rating: 5 });
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -575,14 +586,14 @@ test("production: a demo's rating needs a valid Access JWT, our origin and JSON,
     // Cleared with null; audited with what changed.
     const cleared = await p.request("POST", "/api/demos/rate", { ...p.jwt, ...json }, JSON.stringify({ genre: "cumbia", style: "villera", rating: null }));
     assert.deepEqual(JSON.parse(cleared.body), { genre: "cumbia", style: "villera", old: 4, rating: null, samples: empty.samples });
-    const audited = p.storage.auditPage({ action: "demo.rate" }, NOW).items;
+    const audited = (await p.read((s) => s.auditPage({ action: "demo.rate" }, NOW))).items;
     assert.equal(audited.length, 3);
     assert.ok(audited.every((a: any) => a.actor === "pablo@example.com"));
     assert.deepEqual(audited.map((a: any) => a.details).find((d: any) => d.old === 4), { genre: "cumbia", style: "villera", old: 4, rating: null, samples: empty.samples });
     // A demo's rating never reaches the composer: it learns from the tracks that played only.
-    assert.deepEqual(p.storage.ratedSheets("cumbia", "upbeat", "villera"), { best: [], worst: [] });
+    assert.deepEqual((await p.read((s) => s.ratedSheets("cumbia", "upbeat", "villera"))), { best: [], worst: [] });
   } finally {
-    p.close();
+    await p.close();
   }
 });
 
@@ -634,7 +645,7 @@ test("a line from the radio's channel with the old prefix is the bot's; from ano
 // ---- development: only our own Host (F-07) --------------------------------------------------------------------
 
 async function development() {
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development", storage });
@@ -653,7 +664,20 @@ async function development() {
       });
       req.end(body);
     });
-  return { storage, port, request, passes: () => passes, close: () => (control.close(), controller.close()) };
+  // The per-route audit is written on the response's "finish" and the guard's security events fire and forget:
+  // a tick lets what a request started land (PGlite runs queries in order), then the records are read.
+  const read = async <T,>(q: (s: Storage) => Promise<T>): Promise<T> => {
+    await new Promise((r) => setImmediate(r));
+    await controller.flushRecords();
+    return q(storage);
+  };
+  const close = async () => {
+    control.close();
+    controller.close();
+    await controller.flushRecords();
+    await storage.close();
+  };
+  return { storage, port, request, read, passes: () => passes, close };
 }
 
 test("C1: development answers only to its own Host: another one gets 421 and no action runs", async () => {
@@ -668,8 +692,8 @@ test("C1: development answers only to its own Host: another one gets 421 and no 
     // Our addresses, but on another port, neither.
     assert.equal((await d.request("GET", "/api/config", { host: `127.0.0.1:${d.port + 1}` })).status, 421);
     assert.equal(d.passes(), 0, "a round ran");
-    assert.equal(d.storage.auditPage({ action: "round.now" }, NOW).total, 0);
-    const blocked = d.storage.security.page({ type: "host_blocked" }, NOW).items;
+    assert.equal((await d.read((s) => s.auditPage({ action: "round.now" }, NOW))).total, 0);
+    const blocked = (await d.read((s) => s.security.page({ type: "host_blocked" }, NOW))).items;
     assert.ok(blocked.length >= 1);
     assert.ok(blocked.every((e) => String(e.details.host).length <= 100));
 
@@ -684,6 +708,6 @@ test("C1: development answers only to its own Host: another one gets 421 and no 
     const evilOrigin = await d.request("POST", "/api/settings", { ...json, host: `127.0.0.1:${d.port}`, origin: "http://evil.example:8083" }, JSON.stringify({ blocks: { passMinutes: 4 } }));
     assert.equal(evilOrigin.status, 403);
   } finally {
-    d.close();
+    await d.close();
   }
 });

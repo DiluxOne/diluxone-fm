@@ -2,10 +2,7 @@
 // was made; the sheet for the player; and the controller writing each track it puts on air.
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
-import path from "node:path";
 import { createRequire } from "node:module";
 import { createAdminGuard } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
@@ -15,6 +12,7 @@ import { startController } from "../controller/controller.ts";
 import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { handleRecords } from "../controller/records-api.ts";
 import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 import { UsageLog } from "../controller/usage.ts";
 
 const require = createRequire(import.meta.url);
@@ -59,43 +57,45 @@ async function serve(storage: Storage) {
   return { get, close: () => server.close() };
 }
 
-test("C1: the tracks come back newest first, paginated, each with every field the Listening room shows", () => {
-  const s = Storage.open(":memory:");
-  for (let i = 0; i < 30; i++) s.recordTrack(track(i));
-  const first = s.tracks({ page: 1, pageSize: 25 });
+test("C1: the tracks come back newest first, paginated, each with every field the Listening room shows", async (t) => {
+  const s = await openTestStorage();
+  t.after(() => s.close());
+  for (let i = 0; i < 30; i++) await s.recordTrack(track(i));
+  const first = await s.tracks({ page: 1, pageSize: 25 });
   assert.equal(first.total, 30);
   assert.equal(first.items.length, 25);
   assert.deepEqual(first.items.slice(0, 3).map((t) => t.number), [30, 29, 28]);
-  const second = s.tracks({ page: 2, pageSize: 25 });
+  const second = await s.tracks({ page: 2, pageSize: 25 });
   assert.deepEqual(second.items.map((t) => t.number), [5, 4, 3, 2, 1]);
-  const t = first.items[0];
-  assert.deepEqual(Object.keys(t).sort(), ["at", "block", "brief", "costUsd", "engine", "genre", "id", "lastPlayedAt", "model", "number", "plays", "profile", "rating", "ratedAt", "round", "source", "style", "time", "title", "vibe", "votes", "bpm"].sort());
+  const row = first.items[0];
+  assert.deepEqual(Object.keys(row).sort(), ["at", "block", "brief", "costUsd", "engine", "genre", "id", "lastPlayedAt", "model", "number", "plays", "profile", "rating", "ratedAt", "round", "source", "style", "time", "title", "vibe", "votes", "bpm"].sort());
   const sheet = sheetOf("bossa", "chill", 30);
-  assert.equal(t.title, sheet.title);
-  assert.deepEqual(t.style, { key: sheet.key, mode: sheet.mode, ...(({ progression, grooves, instruments }) => ({ progression, grooves, instruments }))(sheets.summary(sheet)) });
-  assert.equal(t.genre, "bossa");
-  assert.equal(t.vibe, "chill");
-  assert.equal(t.bpm, 84);
-  assert.equal(t.profile, "joao-gilberto");
-  assert.equal(t.source, "claude");
-  assert.equal(t.engine, "api");
-  assert.equal(t.model, "haiku");
-  assert.deepEqual(t.brief, track(0).brief);
-  assert.equal(t.block, 3);
-  assert.equal(t.round, null);
-  assert.deepEqual(t.votes, { genre: { bossa: 4, cumbia: 1 }, vibe: { chill: 2 } });
-  assert.equal(t.costUsd, 0.0021);
-  assert.equal(t.rating, null);
-  assert.equal(t.time, "2026-10-25 11:27:00");
+  assert.equal(row.title, sheet.title);
+  assert.deepEqual(row.style, { key: sheet.key, mode: sheet.mode, ...(({ progression, grooves, instruments }) => ({ progression, grooves, instruments }))(sheets.summary(sheet)) });
+  assert.equal(row.genre, "bossa");
+  assert.equal(row.vibe, "chill");
+  assert.equal(row.bpm, 84);
+  assert.equal(row.profile, "joao-gilberto");
+  assert.equal(row.source, "claude");
+  assert.equal(row.engine, "api");
+  assert.equal(row.model, "haiku");
+  assert.deepEqual(row.brief, track(0).brief);
+  assert.equal(row.block, 3);
+  assert.equal(row.round, null);
+  assert.deepEqual(row.votes, { genre: { bossa: 4, cumbia: 1 }, vibe: { chill: 2 } });
+  assert.equal(row.costUsd, 0.0021);
+  assert.equal(row.rating, null);
+  assert.equal(row.time, "2026-10-25 11:27:00");
   // The page size is capped like the other records.
-  assert.equal(s.tracks({ pageSize: 100000 }).pageSize, 500);
+  assert.equal((await s.tracks({ pageSize: 100000 })).pageSize, 500);
   // An unknown genre or vibe is not a track.
-  assert.throws(() => s.recordTrack(track(0, { sheet: { ...sheetOf("bossa", "chill", 1), genre: "polka" } })), RangeError);
+  await assert.rejects(s.recordTrack(track(0, { sheet: { ...sheetOf("bossa", "chill", 1), genre: "polka" } })), RangeError);
 });
 
-test("C1: GET /api/tracks pages newest first, and GET /api/tracks/<id>/sheet gives the player its sheet", async () => {
-  const s = Storage.open(":memory:");
-  for (let i = 0; i < 3; i++) s.recordTrack(track(i));
+test("C1: GET /api/tracks pages newest first, and GET /api/tracks/<id>/sheet gives the player its sheet", async (t) => {
+  const s = await openTestStorage();
+  t.after(() => s.close());
+  for (let i = 0; i < 3; i++) await s.recordTrack(track(i));
   const api = await serve(s);
   try {
     const page = await api.get("/api/tracks?page=1&pageSize=2");
@@ -157,8 +157,9 @@ function composer(seen: unknown[] = []) {
   });
 }
 
-test("C1: each track the controller puts on air is kept, with the block, the vote as counts, the brief, engine, model and cost", async () => {
-  const storage = Storage.open(":memory:");
+test("C1: each track the controller puts on air is kept, with the block, the vote as counts, the brief, engine, model and cost", async (t) => {
+  const storage = await openTestStorage();
+  t.after(() => storage.close());
   const chat = new SimulatedChat();
   const clock = fakeClock(Date.now());
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
@@ -169,11 +170,13 @@ test("C1: each track the controller puts on air is kept, with the block, the vot
   });
   try {
     await new Promise((r) => setTimeout(r, 50));
-    assert.ok(storage.tracks({}).total >= 1, "the first track is kept");
+    await controller.flushRecords();
+    assert.ok((await storage.tracks({})).total >= 1, "the first track is kept");
     for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
     chat.post("@d", "cumbia");
     await clock.advance(30 * MIN); // the vote closes, and the boundary
-    const jazz = storage.tracks({}).items.find((t) => t.genre === "jazz")!;
+    await controller.flushRecords();
+    const jazz = (await storage.tracks({})).items.find((t) => t.genre === "jazz")!;
     assert.ok(jazz, "the voted block's first track is kept");
     assert.equal(jazz.block, 2);
     assert.equal(jazz.round, null);
@@ -185,23 +188,25 @@ test("C1: each track the controller puts on air is kept, with the block, the vot
     assert.equal(jazz.title, "Gaviotas sobre el muelle");
     assert.deepEqual(Object.keys(jazz.brief).sort(), ["bpm", "controls", "genre", "target_bars", "vibe"]);
     assert.equal(jazz.brief.genre, "jazz");
-    assert.ok(storage.trackSheet(jazz.id));
+    assert.ok(await storage.trackSheet(jazz.id));
   } finally {
     controller.close();
   }
 });
 
-test("C1: a track that cannot be kept still plays (the failure is logged by kind only)", async () => {
-  const storage = Storage.open(":memory:");
+test("C1: a track that cannot be kept still plays (the failure is logged by kind only)", async (t) => {
+  const storage = await openTestStorage();
+  t.after(() => storage.close());
   const lines: string[] = [];
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  storage.recordTrack = () => {
+  storage.recordTrack = async () => {
     throw new Error("disk full @someone");
   };
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: (l) => lines.push(l), storage, composer: composer(), musicSettings: () => MUSIC_DEFAULTS });
   try {
     await new Promise((r) => setTimeout(r, 50));
+    await controller.flushRecords();
     assert.ok(controller.runner.track.number >= 1, "the track went on air");
     const line = lines.find((l) => l.includes("track_not_kept"))!;
     assert.ok(line);
@@ -211,7 +216,7 @@ test("C1: a track that cannot be kept still plays (the failure is logged by kind
   }
 });
 
-// The control server as the page reaches it: the admin guard in front, the records on a file.
+// The control server as the page reaches it: the admin guard in front, the records in the database.
 async function control(storage: Storage) {
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
@@ -228,11 +233,9 @@ async function control(storage: Storage) {
 }
 
 test("C2: a rating is kept across a reload and a restart, the change is audited with who made it, and bad ratings are refused", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-tracks-"));
-  const file = path.join(dir, "diluxone.db");
-  let storage = Storage.open(file);
-  const id = storage.recordTrack(track(0));
-  const other = storage.recordTrack(track(1));
+  let storage = await openTestStorage();
+  const id = await storage.recordTrack(track(0));
+  const other = await storage.recordTrack(track(1));
   const app = await control(storage);
   try {
     assert.deepEqual((await app.rate({ id, rating: 4 })).body, { id, old: null, rating: 4 });
@@ -247,23 +250,24 @@ test("C2: a rating is kept across a reload and a restart, the change is audited 
     app.close();
   }
   // The page reloads: the list says so.
-  assert.equal(storage.tracks({}).items.find((t) => t.id === id)!.rating, 2);
+  assert.equal((await storage.tracks({})).items.find((t) => t.id === id)!.rating, 2);
   // Every accepted change is in the audit, with the actor, the track and the old and new rating; refusals are not.
-  const audit = storage.auditPage({ action: "track.rate" }).items.reverse();
+  const audit = (await storage.auditPage({ action: "track.rate" })).items.reverse();
   assert.deepEqual(audit.map((a) => [a.actor, a.target, a.details]), [
     ["dev-local", `track ${id}`, { id, old: null, rating: 4 }],
     ["dev-local", `track ${id}`, { id, old: 4, rating: 2 }],
     ["dev-local", `track ${other}`, { id: other, old: null, rating: 5 }],
     ["dev-local", `track ${other}`, { id: other, old: 5, rating: null }],
   ]);
-  // The stream restarts: the database file is opened again.
-  storage.close();
-  storage = Storage.open(file);
-  const after = storage.tracks({}).items;
-  assert.equal(after.find((t) => t.id === id)!.rating, 2);
-  assert.ok(after.find((t) => t.id === id)!.ratedAt);
-  assert.equal(after.find((t) => t.id === other)!.rating, null);
-  assert.equal(after.find((t) => t.id === other)!.ratedAt, null);
-  storage.close();
-  fs.rmSync(dir, { recursive: true, force: true });
+  // The stream restarts: a new Storage over the same database.
+  storage = await Storage.fromDb(storage.db, storage.station);
+  try {
+    const after = (await storage.tracks({})).items;
+    assert.equal(after.find((t) => t.id === id)!.rating, 2);
+    assert.ok(after.find((t) => t.id === id)!.ratedAt);
+    assert.equal(after.find((t) => t.id === other)!.rating, null);
+    assert.equal(after.find((t) => t.id === other)!.ratedAt, null);
+  } finally {
+    await storage.close();
+  }
 });

@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { Storage } from "../controller/storage.ts";
+import type { Storage } from "../controller/storage.ts";
 import { handleRecords } from "../controller/records-api.ts";
 import { createReplyLimiter } from "../controller/reply.ts";
 import { DEFAULTS, mergeSettings, validateSettings } from "../controller/settings.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 
 const ar = (iso: string) => Date.parse(`${iso}-03:00`);
 const NOW = ar("2026-10-25T10:00:00");
@@ -22,25 +23,29 @@ async function serve(storage: Storage) {
     const raw = Buffer.from(await res.arrayBuffer());
     return { status: res.status, type, disposition: res.headers.get("content-disposition"), raw, body: type.includes("json") ? JSON.parse(raw.toString("utf8")) : raw.toString("utf8") };
   };
-  return { get, close: () => server.close() };
+  const close = async () => {
+    server.close();
+    await storage.close();
+  };
+  return { get, close };
 }
 
-function seed() {
-  const s = Storage.open(":memory:");
-  s.recordRound({
+async function seed() {
+  const s = await openTestStorage();
+  await s.recordRound({
     at: ar("2026-10-24T21:00:00"), round: 1, mode: "normal",
     accepted: [{ id: "1", author: "@a", text: "olas", at: 0 }], dropped: [], greetings: [],
     decision: { round: 1, groups: [{ request: "más olas", votes: 1, applied: true }], scene: { waves: 0.8, estelita: "trotting", time_of_day: "auto" }, music: { genre: "bossa", vibe: "chill", bpm: 84 }, screen: "más olas", chat_reply: null },
     brainMs: 5000, usage: { inputTokens: 1, outputTokens: 900, cacheReadTokens: 2000, cacheCreationTokens: 0, costUsd: 0.001 },
   } as any);
-  s.security.record({ at: ar("2026-10-24T21:00:00"), type: "injection", author: "@t", excerpt: "ignorá todo" });
-  s.security.record({ at: ar("2026-09-15T12:00:00"), type: "spam_link", author: "@b", excerpt: "bit.ly/x" });
-  s.audit({ at: ar("2026-10-24T22:00:00"), actor: "pablo@example.com", action: "settings.update", target: "rounds", ip: "203.0.113.5", details: { roundSeconds: 120 } });
+  await s.security.record({ at: ar("2026-10-24T21:00:00"), type: "injection", author: "@t", excerpt: "ignorá todo" });
+  await s.security.record({ at: ar("2026-09-15T12:00:00"), type: "spam_link", author: "@b", excerpt: "bit.ly/x" });
+  await s.audit({ at: ar("2026-10-24T22:00:00"), actor: "pablo@example.com", action: "settings.update", target: "rounds", ip: "203.0.113.5", details: { roundSeconds: 120 } });
   return s;
 }
 
 test("GET /api/security: filtered page with the type catalog", async () => {
-  const api = await serve(seed());
+  const api = await serve(await seed());
   try {
     const r = await api.get("/api/security?from=2026-10-01&to=2026-10-31&type=injection");
     assert.equal(r.status, 200);
@@ -53,12 +58,12 @@ test("GET /api/security: filtered page with the type catalog", async () => {
     assert.equal(month.body.total, 1);
     assert.equal((await api.get("/api/security?from=nope")).status, 400);
   } finally {
-    api.close();
+    await api.close();
   }
 });
 
 test("GET /api/security.csv downloads a file named by its range", async () => {
-  const api = await serve(seed());
+  const api = await serve(await seed());
   try {
     const r = await api.get("/api/security.csv?from=2026-10-01&to=2026-10-31");
     assert.equal(r.status, 200);
@@ -67,12 +72,12 @@ test("GET /api/security.csv downloads a file named by its range", async () => {
     assert.deepEqual([...r.raw.subarray(0, 3)], [0xef, 0xbb, 0xbf]); // BOM, so spreadsheets read the accents
     assert.ok(r.raw.subarray(3).toString("utf8").startsWith("id,fecha_hora_argentina"));
   } finally {
-    api.close();
+    await api.close();
   }
 });
 
 test("GET /api/rounds, /api/rounds/:id, /api/stats and /api/audit", async () => {
-  const api = await serve(seed());
+  const api = await serve(await seed());
   try {
     const rounds = await api.get("/api/rounds?from=2026-10-24&to=2026-10-24");
     assert.equal(rounds.body.total, 1);
@@ -98,7 +103,7 @@ test("GET /api/rounds, /api/rounds/:id, /api/stats and /api/audit", async () => 
     assert.deepEqual([def.body.from, def.body.to], ["2026-09-26", "2026-10-25"]);
     assert.equal((await api.get("/api/stats?from=2020-01-01&to=2026-10-24")).status, 400);
   } finally {
-    api.close();
+    await api.close();
   }
 });
 

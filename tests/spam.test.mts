@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createReplyLimiter, nearlySame, REPLIES_PER_DAY } from "../controller/reply.ts";
 import { replyProblem, validateDecision } from "../controller/validation.ts";
 import { UsageLog } from "../controller/usage.ts";
-import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 import { DEFAULTS } from "../controller/settings.ts";
 import { RoundRunner } from "../controller/round.ts";
 import type { ChatMessage } from "../controller/chat.ts";
@@ -124,8 +124,12 @@ test("a bad reply is dropped and the rest of the round stands, counted and recor
   assert.equal(day.repliesDropped, 1);
   assert.equal(day.normalizations, 1);
 
-  const security = Storage.open(":memory:").security;
-  assert.ok(security.fromReport(report as any).some((e) => e.type === "reply_dropped"));
+  const storage = await openTestStorage();
+  try {
+    assert.ok((await storage.security.fromReport(report as any)).some((e) => e.type === "reply_dropped"));
+  } finally {
+    await storage.close();
+  }
 });
 
 test("a round without valid requests never replies", async () => {

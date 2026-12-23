@@ -15,9 +15,9 @@ import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
 import { Library } from "../controller/library.ts";
-import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { openTestStorage } from "./helpers/pg.mts";
 
 const TEAM = "diluxone.cloudflareaccess.com";
 const AUD = "a1b2c3d4e5f6";
@@ -32,11 +32,11 @@ function sign() {
   return `${h}.${p}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${p}`), privateKey).toString("base64url")}`;
 }
 
-async function production(t: { after: (fn: () => void) => void }) {
+async function production(t: { after: (fn: () => void | Promise<void>) => void }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-admin-"));
   writeLibrary(dir, [libraryTrack("cumbia-tranqui-01", { status: "pending" }), libraryTrack("cumbia-tranqui-02", { status: "pending" }), libraryTrack("rock-arriba-01", { status: "approved", rating: 4 })]);
   const library = new Library({ dir });
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
@@ -45,9 +45,11 @@ async function production(t: { after: (fn: () => void) => void }) {
   const guard = createAdminGuard({ mode: "production", verifier, storage, publicOrigin: "https://fm.example.com", rateLimit: { perMinute: 600, changesPerMinute: 60 }, now: () => NOW });
   const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, guard, library });
   await new Promise((r) => control.server.once("listening", r));
-  t.after(() => {
+  t.after(async () => {
     control.close();
     controller.close();
+    await controller.flushRecords();
+    await storage.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
   const port = (control.server.address() as { port: number }).port;
@@ -65,7 +67,11 @@ async function production(t: { after: (fn: () => void) => void }) {
     const r = await request("POST", url, body);
     return { status: r.status, body: JSON.parse(r.body.toString() || "{}") };
   };
-  const audits = (action: string) => storage.auditPage({ action }, NOW).items;
+  // The per-route audit runs on the response's "finish": a tick lets it land before the page is read.
+  const audits = async (action: string) => {
+    await new Promise((r) => setImmediate(r));
+    return (await storage.auditPage({ action }, NOW)).items;
+  };
   const onDisk = () => JSON.parse(fs.readFileSync(path.join(dir, "library.json"), "utf8")).tracks as { id: string; status: string; rating: number | null }[];
   return { dir, library, request, post, audits, onDisk, signed };
 }
@@ -90,7 +96,7 @@ test("C2: an admin approves, discards and rates a pending track: the manifest ch
   assert.equal(approved.status, 200);
   assert.equal(approved.body.status, "approved");
   assert.equal(p.onDisk().find((x) => x.id === "cumbia-tranqui-01")?.status, "approved");
-  const a = p.audits("library.approve");
+  const a = await p.audits("library.approve");
   assert.equal(a.length, 1);
   assert.equal(a[0].actor, "dilo@example.com");
   assert.equal(a[0].target, "library cumbia-tranqui-01");
@@ -101,12 +107,12 @@ test("C2: an admin approves, discards and rates a pending track: the manifest ch
   assert.equal(p.onDisk().find((x) => x.id === "cumbia-tranqui-02")?.status, "discarded");
   // The discarded file stays on disk, and can be approved later.
   assert.ok(fs.existsSync(path.join(p.dir, "cumbia-tranqui", "cumbia-tranqui-02.mp3")));
-  assert.equal(p.audits("library.discard")[0].actor, "dilo@example.com");
+  assert.equal((await p.audits("library.discard"))[0].actor, "dilo@example.com");
 
   const rated = await p.post("/api/library/rate", { id: "cumbia-tranqui-01", rating: 5 });
   assert.equal(rated.status, 200);
   assert.equal(p.onDisk().find((x) => x.id === "cumbia-tranqui-01")?.rating, 5);
-  const r = p.audits("library.rate");
+  const r = await p.audits("library.rate");
   assert.equal(r[0].actor, "dilo@example.com");
   assert.deepEqual(r[0].details, { id: "cumbia-tranqui-01", old: null, rating: 5 });
   // null clears it.
@@ -126,7 +132,7 @@ test("C2: a bad id or rating changes nothing and is not audited", async (t) => {
   assert.equal((await p.post("/api/library/rate", { id: "cumbia-tranqui-01", rating: 7 })).status, 400);
   assert.equal((await p.post("/api/library/rate", { id: "cumbia-tranqui-01", rating: "5" })).status, 400);
   assert.equal(fs.readFileSync(path.join(p.dir, "library.json"), "utf8"), before);
-  for (const action of ["library.approve", "library.discard", "library.rate"]) assert.equal(p.audits(action).length, 0);
+  for (const action of ["library.approve", "library.discard", "library.rate"]) assert.equal((await p.audits(action)).length, 0);
 });
 
 test("C2: the page-only player reads a pending track behind the guard, with ranges, and nothing outside the library", async (t) => {
@@ -175,7 +181,7 @@ test("C5: an admin names a track: the listing shows it, the manifest keeps it, a
   assert.equal(named.status, 200);
   assert.equal(named.body.name, "Brisa en la rambla");
   assert.equal((p.onDisk().find((x) => x.id === "cumbia-tranqui-01") as { name?: string }).name, "Brisa en la rambla");
-  let a = p.audits("library.rename");
+  let a = await p.audits("library.rename");
   assert.equal(a.length, 1);
   assert.equal(a[0].actor, "dilo@example.com");
   assert.equal(a[0].target, "library cumbia-tranqui-01");
@@ -183,7 +189,7 @@ test("C5: an admin names a track: the listing shows it, the manifest keeps it, a
 
   const renamed = await p.post("/api/library/rename", { id: "cumbia-tranqui-01", name: "Médanos al sol" });
   assert.equal(renamed.status, 200);
-  a = p.audits("library.rename");
+  a = await p.audits("library.rename");
   assert.equal(a.length, 2);
   assert.ok(a.some((x) => JSON.stringify(x.details) === JSON.stringify({ id: "cumbia-tranqui-01", old: "Brisa en la rambla", name: "Médanos al sol" })));
   const row = JSON.parse((await p.request("GET", "/api/library")).body.toString()).tracks.find((x: { id: string }) => x.id === "cumbia-tranqui-01");
@@ -211,5 +217,5 @@ test("C5: an invalid or duplicate name answers the reason, changes nothing and i
   }
   assert.equal((await p.post("/api/library/rename", { id: "nope-tranqui-01", name: "Faro" })).status, 404);
   assert.equal(fs.readFileSync(path.join(p.dir, "library.json"), "utf8"), before);
-  assert.equal(p.audits("library.rename").length, 1);
+  assert.equal((await p.audits("library.rename")).length, 1);
 });

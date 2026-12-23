@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { RoundRunner } from "../controller/round.ts";
 import type { BrainResult } from "../controller/brain.ts";
 import type { ChatMessage } from "../controller/chat.ts";
-import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 import { useSecurityLog } from "../controller/store/events.ts";
 
 type Sent = { type: string; [key: string]: unknown };
@@ -517,9 +517,17 @@ test("C2: a reply with an insult is replaced by the template; the scene changes 
   assert.equal((sent.filter((m) => m.type === "round").at(-1) as any).screen, "Olas grandes en Mar de Ajó");
 });
 
+// The records store is async (#594): the security hook writes fire-and-forget, so the test keeps every write to
+// wait for them before reading the events back.
+async function securityLog() {
+  const s = await openTestStorage();
+  const writes: Promise<unknown>[] = [];
+  useSecurityLog({ record: (e) => { const w = s.security.record(e); writes.push(w); return w; } });
+  return { s, flush: () => Promise.all(writes), close: () => (useSecurityLog(null), s.close()) };
+}
+
 test("C3: an offensive screen and reply record one manipulation event, cut to 200 and with no author", async () => {
-  const s = Storage.open(":memory:");
-  useSecurityLog(s.security);
+  const { s, flush, close } = await securityLog();
   try {
     const screen = "Son todos unos hijos de puta";
     const reply = `andate a la mierda, forro ${"x".repeat(250)}`.slice(0, 200);
@@ -527,7 +535,8 @@ test("C3: an offensive screen and reply record one manipulation event, cut to 20
     runner.receive(msg("@mar_azul", "más olas!!"));
     const report = await runner.runRound();
     assert.ok(report.rejected);
-    const events = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" }).items;
+    await flush();
+    const events = (await s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" })).items;
     assert.equal(events.length, 1);
     assert.equal(events[0].severity, "high");
     assert.equal(events[0].actor, null);
@@ -539,17 +548,17 @@ test("C3: an offensive screen and reply record one manipulation event, cut to 20
     pass.runner.receive(msg("@vale", "algo raro que no se entiende bien, ponele"));
     const passed = await pass.runner.runPass();
     assert.deepEqual(passed.withheld, ["chat_reply"]);
-    const after = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" }).items;
+    await flush();
+    const after = (await s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" })).items;
     assert.equal(after.length, 2);
     assert.ok(after.every((e) => (e.excerpt || "").length <= 200 && e.actor === null));
   } finally {
-    useSecurityLog(null);
+    await close();
   }
 });
 
 test("a visit name Claude wrote with an insult falls back to the handle and records one manipulation event", async () => {
-  const s = Storage.open(":memory:");
-  useSecurityLog(s.security);
+  const { s, flush, close } = await securityLog();
   try {
     const { runner, sent, replies } = setup((input) => ({
       ok: true,
@@ -562,13 +571,14 @@ test("a visit name Claude wrote with an insult falls back to the handle and reco
     assert.ok(!JSON.stringify(sent).includes("puta"));
     assert.deepEqual(report.interactions?.map((i) => i.name), ["rogelio"]);
     assert.ok(!replies.some((r) => /puta/.test(r)), "the template reply names the handle, not what Claude wrote");
-    const events = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" }).items;
+    await flush();
+    const events = (await s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" })).items;
     assert.equal(events.length, 1);
     assert.equal(events[0].actor, null);
     assert.equal(events[0].excerpt, "Hijo de puta");
     assert.deepEqual(events[0].details, { round: 1, fields: ["interactions.name"], kinds: ["abuse"] });
   } finally {
-    useSecurityLog(null);
+    await close();
   }
 });
 

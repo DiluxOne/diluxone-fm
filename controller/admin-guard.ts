@@ -22,7 +22,7 @@ export type AdminGuard = {
   // set by the control server only for a GET or HEAD of an exact SCENE_FILES key: the Listening room's engine and
   // samples, counted in their own per-actor budget (sceneFilesPerMinute), never in the general one (#389).
   check(req: http.IncomingMessage, res: http.ServerResponse, opts?: { sceneFile?: boolean }): Promise<AdminIdentity | null>;
-  audit(who: AdminIdentity, action: string, o?: { target?: string; details?: Record<string, unknown> }): void;
+  audit(who: AdminIdentity, action: string, o?: { target?: string; details?: Record<string, unknown> }): Promise<void>;
 };
 // Where the production guard learns who is asking: Cloudflare Access (the VM's default) or Tailscale.
 export type AdminIdentitySource = { kind: "cloudflare" } | { kind: "tailscale"; allowedLogins: string[] };
