@@ -265,38 +265,42 @@ test("C7: a petting visit and a walker sent from the Laboratorio: no person is d
     await expect(walker.locator("b")).toHaveText(LIFE.person[0]);
     await walker.click();
     await expectActivity(page, LIFE.person[1]);
-    const seen = { samples: 0, crouched: 0, walkers: 0, longest: 0, worst: "" };
-    let run = 0;
-    let last = Date.now();
-    let sentAgain = false;
-    const start = Date.now();
-    while (Date.now() - start < 90_000) {
-      const frame = await sceneEval(page, () => {
-        const FM = (window as any).FM;
-        const B = FM.bodySpace;
+    // The scene samples itself every 150 ms on its own timer (window.__bodies), so no wait here depends on the runner's
+    // load: the spec waits on what it measured, the petting seen and then the visit over.
+    await sceneEval(page, () => {
+      const w = window as any;
+      const FM = w.FM;
+      const B = FM.bodySpace;
+      const seen = { samples: 0, crouched: 0, walkers: 0, longest: 0, worst: "", run: 0, last: performance.now(), ended: false };
+      clearInterval(w.__bodiesTimer);
+      w.__bodies = seen;
+      w.__bodiesTimer = setInterval(() => {
         const people = FM.life.bodies().filter((b: any) => b.kind === "person" && b.sit < 0.5 && b.x > -40 && b.x < 1320);
         const crouching = people.filter((b: any) => b.crouch > B.CROUCHING);
         const over = crouching.flatMap((c: any) => people.filter((o: any) => o.id !== c.id && B.overlaps(c, o)).map((o: any) => `${c.id}/${o.id}`));
-        return { people: people.length, walking: people.filter((b: any) => b.walking).length, crouching: crouching.length, over, visit: FM.life.visiting && FM.life.visiting.state };
-      });
-      const now = Date.now();
-      seen.samples++;
-      if (frame.crouching) seen.crouched++;
-      if (frame.crouching && frame.walking) seen.walkers++;
-      run = frame.over.length ? run + (now - last) : 0;
-      if (run > seen.longest) {
-        seen.longest = run;
-        seen.worst = frame.over.join(", ");
-      }
-      last = now;
-      // Another walker once she is being petted, so one walks by during it.
-      if (frame.crouching && !sentAgain) {
-        sentAgain = true;
-        await walker.click();
-      }
-      if (seen.crouched > 10 && (frame.visit === "bye" || frame.visit === "leaving" || !frame.visit)) break;
-      await page.waitForTimeout(150);
-    }
+        const visit = FM.life.visiting && FM.life.visiting.state;
+        const now = performance.now();
+        seen.samples++;
+        if (crouching.length) seen.crouched++;
+        if (crouching.length && people.some((b: any) => b.walking)) seen.walkers++;
+        seen.run = over.length ? seen.run + (now - seen.last) : 0;
+        if (seen.run > seen.longest) {
+          seen.longest = seen.run;
+          seen.worst = over.join(", ");
+        }
+        seen.last = now;
+        if (seen.crouched > 10 && (visit === "bye" || visit === "leaving" || !visit)) {
+          seen.ended = true;
+          clearInterval(w.__bodiesTimer);
+        }
+      }, 150);
+    });
+    const measured = () => sceneEval(page, () => (window as any).__bodies);
+    // Another walker once she is being petted, so one walks by during it.
+    await expect.poll(async () => (await measured()).crouched, { timeout: 60_000 }).toBeGreaterThan(0);
+    await walker.click();
+    await expect.poll(async () => (await measured()).ended, { timeout: 90_000 }).toBe(true);
+    const seen = await measured();
     expect(seen.crouched, `petting seen in ${seen.samples} samples`).toBeGreaterThan(10);
     expect(seen.walkers, "a walker on the beach while she was petted").toBeGreaterThan(0);
     expect(seen.longest, `drawn over the one crouching (${seen.worst})`).toBeLessThanOrEqual(500);
