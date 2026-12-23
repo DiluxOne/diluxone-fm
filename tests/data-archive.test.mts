@@ -192,14 +192,18 @@ test("C4: an import into a folder that is not empty is refused, and writes nothi
   assert.equal((await empty.rounds({ page: 1, pageSize: 100, from: "2026-12-01", to: "2026-12-31" } as any, T0)).items.length, 0);
 });
 
-test("C4: an import into a database that holds records is refused", async (t) => {
+test("C4: an import into a database that holds records is refused before any file is written", async (t) => {
   const base = tmp(t);
   const source = path.join(base, "volume");
   const storage = await openTestStorage();
   await volume(source, storage);
   const archive = path.join(base, "fm.tar.gz");
   await exportData(source, archive, {}, { storage });
-  await assert.rejects(importData(archive, path.join(base, "restored"), { storage }), /already holds records/);
+  const target = path.join(base, "restored");
+  await assert.rejects(importData(archive, target, { storage }), /already holds records/);
+  assert.equal(fs.existsSync(target), false);
+  // The same target, empty, takes the archive once a database that is empty is given.
+  await importData(archive, target, { storage: await openTestStorage() });
 });
 
 test("C4: the CLIs round-trip through npm's scripts, and the import refuses a non-empty target with exit 1", async (t) => {

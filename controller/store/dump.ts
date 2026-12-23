@@ -6,26 +6,47 @@ import { RECORD_TABLES } from "./migrations.ts";
 
 export type DumpLine = { table: string; row: Record<string, unknown> };
 
-const KEYS: Record<string, string> = { daily_stats: "day", demo_ratings: "genre, style, samples" };
-const keyOf = (table: string) => KEYS[table] ?? "id";
+const KEYS: Record<string, string[]> = { daily_stats: ["day"], demo_ratings: ["genre", "style", "samples"] };
+const keyCols = (table: string) => KEYS[table] ?? ["id"];
+const keyOf = (table: string) => keyCols(table).join(", ");
 const PAGE = 1000;
 
-// Every row of the station, a page at a time. `securityFrom`: security events older than that (ms) stay out.
-export async function* dumpRows(db: Db, station: string, o: { securityFrom?: number } = {}): AsyncGenerator<DumpLine> {
-  for (const table of RECORD_TABLES) {
-    const where = table === "admin_audit" ? "(station_id = $1 OR station_id IS NULL)" : "station_id = $1";
-    const extra = table === "security_events" && o.securityFrom !== undefined ? " AND at >= $2" : "";
-    const params: unknown[] = extra ? [station, o.securityFrom] : [station];
-    for (let offset = 0; ; offset += PAGE) {
-      const rows = await db.many(`SELECT * FROM ${table} WHERE ${where}${extra} ORDER BY ${keyOf(table)} LIMIT ${PAGE} OFFSET ${offset}`, params);
-      for (const { station_id: _, ...row } of rows) yield { table, row };
-      if (rows.length < PAGE) break;
+export type DumpOptions = { securityFrom?: number; pageSize?: number };
+
+// Every row of the station, a page at a time, handed to `onRow` in order. The whole dump runs in one read-only
+// REPEATABLE READ transaction, so it is one snapshot while the radio keeps writing (a track and its plays, a row
+// pruned between pages), and pages go by key (`WHERE key > last`), never by OFFSET. `securityFrom`: security
+// events older than that (ms) stay out.
+export async function dumpRows(db: Db, station: string, onRow: (line: DumpLine) => void | Promise<void>, o: DumpOptions = {}): Promise<void> {
+  const size = o.pageSize ?? PAGE;
+  await db.tx(async (t) => {
+    await t.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
+    for (const table of RECORD_TABLES) {
+      const where = table === "admin_audit" ? "(station_id = $1 OR station_id IS NULL)" : "station_id = $1";
+      const base: unknown[] = [station];
+      let extra = "";
+      if (table === "security_events" && o.securityFrom !== undefined) {
+        base.push(o.securityFrom);
+        extra = ` AND at >= $${base.length}`;
+      }
+      const cols = keyCols(table);
+      let last: unknown[] | null = null;
+      for (;;) {
+        const after = last ? ` AND (${keyOf(table)}) > (${cols.map((_, i) => `$${base.length + i + 1}`).join(", ")})` : "";
+        const rows = await t.many(`SELECT * FROM ${table} WHERE ${where}${extra}${after} ORDER BY ${keyOf(table)} LIMIT ${size}`, last ? [...base, ...last] : base);
+        for (const { station_id: _, ...row } of rows) await onRow({ table, row });
+        if (rows.length < size) break;
+        const end = rows[rows.length - 1];
+        last = cols.map((c) => end[c]);
+      }
     }
-  }
+  });
 }
 
-export async function* dumpLines(db: Db, station: string, o: { securityFrom?: number } = {}): AsyncGenerator<string> {
-  for await (const line of dumpRows(db, station, o)) yield JSON.stringify(line);
+export async function dumpLines(db: Db, station: string, o: DumpOptions = {}): Promise<string[]> {
+  const out: string[] = [];
+  await dumpRows(db, station, (line) => void out.push(JSON.stringify(line)), o);
+  return out;
 }
 
 // The columns of each record table and which hold jsonb, read from the database itself: a dump's keys must be
@@ -50,12 +71,18 @@ export async function rowCounts(db: Db): Promise<Record<string, number>> {
   return out;
 }
 
+// Throws unless every record table is empty (any station's row refuses it): what loadRows needs, checked before a
+// restore writes anything else.
+export async function assertEmpty(db: Db): Promise<void> {
+  const busy = Object.entries(await rowCounts(db)).filter(([, n]) => n > 0);
+  if (busy.length) throw new Error(`refused: the database already holds records (${busy.map(([table]) => table).join(", ")}); it loads only into empty tables`);
+}
+
 // Loads rows into a database whose record tables are all empty (any station's row refuses it), in one transaction:
 // every row under `station`, its ids kept, then each identity moved past the highest id. Counts per table.
 export async function loadRows(db: Db, station: string, rows: AsyncIterable<DumpLine> | Iterable<DumpLine>): Promise<Record<string, number>> {
   return db.tx(async (t) => {
-    const busy = Object.entries(await rowCounts(t)).filter(([, n]) => n > 0);
-    if (busy.length) throw new Error(`refused: the database already holds records (${busy.map(([table]) => table).join(", ")}); it loads only into empty tables`);
+    await assertEmpty(t);
     const columns = await columnsOf(t);
     const counts: Record<string, number> = Object.fromEntries(RECORD_TABLES.map((table) => [table, 0]));
     for await (const { table, row } of rows) {

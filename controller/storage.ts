@@ -744,7 +744,7 @@ export class Storage {
     const tmp = `${file}.tmp`;
     try {
       const lines: Buffer[] = [];
-      for await (const line of dumpLines(this.db, this.station, { securityFrom: at - Math.max(0, SECURITY_MAX_DAYS - o.keep) * DAY_MS })) lines.push(Buffer.from(line + "\n"));
+      for (const line of await dumpLines(this.db, this.station, { securityFrom: at - Math.max(0, SECURITY_MAX_DAYS - o.keep) * DAY_MS })) lines.push(Buffer.from(line + "\n"));
       fs.writeFileSync(tmp, zlib.gzipSync(Buffer.concat(lines)), { mode: 0o600 });
       fs.renameSync(tmp, file);
     } catch (err) {

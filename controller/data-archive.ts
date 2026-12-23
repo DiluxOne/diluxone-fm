@@ -16,7 +16,7 @@ import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
 import { PROBE_PREFIX, checkDataDir } from "./data-dir.ts";
 import type { Storage } from "./storage.ts";
-import { dumpRows, loadRows, type DumpLine } from "./store/dump.ts";
+import { assertEmpty, dumpRows, loadRows, type DumpLine } from "./store/dump.ts";
 import { RECORD_TABLES } from "./store/migrations.ts";
 
 export const ARCHIVE_VERSION = 1;
@@ -295,7 +295,7 @@ export async function exportData(dir: string, archive: string, env: Record<strin
       fs.mkdirSync(path.join(staging, DATABASE_DIR));
       const files = new Map<string, number>(RECORD_TABLES.map((table) => [table, fs.openSync(path.join(staging, DATABASE_DIR, `${table}.jsonl`), "wx", 0o600)]));
       try {
-        for await (const line of dumpRows(o.storage.db, o.storage.station)) fs.writeSync(files.get(line.table)!, JSON.stringify(line.row) + "\n");
+        await dumpRows(o.storage.db, o.storage.station, (line) => void fs.writeSync(files.get(line.table)!, JSON.stringify(line.row) + "\n"));
       } finally {
         for (const fd of files.values()) fs.closeSync(fd);
       }
@@ -355,10 +355,14 @@ export async function importData(archive: string, target: string, o: { storage?:
   const source = path.resolve(archive);
   if (!fs.existsSync(source)) throw new Error(`${source}: no such archive`);
   if (!fs.statSync(source).isFile()) throw new Error(`${source}: not an archive file`);
-  if (fs.existsSync(root)) {
+  const exists = fs.existsSync(root);
+  if (exists) {
     if (!fs.statSync(root).isDirectory()) throw new Error(`${root}: not a folder`);
     if (fs.readdirSync(root).some((name) => name !== LOST_FOUND)) throw new Error(`${root}: not empty, the import writes only into an empty folder`);
-  } else fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  }
+  // A database that would refuse the records refuses the import before any file is written.
+  if (o.storage) await assertEmpty(o.storage.db);
+  if (!exists) fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   try {
     fs.chmodSync(root, 0o700);
   } catch {
