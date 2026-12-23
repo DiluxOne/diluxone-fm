@@ -320,10 +320,30 @@
         case "wrestle": {
           // Face to face, heads together, play-biting with open mouths. She holds her ground and turns to
           // follow; the friend shifts around her front from side to side (never behind her).
+          // The friend's spot at angle th round her front, at `at`, and how far the sand (its edges, the foam, the
+          // piles) pushes the arc's ends and middle in: by the screen's edge, a shift there would not move it.
+          const arcSpot = (at, th) => ({ X: at.X + Math.cos(th) * NOSE_TO_NOSE, Z: at.Z + Math.sin(th) * NOSE_TO_NOSE * 0.7 });
+          const arcPush = (at) => {
+            const push = { X: 0, Z: 0 };
+            for (const th of [r.th0 - WRESTLE_ARC, r.th0, r.th0 + WRESTLE_ARC]) {
+              const p = arcSpot(at, th);
+              const q = onSand(p.X, p.Z, t, env);
+              push.X += q.X - p.X;
+              push.Z += q.Z - p.Z;
+            }
+            return push;
+          };
           if (!r.at) {
-            r.at = { X: her.X, Z: her.Z };
-            r.at0 = r.at;
             r.th0 = Math.atan2(fr.Z - her.Z, fr.X - her.X);
+            // Where she stands, moved off the sand's edge until the whole arc fits on the sand.
+            let at = { X: her.X, Z: her.Z };
+            for (let i = 0; i < 4; i++) {
+              const push = arcPush(at);
+              if (Math.hypot(push.X, push.Z) < 0.02) break;
+              at = { X: at.X + push.X, Z: at.Z + push.Z };
+            }
+            r.at = at;
+            r.at0 = at;
             r.th = r.th0;
             r.dir = rnd() < 0.5 ? -1 : 1;
             r.next = t;
@@ -337,17 +357,19 @@
             r.next = t + 2200 + rnd() * 2300;
             r.paw = rnd() < 0.3 ? t + 900 : 0;
             // Now and then she takes a small step too, toward the friend's side, or back toward where the game
-            // began once she is half her room away from it.
+            // began once she is half her room away from it; never where the arc would leave the sand.
             if (rnd() < 1 / 3) {
               const home = dist(r.at, r.at0) > WRESTLE_ROAM_M / 2;
               const a = home ? Math.atan2(r.at0.Z - r.at.Z, r.at0.X - r.at.X) : r.th + (rnd() - 0.5) * 0.8;
               const d = WRESTLE_STEP_M[0] + rnd() * (WRESTLE_STEP_M[1] - WRESTLE_STEP_M[0]);
               const to = { X: r.at.X + Math.cos(a) * d, Z: r.at.Z + Math.sin(a) * d };
-              const off = dist(to, r.at0);
-              r.at = off <= WRESTLE_ROAM_M ? to : toward(r.at0, to, WRESTLE_ROAM_M);
+              const step = dist(to, r.at0) <= WRESTLE_ROAM_M ? to : toward(r.at0, to, WRESTLE_ROAM_M);
+              const push = arcPush(step);
+              if (Math.hypot(push.X, push.Z) < 0.05) r.at = step;
             }
           }
-          const f = onSand(r.at.X + Math.cos(r.th) * NOSE_TO_NOSE, r.at.Z + Math.sin(r.th) * NOSE_TO_NOSE * 0.7, t, env);
+          const spot = arcSpot(r.at, r.th);
+          const f = onSand(spot.X, spot.Z, t, env);
           return {
             friend: { at: f, step: true, gait: "walk", still: r.paw && t < r.paw ? "bow" : "stand", face: other, mouth: 1 },
             her: { at: r.at, step: true, gait: "stroll", still: "stand", face: other, mouth: 1 },
