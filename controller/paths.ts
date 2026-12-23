@@ -22,6 +22,11 @@ export function runDir(env: Record<string, string | undefined>): string {
   return env.FM_RUN_DIR || DEFAULT_RUN_DIR;
 }
 
+// infra/deploy.sh's status for Inicio (#584): FM_RUN_DIR/deploy-status.json, written by root, only read here.
+export function deployStatusFile(env: Record<string, string | undefined>): string {
+  return path.join(runDir(env), "deploy-status.json");
+}
+
 // The on-air watchdog's trigger files (#414): FM_RUN_DIR/<step>-restart, each watched by fm-<step>-restart.path.
 export function restartFiles(env: Record<string, string | undefined>): Record<RestartStep, string> {
   const dir = runDir(env);
