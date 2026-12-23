@@ -662,6 +662,24 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
+    "control:yt-active": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-empty": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-margin": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-messages": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-quiet": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-save": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
     "overlay:#canvas": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
     ],
@@ -718,6 +736,7 @@
       "C1: every Administración page opens with its main content and no console error",
       "C1: in production the menu has its groups in order, and walking every group finds every control of today",
       "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits",
       "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
     "route:#/claude": [
@@ -754,6 +773,8 @@
       "${size.name}: layout, scrolling and accessibility of every page",
       "C1: every Administración page opens with its main content and no console error",
       "C1: Inicio's preview shows what goes on air when asked, and hides again",
+      "C3 (#513): Inicio says the chat is read by list every N s because of the quota",
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits",
       "C2: each old route opens the page that now holds its control"
     ],
     "route:#/laboratorio": [
