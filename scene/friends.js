@@ -779,9 +779,9 @@
           else if (t - s.stepIn.t > STEP_STALL_MS) s.stalled = true;
           s.ownerDown = q.state === "ground" && (s.stalled || off <= (beside ? 0.04 : 0) + (s.ownerDown ? REACH_SLACK_M : 0));
           // On their way to it and held short of it (a body by the ball pushing them back, now that they step about
-          // during the visit, #611): after REACH_SHORT_MS without getting closer, the next try, as when crouched short.
+          // during the visit, #611): after REACH_SHORT_MS without getting 0.05 m closer (a creep counts for nothing), the next try, as when crouched short.
           if (q.state === "ground" && !s.ownerDown && aim >= STEP_IN_M) {
-            if (!s.heldShort || dist(me, s.heldShort.at) > 0.05) s.heldShort = { at: me, t };
+            if (!s.heldShort || aim < s.heldShort.d - 0.05) s.heldShort = { d: aim, t };
             else if (t - s.heldShort.t > REACH_SHORT_MS) {
               s.reachShort = (s.reachShort || 0) + 1;
               if (s.reachShort >= REACH_TRIES) s.handOn = true;
