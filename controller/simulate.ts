@@ -20,11 +20,10 @@ import { loadEnvLocal } from "./env-local.ts";
 import { sceneEnv } from "./scene-env.ts";
 import { MUSIC_RANGES, musicFromSettings, rebaseMusic, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
-import { startDataDir } from "./data-dir.ts";
+import { checkDatabase, startDataDir } from "./data-dir.ts";
 import { SettingsStore } from "./settings.ts";
-import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
-import { UsageLog } from "./usage.ts";
+import { USAGE_WARM_DAYS, UsageLog } from "./usage.ts";
 import { WEATHER_DESCRIPTIONS } from "./weather.ts";
 import weatherModel from "../scene/weather-model.js";
 
@@ -77,10 +76,18 @@ const realBrain = createConfiguredBrain({
 let brainDown = false;
 const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulated failure", usageLimit: false, durationMs: 0 } : realBrain(input));
 
-// Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
-const storage = Storage.open(path.join(dataDir, "diluxone.db"));
-storage.importStatsDir(path.join(dataDir, "stats"));
+// Records in PostgreSQL (#594, controller/storage.ts: FM_DATABASE_URL, or FM_DATABASE_AUTH=entra), checked before the
+// radio starts: a database that cannot be reached or migrated stops the start with its host and the error's code.
+const records = await checkDatabase(env, { backupsDir: path.join(dataDir, "backups") });
+if (!records.ok) {
+  console.log(records.line);
+  process.exit(1);
+}
+const storage = records.storage;
+// The daily summary's older JSON files are imported once; the last days are read before the first pass.
+await storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
+await usage.warm(USAGE_WARM_DAYS);
 // The library of recorded tracks (#485): FM_DATA_DIR/library, outside the repository; a bad manifest is refused.
 const library = openLibrary(path.join(dataDir, "library"));
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database

@@ -2,6 +2,7 @@
 // mode (npm run control) wired to the fake YouTube, or in development mode (npm run dev). The brain is the fake
 // `claude` in e2e/bin unless FM_E2E_REAL_BRAIN=1. Everything listens on 127.0.0.1, on ports of its own.
 import { spawn, type ChildProcess } from "node:child_process";
+import net from "node:net";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -9,6 +10,8 @@ import path from "node:path";
 import { retryOnPortClash } from "./helpers/ports";
 
 export const ROOT = path.join(__dirname, "..");
+// Where a stack's database URL is left in its data folder, for the seed and inspect helpers.
+export const DATABASE_URL_FILE = ".e2e-database-url";
 export const REAL_BRAIN = process.env.FM_E2E_REAL_BRAIN === "1";
 // The fake credentials the stack runs with: none of them may ever show in its log (e2e/production.spec.ts).
 export const FAKE_SECRETS = { ANTHROPIC_API_KEY: "e2e-fake-key-never-sent", YT_CLIENT_SECRET: "fake-secret", YT_REFRESH_TOKEN: "fake-refresh" };
@@ -65,15 +68,14 @@ class StartError extends Error {
 }
 
 async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (dataDir: string) => void, extraEnv?: (ports: Record<string, number>) => Record<string, string>) {
-  const free = await freePorts(5);
-  const ports = { scene: free[0], ws: free[1], control: free[2], youtube: free[3], grpc: free[4] };
+  const free = await freePorts(6);
+  const ports = { scene: free[0], ws: free[1], control: free[2], youtube: free[3], grpc: free[4], pg: free[5] };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-${mode}-`));
   // The machine's runtime folder (#504, the watchdog's trigger files), apart from the data volume.
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-run-${mode}-`));
   const brainDir = path.join(dataDir, "fake-claude");
   fs.mkdirSync(brainDir, { recursive: true });
   fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
-  seed?.(dataDir);
   const logs: string[] = [];
   const children: ChildProcess[] = [];
 
@@ -100,10 +102,33 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
       throw new StartError(`${err.message} waiting for ${url}\n${logs.slice(-40).join("\n")}`, [...logs]);
     });
 
+  const startedTcp = async (port: number) => {
+    const end = Date.now() + 15_000;
+    for (;;) {
+      const open = await new Promise<boolean>((resolve) => {
+        const socket = net.connect(port, "127.0.0.1", () => (socket.end(), resolve(true)));
+        socket.on("error", () => resolve(false));
+      });
+      if (open) return;
+      if (Date.now() > end) return started(`http://127.0.0.1:${port}/`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
+
   const brainEnv: Record<string, string> = REAL_BRAIN
     ? {}
     : { PATH: `${BIN}${path.delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: brainDir, ANTHROPIC_API_KEY: FAKE_SECRETS.ANTHROPIC_API_KEY };
+  // The records' database (#594): a throwaway PGlite served on its own port, up before the seed writes to it. Its
+  // URL is also left in the data folder for e2e/helpers/records.mts. One connection at a time from the controller:
+  // pglite-socket multiplexes one session, so transactions must not interleave.
+  const databaseUrl = `postgres://postgres@127.0.0.1:${ports.pg}/postgres`;
+  run("pg", ["e2e/helpers/pg-server.mts", String(ports.pg)], {});
+  await startedTcp(ports.pg);
+  fs.writeFileSync(path.join(dataDir, DATABASE_URL_FILE), databaseUrl);
+  seed?.(dataDir);
   const env: Record<string, string> = {
+    FM_DATABASE_URL: databaseUrl,
+    FM_DATABASE_POOL_MAX: "1",
     FM_SCENE_PORT: String(ports.scene),
     FM_WS_PORT: String(ports.ws),
     FM_DATA_DIR: dataDir,

@@ -18,16 +18,15 @@ import { YouTubeChat, youTubeOptionsFromEnv } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
 import { openLibrary } from "./library.ts";
 import { restartFiles, streamRestarter } from "./paths.ts";
-import { startDataDir } from "./data-dir.ts";
+import { checkDatabase, startDataDir } from "./data-dir.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
 import { musicFromSettings } from "./music-settings.ts";
 import { publicFeedConfig } from "./public-feed.ts";
 import { SettingsStore, targetDefaults, targetFromEnv, type Target } from "./settings.ts";
-import { Storage } from "./storage.ts";
 import { recordSecurityEvent, useSecurityLog } from "./store/events.ts";
-import { UsageLog } from "./usage.ts";
+import { USAGE_WARM_DAYS, UsageLog } from "./usage.ts";
 
 const { publicWsOrigin } = createRequire(import.meta.url)("../scripts/serve-scene.js") as { publicWsOrigin: (value: string) => string | null };
 
@@ -92,14 +91,22 @@ const brain = createConfiguredBrain({
   config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
 });
 const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log });
-// Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
-const storage = Storage.open(path.join(dataDir, "diluxone.db"));
-storage.importStatsDir(path.join(dataDir, "stats"));
+// Records in PostgreSQL (#594, controller/storage.ts: FM_DATABASE_URL, or FM_DATABASE_AUTH=entra), checked before the
+// radio starts: a database that cannot be reached or migrated stops the start with its host and the error's code.
+const records = await checkDatabase(env, { backupsDir: path.join(dataDir, "backups") });
+if (!records.ok) {
+  console.log(records.line);
+  process.exit(1);
+}
+const storage = records.storage;
+// The daily summary's older JSON files are imported once; the last days are read before the first pass.
+await storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
+await usage.warm(USAGE_WARM_DAYS);
 // The library of recorded tracks (#485): FM_DATA_DIR/library, outside the repository; a bad manifest is refused.
 const library = openLibrary(path.join(dataDir, "library"));
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
-for (const entry of settings.loadAudit()) storage.audit(entry); // what loading the settings changed on its own (#373)
+for (const entry of settings.loadAudit()) await storage.audit(entry); // what loading the settings changed on its own (#373)
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
 const youTubeOptions = youTubeOptionsFromEnv(env);
 const chat = youTubeOptions

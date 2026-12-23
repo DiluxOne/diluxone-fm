@@ -142,9 +142,12 @@ export function emptyDay(date: string): DayStats {
   };
 }
 
-// Where the days are kept: SQLite in the radio (Storage.dailyStore(), controller/storage.ts), or one JSON file per
-// day in a folder (tests and older data folders).
-export type DayStore = { load(date: string): DayStats | null; save(day: DayStats): void };
+// Where the days are kept: PostgreSQL in the radio (Storage.dailyStore(), controller/storage.ts), or one JSON file per
+// day in a folder (tests and older data folders). A store whose load is async is read ahead by warm(): a day it never
+// read starts from what the log holds in memory.
+export type DayStore = { load(date: string): DayStats | null | Promise<DayStats | null>; save(day: DayStats): void | Promise<void>; flush?(): Promise<void> };
+// The days read ahead at start (Inicio's last days, the costs' month): today's month and a bit.
+export const USAGE_WARM_DAYS = 35;
 
 export class UsageLog {
   #dir: string | undefined;
@@ -264,12 +267,32 @@ export class UsageLog {
   day(date: string): DayStats {
     let day = this.#days.get(date);
     if (!day) {
-      day = emptyDay(date);
       const saved = this.#load(date);
-      if (saved) day = { ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy }, date };
+      day = this.#merge(date, saved && typeof (saved as Promise<unknown>).then !== "function" ? (saved as DayStats) : null);
       this.#days.set(date, day);
     }
     return day;
+  }
+
+  #merge(date: string, saved: DayStats | null): DayStats {
+    const day = emptyDay(date);
+    return saved ? { ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy }, date } : day;
+  }
+
+  // Reads the last `n` days (today included) from an async store before the radio counts on them.
+  async warm(n: number): Promise<void> {
+    if (!this.#store) return;
+    for (let i = 0; i < n; i++) {
+      const date = argentinaDate(this.#now() - i * 86_400_000);
+      if (this.#days.has(date)) continue;
+      const saved = await this.#store.load(date);
+      if (!this.#days.has(date)) this.#days.set(date, this.#merge(date, saved));
+    }
+  }
+
+  // Every save sent to the store, done.
+  async flush(): Promise<void> {
+    await this.#store?.flush?.();
   }
 
   today(): DayStats {
@@ -293,7 +316,7 @@ export class UsageLog {
     }
   }
 
-  #load(date: string): DayStats | null {
+  #load(date: string): DayStats | null | Promise<DayStats | null> {
     if (this.#store) return this.#store.load(date);
     const file = this.#file(date);
     if (!file || !fs.existsSync(file)) return null;
@@ -310,7 +333,9 @@ export class UsageLog {
 
   #save(day: DayStats): void {
     if (this.#store) {
-      this.#store.save(day);
+      // An async store queues its saves in order and logs a failure itself; the count goes on in memory.
+      const saved = this.#store.save({ ...day });
+      if (saved && typeof saved.then === "function") saved.catch(() => {});
       return;
     }
     const file = this.#file(day.date);

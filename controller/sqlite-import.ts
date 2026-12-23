@@ -10,8 +10,9 @@ const BATCH = 200;
 
 export type ImportOptions = { station?: string; log?: (line: string) => void; failAfter?: string /* tests: fail once this table is copied */ };
 
-// Inserts the rows into `table` with the station, in batches; JSON columns arrive as text and are checked.
-export async function insertRows(db: Db, table: string, columns: string[], rows: Record<string, unknown>[], station: string): Promise<void> {
+// Inserts the rows into `table` with the station, in batches. JSON columns arrive as text (the SQLite file: checked by
+// parsing it) or as values (`parsed`: an export or a backup).
+export async function insertRows(db: Db, table: string, columns: string[], rows: Record<string, unknown>[], station: string, parsed = false): Promise<void> {
   const json = new Set(JSON_COLUMNS[table as keyof typeof JSON_COLUMNS] || []);
   const cols = ["station_id", ...columns];
   for (let i = 0; i < rows.length; i += BATCH) {
@@ -19,7 +20,7 @@ export async function insertRows(db: Db, table: string, columns: string[], rows:
     const values = rows.slice(i, i + BATCH).map((row) => {
       const cells = cols.map((c) => {
         let v = c === "station_id" ? station : row[c];
-        if (json.has(c) && v !== null && v !== undefined) v = typeof v === "string" ? JSON.stringify(JSON.parse(v)) : JSON.stringify(v);
+        if (json.has(c) && v !== null && v !== undefined) v = !parsed && typeof v === "string" ? JSON.stringify(JSON.parse(v)) : JSON.stringify(v);
         if (typeof v === "bigint") v = Number(v);
         params.push(v ?? null);
         return `$${params.length}${json.has(c) ? "::jsonb" : ""}`;

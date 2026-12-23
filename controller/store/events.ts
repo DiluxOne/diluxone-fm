@@ -5,6 +5,7 @@
 import type { SecurityInput } from "../security.ts";
 
 type Recorder = { record(e: SecurityInput): unknown };
+const dropped = (e: SecurityInput, err: unknown) => console.error(JSON.stringify({ securityEventDropped: e.type, error: String((err as Error)?.message ?? err).slice(0, 200) }));
 let recorder: Recorder | null = null;
 
 export function useSecurityLog(log: Recorder | null): void {
@@ -14,8 +15,9 @@ export function useSecurityLog(log: Recorder | null): void {
 export function recordSecurityEvent(e: SecurityInput): void {
   if (!recorder) return;
   try {
-    recorder.record(e);
+    const written = recorder.record(e) as Promise<unknown> | undefined;
+    if (written && typeof written.then === "function") written.then(undefined, (err) => dropped(e, err));
   } catch (err) {
-    console.error(JSON.stringify({ securityEventDropped: e.type, error: String(err) }));
+    dropped(e, err);
   }
 }

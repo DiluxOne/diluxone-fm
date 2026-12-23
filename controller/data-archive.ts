@@ -1,7 +1,8 @@
 // Moving the radio to another host (#504): one archive of the data volume (FM_DATA_DIR), and its restore into an empty
 // folder. The archive is a gzipped POSIX tar (`tar tzf` lists it), written and read here so no dependency is added.
-// Its first entry is MANIFEST.json (format version, time, and each file's size and sha256). The database goes in as a
-// consistent copy made with SQLite's online backup through its own connection, never as the live file and its WAL.
+// Its first entry is MANIFEST.json (format version, time, and each file's size and sha256). The records (#594, in
+// PostgreSQL, not on the volume) go in as database/<table>.jsonl, one JSON line per row of the running station, ordered
+// by key, and are imported into an empty database; an old archive's diluxone.db (SQLite) is skipped with a note.
 // The import refuses a folder that is not empty, any entry outside the target (absolute, `..`, a link or a device) and
 // any file whose bytes differ from the manifest; it writes files at 600 and folders at 700, then checks the result
 // as the controller's start does.
@@ -12,13 +13,18 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
-import Database from "better-sqlite3";
 import { PROBE_PREFIX, checkDataDir } from "./data-dir.ts";
-import { backupTo } from "./store/db.ts";
+import type { Db } from "./store/db.ts";
+import { dumpStation, loadStation } from "./store/dump.ts";
+import { STATION_TABLES } from "./store/migrations.ts";
 
 export const ARCHIVE_VERSION = 1;
 export const MANIFEST = "MANIFEST.json";
+// The old SQLite records file: never archived from a volume, skipped in an old archive (npm run data:migrate-sqlite).
 export const DATABASE = "diluxone.db";
+// The records' tables in an archive: database/<table>.jsonl.
+export const DATABASE_DIR = "database";
+export type ArchiveDb = { db: Db; station: string };
 
 export type ManifestFile = { size: number; sha256: string };
 export type ArchiveManifest = { version: number; createdAt: string; files: Record<string, ManifestFile> };
@@ -197,7 +203,8 @@ export async function readArchive(archive: string): Promise<{ name: string; type
 
 // ---- export ----
 
-// What never goes in the archive: the live database and its journals (a consistent copy goes instead), the start-up
+// What never goes in the archive: an old SQLite records file and its journals, the records' own entries (written from the
+// database instead), the start-up
 // probe's files, the watchdog's trigger files left from before FM_RUN_DIR, the transient files of a write in progress
 // (`*.tmp`, `*.lock`: a restored lock would hold the library's writes), secret files, the dev site's token folder and
 // the filesystem's own `lost+found` at the volume's root.
@@ -207,6 +214,7 @@ export function skipped(rel: string): boolean {
   if (rel === LOST_FOUND) return true;
   if (/\.(tmp|lock)$/.test(base)) return true;
   if (rel === DATABASE || /^diluxone\.db-(wal|shm|journal)$/.test(rel)) return true;
+  if (top === DATABASE_DIR) return true;
   if (base.startsWith(PROBE_PREFIX)) return true;
   if (/-restart$/.test(base)) return true;
   if (base === "secrets.env" || base.startsWith(".env") || /\.(pem|key)$/i.test(base) || base === ".credentials.json") return true;
@@ -232,9 +240,16 @@ function walk(dir: string, rel = ""): { dirs: string[]; files: string[] } {
 
 // The values of the secrets set in the environment: the known names, and any whose name ends in _KEY, _TOKEN or
 // _SECRET. Short values (under 8 characters) are not secrets worth matching and would match anything.
-const SECRET_NAMES = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "FM_SITE_TOKEN", "FM_PUBLIC_FEED_TOKEN", "FM_REPO_TOKEN"];
+const SECRET_NAMES = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "FM_SITE_TOKEN", "FM_PUBLIC_FEED_TOKEN", "FM_REPO_TOKEN", "FM_DATABASE_URL"];
 export function secretValues(env: Record<string, string | undefined>): Buffer[] {
   const values = new Set<string>();
+  // The database URL's password on its own, too: a row or a file could hold it without the rest of the URL.
+  try {
+    const password = env.FM_DATABASE_URL ? decodeURIComponent(new URL(env.FM_DATABASE_URL).password) : "";
+    if (password.length >= 8) values.add(password);
+  } catch {
+    // not a URL: the whole value is matched below
+  }
   for (const [name, value] of Object.entries(env)) {
     if (!value || value.trim().length < 8) continue;
     if (SECRET_NAMES.includes(name) || /_(KEY|TOKEN|SECRET)$/.test(name) || /^YT_.*(KEY|TOKEN|SECRET)/.test(name)) values.add(value.trim());
@@ -275,7 +290,8 @@ export class SecretError extends Error {
 }
 
 // Writes one archive of the data volume `dir` to `archive`. Refuses an archive that exists or sits inside the volume.
-export async function exportData(dir: string, archive: string, env: Record<string, string | undefined>): Promise<{ files: number; bytes: number }> {
+// `records`: the database and the station whose rows go in as database/<table>.jsonl (none: the folder only).
+export async function exportData(dir: string, archive: string, env: Record<string, string | undefined>, records?: ArchiveDb): Promise<{ files: number; bytes: number; rows?: Record<string, number> }> {
   const volume = path.resolve(dir);
   const out = path.resolve(archive);
   if (!fs.existsSync(volume) || !fs.statSync(volume).isDirectory()) throw new Error(`${volume}: not a data folder`);
@@ -286,23 +302,22 @@ export async function exportData(dir: string, archive: string, env: Record<strin
   try {
     const { dirs, files } = walk(volume);
     const sources: { name: string; file: string; data?: Buffer }[] = [];
-    // The database: a consistent copy through its own connection while the radio keeps writing, as one file.
-    const live = path.join(volume, DATABASE);
-    if (fs.existsSync(live)) {
-      const copy = path.join(staging, DATABASE);
-      const db = new Database(live, { fileMustExist: true });
-      try {
-        await backupTo(db, copy);
-      } finally {
-        db.close();
+    // The records: the station's rows of every table, as JSON lines, read in one transaction (one consistent view).
+    let rows: Record<string, number> | undefined;
+    if (records) {
+      rows = {};
+      const dump = await records.db.tx(async (t) => {
+        await t.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
+        return dumpStation(t, records.station);
+      });
+      if (dirs.includes(DATABASE_DIR)) throw new Error(`${DATABASE_DIR}: a folder of that name in the data folder would clash with the records`);
+      dirs.push(DATABASE_DIR);
+      for (const table of STATION_TABLES) {
+        const file = path.join(staging, `${table}.jsonl`);
+        fs.writeFileSync(file, dump[table].map((r) => JSON.stringify(r) + "\n").join(""), { mode: 0o600 });
+        sources.push({ name: `${DATABASE_DIR}/${table}.jsonl`, file });
+        rows[table] = dump[table].length;
       }
-      const single = new Database(copy);
-      try {
-        single.pragma("journal_mode = DELETE");
-      } finally {
-        single.close();
-      }
-      sources.push({ name: DATABASE, file: copy });
     }
     for (const rel of files) sources.push({ name: rel, file: path.join(volume, rel) });
     sources.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -330,7 +345,7 @@ export async function exportData(dir: string, archive: string, env: Record<strin
         throw new Error(`${name}: changed during the export, run it again`);
       }
     }
-    return { files: sources.length, bytes: sources.reduce((n, s) => n + manifest.files[s.name].size, 0) };
+    return { files: sources.length, bytes: sources.reduce((n, s) => n + manifest.files[s.name].size, 0), ...(rows && { rows }) };
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
@@ -350,9 +365,10 @@ function safeName(name: string): string {
 // archived and does not make the target "not empty".
 const LOST_FOUND = "lost+found";
 
-// Restores `archive` into `target`, which must be empty (but for `lost+found`) or missing (then it is created). Throws
-// with the reason.
-export async function importData(archive: string, target: string): Promise<{ files: number }> {
+// Restores `archive` into `target`, which must be empty (but for `lost+found`) or missing (then it is created), and its
+// records into `records`' database, which must hold no rows (they are checked before anything is written). Throws
+// with the reason. An old archive's diluxone.db is not restored: `notes` says how to move it.
+export async function importData(archive: string, target: string, records?: ArchiveDb): Promise<{ files: number; rows?: Record<string, number>; notes: string[] }> {
   const root = path.resolve(target);
   const source = path.resolve(archive);
   if (!fs.existsSync(source)) throw new Error(`${source}: no such archive`);
@@ -366,8 +382,15 @@ export async function importData(archive: string, target: string): Promise<{ fil
   } catch {
     // a mount point the importing user does not own keeps its mode; what it writes inside is 600 and 700
   }
+  if (records) {
+    const { nonEmptyTables } = await import("./sqlite-import.ts");
+    const full = await nonEmptyTables(records.db);
+    if (full.length) throw new Error(`the target database is not empty (${full.join(", ")}): nothing was imported`);
+  }
   let manifest: ArchiveManifest | null = null;
   const written = new Set<string>();
+  const tables: Record<string, Record<string, unknown>[]> = {};
+  const notes: string[] = [];
   await walkTar(archive, async (entry, body) => {
     if (!manifest) {
       if (entry.name !== MANIFEST || entry.typeflag !== "0") throw new Error("refused: the archive does not start with its manifest");
@@ -390,6 +413,26 @@ export async function importData(archive: string, target: string): Promise<{ fil
     const expected = (manifest as ArchiveManifest).files[name];
     if (!expected) throw new Error(`refused: ${name} is not in the manifest`);
     if (written.has(name)) throw new Error(`refused: ${name} appears twice`);
+    // The records' tables go into the database, never onto the volume; an old SQLite file is left out.
+    const table = name.startsWith(`${DATABASE_DIR}/`) ? name.slice(DATABASE_DIR.length + 1).replace(/\.jsonl$/, "") : null;
+    if (table !== null || name === DATABASE) {
+      const hash = crypto.createHash("sha256");
+      const chunks: Buffer[] = [];
+      for await (const chunk of body) {
+        hash.update(chunk);
+        chunks.push(chunk);
+      }
+      const data = Buffer.concat(chunks);
+      if (data.length !== expected.size || hash.digest("hex") !== expected.sha256) throw new Error(`refused: ${name} does not match the manifest's sha256`);
+      written.add(name);
+      if (name === DATABASE) {
+        notes.push(`${DATABASE}: an old SQLite records file, not restored; copy it with npm run data:migrate-sqlite`);
+        return;
+      }
+      if (!(STATION_TABLES as readonly string[]).includes(table!)) throw new Error(`refused: ${name} is not a table of the records`);
+      tables[table!] = data.toString("utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+      return;
+    }
     fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
     const hash = crypto.createHash("sha256");
     const fd = fs.openSync(dest, "wx", 0o600);
@@ -409,7 +452,13 @@ export async function importData(archive: string, target: string): Promise<{ fil
   if (!manifest) throw new Error("refused: the archive is empty");
   const missing = Object.keys((manifest as ArchiveManifest).files).filter((n) => !written.has(n));
   if (missing.length) throw new Error(`refused: ${missing.length} file(s) of the manifest are missing from the archive`);
+  if (fs.existsSync(path.join(root, DATABASE_DIR)) && !fs.readdirSync(path.join(root, DATABASE_DIR)).length) fs.rmdirSync(path.join(root, DATABASE_DIR));
+  let rows: Record<string, number> | undefined;
+  if (Object.keys(tables).length) {
+    if (!records) throw new Error("refused: the archive holds the records, and no database was given to import them into");
+    rows = await loadStation(records.db, records.station, tables);
+  }
   const check = checkDataDir(root);
   if (!check.ok) throw new Error(`${root}: restored, but the folder fails the start-up check: ${check.reason}`);
-  return { files: written.size };
+  return { files: written.size, ...(rows && { rows }), notes };
 }

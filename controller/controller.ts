@@ -19,6 +19,7 @@ import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
 import { Throttle } from "./block.ts";
 import type { Storage } from "./storage.ts";
 import { recordSecurityEvent } from "./store/events.ts";
+import { redact } from "./store/connect.ts";
 import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
@@ -176,26 +177,40 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // The public feed only listens: each of its calls is wrapped inside it, and its sends are never awaited.
   const feed: PublicFeed | null = options.publicFeed ? createPublicFeed({ clock, log, ...options.publicFeed }) : null;
 
+  // A records write that failed: logged by what it was and the error's kind only (the radio never waits on it).
+  const recordsFailed = (what: string) => (err: unknown) => log(JSON.stringify({ at: new Date().toISOString(), records_write_failed: what, error: (err as Error)?.name || "Error" }));
   // Every Claude call (rounds and the composer) is kept for the costs, then the budget is checked.
-  function recordCall(kind: "round" | "composer", c: { at: number; durationMs: number; usage?: Usage; ok: boolean; usageLimit: boolean }) {
-    if (!options.storage || (!c.durationMs && !c.usage)) return; // no call went out (a missing credential)
+  let pendingRecords: Promise<unknown> = Promise.resolve();
+  function recordCall(kind: "round" | "composer", c: { at: number; durationMs: number; usage?: Usage; ok: boolean; usageLimit: boolean }): Promise<void> {
+    if (!options.storage || (!c.durationMs && !c.usage)) return Promise.resolve(); // no call went out (a missing credential)
     const u = c.usage;
     const e = engine();
     const callEngine = u?.engine || e.engine;
-    options.storage.recordCall({
+    const storage = options.storage;
+    const done = storage
+      .recordCall({
       at: c.at, kind, model: u?.model || "unknown", engine: callEngine, billing: callEngine === "api" ? "api" : e.billing, durationMs: c.durationMs,
       inputTokens: u?.inputTokens ?? 0, outputTokens: u?.outputTokens ?? 0, cacheReadTokens: u?.cacheReadTokens ?? 0, cacheCreationTokens: u?.cacheCreationTokens ?? 0,
       costUsd: u?.costUsd ?? 0, ok: c.ok, usageLimit: c.usageLimit,
-    });
-    checkBudget();
-    feedSpend();
+      })
+      .then(() => checkBudget())
+      .then(() => feedSpend())
+      .catch(recordsFailed("call"));
+    pendingRecords = pendingRecords.then(() => done);
+    return done;
   }
-  function feedSpend() {
+  async function feedSpend() {
     if (!feed || !budget) return;
-    feed.spend({ ...budget.spent(Date.now()), dailyCapUsd: current.budget.dailyUsd, monthlyCapUsd: current.budget.monthlyUsd });
+    try {
+      feed.spend({ ...(await budget.spent(Date.now())), dailyCapUsd: current.budget.dailyUsd, monthlyCapUsd: current.budget.monthlyUsd });
+    } catch (err) {
+      recordsFailed("spend")(err);
+    }
   }
-  function checkBudget() {
-    const r = budget!.check(current, Date.now());
+  // The budget is read from the records after every call: its stop is in place before the next pass asks Claude.
+  async function checkBudget() {
+    const r = await budget!.check(current, Date.now());
+    if (closed) return;
     if (r.stopUntil && r.stopUntil !== budgetStopUntil) {
       budgetStopUntil = r.stopUntil;
       checkBrain();
@@ -322,7 +337,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       brain: options.brain,
       broadcast: socket.broadcast,
       reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
-        options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
+        void options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }).catch(recordsFailed("security")),
       ),
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
@@ -371,11 +386,16 @@ export async function startController(options: ControllerOptions): Promise<Contr
       log(logLine(report));
       options.usage?.record(report);
       if (options.storage) {
-        options.storage.recordRound(report);
-        options.storage.recordUncovered(report);
-        options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors, blockedChannels: current.moderation.blockedChannels });
+        const storage = options.storage;
+        const moderation = { blockedAuthors: current.moderation.blockedAuthors, blockedChannels: current.moderation.blockedChannels };
+        const kept = (async () => {
+          await storage.recordRound(report).catch(recordsFailed("round"));
+          await storage.recordUncovered(report).catch(recordsFailed("uncovered"));
+          await storage.security.fromReport(report, moderation).catch(recordsFailed("security"));
+        })();
+        pendingRecords = pendingRecords.then(() => kept);
         if (report.brainMs !== undefined) {
-          recordCall("round", { at: report.at, durationMs: report.brainMs, usage: report.usage, ok: !report.errors?.length, usageLimit: Boolean(report.usageLimit) });
+          void recordCall("round", { at: report.at, durationMs: report.brainMs, usage: report.usage, ok: !report.errors?.length, usageLimit: Boolean(report.usageLimit) });
         }
       }
       feed?.pass(report);
@@ -497,7 +517,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     // A replay is a play of a stored track, not a composition (#333); a Claude call that failed before it still counts.
     if (composition.source === "repertoire") options.usage?.repertoire({ at: Date.now(), durationMs: composition.durationMs, usage: composition.usage, failed: Boolean(composition.error) });
     else options.usage?.composition({ at: Date.now(), source: composition.source, durationMs: composition.durationMs, usage: composition.usage, failed: Boolean(composition.error) });
-    recordCall("composer", { at: Date.now(), durationMs: composition.durationMs, usage: composition.usage, ok: composition.source === "claude", usageLimit: Boolean(composition.usageLimit) });
+    void recordCall("composer", { at: Date.now(), durationMs: composition.durationMs, usage: composition.usage, ok: composition.source === "claude", usageLimit: Boolean(composition.usageLimit) });
     if (composition.usageLimit) recordSecurityEvent({ type: "usage_limit", details: { kind: "composer", error: composition.error } });
     if (options.usage) events.emit("usage", options.usage.today());
     events.emit("composition", { ...composition, number: track.number, at: Date.now() });
@@ -507,20 +527,23 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // Into the Listening room's records. A failure here never stops the track: it is logged by kind only.
   function keepTrack(composition: Composition, music: { bpm: number }, number: number, origin: Origin) {
     if (!options.storage) return;
+    const failed = (err: unknown) => log(JSON.stringify({ at: new Date().toISOString(), track_not_kept: (err as Error)?.name || "Error" }));
     try {
       // A replay is kept as a play of the original track: never a new (procedural) track row.
       if (composition.source === "repertoire") {
-        options.storage.recordReplay(composition.repertoireOf ?? 0, { at: Date.now(), number, block: origin.block ?? block.number });
+        const kept = options.storage.recordReplay(composition.repertoireOf ?? 0, { at: Date.now(), number, block: origin.block ?? block.number }).catch(failed);
+        pendingRecords = pendingRecords.then(() => kept);
         return;
       }
       const claude = composition.source === "claude";
-      options.storage.recordTrack({
+      const kept = options.storage.recordTrack({
         at: Date.now(), number, sheet: composition.sheet, bpm: typeof composition.brief?.bpm === "number" ? composition.brief.bpm : music.bpm,
         source: composition.source, profile: origin.profile ?? null, engine: composition.usage?.engine || engine().engine, model: claude ? composition.model ?? null : null,
         brief: composition.brief ?? null, round: origin.round ?? null, block: origin.block ?? block.number, votes: origin.votes ?? {}, costUsd: composition.usage?.costUsd ?? 0,
-      });
+      }).catch(failed);
+      pendingRecords = pendingRecords.then(() => kept);
     } catch (err) {
-      log(JSON.stringify({ at: new Date().toISOString(), track_not_kept: (err as Error).name }));
+      failed(err);
     }
   }
 
@@ -528,7 +551,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // The library track on air: its bucket, its id, its scene message (sent again to a scene that says hello) and the
   // timer that sends the next one crossfadeSeconds before it ends.
   let libraryOnAir: { bucket: string; id: string; number: number; startedAt: number; message: SceneMessage; timer: unknown } | null = null;
-  const libraryHistory: LibraryPlay[] = []; // the plays, when there are no records to read them from
+  // The library's plays: the records' last two days, read once at start, then every play as it goes on air.
+  const libraryHistory: LibraryPlay[] = [];
+  if (options.storage) {
+    const preload = options.storage
+      .libraryPlays(Date.now() - 48 * 3_600_000)
+      .then((rows) => void libraryHistory.unshift(...rows))
+      .catch(recordsFailed("library_history"));
+    pendingRecords = pendingRecords.then(() => preload);
+  }
   const HOUR_MS = 3_600_000;
   // A library track the scene reports ended within LIBRARY_EARLY_END_MS of going on air could not play (a missing
   // file, a blocked or undecodable one). LIBRARY_MAX_EARLY_ENDS of them in a row turn the library off until the next
@@ -554,12 +585,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const now = clock.now();
     const settings = current.library;
     const since = Math.min(now - settings.repeatHours * HOUR_MS, block.startedAt);
-    let history: LibraryPlay[] = libraryHistory;
-    try {
-      if (options.storage) history = options.storage.libraryPlays(since);
-    } catch {
-      history = libraryHistory;
-    }
+    const history = libraryHistory.filter((p) => p.at >= since);
     const pick = pickLibraryTrack(tracks, history, now, { repeatHours: settings.repeatHours, block: blockNumber });
     if (!pick) return false;
     stopLibrary();
@@ -572,12 +598,16 @@ export async function startController(options: ControllerOptions): Promise<Contr
     socket.broadcast({ type: "track", ...track });
     socket.broadcast(message);
     libraryHistory.push({ id: pick.id, at: now, block: blockNumber });
-    if (libraryHistory.length > 500) libraryHistory.shift();
+    if (libraryHistory.length > 2000) libraryHistory.shift();
     if (options.storage) {
+      const failed = (err: unknown) => log(JSON.stringify({ at: new Date().toISOString(), track_not_kept: (err as Error)?.name || "Error" }));
       try {
-        options.storage.recordLibraryTrack({ at: now, number: track.number, libraryId: pick.id, genre: music.genre, vibe: music.vibe, bpm: music.bpm, title, block: blockNumber, round: origin.round ?? null, votes: origin.votes ?? {} });
+        const kept = options.storage
+          .recordLibraryTrack({ at: now, number: track.number, libraryId: pick.id, genre: music.genre, vibe: music.vibe, bpm: music.bpm, title, block: blockNumber, round: origin.round ?? null, votes: origin.votes ?? {} })
+          .catch(failed);
+        pendingRecords = pendingRecords.then(() => kept);
       } catch (err) {
-        log(JSON.stringify({ at: new Date().toISOString(), track_not_kept: (err as Error).name }));
+        failed(err);
       }
     }
     log(JSON.stringify({ at: new Date().toISOString(), library: { number: track.number, id: pick.id, genre: music.genre, vibe: music.vibe } }));
@@ -785,14 +815,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
       log(JSON.stringify({ blockedExpired: gone }));
     }
     if (!storage) return;
-    const removed = storage.prune({ ...current.retention, reviewDays: current.review.days });
-    if (removed.rounds + removed.security + removed.audit + removed.daily + removed.labels) log(JSON.stringify({ pruned: removed }));
-    storage.checkSize(current.storage.warnMb);
-    if (storage.file === ":memory:") return;
-    storage
-      .dailyBackup({ dir: path.join(path.dirname(storage.file), "backups"), keep: current.storage.backupsKept, upload: options.backupUpload })
-      .then((b) => b && log(JSON.stringify({ backup: b })))
-      .catch((err) => log(JSON.stringify({ backupError: String(err) })));
+    const job = (async () => {
+      const removed = await storage.prune({ ...current.retention, reviewDays: current.review.days });
+      if (removed.rounds + removed.security + removed.audit + removed.daily + removed.labels) log(JSON.stringify({ pruned: removed }));
+      await storage.checkSize(current.storage.warnMb);
+      if (!storage.backupsDir) return;
+      const b = await storage.dailyBackup({ dir: storage.backupsDir, keep: current.storage.backupsKept, upload: options.backupUpload });
+      if (b) log(JSON.stringify({ backup: b }));
+    })().catch((err) => log(JSON.stringify({ backupError: redact(String((err as Error)?.message || err), []) })));
+    pendingRecords = pendingRecords.then(() => job);
   }
   daily();
   const pruneTimer = setInterval(daily, PRUNE_CHECK_MS);
@@ -854,8 +885,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     feed.state();
     feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
   };
-  if (budget) checkBudget();
-  feedSpend();
+  if (budget) void checkBudget().catch(recordsFailed("budget"));
+  void feedSpend();
   if (feed) feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
   openVote(currentMusic());
   schedulePass();
@@ -976,6 +1007,14 @@ export async function startController(options: ControllerOptions): Promise<Contr
       schedulePass();
       scheduleBlock();
       void newTrack();
+    },
+    // Every records write started so far, done (the tests, and a clean stop).
+    async flushRecords(): Promise<void> {
+      let seen: Promise<unknown>;
+      do {
+        seen = pendingRecords;
+        await seen;
+      } while (seen !== pendingRecords);
     },
     close() {
       closed = true;

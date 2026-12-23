@@ -1,34 +1,22 @@
-// The start-up check of the data volume (#504): FM_DATA_DIR must exist, be a writable folder, and let SQLite take
-// its locks and write its WAL there. A network share whose locking is fake would corrupt the records later; the probe
-// catches it on the first start. The probe works on its own temp database and always removes it.
+// The start-up checks (#504, #594): FM_DATA_DIR must exist and be a writable folder where a file can be written,
+// synced, renamed and read back (the library, the settings and the backups live there), and the records' PostgreSQL
+// must answer and take its migrations. The folder probe works on its own temp file and always removes it.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import Database from "better-sqlite3";
 import { dataDir, dataDirIsExplicit } from "./paths.ts";
+import { Storage } from "./storage.ts";
+import { databaseTarget, describeTarget, openDatabase, type OpenOptions } from "./store/connect.ts";
+import { stationId, type Db } from "./store/db.ts";
 
 export type DataDirCheck = { ok: true } | { ok: false; reason: string };
 
-// What the probe needs of a connection (better-sqlite3's Database), so a test can inject one that fails.
-export type ProbeDb = {
-  pragma(source: string, options?: { simple?: boolean }): unknown;
-  exec(sql: string): unknown;
-  prepare(sql: string): { get(...params: unknown[]): unknown; run(...params: unknown[]): unknown };
-  close(): unknown;
-};
-
-export type CheckOptions = { open?: (file: string) => ProbeDb };
+// What the probe needs of the file system, so a test can inject one that fails.
+export type ProbeFs = Pick<typeof fs, "openSync" | "writeSync" | "fsyncSync" | "closeSync" | "renameSync" | "readFileSync">;
+export type CheckOptions = { fs?: ProbeFs };
 
 // The probe's own files start with this, so the export skips them and nothing mistakes them for data.
 export const PROBE_PREFIX = ".fm-probe-";
-
-class ProbeError extends Error {
-  code: string;
-  constructor(code: string) {
-    super(code);
-    this.code = code;
-  }
-}
 
 export function checkDataDir(dir: string, options: CheckOptions = {}): DataDirCheck {
   let stat: fs.Stats;
@@ -43,45 +31,54 @@ export function checkDataDir(dir: string, options: CheckOptions = {}): DataDirCh
   } catch {
     return { ok: false, reason: "not_writable" };
   }
-  const open = options.open ?? ((file: string) => new Database(file) as unknown as ProbeDb);
-  const file = path.join(dir, `${PROBE_PREFIX}${process.pid}-${crypto.randomBytes(6).toString("hex")}.db`);
-  let first: ProbeDb | undefined;
-  let second: ProbeDb | undefined;
+  const io = options.fs ?? fs;
+  const base = path.join(dir, `${PROBE_PREFIX}${process.pid}-${crypto.randomBytes(6).toString("hex")}`);
+  const text = crypto.randomBytes(16).toString("hex");
   try {
-    first = open(file);
-    if (String(first.pragma("journal_mode = WAL", { simple: true })).toLowerCase() !== "wal") throw new ProbeError("no_wal");
-    first.exec("CREATE TABLE probe (n INTEGER)");
-    first.exec("BEGIN IMMEDIATE");
-    first.prepare("INSERT INTO probe (n) VALUES (?)").run(1);
-    first.exec("COMMIT");
-    second = open(file);
-    second.pragma("busy_timeout = 0");
-    const row = second.prepare("SELECT COUNT(*) AS n FROM probe").get() as { n?: number } | undefined;
-    if (row?.n !== 1) throw new ProbeError("row_not_seen");
-    // While the first connection holds the write lock, a second writer must be turned away.
-    first.exec("BEGIN IMMEDIATE");
-    let held = false;
+    const fd = io.openSync(`${base}.tmp`, "wx");
     try {
-      second.exec("BEGIN IMMEDIATE");
-    } catch (err) {
-      if ((err as { code?: string }).code !== "SQLITE_BUSY") throw err;
-      held = true;
+      io.writeSync(fd, text);
+      io.fsyncSync(fd);
+    } finally {
+      io.closeSync(fd);
     }
-    first.exec("ROLLBACK");
-    if (!held) throw new ProbeError("lock_not_held");
+    io.renameSync(`${base}.tmp`, base);
+    if (String(io.readFileSync(base, "utf8")) !== text) return { ok: false, reason: "write_probe_failed: content" };
     return { ok: true };
   } catch (err) {
     const code = (err as { code?: unknown }).code;
-    return { ok: false, reason: `sqlite_probe_failed: ${typeof code === "string" && code ? code : "error"}` };
+    return { ok: false, reason: `write_probe_failed: ${typeof code === "string" && code ? code : "error"}` };
   } finally {
-    for (const db of [second, first]) {
-      try {
-        db?.close();
-      } catch {
-        // closing a connection that failed: nothing more to do
-      }
-    }
-    for (const suffix of ["", "-wal", "-shm", "-journal"]) fs.rmSync(file + suffix, { force: true });
+    for (const f of [base, `${base}.tmp`]) fs.rmSync(f, { force: true });
+  }
+}
+
+export type DatabaseCheck = { ok: true; storage: Storage; host: string } | { ok: false; reason: string; line: string };
+export type DatabaseCheckOptions = OpenOptions & { connect?: (env: Record<string, string | undefined>) => Promise<Db>; backupsDir?: string | null };
+
+// The records' database, checked before the radio starts: it connects, answers SELECT 1 and takes its migrations.
+// A refusal names the host and the error's code, never the URL, the user, a password or a token.
+export async function checkDatabase(env: Record<string, string | undefined>, o: DatabaseCheckOptions = {}): Promise<DatabaseCheck> {
+  const refuse = (reason: string): DatabaseCheck => ({ ok: false, reason, line: JSON.stringify({ database: "refused", reason }) });
+  let host = "unknown";
+  let station: string;
+  try {
+    station = stationId(env);
+    if (!o.connect) host = describeTarget((await databaseTarget(env, o)).host);
+  } catch (err) {
+    return refuse(`database not configured: ${(err as Error).message}`);
+  }
+  let db: Db | undefined;
+  try {
+    db = o.connect ? await o.connect(env) : await openDatabase(env, o);
+    host = db.target || host;
+    await db.query("SELECT 1");
+    const storage = await Storage.fromDb(db, station, { backupsDir: o.backupsDir ?? null });
+    return { ok: true, storage, host };
+  } catch (err) {
+    await db?.close().catch(() => {});
+    const code = (err as { code?: unknown }).code;
+    return refuse(`database unreachable at ${describeTarget(host)}: ${typeof code === "string" && /^[A-Za-z0-9_]{1,40}$/.test(code) ? code : "error"}`);
   }
 }
 

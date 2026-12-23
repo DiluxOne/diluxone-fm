@@ -180,23 +180,29 @@ export function startControlServer(o: ControlServerOptions) {
     if (list.length > max) list.shift();
   };
   // The daily summary: today, the last days, and today's top requests (normalized labels only).
-  const usageNow = () => {
+  // A records read that failed: the page gets null for it, and the log the error's kind only.
+  const unread = (what: string) => (err: unknown) => {
+    console.error(JSON.stringify({ records_read_failed: what, error: (err as Error)?.name || "Error" }));
+    return null;
+  };
+  const usageNow = async () => {
     const today = usage.today();
     // composerToday: Inicio's average cost per track (today's composer calls), when there are records.
-    return { today, days: usage.lastDays(USAGE_DAYS), top: usage.topRequests(today.date, TOP_REQUESTS), composerToday: o.storage?.composerToday() ?? null };
+    const composerToday = o.storage ? await o.storage.composerToday().catch(unread("composer_today")) : null;
+    return { today, days: usage.lastDays(USAGE_DAYS), top: usage.topRequests(today.date, TOP_REQUESTS), composerToday };
   };
-  // The SQLite file, for the home tab: size, the warning threshold and the last backup.
-  const storageState = () => {
+  // The records' database, for the home tab: size, the warning threshold and the last backup.
+  const storageState = async () => {
     if (!o.storage) return null;
     const warnMb = controller.store.get().storage.warnMb;
-    const bytes = o.storage.size();
+    const bytes = (await o.storage.size().catch(unread("size"))) ?? 0;
     return { bytes, warnMb, over: bytes > warnMb * 1024 * 1024, lastBackup: o.storage.lastBackup() };
   };
-  const state = () => ({
+  const state = async () => ({
     settings: controller.store.get(),
     screenMessageDefaults: screenMessageDefaults(),
     replyDefaults: REPLY_DEFAULTS,
-    storage: storageState(),
+    storage: await storageState(),
     brain: controller.brainStatus(),
     block: controller.block(),
     visits: controller.visits(),
@@ -216,15 +222,15 @@ export function startControlServer(o: ControlServerOptions) {
   o.chat?.on("message", chatLine);
   o.chat?.on("reply", chatLine);
   // The kiosk's music changed (playing, silent, a recovery): Inicio redraws.
-  controller.on("music", () => push("state", state()));
+  controller.on("music", () => void state().then((s) => push("state", s)));
   controller.on("report", (r: RoundReport) => {
     keep(reports, r, REPORTS);
     push("report", r);
   });
-  controller.on("usage", () => push("usage", usageNow()));
+  controller.on("usage", () => void usageNow().then((u) => push("usage", u)));
   controller.on("visits", (line) => push("visits", line));
   // The minutes and visits counters move without rounds: refresh the summary now and then.
-  const usageTimer = setInterval(() => push("usage", usageNow()), USAGE_PUSH_MS);
+  const usageTimer = setInterval(() => void usageNow().then((u) => push("usage", u)), USAGE_PUSH_MS);
   controller.on("next", (at: number) => push("next", { at, block: controller.block() }));
   controller.on("block", () => push("next", { at: controller.nextAt(), block: controller.block() }));
   controller.on("running", () => push("running", {}));
@@ -266,7 +272,7 @@ export function startControlServer(o: ControlServerOptions) {
     // Every change that went through is audited with who made it (settings with what changed, below).
     if (req.method !== "GET" && !AUDITED_WITH_DETAILS.has(route) && !COSTS_ROUTES.has(route)) {
       res.once("finish", () => {
-        if (res.statusCode < 400) o.guard?.audit(who, ACTIONS[route] || route);
+        if (res.statusCode < 400) void o.guard?.audit(who, ACTIONS[route] || route);
       });
     }
 
@@ -299,16 +305,16 @@ export function startControlServer(o: ControlServerOptions) {
             // Each genre's bpm range and the real tempo of one engine bpm (a bossa at 66 is ♩ = 132).
             tempo: Object.fromEntries(catalog.GENRES.map((g: string) => [g, { range: genres.get(g).tempo.range, real: genres.realTempo(g, 1) }])),
           },
-          usage: usageNow(),
+          usage: await usageNow(),
           ...(o.extraConfig?.() || {}),
-          ...state(),
+          ...(await state()),
         });
 
       case "GET /api/events":
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
         clients.add(res);
         req.on("close", () => clients.delete(res));
-        res.write(`event: hello\ndata: ${JSON.stringify({ history, reports, activity, activityGroups: activityGroups().reverse(), next: controller.nextAt(), usage: usageNow(), ...state() })}\n\n`);
+        res.write(`event: hello\ndata: ${JSON.stringify({ history, reports, activity, activityGroups: activityGroups().reverse(), next: controller.nextAt(), usage: await usageNow(), ...(await state()) })}\n\n`);
         return;
 
       // Monitor (#392): the on-air frame's state, and the frame itself while it is live or stale. Only the one
@@ -323,10 +329,10 @@ export function startControlServer(o: ControlServerOptions) {
       }
 
       case "GET /api/usage":
-        return json(200, usageNow());
+        return json(200, await usageNow());
 
       case "GET /api/storage":
-        return json(200, storageState());
+        return json(200, await storageState());
 
       case "POST /api/settings": {
         const patch = await body();
@@ -337,16 +343,16 @@ export function startControlServer(o: ControlServerOptions) {
         } catch (err) {
           return json(400, { error: (err as Error).message });
         }
-        o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: auditedPatch(patch, before, after) } });
-        o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
+        await o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: auditedPatch(patch, before, after) } });
+        await o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
         for (const list of ["blockedAuthors", "blockedChannels", "blockedWords"] as const) {
           const { added, removed } = listChanges(before.moderation[list], after.moderation[list], listKey(list));
           // Handles and channels only as a count; words as they are.
           const what = (items: string[]) => (list === "blockedWords" ? { list, items } : { list, count: items.length });
-          if (added.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_added", author: who.actor, details: what(added) });
-          if (removed.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_removed", author: who.actor, details: what(removed) });
+          if (added.length) await o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_added", author: who.actor, details: what(added) });
+          if (removed.length) await o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_removed", author: who.actor, details: what(removed) });
         }
-        return json(200, state());
+        return json(200, await state());
       }
 
       case "POST /api/round-now":
@@ -358,7 +364,7 @@ export function startControlServer(o: ControlServerOptions) {
         if (!o.storage) break;
         const { kind, name } = await body();
         try {
-          return json(200, o.storage.promoteUncovered(String(kind || ""), String(name || "")));
+          return json(200, await o.storage.promoteUncovered(String(kind || ""), String(name || "")));
         } catch (err) {
           return json(400, { error: (err as Error).message });
         }
@@ -369,7 +375,7 @@ export function startControlServer(o: ControlServerOptions) {
         if (!controller.store.get().review.enabled) return json(403, { error: "review is off: turn it on in Configuración" });
         const { text, understood, expected, note } = await body();
         try {
-          return json(200, o.storage.addReview({ at: Date.now(), text, understood, expected, note }));
+          return json(200, await o.storage.addReview({ at: Date.now(), text, understood, expected, note }));
         } catch (err) {
           return json(400, { error: (err as Error).message });
         }
@@ -377,14 +383,14 @@ export function startControlServer(o: ControlServerOptions) {
       case "POST /api/review/delete": {
         if (!o.storage) break;
         const { id } = await body();
-        return o.storage.deleteReview(Number(id)) ? json(200, { items: o.storage.reviews() }) : json(404, { error: "no such case" });
+        return (await o.storage.deleteReview(Number(id))) ? json(200, { items: await o.storage.reviews() }) : json(404, { error: "no such case" });
       }
       // Sala de escucha: a track's rating, 1 to 5 or null to clear it, audited with the old and the new one.
       case "POST /api/tracks/rate": {
         if (!o.storage) break;
         const { id, rating } = await body();
         // A library track's rating is the manifest's (#485): one per recorded track, whichever play is rated.
-        const libraryId = o.library && Number.isInteger(id) ? o.storage.libraryIdOf(id) : null;
+        const libraryId = o.library && Number.isInteger(id) ? await o.storage.libraryIdOf(id) : null;
         if (libraryId && o.library) {
           let changed;
           try {
@@ -393,17 +399,17 @@ export function startControlServer(o: ControlServerOptions) {
             return json(400, { error: (err as Error).message });
           }
           if (!changed) return json(404, { error: "no such track" });
-          o.guard?.audit(who, ACTIONS[route], { target: `track ${id}`, details: { id, libraryId, old: changed.old, rating: changed.track.rating } });
+          await o.guard?.audit(who, ACTIONS[route], { target: `track ${id}`, details: { id, libraryId, old: changed.old, rating: changed.track.rating } });
           return json(200, { id, old: changed.old, rating: changed.track.rating });
         }
         let rated;
         try {
-          rated = o.storage.rateTrack(Number.isInteger(id) ? id : NaN, rating === undefined ? undefined : rating);
+          rated = await o.storage.rateTrack(Number.isInteger(id) ? id : NaN, rating === undefined ? undefined : rating);
         } catch (err) {
           return json(400, { error: (err as Error).message });
         }
         if (!rated) return json(404, { error: "no such track" });
-        o.guard?.audit(who, ACTIONS[route], { target: `track ${rated.id}`, details: { id: rated.id, old: rated.old, rating: rated.rating } });
+        await o.guard?.audit(who, ACTIONS[route], { target: `track ${rated.id}`, details: { id: rated.id, old: rated.old, rating: rated.rating } });
         return json(200, rated);
       }
       // Sala de escucha: a demo's rating (#372), 1 to 5 or null, for a demo of the list; audited with what changed.
@@ -412,18 +418,18 @@ export function startControlServer(o: ControlServerOptions) {
         const { genre, style, rating } = await body();
         let rated;
         try {
-          rated = o.storage.rateDemo(genre, style, rating === undefined ? undefined : rating);
+          rated = await o.storage.rateDemo(genre, style, rating === undefined ? undefined : rating);
         } catch (err) {
           return json(400, { error: (err as Error).message });
         }
-        o.guard?.audit(who, ACTIONS[route], { target: `demo ${rated.genre}${rated.style ? `/${rated.style}` : ""}`, details: rated });
+        await o.guard?.audit(who, ACTIONS[route], { target: `demo ${rated.genre}${rated.style ? `/${rated.style}` : ""}`, details: rated });
         return json(200, rated);
       }
       case "POST /api/backlog/status": {
         if (!o.storage) break;
         const { id, status } = await body();
         try {
-          return o.storage.setBacklogStatus(Number(id), String(status || "")) ? json(200, { items: o.storage.backlog() }) : json(404, { error: "no such item" });
+          return (await o.storage.setBacklogStatus(Number(id), String(status || ""))) ? json(200, { items: await o.storage.backlog() }) : json(404, { error: "no such item" });
         } catch (err) {
           return json(400, { error: (err as Error).message });
         }

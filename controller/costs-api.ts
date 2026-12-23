@@ -51,11 +51,11 @@ export async function handleCosts(route: string, url: URL, res: http.ServerRespo
   try {
     switch (route) {
       case "GET /api/costs":
-        json(200, ctx.storage.costs(q, ctx.store.get(), ctx.engine.get().billing));
+        json(200, await ctx.storage.costs(q, ctx.store.get(), ctx.engine.get().billing));
         return true;
 
       case "GET /api/costs.csv": {
-        const c = ctx.storage.costs(q, ctx.store.get(), ctx.engine.get().billing);
+        const c = await ctx.storage.costs(q, ctx.store.get(), ctx.engine.get().billing);
         const rows = c.days.map((d) => [
           d.date, d.claude.rounds_usd, d.claude.composer_usd, d.claude.equivalent_usd, d.claude.limit_warnings,
           d.claude.tokens.in, d.claude.tokens.out, d.claude.tokens.cache_read, d.claude.tokens.cache_write,

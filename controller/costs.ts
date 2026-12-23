@@ -78,13 +78,13 @@ export type CostsReport = {
   billing: Billing;
 };
 
-function costDays(storage: Storage, settings: Settings, startMs: number, endMs: number): CostsDay[] {
+async function costDays(storage: Storage, settings: Settings, startMs: number, endMs: number): Promise<CostsDay[]> {
   const days = new Map<string, CostsDay>();
-  const daily = storage.dailyStore();
+  const daily = await storage.dailyRange(argentinaDate(startMs + 3_600_000), argentinaDate(endMs - 1));
   for (let t = startMs; t < endMs; t += DAY_MS) {
     const date = argentinaDate(t + 3_600_000);
     const month = date.slice(0, 7);
-    const saved = daily.load(date) as Record<string, number> | null;
+    const saved = (daily.get(date) ?? null) as Record<string, number> | null;
     const hours = round4(((saved?.brainOnMinutes || 0) + (saved?.brainOffMinutes || 0)) / 60);
     const entered = settings.infra.monthly.find((m) => m.month === month);
     const r = settings.infra.rates;
@@ -104,7 +104,7 @@ function costDays(storage: Storage, settings: Settings, startMs: number, endMs: 
       total_usd: 0,
     });
   }
-  for (const c of storage.calls({ startMs, endMs })) {
+  for (const c of await storage.calls({ startMs, endMs })) {
     const d = days.get(c.day);
     if (!d) continue;
     const cost = callCost(c);
@@ -128,15 +128,15 @@ function costDays(storage: Storage, settings: Settings, startMs: number, endMs: 
   return [...days.values()];
 }
 
-export function computeCosts(storage: Storage, settings: Settings, billing: Billing, q: { from?: string; to?: string; month?: string }, now: number): CostsReport {
+export async function computeCosts(storage: Storage, settings: Settings, billing: Billing, q: { from?: string; to?: string; month?: string }, now: number): Promise<CostsReport> {
   const range = parseRange(q, now);
-  const days = costDays(storage, settings, range.startMs, range.endMs);
+  const days = await costDays(storage, settings, range.startMs, range.endMs);
   const hours = round4(days.reduce((n, d) => n + d.hours_on_air, 0));
   const total = days.reduce((n, d) => n + d.total_usd, 0);
 
   // This month so far, and at the same pace to its end (entered infra figures are the month's real ones).
   const month = monthOf(now);
-  const sofar = costDays(storage, settings, monthStart(month), dayStart(argentinaDate(now)) + DAY_MS);
+  const sofar = await costDays(storage, settings, monthStart(month), dayStart(argentinaDate(now)) + DAY_MS);
   const claudeSoFar = sofar.reduce((n, d) => n + d.claude.rounds_usd + d.claude.composer_usd, 0);
   const infraSoFar = sofar.reduce((n, d) => n + d.infra_usd, 0);
   const entered = settings.infra.monthly.find((m) => m.month === month);
@@ -167,47 +167,44 @@ export class BudgetWatch {
     this.#storage = storage;
   }
 
-  check(settings: Settings, now: number): { stopUntil: number | null; tight: boolean; events: string[] } {
+  async check(settings: Settings, now: number): Promise<{ stopUntil: number | null; tight: boolean; events: string[] }> {
     const b = settings.budget;
     const events: string[] = [];
     const today = argentinaDate(now);
     const month = today.slice(0, 7);
-    const billable = (startMs: number) =>
-      this.#storage
-        .calls({ startMs, endMs: now + 1 })
-        .filter((c) => c.billing === "api")
-        .reduce((n, c) => n + callCost(c), 0);
-    const once = (type: string, period: { from: string; to: string }, details: Record<string, unknown>) => {
-      if (this.#storage.security.page({ ...period, type, pageSize: 1 }, now).total) return;
-      this.#storage.security.record({ at: now, type, details });
+    const billable = async (startMs: number) =>
+      (await this.#storage.calls({ startMs, endMs: now + 1 })).filter((c) => c.billing === "api").reduce((n, c) => n + callCost(c), 0);
+    const once = async (type: string, period: { from: string; to: string }, details: Record<string, unknown>) => {
+      if ((await this.#storage.security.page({ ...period, type, pageSize: 1 }, now)).total) return;
+      await this.#storage.security.record({ at: now, type, details });
       events.push(type);
     };
 
     let tight = false;
     let stopUntil: number | null = null;
     if (b.dailyUsd > 0) {
-      const spent = round4(billable(dayStart(today)));
+      const spent = round4(await billable(dayStart(today)));
       tight ||= spent >= b.dailyUsd * 0.8;
       const day = { from: today, to: today };
-      if (spent >= b.dailyUsd * 0.8) once("budget_daily_80", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
+      if (spent >= b.dailyUsd * 0.8) await once("budget_daily_80", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
       if (spent >= b.dailyUsd) {
-        once("budget_daily_100", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
+        await once("budget_daily_100", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
         if (b.stopAtMonthly) {
           stopUntil = dayStart(today) + DAY_MS;
-          once("budget_daily_stop", day, { spentUsd: spent, budgetUsd: b.dailyUsd, until: stopUntil });
+          await once("budget_daily_stop", day, { spentUsd: spent, budgetUsd: b.dailyUsd, until: stopUntil });
         }
       }
     }
     if (b.monthlyUsd > 0) {
-      const spent = round4(billable(monthStart(month)));
+      const spent = round4(await billable(monthStart(month)));
       tight ||= spent >= b.monthlyUsd * 0.8;
       const period = { from: `${month}-01`, to: today };
-      if (spent >= b.monthlyUsd * 0.8) once("budget_monthly_80", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
+      if (spent >= b.monthlyUsd * 0.8) await once("budget_monthly_80", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
       if (spent >= b.monthlyUsd) {
-        once("budget_monthly_100", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
+        await once("budget_monthly_100", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
         if (b.stopAtMonthly) {
           stopUntil = monthStart(month) + daysIn(month) * DAY_MS; // never before the day's stop: the later wins
-          once("budget_stop", period, { spentUsd: spent, budgetUsd: b.monthlyUsd, until: stopUntil });
+          await once("budget_stop", period, { spentUsd: spent, budgetUsd: b.monthlyUsd, until: stopUntil });
         }
       }
     }
@@ -216,15 +213,10 @@ export class BudgetWatch {
 
   // What the API calls cost today and this month (Argentina time), the same sums the budget checks: for the public
   // feed's spend against the caps (controller/public-feed.ts).
-  spent(now: number): { todayUsd: number; monthUsd: number } {
+  async spent(now: number): Promise<{ todayUsd: number; monthUsd: number }> {
     const today = argentinaDate(now);
-    const sum = (startMs: number) =>
-      round4(
-        this.#storage
-          .calls({ startMs, endMs: now + 1 })
-          .filter((c) => c.billing === "api")
-          .reduce((n, c) => n + callCost(c), 0),
-      );
-    return { todayUsd: sum(dayStart(today)), monthUsd: sum(monthStart(today.slice(0, 7))) };
+    const sum = async (startMs: number) =>
+      round4((await this.#storage.calls({ startMs, endMs: now + 1 })).filter((c) => c.billing === "api").reduce((n, c) => n + callCost(c), 0));
+    return { todayUsd: await sum(dayStart(today)), monthUsd: await sum(monthStart(today.slice(0, 7))) };
   }
 }
