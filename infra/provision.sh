@@ -212,7 +212,8 @@ secrets() {
     install_text "$(printf '%s\n' \
       "# DiluxOne FM secrets: fill in on the VM, then restart the fm-* services (infra/README.md)." \
       FM_REPO_TOKEN= ANTHROPIC_API_KEY= YT_STREAM_KEY= YT_CLIENT_ID= YT_CLIENT_SECRET= YT_REFRESH_TOKEN= \
-      FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD= FM_SITE_INGEST_URL= FM_PUBLIC_FEED_TOKEN=)" "$SECRETS" 600 root:root
+      FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD= FM_SITE_INGEST_URL= FM_PUBLIC_FEED_TOKEN= \
+      FM_DATABASE_URL= FM_DATABASE_AUTH= FM_DATABASE_HOST= FM_DATABASE_NAME= FM_DATABASE_USER= FM_STATION_ID=)" "$SECRETS" 600 root:root
   fi
   fix_perms "$SECRETS" 600 root:root
 }
@@ -267,7 +268,7 @@ repo() {
   fi
   local stamp="$R$APP/node_modules/.fm-commit"
   if [[ "$(cat "$stamp" 2>/dev/null || true)" != "$want" ]]; then
-    (cd "$R$APP" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund </dev/null && npm rebuild better-sqlite3 </dev/null)
+    (cd "$R$APP" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund </dev/null)
     printf '%s\n' "$want" > "$stamp"
     changed "$APP: npm ci at $want"
   fi

@@ -19,7 +19,7 @@ export const STATION_TABLES = [
 ] as const;
 export type StationTable = (typeof STATION_TABLES)[number];
 
-// The columns each table keeps as jsonb (a copy from text, like the old SQLite file, parses them).
+// The columns each table keeps as jsonb (a copy from text parses them).
 export const JSON_COLUMNS: Record<StationTable, string[]> = {
   rounds: ["filtered_by", "groups", "decision", "errors"],
   daily_stats: ["data"],

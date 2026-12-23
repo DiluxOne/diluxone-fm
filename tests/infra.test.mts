@@ -176,7 +176,7 @@ test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
   assert.ok(calls.some((c) => c.startsWith("git -c credential.helper= clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
   assert.ok(calls.some((c) => / fetch --quiet origin main$/.test(c)));
   assert.ok(calls.includes("npm ci --omit=dev --ignore-scripts --no-audit --no-fund"));
-  assert.ok(calls.includes("npm rebuild better-sqlite3"));
+  assert.ok(!calls.some((c) => c.includes("rebuild")), "no dependency builds anything (#594: no SQLite binary)");
   const pinned = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).devDependencies["@playwright/test"];
   assert.ok(calls.includes(`npx --yes playwright@${pinned} install --with-deps chromium`));
   assert.equal(fs.readlinkSync(path.join(s.root, "opt/diluxone/bin/chromium")), "/opt/diluxone/browsers/chromium-1200/chrome-linux/chrome");
@@ -799,7 +799,7 @@ test("provision.sh writes secrets.env mode 600, root:root, with every key empty 
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(s.state().owners[file], "root:root");
   const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
-  assert.deepEqual(lines, ["FM_REPO_TOKEN=", "ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD=", "FM_SITE_INGEST_URL=", "FM_PUBLIC_FEED_TOKEN="]);
+  assert.deepEqual(lines, ["FM_REPO_TOKEN=", "ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD=", "FM_SITE_INGEST_URL=", "FM_PUBLIC_FEED_TOKEN=", "FM_DATABASE_URL=", "FM_DATABASE_AUTH=", "FM_DATABASE_HOST=", "FM_DATABASE_NAME=", "FM_DATABASE_USER=", "FM_STATION_ID="]);
   assert.equal(fs.statSync(path.join(s.root, "etc/diluxone")).mode & 0o777, 0o755);
   // Written at 600 from the start: never readable by others before its mode is set.
   assert.equal(s.stats().find((l) => l.startsWith(`${file} `)), `${file} 600`);

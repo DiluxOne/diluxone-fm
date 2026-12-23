@@ -68,7 +68,7 @@ const scenePort = Number(env.FM_SCENE_PORT || 8080);
 const wsPort = Number(env.FM_WS_PORT || 8081);
 const controlPort = Number(env.FM_CONTROL_PORT || 8083);
 // The data volume (controller/paths.ts): FM_DATA_DIR on the VM, and the scene runs as its own service (FM_SPAWN_SCENE=0).
-// It is checked before anything opens it (#504): a folder that is missing, read-only or where SQLite cannot lock stops
+// It is checked before anything opens it (#504): a folder that is missing, read-only or where a file cannot be written stops
 // the start with its reason.
 const data = startDataDir(env, path.join(ROOT, "data"));
 if (data.line) {

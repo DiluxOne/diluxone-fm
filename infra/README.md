@@ -178,9 +178,9 @@ Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on the
 
 ## Moving DiloFM to another host
 
-DiloFM keeps everything it must carry to another host (an App Service-like host, a container platform or a VM) in one folder, the data volume `FM_DATA_DIR` (#504): `settings.json`, `diluxone.db` and its WAL, `library/` (the approved tracks and `library.json`), `stats/`, `backups/`, `youtube-chat.json`, and the `bench/` and `eval/` outputs. Nothing else is data: the watchdog's trigger files and Monitor's frame live in the machine's runtime folder `FM_RUN_DIR` (`/run/diluxone`), and the secrets come from the environment (`/etc/diluxone/secrets.env` on the VM and at home), never from the volume.
+DiloFM keeps everything it must carry to another host (an App Service-like host, a container platform or a VM) in one folder, the data volume `FM_DATA_DIR` (#504): `settings.json`, `library/` (the approved tracks and `library.json`), `stats/`, `backups/`, `youtube-chat.json`, and the `bench/` and `eval/` outputs. Nothing else is data: the watchdog's trigger files and Monitor's frame live in the machine's runtime folder `FM_RUN_DIR` (`/run/diluxone`), and the secrets come from the environment (`/etc/diluxone/secrets.env` on the VM and at home), never from the volume.
 
-**What the volume must support.** Block storage (a disk attached to the host) is the safe choice. A file share works only with POSIX locks (NFS with working locks, an SMB/Azure Files share mounted with locks that hold): SQLite in WAL mode needs them, and a share whose locking is fake corrupts the database later. The controller checks it on every start: it refuses a folder that is missing, read-only or where a short SQLite probe cannot lock and write its WAL, with the reason in one log line (`{"dataDir":"refused",...}`), and exits 1. It never creates a folder `FM_DATA_DIR` names, so mount the volume first.
+**What the volume must support.** Block storage (a disk attached to the host) is the safe choice. A file share works when it writes, syncs and renames files faithfully (the library's manifest and the settings are written that way); the records are not on the volume but in PostgreSQL ("The records' database", below). The controller checks it on every start: it refuses a folder that is missing, read-only or where a short probe cannot write, sync, rename and read back a file, with the reason in one log line (`{"dataDir":"refused",...}`), and exits 1. It never creates a folder `FM_DATA_DIR` names, so mount the volume first.
 
 **Steps.**
 
@@ -189,6 +189,28 @@ DiloFM keeps everything it must carry to another host (an App Service-like host,
 3. On the new host, mount the volume (empty) and set `FM_DATA_DIR` to it, `FM_RUN_DIR` to a local folder the service user can write (`/run/diluxone` with the tmpfiles entry above), and the secrets in its own environment: they are set there, never copied in the archive.
 4. Restore: `FM_DATA_DIR=<the volume> npm run data:import -- dilofm.tar.gz`. It refuses a folder that is not empty (exit 1; the `lost+found` folder a freshly formatted volume holds at its root does not count, and stays), a missing archive, any entry outside the target, links, devices and any file whose bytes differ from the archive's manifest; it writes files at 600 and folders at 700 and runs the start-up check on the result. A failure midway leaves a partial folder: empty it and import again.
 5. Start the services and check Inicio: the same settings, records and library (Sala de escucha > Temas nuevos).
+
+## The records' database
+
+The records (rounds, tracks, costs, security events, the audit and the daily summary, #594) live in PostgreSQL, not on the volume. Production uses Azure Database for PostgreSQL (`dilux-cl-prod-postgresql`, the database `dilofm`); every row names its station (`FM_STATION_ID`, `mar-de-ajo` by default), so several radios share one database.
+
+**Connecting.** Either `FM_DATABASE_URL=postgres://<user>:<password>@<host>:5432/dilofm` in `secrets.env`, or the machine's managed identity: `FM_DATABASE_AUTH=entra`, `FM_DATABASE_HOST=<server>.postgres.database.azure.com`, `FM_DATABASE_NAME=dilofm` and `FM_DATABASE_USER=<the identity's role name>` (the token is asked for with `DefaultAzureCredential` and renewed before it expires). TLS with certificate checks is required unless the host is `127.0.0.1`, `localhost` or `::1`. The controller refuses to start on a database it cannot reach or migrate, with one line naming the host only (`{"database":"refused","reason":"database unreachable at <host>: <code>"}`); the URL, the password and the token never reach a log.
+
+**The app's role** needs `CREATE` on its schema (the migrations create the tables, once, recorded in `schema_migrations`) and `SELECT, INSERT, UPDATE, DELETE` on its tables; nothing more.
+
+**Development (WSL or Linux).** Install the distribution's server and create one local database:
+
+```sh
+sudo apt-get install -y postgresql
+sudo -u postgres createuser --pwprompt dilofm
+sudo -u postgres createdb -O dilofm dilofm_dev
+export FM_DATABASE_URL=postgres://dilofm:<password>@127.0.0.1/dilofm_dev
+npm run dev
+```
+
+`npm run dev` stops with `database not configured: FM_DATABASE_URL is not set` when the URL is missing. The tests need none of this: they run on a throwaway PGlite in process (`tests/helpers/pg.mts`).
+
+**Moving today's SQLite file.** Once, with the radio stopped and the new database empty: `FM_DATABASE_URL=… npm run data:migrate-sqlite -- /var/lib/diluxone/diluxone.db`. It copies every table under `mar-de-ajo` in one transaction, refuses a database that already holds rows, prints a count per table and never writes to the file (keep it until the radio runs on PostgreSQL).
 
 ## Home trial: WSL2 on Windows
 
