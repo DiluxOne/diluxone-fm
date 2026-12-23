@@ -11,7 +11,7 @@ const SEEDS = [9];
 test("C1: six hours of the live beach (visits, friends' dogs, fetch, day into night): the watchdog resets twice at most, and a friend's visit is never all still over 8 s (seed 9)", { timeout: 300_000 }, () => {
   for (const seed of SEEDS) {
     const out = liveDayCheck(seed) || {};
-    assert.ok(typeof out.stillest === "number", `seed ${seed}: the run measured no still stretch of a friend's visit`);
+    assert.ok(out.measured > 600, `seed ${seed}: the run watched friends' visits ${Math.round(out.measured || 0)} s (FM.life.friend.pose)`);
     assert.ok(out.stillest <= 8, `seed ${seed}: the dogs and the owner all still for ${out.stillest.toFixed(1)} s (${JSON.stringify(out.stillAt)})`);
   }
 });

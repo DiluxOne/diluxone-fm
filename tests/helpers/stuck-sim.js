@@ -195,11 +195,11 @@ function friendVisits(out, spans) {
 
 // #391: six hours of the live beach for one seed: the watchdog resets twice at most.
 // Returns the longest stretch (s) with a friend's visit on and the two dogs and the owner all without a visible
-// movement (#611, dogMoved and ownerMoved on FM.life.friend.pose), with where it ended.
+// movement (#611, dogMoved and ownerMoved on FM.life.friend.pose), with where it ended, and how long (s) it watched.
 function liveDayCheck(seed) {
   const spans = [];
   spans.open = null;
-  const still = { longest: 0, at: null, since: null, her: null, friend: null, owner: null };
+  const still = { longest: 0, at: null, since: null, her: null, friend: null, owner: null, frames: 0 };
   const out = liveDay({
     seed,
     hours: 6,
@@ -212,6 +212,7 @@ function liveDayCheck(seed) {
         still.her = still.friend = still.owner = null;
       } else {
         if (!still.her) Object.assign(still, { her: mover(dogMoved), friend: mover(dogMoved), owner: mover(ownerMoved) });
+        still.frames++;
         const moved = still.her(pose.her) | still.friend(pose.friend) | still.owner(pose.owner);
         if (moved || still.since === null) still.since = sim.t;
         if (sim.t - still.since > still.longest * 1000) Object.assign(still, { longest: (sim.t - still.since) / 1000, at: { t: Math.round(sim.t / 1000), routine: f.routine, phase: f.phase } });
@@ -232,7 +233,7 @@ function liveDayCheck(seed) {
   // Every friend's visit ends (the longest plans last about 12 minutes): a game that never ends is a pile.
   assert.ok(visits.every((v) => v < 1200), `seed ${seed}: friends' visits ${JSON.stringify(visits)} s`);
   assert.ok(out.sim.life.stuck <= 2, `seed ${seed}: the watchdog freed ${out.sim.life.stuck} (${JSON.stringify(out.freed)})`);
-  return { stillest: still.longest, stillAt: still.at, visits };
+  return { stillest: still.longest, stillAt: still.at, measured: (still.frames * out.sim.step), visits };
 }
 
 // #611: what reads as a visible movement between two samples of a pose signature (FM.life.friend.pose, and
