@@ -32,6 +32,16 @@
   const SPOT_NEAR_M = 0.5; // m: Estelita this close to her spot has reached it
   const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
+  // #606: the small moves of bows and wrestle (goals marked step: true) are walked to within this much of the
+  // spot, not stopped 0.25 m short of it as a run is: a lunge or a shift shorter than that was never walked.
+  const STEP_NEAR_M = 0.06;
+  const FAR_M = 0.25; // m: any other goal this close is reached
+  const LUNGE_M = 0.55; // m: a fake lunge of bows, toward the other dog and back
+  const BOW_GAP = 0.85; // m from the middle of bows to each dog's spot
+  const WRESTLE_ARC = 0.7; // rad: the friend shifts this far either way round her front
+  const WRESTLE_CHORD_M = 0.32; // m: each shift moves the friend at least this much
+  const WRESTLE_STEP_M = [0.15, 0.25]; // m: her small step now and then, kept within WRESTLE_ROAM_M of the start
+  const WRESTLE_ROAM_M = 0.5;
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
   const TEMPERAMENTS = {
     playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [30, 45] },
@@ -204,6 +214,12 @@
     };
     const faceFrom = (a, b) => Math.atan2((P(b.X, b.Z)[1] - P(a.X, a.Z)[1]) / K, P(b.X, b.Z)[0] - P(a.X, a.Z)[0]);
 
+    // The dogs' footprints, her own and the friend's: closer than this their bodies overlap (keepApart's gap).
+    const footGap = () => FM.space.FOOTPRINT.estelita + breed.withers * 0.7;
+    // A goal of the game `far` meters away is reached: a step's own threshold for the small moves, FAR_M for the
+    // rest (the walk and moveOn's "short of the spot" agree on it).
+    const arrivedAt = (g, far) => far <= (g && g.step ? STEP_NEAR_M : FAR_M);
+
     function start(name, t) {
       const [lo, hi] = name === "rest" ? T.rest : ROUTINES[name].seconds;
       s.routine = { name, t0: t, until: t + (lo + rnd() * (hi - lo)) * 1000 };
@@ -281,19 +297,24 @@
           return pair(run(r.runTo, weave), run(lx - r.dir * 85, 0.7 - weave * 0.3));
         }
         case "bows": {
+          // Play bows and fake lunges, by turns: each 3.2 s one dog bows on its spot while the other makes a
+          // quick lunge toward it and bounces back to its own spot (#606: steps the dogs really walk).
           if (!r.c) r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
-          const a = { X: r.c.X - 0.85, Z: r.c.Z };
-          const b = { X: r.c.X + 0.85, Z: r.c.Z };
-          const herLeft = her.X < fr.X;
-          const mineH = herLeft ? a : b;
-          const mineF = herLeft ? b : a;
+          const a = { X: r.c.X - BOW_GAP, Z: r.c.Z };
+          const b = { X: r.c.X + BOW_GAP, Z: r.c.Z };
+          if (r.herLeft === undefined) r.herLeft = her.X < fr.X;
+          const mineH = r.herLeft ? a : b;
+          const mineF = r.herLeft ? b : a;
           const cycle = Math.floor(k / 3.2);
           const u = k % 3.2;
           const bowing = cycle % 2 ? "her" : "friend";
-          const lunge = (spot, to) => (u > 1.3 && u < 2.0 ? toward(spot, to, 0.45) : spot);
-          const g = (who, spot, to) => ({
-            at: who === bowing ? spot : lunge(spot, to), gait: "trot", still: who === bowing && u < 1.3 ? "bow" : "alert", face: other, mouth: u > 1.3 && u < 2 ? 0.6 : 0,
-          });
+          const lunging = u >= 1.0 && u < 1.7;
+          // The lunge stops short of the other dog by both footprints, so they never overlap.
+          const lunge = (spot, to) => toward(spot, to, Math.max(0, Math.min(LUNGE_M, dist(spot, to) - footGap() - 0.1)));
+          const g = (who, spot, to) => {
+            const mine = who === bowing;
+            return { at: !mine && lunging ? lunge(spot, to) : spot, step: true, gait: "trot", still: mine ? (u < 1.3 ? "bow" : "alert") : "stand", face: other, mouth: lunging ? 0.6 : 0 };
+          };
           return { her: g("her", mineH, mineF), friend: g("friend", mineF, mineH) };
         }
         case "wrestle": {
@@ -704,12 +725,13 @@
         d.picking = Boolean(pickup);
         d.goalFar = far; // meters still to go (the beach's watchdog and its tests read it)
         const want = Math.atan2((at[1] - d.y) / K, at[0] - d.x);
-        if (far > 0.25) {
+        if (!arrivedAt(g, far)) {
+          // Turned toward it, it steps there; a small move of the game at least at a walk, so it gets there.
           const err = angleTo(d.heading, want);
           const rate = d.vx < 30 ? 3.2 : 4.5;
           omega = clamp(err * 4, -rate, rate);
           const top = (GAIT_MS[g.gait] || GAIT_MS.trot) * T.speed;
-          speed = (top * clamp(far / 0.9, 0.2, 1) * clamp(Math.cos(err), 0, 1)) / FM.estelita.UNIT_M;
+          speed = (top * clamp(far / 0.9, g.step ? 0.35 : 0.2, 1) * clamp(Math.cos(err), 0, 1)) / FM.estelita.UNIT_M;
         } else {
           const face = g.face === "other" ? toHer : g.face;
           if (face !== null && face !== undefined) omega = clamp(angleTo(d.heading, face) * 3, -3, 3);
@@ -767,7 +789,7 @@
       }
       const me = G(d.x, d.y);
       const her = G(dogInfo.x, dogInfo.y);
-      const short = (d.goalFar || 0) > 0.25 || dist(her, goals.her.at) > SPOT_NEAR_M;
+      const short = !arrivedAt(g, d.goalFar || 0) || dist(her, goals.her.at) > SPOT_NEAR_M;
       const w = d.spotWait;
       if (!short || !w || w.routine !== s.routine || dist(me, w.me) > SPOT_MOVED_M || dist(her, w.her) > SPOT_MOVED_M) {
         d.spotWait = short ? { routine: s.routine, t, me, her } : null;
