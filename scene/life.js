@@ -111,8 +111,12 @@
   const EDGE_PX = 90;
   const GOING_M = 0.5; // Estelita this far from the spot the beach gives her is on her way there
   // The drawn bodies (#609, scene/body-space.js): someone standing in the space a crouching person keeps steps out
-  // of it at most UNPILE_MS, a walk, never a jump.
-  const UNPILE_MS = 1.0;
+  // of it (unpile) at most PUSH_MS, a walk, never a jump. A pile (a person whose footprint is PILE_M or more into two other people's at once, which walking past each
+  // other never brings about) is pushed apart, together with the steps out of a crouching person's space (unpile),
+  // at most PUSH_MS a body in a frame, until their footprints no longer touch: it comes apart in steps, and nobody is
+  // thrown across the sand (#609). A touch between two, as when walkers meet, is still undone at once.
+  const PUSH_MS = 1.0;
+  const PILE_M = 0.1;
   const PILE_EDGE_PX = 180; // by the pier, left of this x on screen there is little room: nobody meets her there
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
@@ -496,9 +500,11 @@
     }
 
     // Whoever stands in the space a crouching person keeps (or right behind their back) steps out of it, the shortest
-    // way that stays on the lane band and on screen, at most UNPILE_MS: a pile comes apart walking, never with a jump.
+    // way that stays on the lane band and on screen, at most PUSH_MS: a pile comes apart walking, never with a jump.
+    // Returns what it moved each one, in ground meters, for separate() to go on from.
     function unpile(dt, env) {
-      const max = UNPILE_MS * dt;
+      const max = PUSH_MS * dt;
+      const pushed = new Map(); // what it moved each one this frame, in ground meters (separate goes on from it)
       const [zLo, zHi] = laneBand(env);
       for (const c of entities) {
         if (!keeps(c)) continue;
@@ -513,7 +519,11 @@
           });
           if (!way) continue;
           const [dX, dZ] = way;
-          const f = Math.min(1, max / (Math.hypot(dX, dZ) || 1));
+          const done = pushed.get(o) || [0, 0];
+          const left = max - Math.hypot(done[0], done[1]);
+          if (left <= 0) continue;
+          const f = Math.min(1, left / (Math.hypot(dX, dZ) || 1));
+          pushed.set(o, [done[0] + dX * f, done[1] + dZ * f]);
           const [x, y] = FM.space.fromGround(g.X + dX * f, Math.max(1, g.Z + dZ * f));
           o.x = x;
           o.y = y;
@@ -521,6 +531,7 @@
           if (o.avoidY !== undefined) o.avoidY = y;
         }
       }
+      return pushed;
     }
 
     // The people within CROWD_M of her.
@@ -906,7 +917,14 @@
     // and one in depth: a person is never pushed along their walk (their legs would tread one way while the
     // body slides the other) and only steps a little aside in depth; dogs and Estelita give way to people,
     // a dog standing still barely moves, someone on a chair never does.
-    function separate(dogInfo) {
+    // Two bodies of separate(), in either order.
+    function pairKey(a, b) {
+      const id = (x) => (x.e ? x.e.id : x.estelita ? "estelita" : "umbrella");
+      return [id(a), id(b)].sort().join(":");
+    }
+
+    function separate(dogInfo, dt, pushed) {
+      const most = PUSH_MS * (dt || 1 / 30);
       const bodies = [];
       for (const e of entities) {
         if (e.kind !== "person" && e.kind !== "dog") continue;
@@ -917,13 +935,28 @@
         // between a person at the end of a taut leash and another dog, stepping only in depth it was squeezed into
         // the dog.
         if (e.kind === "dog" && e.friendSession && !e.leashed) bodies[bodies.length - 1].wx = 0.8;
+        // Already stepped out of a crouching person's space this frame (unpile): that counts toward PUSH_MS.
+        const done = pushed && pushed.get(e);
+        if (done) Object.assign(bodies[bodies.length - 1], { cx: done[0], cz: done[1] });
       }
       const u = umbrella();
       if (u) bodies.push({ x: u.x, y: u.y, r: u.r, wx: 0, wz: 0, fixed: true }); // it never moves; whoever touches it steps away
       const we = dogInfo.asleep ? 0.4 : 1.4;
       bodies.push({ estelita: true, x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita, wx: we, wz: we });
-      const move = (body, g, mx, mz) => {
+      const move = (body, g, mx, mz, piled) => {
         if (!mx && !mz) return;
+        // All of this frame's pushes on a body out of a pile add up to at most `most` (PUSH_MS).
+        if (piled) {
+          const cx = (body.cx || 0) + mx;
+          const cz = (body.cz || 0) + mz;
+          const len = Math.hypot(cx, cz);
+          const f = len > most ? most / len : 1;
+          mx = cx * f - (body.cx || 0);
+          mz = cz * f - (body.cz || 0);
+          body.cx = cx * f;
+          body.cz = cz * f;
+          if (!mx && !mz) return;
+        }
         const to = FM.space.fromGround(g.X + mx, Math.max(1, g.Z + mz));
         if (body.estelita) dogInfo.nudge(to[0] - body.x, to[1] - body.y);
         else {
@@ -942,6 +975,18 @@
         const limit = Math.max(g.Z, FM.space.toGround(body.x, row).Z + STEP_UP_M);
         return Math.max(0, Math.min(mz, limit - g.Z));
       };
+      // A person PILE_M into two others at once: the three of them are a pile.
+      const people = bodies.filter((b) => b.e && b.e.kind === "person");
+      for (const a of people) {
+        const ga = FM.space.toGround(a.x, a.y);
+        const into = people.filter((b) => {
+          if (b === a) return false;
+          const gb = FM.space.toGround(b.x, b.y);
+          return a.r + b.r + 0.03 - Math.hypot(ga.X - gb.X, ga.Z - gb.Z) > PILE_M;
+        });
+        if (into.length >= 2) for (const b of into) piles.add(pairKey(a, b));
+      }
+      const stillPiled = new Set(); // the piles that still touch after this frame's pushes
       for (let pass = 0; pass < 5; pass++) {
         // A push in depth may have stretched a leash: the person steps toward their dog's row (the dog stays).
         // At the end of a taut leash they cannot step aside this pass: whoever is in the way does (the umbrella
@@ -988,11 +1033,15 @@
             const cutB = zb - seaward(b, gb, zb);
             if (cutA && bz) zb = seaward(b, gb, zb - cutA);
             if (cutB && az) za = seaward(a, ga, za - cutB);
-            move(a, ga, -k * a.wx * nx, seaward(a, ga, za));
-            move(b, gb, k * b.wx * nx, zb);
+            const key = pairKey(a, b);
+            const piled = piles.has(key);
+            if (piled) stillPiled.add(key);
+            move(a, ga, -k * a.wx * nx, seaward(a, ga, za), piled);
+            move(b, gb, k * b.wx * nx, zb, piled);
           }
         }
       }
+      piles = stillPiled;
       // The last pass may have pushed an owner and their dog apart: the person steps back toward the dog's row,
       // never into the umbrella's pole (the pass just stepped them out of it).
       for (const body of bodies) {
@@ -1053,6 +1102,7 @@
     let forceFisherman = 0;
     let frameBodies = []; // everyone's footprint this frame, computed once
     let herCrowd = []; // the people within CROWD_M of her this frame (#609)
+    let piles = new Set(); // pairs of bodies piled on one spot, pushed apart in steps until they no longer touch
     let lastDog = null;
     let lastEnv = null; // the beach's env as of the last update (her interests read the weather from it) // Estelita as of the last update (for the ball in her mouth)
 
@@ -1121,8 +1171,8 @@
         else updateBirds(e, dt, t, env, dogInfo);
       }
       for (let i = entities.length - 1; i >= 0; i--) if (entities[i].gone) entities.splice(i, 1);
-      unpile(dt, env);
-      if (dogInfo.nudge) separate(dogInfo);
+      const pushed = unpile(dt, env);
+      if (dogInfo.nudge) separate(dogInfo, dt, pushed);
       if (friend) friend.settleBall(t, env, dogInfo); // the friends' fetch ball, once everyone has moved
       watchdog(t, env, dogInfo);
     }

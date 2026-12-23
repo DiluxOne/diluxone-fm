@@ -391,3 +391,88 @@ test("C4: Estelita by the pier's first piles, a visit, a friend's dog and walker
     }
   }
 });
+
+// #609: if a pile still forms, it comes apart by itself, walking. A petting visit crouched over Estelita and three
+// people put down on the very spot where the visitor crouches: within 3 s nobody's footprint overlaps another's and
+// nobody is drawn over the one crouching; nobody moves more than a quick step in a frame (no jump); and all of them
+// go on: the walkers walk on, the visit ends.
+const SETTLE_S = 3;
+const STEP_MS = 2.5; // m/s: a brisk walking step, never a jump
+
+function pile(seed) {
+  const out = { placed: false, settled: null, fastest: 0, fastestWho: null, walkedOn: 0, visitEnded: false, overlaps: [] };
+  let visitor = null;
+  let others = [];
+  let at = 0;
+  const w = {};
+  const last = new Map();
+  beach({
+    seed,
+    seconds: 60,
+    setup: (sim) => sim.FM.life.interaction({ kind: "pet", name: "Ana" }),
+    onFrame: (sim) => {
+      visitor = visitor || sim.life.entities.find((e) => e.visit);
+      if (!visitor) return false;
+      if (!out.placed && visitor.visit.state === "with" && visitor.crouch > 0.6) {
+        if (!w.asked) {
+          w.asked = true;
+          w.before = new Set(people(sim.life).map((e) => e.id));
+          ["person", "person", "person"].forEach((k) => sim.FM.life.trigger(k));
+          return false;
+        }
+        others = people(sim.life).filter((e) => !w.before.has(e.id));
+        if (others.length < 3) return false;
+        // All three on the very spot where the visitor crouches, each walking its way.
+        for (const o of others) Object.assign(o, { x: visitor.x, y: visitor.y, lane: visitor.y, avoidY: undefined, heading: o.dir === 1 ? 0 : Math.PI });
+        out.placed = true;
+        at = sim.t;
+        for (const e of [visitor, ...others]) last.set(e, sim.FM.space.toGround(e.x, e.y));
+        return false;
+      }
+      if (!out.placed) return false;
+      const s = (sim.t - at) / 1000;
+      for (const e of [visitor, ...others]) {
+        if (!sim.life.entities.includes(e)) continue;
+        const g = sim.FM.space.toGround(e.x, e.y);
+        const v = Math.hypot(g.X - last.get(e).X, g.Z - last.get(e).Z) / STEP;
+        if (v > out.fastest) {
+          out.fastest = v;
+          out.fastestWho = { s: Math.round(s * 10) / 10, who: e.visit ? "visit" : "walker" };
+        }
+        last.set(e, g);
+      }
+      const four = [visitor, ...others].filter((e) => sim.life.entities.includes(e));
+      const overlaps = [];
+      for (let i = 0; i < four.length; i++) {
+        for (let j = i + 1; j < four.length; j++) {
+          const a = four[i];
+          const b = four[j];
+          const ga = sim.FM.space.toGround(a.x, a.y);
+          const gb = sim.FM.space.toGround(b.x, b.y);
+          const feet = Math.hypot(ga.X - gb.X, ga.Z - gb.Z) < sim.FM.space.FOOTPRINT.person * 2;
+          const drawn = (a.crouch > CROUCHING && drawnOver(sim.FM, a, b)) || (b.crouch > CROUCHING && drawnOver(sim.FM, b, a));
+          if (feet || drawn) overlaps.push(`${a.id}-${b.id}${feet ? " feet" : ""}${drawn ? " drawn" : ""}`);
+        }
+      }
+      if (overlaps.length) out.settled = null;
+      else if (out.settled === null) out.settled = s;
+      if (s >= SETTLE_S && s < SETTLE_S + STEP) out.overlaps = overlaps;
+      if (visitor.visit.state === "leaving") out.visitEnded = true;
+      out.walkedOn = others.filter((o) => !sim.life.entities.includes(o) || Math.abs(sim.FM.space.toGround(o.x, o.y).X - sim.FM.space.toGround(visitor.x, visitor.y).X) > 3).length;
+      return s > 25 && out.visitEnded && out.walkedOn === others.length;
+    },
+  });
+  return out;
+}
+
+test("C5: four bodies put on one spot come apart within 3 s, walking, never in a jump, and all go on", () => {
+  for (const seed of [3, 5, 8]) {
+    const out = pile(seed);
+    assert.ok(out.placed, `seed ${seed}: the pile was never made`);
+    assert.deepEqual(out.overlaps, [], `seed ${seed}: still piled ${SETTLE_S} s later`);
+    assert.ok(out.settled !== null && out.settled <= SETTLE_S, `seed ${seed}: apart only after ${out.settled} s`);
+    assert.ok(out.fastest <= STEP_MS, `seed ${seed}: someone moved ${out.fastest.toFixed(2)} m/s in a frame (${JSON.stringify(out.fastestWho)})`);
+    assert.ok(out.visitEnded, `seed ${seed}: the visit never ended`);
+    assert.equal(out.walkedOn, 3, `seed ${seed}: only ${out.walkedOn} of the 3 walked on`);
+  }
+});
