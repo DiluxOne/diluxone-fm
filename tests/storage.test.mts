@@ -282,6 +282,20 @@ test("retention: a backup holds no security event older than 30 days while it ex
   await s.close();
 });
 
+test("the old SQLite backups (.db, before #594) rotate out with the new copies, never kept past their days", async () => {
+  const dir = tmp();
+  const s = await openTestStorage();
+  const backups = path.join(dir, "backups");
+  fs.mkdirSync(backups, { recursive: true });
+  for (const day of ["2026-10-20", "2026-10-21", "2026-10-22"]) fs.writeFileSync(path.join(backups, `diluxone-${day}-033000.db`), "old");
+  fs.writeFileSync(path.join(backups, "notes.db"), "not a backup");
+  await s.backup({ dir: backups, keep: 2, at: ar("2026-10-23T03:30:00") });
+  assert.deepEqual(fs.readdirSync(backups).sort(), ["diluxone-2026-10-22-033000.db", "diluxone-2026-10-23-033000.jsonl.gz", "notes.db"]);
+  await s.backup({ dir: backups, keep: 2, at: ar("2026-10-24T03:30:00") });
+  assert.deepEqual(fs.readdirSync(backups).sort(), ["diluxone-2026-10-23-033000.jsonl.gz", "diluxone-2026-10-24-033000.jsonl.gz", "notes.db"]);
+  await s.close();
+});
+
 test("the daily backup is taken once per Argentina day, even across restarts", async () => {
   const dir = tmp();
   const db = await openMigratedDb();

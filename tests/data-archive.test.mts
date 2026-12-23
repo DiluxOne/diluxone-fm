@@ -242,6 +242,40 @@ test("C4: the CLIs round-trip through npm's scripts, and the import refuses a no
   assert.equal(pkg.scripts["data:import"], "node scripts/data-import.mjs");
 });
 
+test("C4: with no database configured the CLIs refuse with exit 1 unless --no-records says to leave the records out", async (t) => {
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  await volume(source);
+  const archive = path.join(base, "fm.tar.gz");
+  const env = { PATH: process.env.PATH, FM_DATA_DIR: source };
+  const out = await run([path.join(ROOT, "scripts/data-export.mjs"), archive], { env });
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /no database configured.*--no-records/);
+  assert.equal(fs.existsSync(archive), false, "no archive without its records");
+  assert.equal((await run([path.join(ROOT, "scripts/data-export.mjs"), archive, "--no-records"], { env })).status, 0);
+  const target = path.join(base, "restored");
+  const back = await run([path.join(ROOT, "scripts/data-import.mjs"), archive], { env: { PATH: process.env.PATH, FM_DATA_DIR: target } });
+  assert.equal(back.status, 1);
+  assert.match(back.stderr, /no database configured.*--no-records/);
+  assert.ok(!fs.existsSync(target) || fs.readdirSync(target).length === 0, "nothing restored");
+});
+
+test("C4: with FM_DATABASE_AUTH=entra the CLIs connect to the records' database, never leave the records out", async (t) => {
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  await volume(source);
+  const archive = path.join(base, "fm.tar.gz");
+  // A loopback port nothing listens on: the connection is refused before any token is asked for.
+  const entra = { FM_DATABASE_AUTH: "entra", FM_DATABASE_HOST: "127.0.0.1:1", FM_DATABASE_NAME: "fm", FM_DATABASE_USER: "fm-identity" };
+  const out = await run([path.join(ROOT, "scripts/data-export.mjs"), archive], { env: { PATH: process.env.PATH, FM_DATA_DIR: source, ...entra } });
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /database unreachable at 127\.0\.0\.1:1\/fm/);
+  assert.equal(fs.existsSync(archive), false);
+  const back = await run([path.join(ROOT, "scripts/data-import.mjs"), archive], { env: { PATH: process.env.PATH, FM_DATA_DIR: path.join(base, "restored"), ...entra } });
+  assert.equal(back.status, 1);
+  assert.match(back.stderr, /database unreachable at 127\.0\.0\.1:1\/fm/);
+});
+
 test("C4: a crafted archive cannot write outside the target", async (t) => {
   const base = tmp(t);
   for (const name of ["../escape.txt", "/abs.txt", "a/../../b.txt"]) {
@@ -326,7 +360,7 @@ test("C5: a data file holding a secret's value stops the export with no archive 
   });
   assert.deepEqual(fs.readdirSync(base).sort(), ["volume"]);
   // The CLI says the same with exit 1, and never prints the value.
-  const cli = await run([path.join(ROOT, "scripts/data-export.mjs"), archive], { env: { PATH: process.env.PATH, FM_DATA_DIR: source, ...SECRETS } });
+  const cli = await run([path.join(ROOT, "scripts/data-export.mjs"), archive, "--no-records"], { env: { PATH: process.env.PATH, FM_DATA_DIR: source, ...SECRETS } });
   assert.equal(cli.status, 1);
   assert.match(cli.stderr, /stats\/2026-12-10\.json/);
   assert.ok(!(cli.stdout + cli.stderr).includes(SECRETS.YT_STREAM_KEY));
@@ -357,12 +391,12 @@ test("C4: the CLIs read a relative archive path from where npm was run (INIT_CWD
   const base = tmp(t);
   const source = path.join(base, "volume");
   await volume(source);
-  const out = await run([path.join(ROOT, "scripts/data-export.mjs"), "fm.tar.gz"], { cwd: ROOT, env: { PATH: process.env.PATH, FM_DATA_DIR: source, INIT_CWD: base } });
+  const out = await run([path.join(ROOT, "scripts/data-export.mjs"), "fm.tar.gz", "--no-records"], { cwd: ROOT, env: { PATH: process.env.PATH, FM_DATA_DIR: source, INIT_CWD: base } });
   assert.equal(out.status, 0, out.stderr);
   assert.ok(fs.existsSync(path.join(base, "fm.tar.gz")));
   assert.equal(fs.existsSync(path.join(ROOT, "fm.tar.gz")), false);
   const target = path.join(base, "restored");
-  const back = await run([path.join(ROOT, "scripts/data-import.mjs"), "fm.tar.gz"], { cwd: ROOT, env: { PATH: process.env.PATH, FM_DATA_DIR: target, INIT_CWD: base } });
+  const back = await run([path.join(ROOT, "scripts/data-import.mjs"), "--no-records", "fm.tar.gz"], { cwd: ROOT, env: { PATH: process.env.PATH, FM_DATA_DIR: target, INIT_CWD: base } });
   assert.equal(back.status, 0, back.stderr);
 });
 
@@ -407,7 +441,7 @@ test("C4: a missing archive is refused with its reason, never an uncaught stream
   const base = tmp(t);
   const target = path.join(base, "restored");
   await assert.rejects(importData(path.join(base, "nope.tar.gz"), target), /nope\.tar\.gz: no such archive/);
-  const cli = await run([path.join(ROOT, "scripts/data-import.mjs"), path.join(base, "nope.tar.gz")], { env: { PATH: process.env.PATH, FM_DATA_DIR: target } });
+  const cli = await run([path.join(ROOT, "scripts/data-import.mjs"), path.join(base, "nope.tar.gz"), "--no-records"], { env: { PATH: process.env.PATH, FM_DATA_DIR: target } });
   assert.equal(cli.status, 1, cli.stderr);
   assert.match(cli.stderr, /^data:import: .*no such archive/m);
   assert.ok(!fs.existsSync(target) || fs.readdirSync(target).length === 0, "nothing written");

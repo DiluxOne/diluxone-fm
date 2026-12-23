@@ -9,8 +9,9 @@ import path from "node:path";
 const ROOT = path.join(import.meta.dirname, "..");
 const DIRS = ["controller", "scripts", "simulator", "tests", "e2e", "scene", "site"];
 const SELF = "tests/no-sqlite.test.mts";
-// What may name a .db file, and why: the migrate tool and its test read the old file; the archive skips it by name.
-const DB_ALLOWED = new Set(["controller/sqlite-import.ts", "scripts/data-migrate-sqlite.mjs", "tests/data-migrate-sqlite.test.mts", "controller/data-archive.ts", "tests/data-archive.test.mts", SELF]);
+// What may name a .db file, and why: the migrate tool and its test read the old file; the archive skips it by name;
+// the storage test writes old SQLite backups (empty files, never opened) to check they rotate out.
+const DB_ALLOWED = new Set(["controller/sqlite-import.ts", "scripts/data-migrate-sqlite.mjs", "tests/data-migrate-sqlite.test.mts", "controller/data-archive.ts", "tests/data-archive.test.mts", "tests/storage.test.mts", SELF]);
 
 function files(dir: string): string[] {
   const out: string[] = [];

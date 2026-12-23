@@ -166,7 +166,7 @@ test("C4: the bot's replies, the strikes and the block days save through POST /a
     const saved = JSON.parse(res.body).settings;
     assert.equal(saved.replies.whatToAsk, text);
     assert.deepEqual([saved.moderation.strikesToBlock, saved.moderation.blockDays], [2, 7]);
-    const [entry] = p.storage.auditPage({ action: "settings.update" }, NOW).items;
+    const [entry] = (await p.storage.auditPage({ action: "settings.update" }, NOW)).items;
     assert.equal(entry.actor, "pablo@example.com");
     assert.equal(entry.target, "replies,moderation");
     // Each setting by its name; an admin's text is no YouTube user data, so it is kept as sent.
@@ -176,7 +176,7 @@ test("C4: the bot's replies, the strikes and the block days save through POST /a
     const bad = await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockDays: 31 } }));
     assert.equal(bad.status, 400);
     assert.match(JSON.parse(bad.body).error, /moderation\.blockDays/);
-    assert.equal(p.storage.auditPage({ action: "settings.update" }, NOW).total, 1);
+    assert.equal((await p.storage.auditPage({ action: "settings.update" }, NOW)).total, 1);
   } finally {
     p.close();
   }

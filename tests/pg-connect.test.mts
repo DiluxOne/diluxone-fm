@@ -86,3 +86,11 @@ test("no log line, error or description carries the URL's password or the token"
     warn.mock.restore();
   }
 });
+
+test("C4: a database is configured by FM_DATABASE_URL or by FM_DATABASE_AUTH=entra, nothing else", async () => {
+  const { databaseConfigured } = await import("../controller/store/connect.ts");
+  assert.equal(databaseConfigured({}), false);
+  assert.equal(databaseConfigured({ FM_DATABASE_AUTH: "password" }), false);
+  assert.equal(databaseConfigured({ FM_DATABASE_URL: "postgres://fm@127.0.0.1/fm" }), true);
+  assert.equal(databaseConfigured({ FM_DATABASE_AUTH: "entra", FM_DATABASE_HOST: "db.example", FM_DATABASE_NAME: "fm", FM_DATABASE_USER: "fm" }), true);
+});

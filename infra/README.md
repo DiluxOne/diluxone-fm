@@ -207,7 +207,7 @@ export FM_DATABASE_URL=postgres://dilofm:<password>@127.0.0.1/dilofm_dev
 
 `npm run dev` refuses to start, with that line, while `FM_DATABASE_URL` is unset. The tests never touch it: they run on a throwaway in-process PostgreSQL (PGlite, `tests/helpers/pg.mts`).
 
-**Moving the old SQLite records.** `npm run data:migrate-sqlite -- /var/lib/diluxone/diluxone.db` copies every row of the old file into the empty database under `mar-de-ajo`, in one transaction, and prints the counts per table; it refuses a database that already holds records and never writes the file. `npm run data:export` and `data:import` carry the records as `database/<table>.jsonl` entries when `FM_DATABASE_URL` is set, and an old archive's `diluxone.db` is skipped with a note. The daily backups are `backups/diluxone-YYYY-MM-DD-HHMMSS.jsonl.gz`, the station's rows as JSON lines.
+**Moving the old SQLite records.** `npm run data:migrate-sqlite -- /var/lib/diluxone/diluxone.db` copies every row of the old file into the empty database under `FM_STATION_ID` (`mar-de-ajo` by default), in one transaction, and prints the counts per table; it refuses a database that already holds records and never writes the file. `npm run data:export` and `data:import` carry the records as `database/<table>.jsonl` entries from the database `FM_DATABASE_URL` (or `FM_DATABASE_AUTH=entra`) names; with no database configured they stop with exit 1 unless `--no-records` leaves the records out on purpose, and an old archive's `diluxone.db` is skipped with a note. The daily backups are `backups/diluxone-YYYY-MM-DD-HHMMSS.jsonl.gz`, the station's rows as JSON lines.
 
 ## Home trial: WSL2 on Windows
 

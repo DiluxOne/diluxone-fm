@@ -778,4 +778,6 @@ export class Storage {
   }
 }
 
-export const BACKUP_FILE = /^diluxone-\d{4}-\d{2}-\d{2}-\d{6}\.jsonl\.gz$/;
+// The SQLite copies from before #594 (the .db files) rotate out with the new ones: they hold security events too, which no
+// copy may keep past 30 days.
+export const BACKUP_FILE = /^diluxone-\d{4}-\d{2}-\d{2}-\d{6}\.(jsonl\.gz|db)$/;

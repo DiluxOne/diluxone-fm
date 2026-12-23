@@ -63,6 +63,12 @@ export function databaseTarget(env: Env): Target {
   return { host: url.hostname || "localhost", port: Number(url.port) || 5432, database: decodeURIComponent(url.pathname.replace(/^\//, "")) };
 }
 
+// Whether a database is configured at all: FM_DATABASE_URL, or FM_DATABASE_AUTH=entra (whose own variables
+// databaseTarget() checks when it connects). Every entry point asks this, never FM_DATABASE_URL alone.
+export function databaseConfigured(env: Env): boolean {
+  return Boolean(env.FM_DATABASE_URL) || env.FM_DATABASE_AUTH === "entra";
+}
+
 // "host:port/database": what an error or a log line may say about the database.
 export function describeTarget(env: Env): string {
   try {
