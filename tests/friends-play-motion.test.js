@@ -136,3 +136,25 @@ for (const routine of ["bows", "wrestle"]) {
     assert.ok(stepped >= 2 || clap > 0.6 || wave > 0.6, `posture: stepped ${stepped.toFixed(1)} px, clap ${clap.toFixed(2)}, wave ${wave.toFixed(2)}`);
   });
 }
+
+test("C5: two frames during a lunge of bows or a shift of wrestle show the dogs at different places, and life.friend tells where the friend is", () => {
+  for (const routine of ["bows", "wrestle"]) {
+    const frames = []; // [k, her, friend, life.friend]
+    play(routine, 20, ({ FM, k, her, fd }) => frames.push([k, [her.x, her.y], [fd.x, fd.y], FM.life.friend]));
+    // life.friend (FM.debug.state() in the browser) carries the friend dog's place.
+    const [, , fr, told] = frames[frames.length - 1];
+    assert.ok(told && Number.isFinite(told.x) && Number.isFinite(told.y), `${routine}: life.friend ${JSON.stringify(told && { x: told.x, y: told.y })}`);
+    assert.ok(Math.hypot(told.x - fr[0], told.y - fr[1]) < 1, `${routine}: life.friend is where the friend is`);
+    // Frames every 0.5 s from 6 s on, as the E2E takes them: within each lunge cycle of bows (3.2 s) or each 6 s of
+    // wrestle, two of them show a dog at places more than MOVE_PX apart.
+    const at = (k) => frames.reduce((a, f) => (Math.abs(f[0] - k) < Math.abs(a[0] - k) ? f : a));
+    const span = routine === "bows" ? 3.2 : 6;
+    for (let k = 6; k + span <= 20; k += span) {
+      const shots = [];
+      for (let j = k; j <= k + span; j += 0.5) shots.push(at(j));
+      let moved = 0;
+      for (const a of shots) for (const b of shots) moved = Math.max(moved, Math.hypot(a[1][0] - b[1][0], a[1][1] - b[1][1]), Math.hypot(a[2][0] - b[2][0], a[2][1] - b[2][1]));
+      assert.ok(moved > MOVE_PX, `${routine}: from ${k.toFixed(1)} s no two frames differ (${moved.toFixed(1)} px)`);
+    }
+  }
+});
