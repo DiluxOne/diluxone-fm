@@ -124,7 +124,7 @@ test("C2: the playwright way's run, for one spec, runs that spec alone with the 
   const { env, argv } = command(w.run as string, spec);
   assert.deepEqual(argv, ["npx", "playwright", "test", spec, "--reporter=junit"]);
   assert.equal(env.PLAYWRIGHT_JUNIT_OUTPUT_NAME, w.junit, "the JUnit report is not written to the way's junit file");
-  assert.match(w.junit as string, /^build\//, "the JUnit report is not under build/, the one folder the run may write");
+  assert.match(w.junit as string, /^build\//, "the JUnit report is not under build/, where the way's setup and verdict live (Playwright's own test-results/ is not read)");
   assert.equal(env.PATH, "$PWD/build/node/bin:$PATH", "the run does not use the Node its setup downloads");
   for (const step of w.setup as string[]) {
     if (/\bnpm|\bnpx/.test(step)) assert.match(step, /^PATH="\$PWD\/build\/node\/bin:\$PATH" /, `a setup step does not use the downloaded Node: ${step}`);
