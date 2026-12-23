@@ -100,16 +100,17 @@
   function createLeash() {
     return leashFlags("arriving", 0);
   }
-  function leashStep(lg, { t, standing, leaving, dist }) {
+  // free: nobody is in the space the owner keeps to crouch (#609; true when not told).
+  function leashStep(lg, { t, standing, leaving, dist, free = true }) {
     switch (lg.state) {
       case "arriving":
-        return standing ? leashFlags("unclipping", t) : lg;
+        return standing && free ? leashFlags("unclipping", t) : lg;
       case "unclipping":
         return t - lg.since >= UNCLIP_MS ? leashFlags("free", t) : lg;
       case "free":
         return leaving ? leashFlags("calling", t) : lg;
       case "calling":
-        return dist <= CLIP_DIST && t - lg.since >= CALL_MS ? leashFlags("clipping", t) : lg;
+        return dist <= CLIP_DIST && t - lg.since >= CALL_MS && free ? leashFlags("clipping", t) : lg;
       case "clipping":
         return t - lg.since >= CLIP_MS ? leashFlags("away", t) : lg;
       default:
@@ -526,7 +527,9 @@
       const ow = G(owner.x, owner.y);
       const before = s.leash.state;
       // Another loose dog on the beach: the friend stays on its leash until it has gone (one loose dog at a time).
-      s.leash = leashStep(s.leash, { t, standing: owner.friendState === "standing" && !s.otherLoose, leaving: s.phase === "leaving", dist: dist(me, ow) });
+      // The leash goes on or off with a crouch: only once nobody is in the space the owner keeps (#609).
+      const free = !options.crouchFree || options.crouchFree(owner);
+      s.leash = leashStep(s.leash, { t, standing: owner.friendState === "standing" && !s.otherLoose, leaving: s.phase === "leaving", dist: dist(me, ow), free });
       owner.leash = s.leash;
       if (s.leash.state !== before && s.leash.state === "free") {
         fr.leashed = false;
@@ -666,12 +669,18 @@
             s.ownerDir = 0;
           }
         }
+        // About to crouch (the leash to clip on or off): walkers keep the owner's space already (#609); while
+        // someone is in it, they wait standing.
+        const soon = (s.leash.state === "arriving" && !s.otherLoose) || (s.leash.state === "calling" && Boolean(fr) && dist(G(fr.x, fr.y), me) <= CLIP_DIST + 0.5);
+        if (options.crouchGate) down = options.crouchGate(p, down, soon);
         p.crouch = lerp(p.crouch, down, 1 - Math.exp(-dt * (down > p.crouch ? 3 : 4)));
         p.wave = lerp(p.wave, s.leash.wave, 1 - Math.exp(-dt * 5));
       } else {
         speed = p.speed;
         p.ball = false;
         p.throwK = 0;
+        // Walking in or away, they stand up straight (the leash just clipped on, #609).
+        p.crouch = lerp(p.crouch, options.crouchGate ? options.crouchGate(p, 0) : 0, 1 - Math.exp(-dt * 4));
       }
       return speed;
     }

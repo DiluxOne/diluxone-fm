@@ -68,6 +68,8 @@ function load(files, options = {}) {
   };
   // Every scene module sizes things through the shared perspective.
   run(path.join(__dirname, "..", "..", "scene", "space.js"), sandbox);
+  // The drawn bodies' measure (#609), loaded after it as in index.html.
+  run(path.join(__dirname, "..", "..", "scene", "body-space.js"), sandbox);
   if (options.beach) {
     delete sandbox.FM.beach;
     run(path.join(__dirname, "..", "..", "scene", "beach.js"), sandbox);

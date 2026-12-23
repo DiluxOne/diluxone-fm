@@ -60,7 +60,9 @@
   const GROUP_MAX = 4;
   // Where each member of a group stands: meters along the beach from her, on the side they came from, and in
   // depth (negative is toward the camera; the foam is behind her). A loose arc, a step and more apart.
-  const ARC = [[1.6, 0.3], [2.3, -0.9], [3.0, 0.4], [3.5, -1.1]];
+  // Next to each other in the arc, a box's depth apart; two apart along the beach, wider than two drawn bodies, one
+  // crouching toward her (#609, scene/body-space.js).
+  const ARC = [[1.6, 0.3], [2.3, -0.9], [3.4, 0.4], [4.1, -1.1]];
   const VISITS_WAITING = 3; // the scene's own short line; the controller keeps the long one
   const THROWS = 3;
   const PICK_REACH_M = 0.5; // how far from their feet a crouched person's hand reaches a ball on the sand
@@ -108,6 +110,9 @@
   const PAUSE_MS = 5000; // a stop this short (a play bow, a beat before the throw) is still part of walking or playing
   const EDGE_PX = 90;
   const GOING_M = 0.5; // Estelita this far from the spot the beach gives her is on her way there
+  // The drawn bodies (#609, scene/body-space.js): someone standing in the space a crouching person keeps steps out
+  // of it at most UNPILE_MS, a walk, never a jump.
+  const UNPILE_MS = 1.0;
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
   // "Leo, Caro y Meli".
@@ -338,7 +343,7 @@
       friend = FM.friends.createSession({
         // Asked for (from the chat, the dev center or the "playing_with_friend" state) it wakes her up; a friend
         // who comes on their own lets her sleep.
-        rnd, report, underShade, pickFor, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item),
+        rnd, report, underShade, pickFor, crouchGate, crouchFree, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item),
         temperament: f.temperament, plan: f.plan,
       });
       friend.startedAt = t;
@@ -449,12 +454,80 @@
       return e.breed.withers * 0.7;
     }
 
+    // ---- the drawn bodies (#609) ---------------------------------------------------------------------------
+
+    // Does p keep the space of a crouch (crouched, or about to crouch)? Someone in a beach chair does not lean.
+    function keeps(p) {
+      return p.kind === "person" && !(p.sit > 0.5) && (Boolean(p.crouchWant) || p.crouch > FM.bodySpace.CROUCHING);
+    }
+
+    // Of two who would crouch in each other's way, o goes first: further down already, or the smaller id.
+    function goesFirst(o, p) {
+      return o.crouch > p.crouch + 1e-6 || (Math.abs(o.crouch - p.crouch) <= 1e-6 && o.id < p.id);
+    }
+
+    // May p crouch where it stands? Nobody's drawn body is in the space it would keep (someone in a chair does not
+    // count; someone who would crouch too and comes after p steps out instead).
+    function crouchFree(p) {
+      const others = [];
+      for (const o of entities) {
+        if (o === p || o.kind !== "person" || o.sit > 0.5) continue;
+        if (keeps(o) && !goesFirst(o, p)) continue;
+        others.push(o);
+      }
+      return FM.bodySpace.freeToCrouch(p, [p.x, p.y], p.heading, others);
+    }
+
+    // The crouch p may go down to: target while its space is free, 0 (waiting standing) while someone is in it.
+    // soon: p is about to crouch (a leash to clip on): walkers keep the space already.
+    function crouchGate(p, target, soon) {
+      p.crouchWant = target > 0 || Boolean(soon);
+      if (!(target > 0)) return 0;
+      return crouchFree(p) ? target : 0;
+    }
+
+    // Whoever stands in the space a crouching person keeps steps out of it, the shortest way that stays on the
+    // lane band and on screen, at most UNPILE_MS: a pile comes apart walking, never with a jump.
+    function unpile(dt, env) {
+      const max = UNPILE_MS * dt;
+      const [zLo, zHi] = laneBand(env);
+      for (const c of entities) {
+        if (!keeps(c)) continue;
+        const k = FM.bodySpace.keep(c);
+        for (const o of entities) {
+          if (o === c || o.kind !== "person" || o.sit > 0.5) continue;
+          if (keeps(o) && goesFirst(o, c)) continue; // o keeps its crouch; c waits standing (crouchGate)
+          const b = FM.bodySpace.box(o);
+          if (!(k[0] < b[1] && b[0] < k[1] && k[2] < b[3] && b[2] < k[3])) continue;
+          const g = FM.space.toGround(o.x, o.y);
+          const ways = [
+            [0, k[3] - b[2] + 0.02],
+            [0, k[2] - b[3] - 0.02],
+            [k[1] - b[0] + 0.02, 0],
+            [k[0] - b[1] - 0.02, 0],
+          ].filter(([dX, dZ]) => {
+            const Z = g.Z + dZ;
+            const sx = FM.space.fromGround(g.X + dX, Math.max(1, Z))[0];
+            return Z >= zLo - 0.02 && Z <= zHi + 0.02 && sx > 20 && sx < W - 20;
+          });
+          if (!ways.length) continue;
+          const [dX, dZ] = ways.sort((a, q) => Math.hypot(a[0], a[1]) - Math.hypot(q[0], q[1]))[0];
+          const f = Math.min(1, max / (Math.hypot(dX, dZ) || 1));
+          const [x, y] = FM.space.fromGround(g.X + dX * f, Math.max(1, g.Z + dZ * f));
+          o.x = x;
+          o.y = y;
+          o.lane = y;
+          if (o.avoidY !== undefined) o.avoidY = y;
+        }
+      }
+    }
+
     // Footprints of everyone but Estelita, for her steering. A walker (someone who wants to walk) carries its
     // dir, so whoever meets it head-on knows which side to keep to; the umbrella and the piles are static.
     function obstacles() {
       const out = [];
       for (const e of entities) {
-        if (e.kind === "person" || e.kind === "dog") out.push({ id: e.id, x: e.x, y: e.y, r: radius(e), owner: e.owner, dir: e.dir, walker: (e.want || 0) > 0, vx: e.vx || 0 });
+        if (e.kind === "person" || e.kind === "dog") out.push({ id: e.id, x: e.x, y: e.y, r: radius(e), owner: e.owner, dir: e.dir, walker: (e.want || 0) > 0, vx: e.vx || 0, keep: keeps(e) });
       }
       const u = umbrella();
       if (u) out.push({ ...u, static: true });
@@ -504,7 +577,7 @@
       const lead = e.leashed && e.owner ? e.owner : e;
       const waited = !lead.free && lead.blockedSince !== null && lead.blockedSince !== undefined && t - lead.blockedSince > giveUpAfter(lead);
       const squeeze = waited || lead.squeezeUntil > t;
-      const bodies = frameBodies.filter((o) => o.id !== e.id && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e) && !(squeeze && !o.static));
+      const bodies = frameBodies.filter((o) => o.id !== e.id && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e) && !(squeeze && !o.static && !o.keep));
       // A friend's owner and dog on their way home, squeezing past after the long wait: she steps aside too
       // (separate). She stands seeing her friend off, and would wait there for them as they wait for her (#368).
       // With no way round her for a while, a walker squeezes past her too, as it would past anyone (#429).
@@ -535,19 +608,28 @@
         const rr = pair ? Math.max(r, radius(pair)) : r;
         const turns = swerves || her;
         // The umbrella's pole and the piles can be passed close.
-        const need = rr + o.r + (o.static ? STATIC_GAP : 0.2);
+        let need = rr + o.r + (o.static ? STATIC_GAP : 0.2);
+        // A crouching person's space (#609): along the beach, the drawn bodies stay apart and nobody stops right
+        // behind their back (needX); in depth, a box's depth apart (needZ).
+        let needZ = need;
+        if (o.keep) {
+          const B = FM.bodySpace;
+          const half = e.kind === "person" ? B.HALF_X.person : rr;
+          need = Math.max(need, half + B.HALF_X.person + B.LEAN_M + B.MARGIN_M + 0.1, B.BEHIND_M + 0.15);
+          needZ = Math.max(rr + o.r + 0.2, (e.kind === "person" ? B.DEPTH_M / 2 : rr) + B.DEPTH_M / 2 + B.MARGIN_M + 0.05);
+        }
         const headOn = o.walker && o.dir === -e.dir;
         const closing = Math.max(0.05, pace + (headOn ? (o.vx || 0) * FM.estelita.UNIT_M : 0));
         const reach = need + 2.2 + (turns ? closing * SWERVE_S : 0);
         if (turns && e.swerve && e.swerve.id === o.id && behind > -need && ahead <= reach) keep = e.swerve;
         // Only what is still ahead holds a walker: level with it or past, walking on only opens the gap. That
         // covers the pole and the piles, two people whose dogs' leashes cross, and a body just behind (#391).
-        if (behind <= 0 || ahead > reach || Math.abs(side) >= need) continue;
+        if (behind <= 0 || ahead > reach || Math.abs(side) >= needZ) continue;
         // Stepping up out of the swash (turned STEP_UP_RAD toward the camera) and held there a while, it walks
         // away from whatever stands seaward enough of it: that holds it no more (#368).
         if (up && t - (e.upHeldSince ?? t) > DETOUR_MS && ahead * Math.cos(STEP_UP_RAD) <= side * Math.sin(STEP_UP_RAD)) continue;
-        const nearer = g.Z - need - 0.05;
-        const farther = g.Z + need + 0.05;
+        const nearer = g.Z - needZ - 0.05;
+        const farther = g.Z + needZ + 0.05;
         let k = Math.max(0, (ahead - need) / 1.4); // stop short rather than tread into them
         let lane = null;
         if (turns) {
@@ -561,8 +643,8 @@
         }
         if (lane !== null) {
           // Free: walk on, unless the depth still to clear cannot be covered before contact.
-          const lateral = (need - Math.abs(side)) / SWERVE_LATERAL_MS;
-          const contact = Math.max(0, ahead - rr - o.r) / closing;
+          const lateral = (needZ - Math.abs(side)) / SWERVE_LATERAL_MS;
+          const contact = Math.max(0, ahead - (o.keep ? need : rr + o.r)) / closing;
           k = lateral <= contact ? 1 : Math.max(k, contact / lateral);
           if (o.id === "estelita" && passing) k = Math.max(k, HER_CREEP); // round her, slowed but never stopped (#429)
           shiftZ = lane;
@@ -1009,6 +1091,7 @@
         else updateBirds(e, dt, t, env, dogInfo);
       }
       for (let i = entities.length - 1; i >= 0; i--) if (entities[i].gone) entities.splice(i, 1);
+      unpile(dt, env);
       if (dogInfo.nudge) separate(dogInfo);
       if (friend) friend.settleBall(t, env, dogInfo); // the friends' fetch ball, once everyone has moved
       watchdog(t, env, dogInfo);
@@ -1263,7 +1346,7 @@
         }
         const key = g.state === "waiting" && !dogThere ? "waiting" : g.state === "bye" ? "bye" : null;
         p.wave = lerp(p.wave, greetWave(p, t, key, key === "waiting"), 1 - Math.exp(-dt * 5));
-        p.crouch = lerp(p.crouch, g.state === "petting" ? crouchFor(p) : 0, 1 - Math.exp(-dt * 3));
+        p.crouch = lerp(p.crouch, crouchGate(p, g.state === "petting" ? crouchFor(p) : 0), 1 - Math.exp(-dt * 3));
         if (g.state === "petting") p.pet += dt * 1.3;
       }
       // A hand on her: only when crouched to pet her (or holding out a treat) and she is within reach.
@@ -1479,7 +1562,7 @@
       const key = v.state === "waiting" || v.state === "bye" ? v.state : null;
       wave *= greetWave(p, t, key, key === "waiting");
       p.wave = lerp(p.wave, wave, 1 - Math.exp(-dt * 5));
-      p.crouch = lerp(p.crouch, crouch, 1 - Math.exp(-dt * 3));
+      p.crouch = lerp(p.crouch, crouchGate(p, crouch), 1 - Math.exp(-dt * 3));
       p.offer = lerp(p.offer, offer, 1 - Math.exp(-dt * 6));
       return speed;
     }
@@ -1576,7 +1659,7 @@
       } else speed = p.speed;
       wave = level * greetWave(p, t, key, false);
       p.wave = lerp(p.wave, wave, 1 - Math.exp(-dt * 5));
-      p.crouch = lerp(p.crouch, crouch, 1 - Math.exp(-dt * 3));
+      p.crouch = lerp(p.crouch, crouchGate(p, crouch), 1 - Math.exp(-dt * 3));
       p.clap = lerp(p.clap || 0, clap, 1 - Math.exp(-dt * 5));
       return speed;
     }
@@ -2358,8 +2441,19 @@
       ctx.stroke();
     }
 
+    // Where the drawn bodies are (#609), read-only, for the dev center's checks and the tests: no names.
+    function bodies() {
+      const out = [];
+      for (const e of entities) {
+        if (e.kind === "person") out.push({ id: e.id, kind: "person", x: e.x, y: e.y, heading: e.heading, crouch: e.crouch || 0, sit: e.sit || 0, walking: (e.want || 0) > 0 });
+        else if (e.kind === "dog") out.push({ id: e.id, kind: "dog", x: e.x, y: e.y, heading: e.heading, crouch: 0, sit: 0, walking: (e.want || 0) > 0 });
+      }
+      if (lastDog) out.push({ id: "estelita", kind: "estelita", x: lastDog.x, y: lastDog.y, heading: lastDog.heading || 0, crouch: 0, sit: 0, walking: false });
+      return out;
+    }
+
     const api = {
-      update, draw, interest, obstacles, entities,
+      update, draw, interest, obstacles, entities, bodies,
       // How many the watchdog freed since the page loaded (a count; the scene reports it to the controller).
       get stuck() {
         return stuck;
@@ -2458,6 +2552,8 @@
     get friend() {
       return live ? live.friend : null;
     },
+    // The drawn bodies on the beach (#609): [{ id, kind, x, y, heading, crouch, sit, walking }], no names.
+    bodies: () => (live ? live.bodies() : []),
     // How many walkers and dogs the watchdog freed since the page loaded (#368).
     get stuck() {
       return live ? live.stuck : 0;
