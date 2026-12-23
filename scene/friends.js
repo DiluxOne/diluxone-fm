@@ -45,6 +45,14 @@
   const FIDGET_DUR_MS = [1000, 2500];
   const FIDGETS = ["look_sea", "look_other", "look_owner", "ear_flick", "tail_thump", "paw_stretch", "roll_side"];
   const LOOK_MIN = 0.5; // rad: a look closer than this to straight ahead would not read; another fidget then
+  // The owner's beats (#611): every BEAT_MS, while they hold neither the ball nor the leash, they do something a
+  // viewer sees: a step of BEAT_STEP_M, never farther than BEAT_ANCHOR_M from where they first stood; a look at the
+  // sea; crouching by their dog while it rests; or a glance at the dogs with a short gesture (FM.human.greeting).
+  const BEAT_MS = [4000, 7000];
+  const BEAT_STEP_M = [0.5, 1.5];
+  const BEAT_ANCHOR_M = 1.5;
+  const BEAT_CROUCH_M = 2.5; // their dog this close: they crouch by it
+  const BEAT_CLEAR_M = 2.0; // a step never ends this close to either dog
   const TEMPERAMENTS = {
     playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [12, 16] },
     shy: { speed: 0.85, weights: { chase: 1, bows: 3, wrestle: 0.5, tug: 1, foam: 2, ball: 1.5 }, routines: [2, 4], rest: [14, 18] },
@@ -665,6 +673,7 @@
       let speed = 0;
       if (!p.friendState) p.friendState = "walking";
       p.pick = null;
+      s.ownerT = t;
       if (p.friendState === "walking") {
         speed = p.speed;
         const ahead = (her.X - me.X) * p.dir;
@@ -687,6 +696,17 @@
           const beside = s.reachShort > 1 ? sideOf(g) : null;
           const off = beside ? dist(beside, me) : dist(g, me) - reach;
           s.ownerDown = q.state === "ground" && off <= (beside ? 0.04 : 0) + (s.ownerDown ? REACH_SLACK_M : 0);
+          // On their way to it and held short of it (a body by the ball pushing them back, now that they step about
+          // during the visit, #611): after REACH_SHORT_MS without getting closer, the next try, as when crouched short.
+          if (q.state === "ground" && !s.ownerDown) {
+            if (!s.stepIn || dist(me, s.stepIn.at) > 0.05) s.stepIn = { at: me, t };
+            else if (t - s.stepIn.t > REACH_SHORT_MS) {
+              s.reachShort = (s.reachShort || 0) + 1;
+              if (s.reachShort >= REACH_TRIES) s.handOn = true;
+              s.reachSide = s.reachShort > 2 ? -(s.reachSide || 1) : Math.sign(me.X - g.X) || 1;
+              s.stepIn = null;
+            }
+          } else s.stepIn = null;
           if (q.state === "ground" && !s.ownerDown && beside) {
             // Beside the ball, on its row: a few short steps there, facing it.
             const to = toward(me, beside, Math.min(STEP_IN_MS * dt, off));
@@ -749,8 +769,19 @@
             s.ownerDir = 0;
           }
         }
+        // Not handling the ball or the leash: the owner's beat (#611).
+        const handling = Boolean(s.held || (q && q.back) || s.leash.state !== "free");
+        s.ownerHandling = handling;
+        const beat = ownerBeat(p, t, env, me, handling);
+        if (beat && beat.down) down = 1;
+        if (beat && beat.speed) speed = beat.speed;
+        if (p.gesture && t / 1000 >= p.gesture.start + p.gesture.duration) {
+          p.lastGesture = p.gesture; // the arm still coming down keeps its own swing
+          p.gesture = null;
+        }
+        const arm = p.gesture && p.gesture.kind !== "nod" ? FM.human.gestureAt(p.gesture, t / 1000).amount : 0;
         p.crouch = lerp(p.crouch, down, 1 - Math.exp(-dt * (down > p.crouch ? 3 : 4)));
-        p.wave = lerp(p.wave, s.leash.wave, 1 - Math.exp(-dt * 5));
+        p.wave = lerp(p.wave, Math.max(s.leash.wave, arm), 1 - Math.exp(-dt * 5));
       } else {
         speed = p.speed;
         p.ball = false;
@@ -759,7 +790,78 @@
       return speed;
     }
 
-    // The friend loose on the sand: turns toward where it goes and only walks where it faces, like everyone.
+    // The owner's beat (#611), while they stand and handle neither the ball nor the leash. Returns what it asks of
+    // updateOwner: { speed } for a step, { down: 1 } for a crouch, or null; it sets their facing and gesture.
+    function ownerBeat(p, t, env, me, handling) {
+      if (handling) {
+        s.beat = null;
+        s.beatAt = t + 1500 + beatRandom(t)() * 1500;
+        return null;
+      }
+      if (!s.anchor) s.anchor = me;
+      if (!s.beatAt) s.beatAt = t + 1500;
+      let b = s.beat;
+      if (b && t > b.until) b = s.beat = null;
+      if (!b && t >= s.beatAt) {
+        const R = beatRandom(t);
+        const fr = s.dog;
+        const near = fr && dist(me, G(fr.x, fr.y)) < BEAT_CROUCH_M;
+        const resting = s.routine && s.routine.name === "rest";
+        // Never the same beat twice in a row, and a look at the sea only when it turns them well away from the dogs.
+        const sea = [-Math.PI / 2 + 0.35, -Math.PI / 2 - 0.35].sort((a1, a2) => Math.abs(angleTo(p.heading, a2)) - Math.abs(angleTo(p.heading, a1)))[0];
+        // A ball out (thrown, fetched, carried back to them): they stay where the dogs bring it, eyes on the game.
+        const all = s.ball ? ["glance"] : ["step", "step", "sea", "glance", ...(resting && near ? ["crouch", "crouch"] : [])];
+        const fresh = all.filter((k) => k !== s.lastBeat && (k !== "sea" || Math.abs(angleTo(p.heading, sea)) > 0.8));
+        const kinds = fresh.length ? fresh : ["glance"];
+        b = { kind: kinds[Math.floor(R() * kinds.length)], t0: t, until: t + 2000 + R() * 1500, sea };
+        if (b.kind === "step") {
+          const len = BEAT_STEP_M[0] + R() * (BEAT_STEP_M[1] - BEAT_STEP_M[0]);
+          let dir = R() < 0.5 ? -1 : 1;
+          if (Math.abs(me.X + dir * len - s.anchor.X) > BEAT_ANCHOR_M) dir = -dir;
+          const X = clamp(me.X + dir * len, s.anchor.X - BEAT_ANCHOR_M, s.anchor.X + BEAT_ANCHOR_M);
+          const Z = clamp(me.Z + (R() - 0.5) * 0.6, s.anchor.Z - 0.5, s.anchor.Z + 0.5);
+          const [x0, y0] = P(X, Z);
+          const x = clamp(x0, EDGE_X, W - EDGE_X);
+          const y = clamp(y0, FM.beach.shoreline(t, env.waves, x) + 24, FM.life.LANE_BOTTOM);
+          // Never into the dogs' game: a step that ends by either dog is a glance instead.
+          const to = G(x, y);
+          const byDog = (fr && dist(to, G(fr.x, fr.y)) < BEAT_CLEAR_M) || (s.herAt && dist(to, s.herAt) < BEAT_CLEAR_M);
+          if (Math.abs(x - p.x) < 25 || byDog) b.kind = "glance";
+          else Object.assign(b, { to: [x, y], until: t + 3500 });
+        }
+        if (b.kind === "glance") {
+          p.gesture = FM.human.greeting(R, t / 1000);
+          b.until = (p.gesture.start + p.gesture.duration) * 1000;
+        }
+        s.beat = b;
+        s.lastBeat = b.kind;
+        s.beatAt = Math.max(b.until, t + BEAT_MS[0] + R() * (BEAT_MS[1] - BEAT_MS[0]));
+      }
+      if (!b) return null;
+      if (b.kind === "step") {
+        if (Math.abs(b.to[0] - p.x) < 6) {
+          b.until = t; // there: facing the dogs again
+          return null;
+        }
+        p.face = null;
+        p.dir = Math.sign(b.to[0] - p.x) || p.dir;
+        p.lane = b.to[1];
+        return { speed: p.speed * 0.55 };
+      }
+      if (b.kind === "sea") p.face = b.sea;
+      else if (b.kind === "crouch" && s.dog) {
+        p.face = faceFrom(me, G(s.dog.x, s.dog.y));
+        return { down: 1 };
+      }
+      return null;
+    }
+    // The gesture the owner is making now (its start, s), or null: a viewer sees one start and end.
+    function gestureNow(p, t) {
+      const g = p.gesture;
+      return g && t / 1000 >= g.start && t / 1000 < g.start + g.duration ? g.start : null;
+    }
+
+    // The dog friend loose on the sand: turns toward where it goes and only walks where it faces, like everyone.
     function updateDog(d, dt, t, env, dogInfo) {
       const g = goals && goals.friend;
       const sc = FM.estelita.scaleAt(d.y);
@@ -897,10 +999,14 @@
       const fr = s.dog;
       const her = s.herInfo;
       if (!fr || !her || !fr.rig) return null;
-      const round = (o) => JSON.parse(JSON.stringify(o, (k, v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v)));
+      const o = s.owner;
+      const round = (v) => JSON.parse(JSON.stringify(v, (k, n) => (typeof n === "number" ? Math.round(n * 1000) / 1000 : n)));
       return round({
         her: { x: her.x, y: her.y, heading: her.heading, ...her.pose },
         friend: { x: fr.x, y: fr.y, heading: fr.heading, ...fr.rig.signature },
+        // The owner: place, facing, crouch, the gesture going on, and whether they handle the ball or the leash
+        // (on the way home the leash is back on the dog: handled too).
+        owner: o ? { x: o.x, y: o.y, face: o.heading, crouch: o.crouch || 0, gesture: gestureNow(o, s.ownerT || 0), handling: o.friendState === "standing" ? Boolean(s.ownerHandling) : o.friendState === "leaving" } : null,
       });
     }
 

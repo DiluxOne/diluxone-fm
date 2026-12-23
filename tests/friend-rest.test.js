@@ -3,14 +3,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load, seeded } = require("./helpers/scene-sandbox.js");
-const { dogMoved, mover } = require("./helpers/stuck-sim.js");
+const { dogMoved, ownerMoved, mover } = require("./helpers/stuck-sim.js");
 
 const FILES = ["estelita.js", "human.js", "pier.js", "ball.js", "friends.js", "life.js"];
 const STEP = 1 / 30;
 
 // Runs the beach with a friend; onFrame({ FM, life, dog, t, friend }) every frame after it moved.
 function beach({ seconds, friend, seed = 11, setup = null, onFrame }) {
-  const FM = load(FILES);
+  const FM = load(FILES, { random: seeded(seed + 7919) }); // scene/human.js's few unseeded draws too: a run repeats
   const life = FM.life.create({ random: seeded(seed) });
   const dog = FM.estelita.create({ random: seeded(seed + 1) });
   FM.life.setDensity(0);
@@ -110,5 +110,47 @@ test("C3: lying at rest, the dogs' outlines are apart, 1.5 m from every pile and
     });
     assert.ok(started !== null, `${breed}: no rest`);
     assert.ok(down > 30 * 4, `${breed}: both down ${(down / 30).toFixed(1)} s`);
+  }
+});
+
+// On air (#611) the owner stood planted with the leash in hand through the dogs' whole rest. Through the whole
+// visit, the owner makes a visible change of place or posture at least every 8 s, except while they handle the ball
+// (in hand, picking it up) or the leash (unclipping, calling, clipping it back on).
+test("C4: through a whole visit, the owner moves or changes posture at least every 8 s", () => {
+  for (const [plan, seed, temperament] of [[["ball", "rest", "bows"], 31, "playful"], [["rest", "tug", "rest"], 37, "shy"]]) {
+    let watched = 0;
+    let last = null;
+    let longest = 0;
+    let at = 0;
+    let gone = false;
+    let owner = mover(ownerMoved);
+    beach({
+      seconds: 480,
+      seed,
+      friend: { temperament, plan },
+      onFrame: ({ life, t, friend }) => {
+        if (!friend) {
+          if (watched) gone = true;
+          return;
+        }
+        const pose = friend.pose;
+        assert.ok(pose && pose.owner, "the friend's state has no owner's pose signature");
+        const o = life.entities.find((e) => e.kind === "person" && e.friendSession);
+        if (pose.owner.handling || !o || o.x < 0 || o.x > 1280) {
+          last = null; // handling the ball or the leash (or off the frame): the count starts over after it
+          owner = mover(ownerMoved);
+          return;
+        }
+        watched++;
+        if (owner(pose.owner) || last === null) last = t;
+        if (t - last > longest) {
+          longest = t - last;
+          at = t;
+        }
+      },
+    });
+    assert.ok(gone, `${plan}: the visit did not end in 8 minutes`);
+    assert.ok(watched > 30 * 60, `${plan}: watched the owner ${(watched / 30).toFixed(0)} s`);
+    assert.ok(longest <= 8000, `${plan}: the owner showed no change for ${(longest / 1000).toFixed(1)} s (to ${(at / 1000).toFixed(0)} s)`);
   }
 });
