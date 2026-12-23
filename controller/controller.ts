@@ -130,6 +130,8 @@ const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may star
 const PRUNE_CHECK_MS = 3_600_000; // the records are pruned once per Argentina day, checked hourly
 const MINUTE_MS = 60_000; // the daily summary's time sample
 const FEED_STATE_MS = 60_000; // the public feed's state snapshot, day totals and spend
+// The close's fresh read of the chat (#587): the close waits for it at most this long, then goes on with what it has.
+export const CLOSE_READ_MS = 10_000;
 
 // The round's line on stdout (journald on the VM): counts and kinds only. Never chat text, authors, names,
 // the screen line (it can carry a viewer's own words) or the bot's reply (YouTube API data rules).
@@ -355,6 +357,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
         blockedAuthors: current.moderation.blockedAuthors,
         blockedChannels: current.moderation.blockedChannels,
         blockedWords: current.moderation.blockedWords,
+        replies: current.replies,
+        strikesToBlock: current.moderation.strikesToBlock,
       }),
       // A round that changes the music gets a new track, unless the dev center holds the music "a mano".
       // The style an artist request asked for holds for every track until the music changes without one.
@@ -395,6 +399,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
     });
     fresh.on("vote", () => {
       if (fresh === runner) votes.poke();
+    });
+    // A vote written before the close and read after it changed the closed vote (#587).
+    fresh.on("revote", (next: ReturnType<RoundRunner["closeBlock"]> & { changed: boolean }) => {
+      if (fresh === runner) revote(next);
     });
     fresh.on("status", (status: string) => {
       if (fresh === runner && status === "autopilot") options.usage?.autopilotEntered(Date.now());
@@ -632,17 +640,53 @@ export async function startController(options: ControllerOptions): Promise<Contr
     blockTimer = clock.setTimeout(() => (block.closed ? endBlock() : closeVote()), Math.max(0, at - clock.now()));
   }
 
+  // The close's fresh read (#587): the vote closes once the chat was read one more time, or after CLOSE_READ_MS on
+  // the controller's clock, whichever comes first, so the radio never waits on YouTube. `closing` names the close
+  // that waits: a block ended by hand, a reset or the controller's close meanwhile leave it with nothing to do.
+  let closing = 0;
+  let closeReads = 0;
+  function closeVote() {
+    if (block.closed || closing) return;
+    const id = (closing = ++closeReads);
+    runner.closing(clock.now());
+    const read = options.chat.readNow?.();
+    if (!read) return finishClose();
+    let timer: unknown;
+    const late = new Promise<void>((resolve) => (timer = clock.setTimeout(resolve, CLOSE_READ_MS)));
+    void Promise.race([read.catch(() => {}), late]).then(() => {
+      clock.clearTimeout(timer);
+      if (closing !== id || closed || block.closed) return;
+      finishClose();
+    });
+  }
+
   // closeMinutes before the end: the next block's music by count, and its first track composed at once. A block
   // was voted, so someone is there: the composer's chat-window guard does not apply to this track.
-  function closeVote() {
+  function finishClose() {
+    closing = 0;
     block.closed = true;
     const next = runner.closeBlock();
     openVote(next.music);
-    prepared = null;
     voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
-    const id = ++preparing;
     events.emit("block", { ...blockInfo(), next: next.music });
     scheduleBlock();
+    prepare(next);
+  }
+
+  // A late vote changed the closed vote (#587): its counts go with the next block's first track, and when the music
+  // it decides is another, the block says so and its first track is prepared again (the earlier one discarded).
+  function revote(next: ReturnType<RoundRunner["closeBlock"]> & { changed: boolean }) {
+    if (!block.closed) return;
+    voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
+    if (!next.changed) return;
+    events.emit("block", { ...blockInfo(), next: next.music });
+    prepare(next);
+  }
+
+  // The next block's first track, composed at once for the music its vote decided.
+  function prepare(next: ReturnType<RoundRunner["closeBlock"]>) {
+    prepared = null;
+    const id = ++preparing;
     // Off or on autopilot the scene plays the autopilot's choice: nothing to compose for the vote meanwhile.
     if (!options.composer || manualMusic || runner.status !== "normal" || musicKey(next.music) === musicKey(next.previous)) return;
     if (libraryFor(next.music, true)) return; // the next block plays the library: nothing to compose (#485)
@@ -711,7 +755,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let greetingsSoon = false;
   options.chat.start((message) => {
     lastChatAt = Date.now();
-    runner.receive(message);
+    // A source whose messages carry when they were written (YouTube) has the vote count them by that time (#587).
+    runner.receive(message, options.chat.publishedTimes === true);
     if (greetingsSoon) return;
     greetingsSoon = true;
     queueMicrotask(() => {
@@ -738,7 +783,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const today = argentinaDate(Date.now());
     if (dailyOn === today) return;
     dailyOn = today;
-    // Blocked authors are handles: each block lasts 30 days unless an admin renews it.
+    // Blocked authors are handles: each block lasts `moderation.blockDays` (30 by default) unless an admin renews it.
     const expired = expireBlocked(current, Date.now());
     const gone =
       current.moderation.blockedAuthors.length - expired.moderation.blockedAuthors.length +
@@ -859,7 +904,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     endBlockNow() {
       devOnly("endBlockNow");
       clock.clearTimeout(blockTimer);
-      if (!block.closed) closeVote();
+      // At once, with no read of the chat: the laboratory stays instant.
+      if (!block.closed) finishClose();
       block.endsAt = clock.now();
       endBlock();
     },
@@ -931,6 +977,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       lastPassAt = clock.now();
       prepared = null;
       preparing++;
+      closing = 0;
       stopLibrary();
       block = blockFrom(clock.now(), 1);
       openVote(currentMusic());

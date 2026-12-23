@@ -24,6 +24,9 @@ const sheets = require("../scene/sheet.js");
 const HOUR = 3_600_000;
 const MIN = 60_000;
 const NOW = Date.parse("2026-12-16T21:00:00-03:00");
+// The controller starts at a fixed Argentina 13:00, never the real time: in part of the 18:30 to 20:30 slot the radio's
+// own schedule (scene/autopilot.js) is already jazz tranqui, so the library played before the vote and the tests failed.
+const START = Date.parse("2026-12-16T13:00:00-03:00");
 
 const bucket = (n: number, rating: number | null = null, status = "approved") =>
   Array.from({ length: n }, (_, i) => libraryTrack(`cumbia-tranqui-${String(i + 1).padStart(2, "0")}`, { status, rating })) as LibraryTrack[];
@@ -158,7 +161,7 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   const library = jazzLibrary(t, approved, named);
   const storage = await openTestStorage();
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(START);
   const calls: { genre: string; vibe: string }[] = [];
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
@@ -251,7 +254,7 @@ test("C3: a block that leaves the library composes, and no library track follows
 test("C3: minApproved is a live setting: lowered to 5, the same bucket plays the library", async (t) => {
   const library = jazzLibrary(t, 5);
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(START);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
   const calls: { genre: string; vibe: string }[] = [];

@@ -26,6 +26,7 @@ import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
 import { RANGES, type Settings, type SettingsPatch } from "./settings.ts";
 import { screenMessageDefaults } from "./screen-messages.ts";
+import { REPLY_DEFAULTS } from "./reply-texts.ts";
 import type { Storage } from "./storage.ts";
 import type { UsageLog } from "./usage.ts";
 
@@ -207,6 +208,7 @@ export function startControlServer(o: ControlServerOptions) {
   const state = () => ({
     settings: controller.store.get(),
     screenMessageDefaults: screenMessageDefaults(),
+    replyDefaults: REPLY_DEFAULTS,
     storage: storageState(),
     brain: controller.brainStatus(),
     block: controller.block(),
