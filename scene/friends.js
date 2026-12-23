@@ -38,6 +38,7 @@
   // (FIDGETS, each FIDGET_DUR_MS long); the last REST_RISE_MS they get up and shake or stretch.
   const REST_PILE_M = 1.5;
   const REST_MARGIN_M = 0.3;
+  const REST_SLACK_M = 0.3; // a dog stops this short of its spot at most (or a nudge moves it): the spots keep it
   const REST_HALF = 0.8; // a lying dog's drawn half length (nose or rear to its middle), in withers
   const REST_RISE_MS = 2400;
   const FIDGET_MS = [2000, 4000];
@@ -228,7 +229,7 @@
         const [x, y] = P(p.X, p.Z);
         if (x < EDGE_X + 20 || x > W - EDGE_X - 20) return false;
         if (y < FM.beach.shoreline(t, env.waves, x) + 22 || y > FM.life.LANE_BOTTOM - 4) return false;
-        if (piles.some((pile) => dist(p, G(pile.x, pile.y)) - pile.r < REST_PILE_M)) return false;
+        if (piles.some((pile) => dist(p, G(pile.x, pile.y)) - pile.r < REST_PILE_M + REST_SLACK_M)) return false;
         return !shade || dist(p, shade) >= FM.space.FOOTPRINT.umbrellaShade + 0.9;
       };
       const pair = (c) => {
