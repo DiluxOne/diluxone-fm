@@ -93,6 +93,7 @@
   const REACH_SLACK_M = 0.08; // m: crouched, a nudge this far from the ball does not stand them up
   const STEP_IN_M = 1.0; // the ball this close: the owner steps straight to it, not along the beach (#368)
   const STEP_IN_MS = 0.6; // m/s: that step
+  const STEP_STALL_MS = 1500; // stepping in to it and no closer this long: they reach for it from there (#606)
   const CLIP_MS = 1500;
   const CALL_MS = 1200; // the arm gesture lasts at least this long
   const CLIP_DIST = 1.1; // m between owner and dog to clip it on
@@ -386,7 +387,12 @@
             r.mode = "run";
             r.winner = rnd() < 0.5 ? "her" : "friend";
             const w = r.winner === "her" ? her : fr;
-            r.wp = onSand(w.X + (rnd() < 0.5 ? -1 : 1) * (2.5 + rnd() * 1.5), w.Z + (rnd() - 0.5) * 1.5, t, env);
+            const side = rnd() < 0.5 ? -1 : 1;
+            const run = 2.5 + rnd() * 1.5;
+            const dz = (rnd() - 0.5) * 1.5;
+            r.wp = onSand(w.X + side * run, w.Z + dz, t, env);
+            // By the screen's edge the run would end where it stands (the sand's edge): it runs the other way (#606).
+            if (dist(w, r.wp) < 1.5) r.wp = onSand(w.X - side * run, w.Z + dz, t, env);
             report({ kind: "friend", phase: "stick", winner: r.winner });
           } else if (r.mode === "run") {
             const w = r.winner === "her" ? her : fr;
@@ -488,6 +494,8 @@
     // mouths and the hand are where they are drawn.
     const THROW_MS = 900 + 0.62 * 900; // the wind-up, to the moment the hand lets go (scene/human.js)
     const DROP_AT_M = 0.65; // a carried ball is dropped with the mouth this close to the owner's feet
+    const CARRY_HELD_MS = 3000; // a carrier this long within CARRY_MOVED_PX of one place drops the ball there (#606)
+    const CARRY_MOVED_PX = 6;
     function settleBall(t, env, dogInfo) {
       const r = s.routine;
       const owner = s.owner;
@@ -554,7 +562,11 @@
         // Its mouth within reach of the owner's hand: it drops it there (or, after a while near them, where it
         // is: the owner steps over to it). Not yet: a step closer.
         const tired = t - b.since > 6000 && (b.carrier === "her" ? c.speed : c.vx || 0) < 120 && mouth < 1.5;
-        if ((slow && mouth < DROP_AT_M) || tired) b = { ...FM.ball.drop(b, c, owner, t), back: true };
+        // Held still on its way back (someone standing in its way): it drops it there, and the owner comes for it (#606).
+        const w = s.carryStill;
+        if (!w || w.ball !== b.since || Math.hypot(c.x - w.x, c.y - w.y) > CARRY_MOVED_PX) s.carryStill = { ball: b.since, x: c.x, y: c.y, t };
+        const held = s.carryStill.t < t - CARRY_HELD_MS;
+        if ((slow && mouth < DROP_AT_M) || tired || held) b = { ...FM.ball.drop(b, c, owner, t), back: true };
         else if (there && dist(s.ballFront, ow) > 0.7) s.ballFront = toward(s.ballFront, ow, 0.1);
       }
       s.ball = b;
@@ -662,7 +674,13 @@
           const reach = PICK_REACH_M * (s.reachShort ? REACH_SHORTER : 1);
           const beside = s.reachShort > 1 ? sideOf(g) : null;
           const off = beside ? dist(beside, me) : dist(g, me) - reach;
-          s.ownerDown = q.state === "ground" && off <= (beside ? 0.04 : 0) + (s.ownerDown ? REACH_SLACK_M : 0);
+          // A step or two from it and no closer for STEP_STALL_MS (the wet sand by the foam, a body in the way
+          // pushes them back as they step): they crouch where they are, and the hand closes on it (#606).
+          const aim = beside ? off : dist(g, me);
+          if (q.state !== "ground" || s.ownerDown || aim >= STEP_IN_M) s.stepIn = null;
+          else if (!s.stepIn || aim < s.stepIn.d - 0.05) s.stepIn = { d: aim, t };
+          else if (t - s.stepIn.t > STEP_STALL_MS) s.stalled = true;
+          s.ownerDown = q.state === "ground" && (s.stalled || off <= (beside ? 0.04 : 0) + (s.ownerDown ? REACH_SLACK_M : 0));
           if (q.state === "ground" && !s.ownerDown && beside) {
             // Beside the ball, on its row: a few short steps there, facing it.
             const to = toward(me, beside, Math.min(STEP_IN_MS * dt, off));
@@ -700,6 +718,7 @@
           } else {
             down = 1;
             p.face = Math.atan2((q.sy - p.y) / K, q.x - p.x);
+            if (s.stalled && q.state === "ground" && p.crouch > 0.97) s.handOn = true;
             if (q.state === "ground" && options.pickFor) p.pick = options.pickFor(p, q);
             if (q.state !== "ground" || p.crouch < 0.97) s.pickSince = 0;
             else if (!s.pickSince) s.pickSince = t;
@@ -720,6 +739,8 @@
           s.reachShort = 0;
           s.handOn = false;
           s.ownerDown = false;
+          s.stalled = false;
+          s.stepIn = null;
           if (s.ownerDir) {
             p.dir = s.ownerDir;
             s.ownerDir = 0;
