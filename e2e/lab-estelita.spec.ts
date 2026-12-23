@@ -102,11 +102,20 @@ test("C6: Descanso starts a rest with the friend, and the dogs' or the owner's p
     // A friend comes for it (or the one on the beach rests now): the rest starts, with its pose signature.
     await expect.poll(async () => { const f = (await sceneState(page)).friend; return f ? `${f.phase}:${f.routine}:${Boolean(f.pose)}` : "none"; }, { timeout: 45_000 }).toBe("play:rest:true");
     const first = (await sceneState(page)).friend;
-    await page.waitForTimeout(4_000);
-    const second = (await sceneState(page)).friend;
-    expect(second.routine, "still resting 4 s later").toBe("rest");
-    const moved = { her: dogMoved(first.pose.her, second.pose.her), friend: dogMoved(first.pose.friend, second.pose.friend), owner: ownerMoved(first.pose.owner, second.pose.owner) };
-    expect(moved.her || moved.friend || moved.owner, `no visible change in 4 s: ${JSON.stringify({ first: first.pose, second: second.pose })}`).toBe(true);
+    const at = Date.now();
+    // The second capture once 4 s have passed (polled, never a fixed wait), judged once: what moved, or why not.
+    let verdict: string | null = null;
+    await expect.poll(async () => {
+      if (verdict === null && Date.now() - at >= 4_000) {
+        const second = (await sceneState(page)).friend;
+        if (!second || second.routine !== "rest") verdict = `not resting 4 s later: ${second ? second.routine : "no friend"}`;
+        else {
+          const moved = dogMoved(first.pose.her, second.pose.her) || dogMoved(first.pose.friend, second.pose.friend) || ownerMoved(first.pose.owner, second.pose.owner);
+          verdict = moved ? "moved" : `no visible change in 4 s: ${JSON.stringify({ first: first.pose, second: second.pose })}`;
+        }
+      }
+      return verdict ?? "waiting";
+    }, { timeout: 15_000, intervals: [250] }).toBe("moved");
   });
   // The friend goes home, so the next tests start on an empty beach.
   await openTool(page, "Playa y vida");
