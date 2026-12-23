@@ -794,14 +794,14 @@
     // updateOwner: { speed } for a step, { down: 1 } for a crouch, or null; it sets their facing and gesture.
     function ownerBeat(p, t, env, me, handling) {
       if (handling) {
-        s.beat = null;
+        endBeat(p);
         s.beatAt = t + 1500 + beatRandom(t)() * 1500;
         return null;
       }
       if (!s.anchor) s.anchor = me;
       if (!s.beatAt) s.beatAt = t + 1500;
+      if (s.beat && t > s.beat.until) endBeat(p);
       let b = s.beat;
-      if (b && t > b.until) b = s.beat = null;
       if (!b && t >= s.beatAt) {
         const R = beatRandom(t);
         const fr = s.dog;
@@ -827,7 +827,7 @@
           const to = G(x, y);
           const byDog = (fr && dist(to, G(fr.x, fr.y)) < BEAT_CLEAR_M) || (s.herAt && dist(to, s.herAt) < BEAT_CLEAR_M);
           if (Math.abs(x - p.x) < 25 || byDog) b.kind = "glance";
-          else Object.assign(b, { to: [x, y], until: t + 3500 });
+          else Object.assign(b, { to: [x, y], until: t + 3500, dir: p.dir });
         }
         if (b.kind === "glance") {
           p.gesture = FM.human.greeting(R, t / 1000);
@@ -840,7 +840,7 @@
       if (!b) return null;
       if (b.kind === "step") {
         if (Math.abs(b.to[0] - p.x) < 6) {
-          b.until = t; // there: facing the dogs again
+          endBeat(p); // there: facing the dogs again
           return null;
         }
         p.face = null;
@@ -854,6 +854,11 @@
         return { down: 1 };
       }
       return null;
+    }
+    // A beat over: after a step, the way they walk is the one they came with (they go home back that way).
+    function endBeat(p) {
+      if (s.beat && s.beat.dir) p.dir = s.beat.dir;
+      s.beat = null;
     }
     // The gesture the owner is making now (its start, s), or null: a viewer sees one start and end.
     function gestureNow(p, t) {

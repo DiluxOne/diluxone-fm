@@ -2058,7 +2058,7 @@
     // o: { speed (own units/s), omega (rad/s), heading, look (radians relative, or null), sniff, excite, bpm,
     //      still: "stand" | "alert" | "sit" | "down" | "bow" when it stops (default "stand"), mouth: 0..1 (play),
     //      pickup: [x, y] the point on the sand its mouth reaches down to (model units from its ground point),
-    //      fidget: { kind, t0, dur } lying at rest (#611, fidgetAt), shake: a body shake's progress 0..1 or null }
+    //      fidget: { kind, t0, dur } lying at rest (#611, fidgetAt) }
     function update(dt, t, o) {
       const speed = o.speed || 0;
       // The pose it holds when still, changing like Estelita's (lying down and getting up take their time).
@@ -2083,10 +2083,8 @@
       }
       const fidget = fidgetAt(o.fidget, t);
       st.fidget = fidget ? o.fidget.t0 : null;
-      // A shake (up from a rest): the body wiggles from side to side, the head with it, on an envelope.
-      const shake = o.shake === null || o.shake === undefined ? 0 : Math.sin(o.shake * 38) * Math.sin(Math.PI * clamp01(o.shake));
-      st.roll = (fidget ? fidget.roll : 0) + 0.35 * shake;
-      st.pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2500) * (1 - moving) + 3 * shake, pose.hip[1] - (fidget ? fidget.hip : 0)], ...(fidget && fidget.paw && { fl: [pose.fl[0] + fidget.paw, pose.fl[1]] }) };
+      st.roll = fidget ? fidget.roll : 0;
+      st.pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2500) * (1 - moving), pose.hip[1] - (fidget ? fidget.hip : 0)], ...(fidget && fidget.paw && { fl: [pose.fl[0] + fidget.paw, pose.fl[1]] }) };
 
       spring(st.bend, clamp((o.omega || 0) * 0.32, -0.5, 0.5), dt, 30, 9);
       v.shoulderHeading = o.heading + st.bend.x * 0.5;
