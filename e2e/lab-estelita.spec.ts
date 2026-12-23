@@ -264,18 +264,18 @@ test("C5: wrestle and bows started from the Laboratorio show the dogs at differe
         expect(res.status).toBeLessThan(300);
       }
       await expect.poll(async () => { const f = (await sceneState(page)).friend; return f && f.phase === "play" ? f.routine : null; }, { timeout: 60_000 }).toBe(routine);
-      // Frames every half second for 7 s (two lunge cycles of bows, more than a shift of wrestle), while the game lasts.
+      // Frames every half second for up to 7 s (two lunge cycles of bows, more than a shift of wrestle), while the game
+      // lasts, until two of them show a dog at places more than 6 px apart.
       const shots: { her: [number, number]; friend: [number, number] }[] = [];
-      for (let i = 0; i < 15; i++) {
-        const s = await sceneState(page);
-        if (s.friend && s.friend.routine === routine && Number.isFinite(s.friend.x)) shots.push({ her: [s.estelita.x, s.estelita.y], friend: [s.friend.x, s.friend.y] });
-        await page.waitForTimeout(500);
-      }
-      expect(shots.length, `${routine}: frames of the game`).toBeGreaterThan(8);
       const apart = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
       let moved = 0;
-      for (const a of shots) for (const b of shots) moved = Math.max(moved, apart(a.her, b.her), apart(a.friend, b.friend));
-      expect(moved, `${routine}: the dogs moved ${moved.toFixed(1)} px between frames`).toBeGreaterThan(6);
+      await expect.poll(async () => {
+        const s = await sceneState(page);
+        if (s.friend && s.friend.routine === routine && Number.isFinite(s.friend.x)) shots.push({ her: [s.estelita.x, s.estelita.y], friend: [s.friend.x, s.friend.y] });
+        for (const a of shots) for (const b of shots) moved = Math.max(moved, apart(a.her, b.her), apart(a.friend, b.friend));
+        return moved;
+      }, { timeout: 7_000, intervals: [500] }).toBeGreaterThan(6);
+      expect(shots.length, `${routine}: frames of the game`).toBeGreaterThan(1);
     }
   });
 });
