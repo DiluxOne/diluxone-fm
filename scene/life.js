@@ -111,10 +111,11 @@
   const EDGE_PX = 90;
   const GOING_M = 0.5; // Estelita this far from the spot the beach gives her is on her way there
   // The drawn bodies (#609, scene/body-space.js): someone standing in the space a crouching person keeps steps out
-  // of it (unpile) at most PUSH_MS, a walk, never a jump. A pile (a person whose footprint is PILE_M or more into two other people's at once, which walking past each
-  // other never brings about) is pushed apart, together with the steps out of a crouching person's space (unpile),
-  // at most PUSH_MS a body in a frame, until their footprints no longer touch: it comes apart in steps, and nobody is
-  // thrown across the sand (#609). A touch between two, as when walkers meet, is still undone at once.
+  // of it (unpile) at most PUSH_MS, a walk, never a jump. A pile (a person whose footprint is PILE_M or more into two
+  // other people's at once, which walking past each other never brings about) is pushed apart in separate(),
+  // together with those steps, at most PUSH_MS a body in a frame, until their footprints no longer touch: it comes
+  // apart in steps, and nobody is thrown across the sand. A touch between two, as when walkers meet, is still undone
+  // at once.
   const PUSH_MS = 1.0;
   const PILE_M = 0.1;
   const PILE_EDGE_PX = 180; // by the pier, left of this x on screen there is little room: nobody meets her there
