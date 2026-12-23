@@ -392,6 +392,91 @@
             <input id="replies-per-day" class="input" type="number" min="0" max="2000" step="10">
           </div>
           <p class="muted">Como mucho una por pasada, y solo después de una pasada con pedidos.</p>
+          <h3>Textos de las respuestas</h3>
+          <p class="muted">Lo que la radio escribe en el chat cuando Claude no escribe la respuesta. Las palabras entre llaves se reemplazan solas; no se aceptan enlaces, nombres de artistas ni promoción.</p>
+          <div class="field">
+            <label for="reply-whatToAsk">Qué se puede pedir</label>
+            <input id="reply-whatToAsk" class="input" type="text" maxlength="200" data-reply-text="whatToAsk" aria-describedby="reply-whatToAsk-hint reply-whatToAsk-error">
+            <p class="muted" id="reply-whatToAsk-hint">Cuando alguien pregunta qué puede pedir.</p>
+            <p class="field-error" id="reply-whatToAsk-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-whatElse">Qué más se puede pedir</label>
+            <input id="reply-whatElse" class="input" type="text" maxlength="200" data-reply-text="whatElse" aria-describedby="reply-whatElse-hint reply-whatElse-error">
+            <p class="muted" id="reply-whatElse-hint">Va después de las opciones de la votación, cuando alguien pregunta.</p>
+            <p class="field-error" id="reply-whatElse-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-optionsLine">Las opciones de la votación</label>
+            <input id="reply-optionsLine" class="input" type="text" maxlength="200" data-reply-text="optionsLine" aria-describedby="reply-optionsLine-hint reply-optionsLine-error">
+            <p class="muted" id="reply-optionsLine-hint">Usá {opciones}: la lista sale sola, por ejemplo "1 Cumbia, 2 Rock o 3 Pop".</p>
+            <p class="field-error" id="reply-optionsLine-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-winCrowd">Ganó, con público grande</label>
+            <input id="reply-winCrowd" class="input" type="text" maxlength="200" data-reply-text="winCrowd" aria-describedby="reply-winCrowd-hint reply-winCrowd-error">
+            <p class="muted" id="reply-winCrowd-hint">Usá {cambios} y {votos}.</p>
+            <p class="field-error" id="reply-winCrowd-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-winFew">Ganó, con poco público</label>
+            <input id="reply-winFew" class="input" type="text" maxlength="200" data-reply-text="winFew" aria-describedby="reply-winFew-hint reply-winFew-error">
+            <p class="muted" id="reply-winFew-hint">Usá {cambios}.</p>
+            <p class="field-error" id="reply-winFew-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-held">Sigue lo que suena</label>
+            <input id="reply-held" class="input" type="text" maxlength="200" data-reply-text="held" aria-describedby="reply-held-hint reply-held-error">
+            <p class="muted" id="reply-held-hint">Usá {actual} y {pedido}.</p>
+            <p class="field-error" id="reply-held-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-tie">Empate</label>
+            <input id="reply-tie" class="input" type="text" maxlength="200" data-reply-text="tie" aria-describedby="reply-tie-hint reply-tie-error">
+            <p class="muted" id="reply-tie-hint">Usá {a} y {b}.</p>
+            <p class="field-error" id="reply-tie-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-tieCommands">Empate, con qué escribir</label>
+            <input id="reply-tieCommands" class="input" type="text" maxlength="200" data-reply-text="tieCommands" aria-describedby="reply-tieCommands-hint reply-tieCommands-error">
+            <p class="muted" id="reply-tieCommands-hint">Usá {a}, {b}, {comando_a} y {comando_b}.</p>
+            <p class="field-error" id="reply-tieCommands-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-realTime">El cielo y la hora son los de verdad</label>
+            <input id="reply-realTime" class="input" type="text" maxlength="200" data-reply-text="realTime" aria-describedby="reply-realTime-hint reply-realTime-error">
+            <p class="muted" id="reply-realTime-hint">Cuando piden otra hora del día.</p>
+            <p class="field-error" id="reply-realTime-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-sheltered">Lluvia: Estelita bajo la sombrilla</label>
+            <input id="reply-sheltered" class="input" type="text" maxlength="200" data-reply-text="sheltered" aria-describedby="reply-sheltered-hint reply-sheltered-error">
+            <p class="muted" id="reply-sheltered-hint">Cuando piden sacarla mientras llueve.</p>
+            <p class="field-error" id="reply-sheltered-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-visitCrowd">Muchas visitas</label>
+            <input id="reply-visitCrowd" class="input" type="text" maxlength="200" data-reply-text="visitCrowd" aria-describedby="reply-visitCrowd-hint reply-visitCrowd-error">
+            <p class="muted" id="reply-visitCrowd-hint">Cuando vienen muchos a saludar a Estelita.</p>
+            <p class="field-error" id="reply-visitCrowd-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-visitOne">Una visita</label>
+            <input id="reply-visitOne" class="input" type="text" maxlength="200" data-reply-text="visitOne" aria-describedby="reply-visitOne-hint reply-visitOne-error">
+            <p class="muted" id="reply-visitOne-hint">Usá {nombres}.</p>
+            <p class="field-error" id="reply-visitOne-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-visitMany">Varias visitas</label>
+            <input id="reply-visitMany" class="input" type="text" maxlength="200" data-reply-text="visitMany" aria-describedby="reply-visitMany-hint reply-visitMany-error">
+            <p class="muted" id="reply-visitMany-hint">Usá {nombres}.</p>
+            <p class="field-error" id="reply-visitMany-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-crowdFrom">Público grande desde <span class="muted">(personas en el chat)</span></label>
+            <input id="reply-crowdFrom" class="input" type="number" min="5" max="200" step="1" aria-describedby="reply-crowdFrom-error">
+            <p class="field-error" id="reply-crowdFrom-error" role="alert"></p>
+          </div>
           <div class="btn-row"><button id="replies-save" class="btn primary" type="button" disabled>Guardar</button> <button id="replies-defaults" class="btn" type="button">Valores de fábrica</button></div>
         </div>
         <div class="card-head" id="moderation">
@@ -406,11 +491,9 @@
         </div>
         <div class="grid-2" id="moderation-lists">
           <div class="card">
-            <div class="field">
-              <label for="blocked-authors">Usuarios bloqueados <span class="muted">(uno por línea)</span></label>
-              <textarea id="blocked-authors" class="input" rows="10" placeholder="@troll"></textarea>
-            </div>
-            <p class="muted">Cada bloqueo dura 30 días y después se borra solo, salvo que lo renueves.</p>
+            <h3 id="blocked-names-title">Usuarios bloqueados por nombre <span class="muted">(forma anterior, solo se quitan)</span></h3>
+            <p class="muted">Hoy se bloquea por canal, abajo. Estos nombres siguen bloqueados hasta que se venzan o los quites.</p>
+            <p class="muted" id="blocked-authors-note">Cada bloqueo dura 30 días y después se borra solo, salvo que lo renueves.</p>
             <div id="blocked-expiry"></div>
           </div>
           <div class="card">
@@ -420,9 +503,23 @@
             </div>
           </div>
         </div>
+        <div class="card" id="block-rules">
+          <h2>Cuándo y cuánto se bloquea</h2>
+          <div class="grid-2">
+            <div class="field">
+              <label for="strikes-to-block">Advertencias para bloquear el canal, en un día</label>
+              <input id="strikes-to-block" class="input" type="number" min="1" max="10" step="1" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label for="block-days">Días de bloqueo <span class="muted">(30 como máximo)</span></label>
+              <input id="block-days" class="input" type="number" min="1" max="30" step="1" inputmode="numeric">
+            </div>
+          </div>
+          <p class="muted">Se guardan con "Guardar" de Moderación. Los nombres y canales de YouTube se guardan 30 días como máximo; si bajás los días, los bloqueos más viejos se borran en el próximo repaso diario.</p>
+        </div>
         <div class="card">
           <h2>Canales bloqueados</h2>
-          <p class="muted">Un canal bloqueado sigue afuera aunque cambie de nombre. Se bloquea solo a la tercera advertencia del día, o desde la tabla de advertencias. También dura 30 días.</p>
+          <p class="muted" id="blocked-channels-note">Un canal bloqueado sigue afuera aunque cambie de nombre. Se bloquea solo a la tercera advertencia del día, o desde la tabla de advertencias. También dura 30 días.</p>
           <div id="blocked-channels"></div>
         </div>
         <div class="card">

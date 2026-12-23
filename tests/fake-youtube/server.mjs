@@ -182,7 +182,8 @@ export function startFakeYouTube(options = {}) {
     };
   }
 
-  function addMessage(liveChatId, author, text, channelId) {
+  // `publishedAt` (epoch ms): when the viewer wrote it, for a message YouTube holds before the radio reads it (#587).
+  function addMessage(liveChatId, author, text, channelId, publishedAt) {
     const chat = state.chats.get(liveChatId);
     if (!chat) return null;
     const seq = ++state.seq;
@@ -193,7 +194,7 @@ export function startFakeYouTube(options = {}) {
         type: "textMessageEvent",
         liveChatId,
         authorChannelId: channelId,
-        publishedAt: new Date().toISOString(),
+        publishedAt: new Date(publishedAt ?? Date.now()).toISOString(),
         hasDisplayContent: true,
         displayMessage: text,
         textMessageDetails: { messageText: text },
@@ -212,9 +213,9 @@ export function startFakeYouTube(options = {}) {
     return item;
   }
 
-  function inject(author, text) {
+  function inject(author, text, publishedAt) {
     const name = author.startsWith("@") ? author : `@${author}`;
-    return addMessage(chatId(), name, text, `UC-${name.slice(1).replace(/[^a-z0-9_]/gi, "") || "viewer"}`);
+    return addMessage(chatId(), name, text, `UC-${name.slice(1).replace(/[^a-z0-9_]/gi, "") || "viewer"}`, publishedAt);
   }
 
   // A line typed by the person who owns the radio's channel (the broadcaster), not by the bot.
@@ -223,7 +224,8 @@ export function startFakeYouTube(options = {}) {
   }
 
   // A queued failure for the next matching call: "quota", "unauthorized", "server-error" (list), "invalid-grant"
-  // (token), "stream-unavailable" and "stream-drop" (when a stream opens: "stream-open").
+  // (token), "stream-unavailable" and "stream-drop" (when a stream opens: "stream-open"), "no-answer" (list: never
+  // answers).
   function takeFailure(kind) {
     const f = state.failures[0];
     if (!f || (f.on && f.on !== kind)) return null;
@@ -404,6 +406,7 @@ export function startFakeYouTube(options = {}) {
       }
       if (failure === "server-error") return apiError(res, 503, "backendError");
       if (failure === "quota") return apiError(res, 403, "quotaExceeded", "The request cannot be completed because you have exceeded your quota.");
+      if (failure === "no-answer") return; // the call hangs: no answer until the fake closes (#587)
       const chat = state.chats.get(url.searchParams.get("liveChatId"));
       if (!chat) return apiError(res, 404, "liveChatNotFound");
       if (chat.ended) return apiError(res, 403, "liveChatEnded", "The live chat is no longer live.");
@@ -575,7 +578,7 @@ export function startFakeYouTube(options = {}) {
   }
 
   function fail(mode, times = 1, on) {
-    const defaults = { quota: "list", unauthorized: "list", "server-error": "list", "invalid-grant": "token", "stream-unavailable": "stream-open", "stream-drop": "stream-open" };
+    const defaults = { quota: "list", unauthorized: "list", "server-error": "list", "no-answer": "list", "invalid-grant": "token", "stream-unavailable": "stream-open", "stream-drop": "stream-open" };
     state.failures.push({ mode, times, on: on || defaults[mode] });
   }
   function stats() {
@@ -630,6 +633,7 @@ export function startFakeYouTube(options = {}) {
               dropStreams();
               rpc.forceShutdown();
               server.close(r);
+              server.closeAllConnections(); // a call held with "no-answer" too
             }),
         });
       });

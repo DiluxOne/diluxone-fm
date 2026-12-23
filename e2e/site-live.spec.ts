@@ -119,7 +119,8 @@ test("C4: chat text and authors that go through the radio never reach the site's
   await sceneEval(scene, () => (window as any).FM.activity.emit({ kind: "person", style: "mate", dir: 1, greets: false }));
   await expect.poll(() => site.shown().beach.slice(beachBefore).some((l: { kind: string }) => l.kind === "person"), { timeout: 5_000 }).toBe(true);
   await tab("La playa").click();
-  await expect(page.locator("#beach-body li").first()).toContainText(/Pasa alguien con el mate →|Pasaron varias personas/, { timeout: 5_000 });
+  // Not necessarily the newest line: the visit the chat's "hola Estelita" starts may tell its steps after it.
+  await expect(page.locator("#beach-body li", { hasText: /Pasa alguien con el mate →|Pasaron varias personas/ }).first()).toBeVisible({ timeout: 5_000 });
   const beach = await page.evaluate(() => {
     const w = window as any;
     const expected = w.FM.groupLog.groupLog(w.FMSite.state().beach, 300).map(w.FM.groupLog.format);

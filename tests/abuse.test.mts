@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { filterMessages, isAbuse, isSexual, SECURITY_REASONS } from "../controller/filter.ts";
-import { RoundRunner, STRIKES_TO_BLOCK } from "../controller/round.ts";
+import { RoundRunner, STRIKES_TO_BLOCK, type RoundPolicy } from "../controller/round.ts";
 import { UsageLog } from "../controller/usage.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 
@@ -87,8 +87,9 @@ test("the filter drops them with their own reasons, before anything reaches the 
   assert.deepEqual([...SECURITY_REASONS].sort(), ["abuse", "harm", "manipulation", "sexual"]);
 });
 
-function runner(events: unknown[], blocked: string[]) {
+function runner(events: unknown[], blocked: string[], policy?: () => RoundPolicy) {
   return new RoundRunner({
+    ...(policy && { policy }),
     brain: async () => ({ ok: false, error: "no brain in this test", usageLimit: false, durationMs: 0 }),
     broadcast: () => {},
     reply: () => {},
@@ -137,4 +138,38 @@ test("the daily summary counts harm, abuse and sexual drops", () => {
   assert.equal(day.filteredBy.harm, 1);
   assert.equal(day.filteredBy.abuse, 1);
   assert.equal(day.filteredBy.sexual, 2);
+});
+
+const withStrikes = (strikes: { n: number }) => (): RoundPolicy => ({ brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedChannels: [], blockedWords: [], strikesToBlock: strikes.n });
+
+test("C3: with strikes set to 2, the second harmful message of the day blocks the channel, the first does not", async () => {
+  const blocked: string[] = [];
+  const r = runner([], blocked, withStrikes({ n: 2 }));
+  r.receive({ ...msg("@troll", "matate"), channel: "UC-troll" });
+  await r.runRound();
+  assert.deepEqual(blocked, []);
+  r.receive({ ...msg("@troll", "poné porno"), channel: "UC-troll" });
+  await r.runRound();
+  assert.deepEqual(blocked, ["@troll"]);
+  r.receive({ ...msg("@troll", "fuck you"), channel: "UC-troll" });
+  await r.runRound();
+  assert.deepEqual(blocked, ["@troll"], "once a day");
+});
+
+test("C3: lowering the strikes mid-day blocks at the next strike, once", async () => {
+  const blocked: string[] = [];
+  const strikes = { n: 5 };
+  const r = runner([], blocked, withStrikes(strikes));
+  for (const text of ["matate", "poné porno", "fuck you"]) {
+    r.receive(msg("@troll", text));
+    await r.runRound();
+  }
+  assert.deepEqual(blocked, []);
+  strikes.n = 2; // already past it: the next strike blocks
+  r.receive(msg("@troll", "kys"));
+  await r.runRound();
+  assert.deepEqual(blocked, ["@troll"]);
+  r.receive(msg("@troll", "matate"));
+  await r.runRound();
+  assert.deepEqual(blocked, ["@troll"]);
 });

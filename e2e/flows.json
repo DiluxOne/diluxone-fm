@@ -88,7 +88,7 @@
     ],
     "control:admin.js:tableButton:button": [
       "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
     "control:admin.js:windowRow:\"Desde\"": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
@@ -110,17 +110,17 @@
     "control:author": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
+    "control:block-days": [
+      "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
+    ],
     "control:block-minutes": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:block-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
     ],
-    "control:blocked-authors": [
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
-    ],
     "control:blocked-words": [
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
     "control:blocks-defaults": [
       "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
@@ -370,7 +370,8 @@
       "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
     ],
     "control:moderation-save": [
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen",
+      "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
     ],
     "control:monitor-chat-speak": [
       "Monitor: axe finds nothing new with the chat read aloud"
@@ -402,7 +403,8 @@
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
     "control:replies-defaults": [
-      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving",
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
     ],
     "control:replies-per-day": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
@@ -410,7 +412,51 @@
     ],
     "control:replies-save": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
-      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values",
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat",
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
+    "control:reply-crowdFrom": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-held": [
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
+    "control:reply-optionsLine": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-realTime": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-sheltered": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-tie": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-tieCommands": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-visitCrowd": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-visitMany": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-visitOne": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-whatElse": [
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
+    "control:reply-whatToAsk": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-winCrowd": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-winFew": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
     ],
     "control:reset": [
       "C7: Empezar transmisión nueva restarts the scene and the chat, clears the rounds, and keeps every setting"
@@ -555,6 +601,9 @@
     ],
     "control:stats-to": [
       "C6: Resumen filters by date and exports the filtered days as CSV"
+    ],
+    "control:strikes-to-block": [
+      "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
     ],
     "control:temperature": [
       "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
@@ -706,7 +755,7 @@
       "C1: every Administración page opens with its main content and no console error",
       "C1: in production the menu has its groups in order, and walking every group finds every control of today",
       "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
     "route:#/claude": [
       "${size.name}: layout, scrolling and accessibility of every page",

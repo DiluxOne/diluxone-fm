@@ -8,6 +8,7 @@ import path from "node:path";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withPanel, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
+import { REPLY_DEFAULTS, REPLY_KEYS, replyTextErrors, type ReplyTexts } from "./reply-texts.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
 
 export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
@@ -26,8 +27,11 @@ export type Settings = {
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
   // The messages rotating in the bottom strip (controller/screen-messages.ts): the AI disclosure, the tips, the nap note, custom ones.
   screenMessages: ScreenMessages;
+  // The template replies the code writes when Claude writes none, and the win reply's crowd cut-off
+  // (controller/reply-texts.ts, #528): applied from the next pass.
+  replies: ReplyTexts;
   // blockedSince: when each blocked author (lowercased) was blocked or last renewed, in ms. A block lasts
-  // BLOCK_DAYS: the daily job drops older ones (expireBlocked), as handles are kept 30 days at most (YouTube API data rules).
+  // blockDays (BLOCK_DAYS at most): the daily job drops older ones (expireBlocked), as handles are kept 30 days at most (YouTube API data rules).
   // blockedChannels: the viewers blocked by their stable id (YouTube's channelId), whatever name they write with;
   // blockedChannelsSince dates them the same way (ids as they are: they are case-sensitive). The names in
   // blockedAuthors are the older way and keep working until removed; new blocks are only ever added by channel.
@@ -37,6 +41,8 @@ export type Settings = {
     blockedChannels: string[];
     blockedChannelsSince: Record<string, number>;
     blockedWords: string[];
+    strikesToBlock: number; // harmful messages in an Argentina day that block the viewer's channel
+    blockDays: number; // how long a block lasts, 30 days at most (YouTube API data rules)
   };
   // How long the records are kept (controller/storage.ts prunes once a day).
   retention: { roundsDays: number; securityDays: number; auditDays: number };
@@ -72,6 +78,7 @@ export type SettingsPatch = {
   blocks?: Partial<Settings["blocks"]>;
   onScreen?: Partial<Settings["onScreen"]>;
   screenMessages?: Partial<ScreenMessages>;
+  replies?: Partial<ReplyTexts>;
   moderation?: Partial<Settings["moderation"]>;
   retention?: Partial<Settings["retention"]>;
   review?: Partial<Settings["review"]>;
@@ -99,7 +106,8 @@ const BLOCKED_MAX = 500;
 const WORD_MAX = 60;
 const AUTHOR_MAX = 60;
 const CHANNEL_MAX = 64;
-export const BLOCK_DAYS = 30;
+export const BLOCK_DAYS = 30; // the default and the most a block lasts
+export const MODERATION_RANGES = { strikesToBlock: [1, 10], blockDays: [1, BLOCK_DAYS] } as const;
 
 export const DEFAULTS: Settings = Object.freeze({
   version: 1,
@@ -112,7 +120,8 @@ export const DEFAULTS: Settings = Object.freeze({
   blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
   screenMessages: screenMessageDefaults(),
-  moderation: { blockedAuthors: [], blockedSince: {}, blockedChannels: [], blockedChannelsSince: {}, blockedWords: [] },
+  replies: { ...REPLY_DEFAULTS },
+  moderation: { blockedAuthors: [], blockedSince: {}, blockedChannels: [], blockedChannelsSince: {}, blockedWords: [], strikesToBlock: 3, blockDays: BLOCK_DAYS },
   retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
   review: { enabled: false, days: 30 },
   storage: { warnMb: 1500, backupsKept: 14 },
@@ -144,6 +153,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
   // The list is replaced whole, and so are the panel's moments and the band's order when the patch has them (#515).
   if (p.screenMessages) out.screenMessages = { ...base.screenMessages, ...p.screenMessages };
+  if (p.replies) Object.assign(out.replies, pick(p.replies, [...REPLY_KEYS]));
   if (p.moderation) {
     // The dates merge name by name (channel by channel), so a renewal sends only the one it renews.
     const { blockedSince, blockedChannelsSince, ...moderation } = p.moderation;
@@ -240,6 +250,9 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   if (!Array.isArray(channels) || channels.length > BLOCKED_MAX || !channels.every(isChannel)) errors.push(`moderation.blockedChannels: up to ${BLOCKED_MAX} channel ids`);
   if (!isDates(m.blockedChannelsSince, CHANNEL_MAX)) errors.push(`moderation.blockedChannelsSince: a date in ms for each blocked channel`);
   if (!isWordList(m.blockedWords, WORD_MAX)) errors.push(`moderation.blockedWords: up to ${BLOCKED_MAX} words of ${WORD_MAX} characters`);
+  if (!isInt(m.strikesToBlock, MODERATION_RANGES.strikesToBlock)) errors.push(`moderation.strikesToBlock: an integer from ${MODERATION_RANGES.strikesToBlock[0]} to ${MODERATION_RANGES.strikesToBlock[1]}`);
+  if (!isInt(m.blockDays, MODERATION_RANGES.blockDays)) errors.push(`moderation.blockDays: whole days from ${MODERATION_RANGES.blockDays[0]} to ${MODERATION_RANGES.blockDays[1]} (YouTube API data rules)`);
+  errors.push(...replyTextErrors(s.replies));
   const keep = s.retention || {};
   for (const key of Object.keys(RETENTION_RANGES) as (keyof typeof RETENTION_RANGES)[]) {
     const [min, max] = RETENTION_RANGES[key];
@@ -308,12 +321,14 @@ export function stampBlocked(settings: Settings, now: number): Settings {
   return out;
 }
 
-// The daily job: drops every author and channel blocked (or last renewed) more than BLOCK_DAYS ago. Pure.
+// The daily job: drops every author and channel blocked (or last renewed) more than moderation.blockDays ago (never
+// more than BLOCK_DAYS). Pure.
 export function expireBlocked(settings: Settings, now: number): Settings {
   const out = stampBlocked(settings, now);
   const m = out.moderation;
-  m.blockedAuthors = m.blockedAuthors.filter((name) => now - m.blockedSince[nameKey(name)] <= BLOCK_DAYS * DAY_MS);
-  m.blockedChannels = m.blockedChannels.filter((id) => now - m.blockedChannelsSince[channelKey(id)] <= BLOCK_DAYS * DAY_MS);
+  const days = Math.min(Number.isInteger(m.blockDays) && m.blockDays > 0 ? m.blockDays : BLOCK_DAYS, BLOCK_DAYS);
+  m.blockedAuthors = m.blockedAuthors.filter((name) => now - m.blockedSince[nameKey(name)] <= days * DAY_MS);
+  m.blockedChannels = m.blockedChannels.filter((id) => now - m.blockedChannelsSince[channelKey(id)] <= days * DAY_MS);
   return stampBlocked(out, now);
 }
 
