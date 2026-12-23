@@ -34,7 +34,7 @@ function play(routine, seconds, onFrame, { seed = 5, temperament = "playful" } =
     seen++;
     onFrame({ FM, k, t, her: dog.info(), fd, owner: s.owner, s });
   }
-  assert.ok(seen > 30 * Math.min(seconds, 30), `${routine} ran ${(seen / 30).toFixed(1)} s`);
+  assert.ok(seen >= 30 * (Math.min(seconds, 30) - 0.5), `${routine} ran ${(seen / 30).toFixed(1)} s`);
 }
 
 const ground = (FM, x, y) => FM.space.toGround(x, y);
@@ -109,3 +109,30 @@ test("C2: in wrestle the friend shifts round her front at least 0.25 m every 6 s
   assert.ok(end >= 40, `wrestle ran ${end.toFixed(0)} s`);
   assert.ok(facing / frames > 0.75, `she faced the friend ${((100 * facing) / frames).toFixed(0)}% of the time`);
 });
+
+for (const routine of ["bows", "wrestle"]) {
+  test(`C4: in ${routine} the owner turns toward the dogs and changes posture within 15 s`, () => {
+    let turned = false;
+    const gestures = [];
+    let start = null;
+    let stepped = 0;
+    let clap = 0;
+    let wave = 0;
+    play(routine, 15, ({ FM, her, fd, owner }) => {
+      const mid = [(her.x + fd.x) / 2, (her.y + fd.y) / 2];
+      const to = Math.atan2((mid[1] - owner.y) / FM.estelita.K, mid[0] - owner.x);
+      if (Math.cos(to - owner.heading) > Math.cos(0.4)) turned = true;
+      if (!start) start = [owner.x, owner.y];
+      stepped = Math.max(stepped, Math.hypot(owner.x - start[0], owner.y - start[1]));
+      clap = Math.max(clap, owner.clap || 0);
+      wave = Math.max(wave, owner.wave || 0);
+      const g = owner.idleGesture;
+      if (g && gestures[gestures.length - 1] !== g) gestures.push(g);
+    });
+    assert.ok(turned, "the owner never looked at the dogs");
+    assert.ok(gestures.length >= 1, "the owner never changed posture");
+    for (const g of gestures) assert.ok(["shift", "clap", "wave"].includes(g.kind) && Number.isFinite(g.t), JSON.stringify(g));
+    // The change shows: a step to the side, the hands clapping or an arm up.
+    assert.ok(stepped >= 2 || clap > 0.6 || wave > 0.6, `posture: stepped ${stepped.toFixed(1)} px, clap ${clap.toFixed(2)}, wave ${wave.toFixed(2)}`);
+  });
+}

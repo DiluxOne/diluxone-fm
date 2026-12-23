@@ -95,6 +95,11 @@
   const STEP_IN_MS = 0.6; // m/s: that step
   const STEP_STALL_MS = 1500; // stepping in to it and no closer this long: they reach for it from there (#606)
   const CLIP_MS = 1500;
+  const IDLE_MS = [5000, 10000]; // the owner watching bows or wrestle changes posture this often (#606)
+  const IDLE_KINDS = ["shift", "clap", "wave"];
+  const IDLE_FOR_MS = { shift: 1600, clap: 1200, wave: 1500 };
+  const SHIFT_M = 0.1; // the weight shift's step to the side, and back
+  const SHIFT_MS = 0.3; // m/s: that step
   const CALL_MS = 1200; // the arm gesture lasts at least this long
   const CLIP_DIST = 1.1; // m between owner and dog to clip it on
   const LEASH_FLAGS = {
@@ -746,14 +751,53 @@
             s.ownerDir = 0;
           }
         }
+        // While the dogs play bows or wrestle, with the ball and the leash put away, they change posture now and then.
+        const idle = ownerIdle(p, dt, t, me, !q && !s.held && down === 0 && s.leash.state === "free" && p.crouch < 0.05);
         p.crouch = lerp(p.crouch, down, 1 - Math.exp(-dt * (down > p.crouch ? 3 : 4)));
-        p.wave = lerp(p.wave, s.leash.wave, 1 - Math.exp(-dt * 5));
+        p.wave = lerp(p.wave, Math.max(s.leash.wave, idle.wave), 1 - Math.exp(-dt * 5));
+        p.clap = idle.clap;
       } else {
         speed = p.speed;
         p.ball = false;
         p.throwK = 0;
       }
       return speed;
+    }
+
+    // The owner watching bows or wrestle (#606): they already follow the dogs with the head (p.face); every
+    // IDLE_MS they change posture too: a weight shift (a short step to the side and back), a short clap or a wave.
+    // Each change is kept on p.idleGesture ({ kind, t }). Returns the clap and the wave it asks for now.
+    function ownerIdle(p, dt, t, me, free) {
+      const r = s.routine;
+      const none = { clap: 0, wave: 0 };
+      if (!free || s.phase !== "play" || !r || (r.name !== "bows" && r.name !== "wrestle")) {
+        s.ownerIdle = null;
+        return none;
+      }
+      let g = s.ownerIdle;
+      if (!g || g.routine !== r) g = s.ownerIdle = { routine: r, next: t + IDLE_MS[0] + rnd() * (IDLE_MS[1] - IDLE_MS[0]), kind: null };
+      if (!g.kind && t >= g.next) {
+        Object.assign(g, { kind: IDLE_KINDS[Math.floor(rnd() * IDLE_KINDS.length)], since: t, from: me, side: rnd() < 0.5 ? -1 : 1 });
+        p.idleGesture = { kind: g.kind, t };
+      }
+      if (!g.kind) return none;
+      const k = (t - g.since) / IDLE_FOR_MS[g.kind];
+      if (k >= 1) {
+        g.kind = null;
+        g.next = t + IDLE_MS[0] + rnd() * (IDLE_MS[1] - IDLE_MS[0]);
+        return none;
+      }
+      if (g.kind === "clap") return { clap: Math.sin(Math.PI * k), wave: 0 };
+      if (g.kind === "wave") return { clap: 0, wave: 1 };
+      // The weight shift: a short step to the side, then back, as their other short steps.
+      const to = k < 0.5 ? { X: g.from.X + g.side * SHIFT_M, Z: g.from.Z } : g.from;
+      const step = toward(me, to, Math.min(SHIFT_MS * dt, dist(me, to)));
+      const [x, y] = P(step.X, step.Z);
+      p.x = x;
+      p.y = Math.min(y, FM.life.LANE_BOTTOM);
+      p.lane = p.y;
+      p.avoidY = undefined;
+      return none;
     }
 
     // The friend loose on the sand: turns toward where it goes and only walks where it faces, like everyone.
