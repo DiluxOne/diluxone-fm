@@ -145,6 +145,9 @@
   const FOOTPRINT = FM.space.FOOTPRINT.estelita; // meters
   const FOOTPRINT_LOW = FM.space.FOOTPRINT.estelitaLow; // sitting or lying down
   const LOW = { sit: 1, down: 2, rest: 2 };
+  // Someone walking straight at her within YIELD_M (m) while she walks: she pauses YIELD_MS (#554).
+  const YIELD_M = 2.5;
+  const YIELD_MS = 700;
 
   // A paw during one gait cycle p in [0, 1): planted and sliding back at body speed while p < duty,
   // then lifted and swung forward. Returns [f, h, lift 0..1].
@@ -1455,6 +1458,10 @@
         }
       }
       dog.focus = interest;
+      // #554: someone walking past close by (scene/life.js nearestPasser): awake and on her feet or sitting, she
+      // turns her head and ears to them; asleep or lying down, she does not move.
+      const passer = !asleep && !(LOW[dog.still.name] >= LOW.down) && env.life && env.life.nearestPasser ? env.life.nearestPasser(dog.x, dog.y) : null;
+      dog.passer = passer;
       // The flank toward whoever is with her (for where a hand touches her).
       if (interest && interest.x !== undefined) {
         const dx = interest.x - dog.x;
@@ -1579,6 +1586,19 @@
           if (Math.abs(angleTo(dog.heading, toIt)) < 1.1) room = Math.min(room, clamp01((d - touch) / 0.5));
         }
       }
+      // #554: someone walking straight at her, close on her row, while she walks her way (not to a visit): she
+      // pauses a moment (YIELD_MS, once for each of them) and lets them choose their way round her.
+      if (passer && wantsToMove && !goal.visit && !(interest && (interest.kind === "greet" || interest.kind === "visit")) && dog.yieldFor !== passer.id) {
+        const me = FM.space.toGround(dog.x, dog.y);
+        const g = FM.space.toGround(passer.x, passer.y);
+        const toThem = Math.atan2((passer.y - dog.y) / (K * s), (passer.x - dog.x) / s);
+        const coming = (me.X - g.X) * (passer.dir || 0) > 0 && Math.abs(g.Z - me.Z) < 0.6 && Math.abs(angleTo(dog.heading, toThem)) < 0.8;
+        if (coming && Math.hypot(g.X - me.X, g.Z - me.Z) < YIELD_M) {
+          dog.yieldFor = passer.id;
+          dog.yieldUntil = t + YIELD_MS;
+        }
+      }
+      if (t < (dog.yieldUntil || 0)) room = 0;
       let omega = 0;
       let desiredSpeed = 0;
       if (wantsToMove && ready) {
@@ -1771,7 +1791,10 @@
 
       let headTarget = 0;
       if (dog.cam) headTarget = clamp(angleTo(v.shoulderHeading, Math.PI / 2), -1.5, 1.5);
-      else if (interest) {
+      else if (passer && !(interest && (interest.kind === "greet" || interest.kind === "visit"))) {
+        const toThem = Math.atan2((passer.y - dog.y) / (K * s), (passer.x - dog.x) / s);
+        headTarget = clamp(angleTo(v.shoulderHeading, toThem), -1.2, 1.2);
+      } else if (interest) {
         const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
         headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
       } else if (moving > 0.2 && wantsToMove) headTarget = clamp(angleTo(dog.heading, desiredHeading) * 0.6, -0.6, 0.6);
@@ -1836,7 +1859,7 @@
         (rnd() < 0.5 ? dog.earNear : dog.earFar).v -= 9;
         dog.twitchAt = t + 1800 + rnd() * 4200;
       }
-      const earTarget = Math.max(0.15, pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x - 0.3 * dog.petted.x - 0.55 * dog.sheltered.x);
+      const earTarget = Math.max(0.15, pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x + (dog.passer ? 0.08 : 0) - 0.3 * dog.petted.x - 0.55 * dog.sheltered.x);
       const earNear = spring(dog.earNear, earTarget, dt, 70, 9);
       const earFar = spring(dog.earFar, earTarget, dt, 70, 9);
 

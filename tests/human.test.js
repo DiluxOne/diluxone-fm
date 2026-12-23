@@ -440,3 +440,44 @@ test("greetings vary: a wave, a raised hand or a nod, each drawn differently", (
   assert.ok(hand("raise", 1).W[2] > hand("raise", 1).S[2], "a raised hand is up");
   assert.ok(hand("nod", 1).W[2] < hand("nod", 1).S[2], "a nod leaves the arm down");
 });
+
+// #554 C7: a jogger's gait follows its speed, never its style alone. Slowed to a walk (held behind someone), its
+// pose and steps are a walk's within 1 s with the planted foot fixed on the ground, and it jogs again once free.
+test("C7: a jogger slowed to a walk walks within 1 s, its planted feet never slide, and jogs again at a jogging pace", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const U = FM.estelita.UNIT_M;
+  const dt = 1 / 30;
+  const p = person(FM);
+  for (let i = 0; i < 90; i++) p.step(dt, 2.8 / U, "jog", 0);
+  assert.ok(p.jog > 0.95, `jogging at 2.8 m/s, jog weight ${p.jog.toFixed(2)}`);
+  // Slowed over half a second to 1.0 m/s, then walked on: the planted feet, frame to frame, sweep back exactly the
+  // ground the body covers.
+  let slide = 0;
+  let covered = 0;
+  let walkedAt = null;
+  let prev = p.legs({}).feet.map((f) => ({ f: f.f, lift: f.lift }));
+  for (let i = 0; i < 120; i++) {
+    const ms = Math.max(1.0, 2.8 - (1.8 * i) / 15);
+    p.step(dt, ms / U, "jog", 0);
+    const feet = p.legs({}).feet;
+    for (let k = 0; k < 2; k++) {
+      if (feet[k].lift === 0 && prev[k].lift === 0 && feet[k].f <= prev[k].f + 1e-9) slide += Math.abs(feet[k].f - prev[k].f + (ms / U) * dt) * U;
+    }
+    covered += ms * dt;
+    prev = feet.map((f) => ({ f: f.f, lift: f.lift }));
+    if (walkedAt === null && ms <= 1.6 && i >= 0) walkedAt = i; // a walking speed from this frame on
+    if (walkedAt !== null && i - walkedAt === 30) assert.ok(p.jog < 0.1, `1 s after slowing to a walk, jog weight ${p.jog.toFixed(2)}`);
+  }
+  assert.ok(p.jog < 0.05, `walking, jog weight ${p.jog.toFixed(2)}`);
+  const walking = p.strideFor(1.0 / U) * U;
+  // A walk's full cycle (two steps) at 1 m/s, never a jog's long one (about 1.7 m at that speed).
+  assert.ok(walking < 1.3, `a walk's stride at 1 m/s: ${walking.toFixed(2)} m`);
+  assert.ok(slide < 0.03 * covered, `planted feet slid ${(100 * slide).toFixed(1)} cm over ${covered.toFixed(1)} m`);
+  // Free again: it runs.
+  for (let i = 0; i < 30; i++) p.step(dt, Math.min(2.8, 1.0 + (1.8 * i) / 15) / U, "jog", 0);
+  assert.ok(p.jog > 0.9, `back at a jogging pace, jog weight ${p.jog.toFixed(2)}`);
+  // A walker never jogs, however fast it goes.
+  const w = person(FM);
+  for (let i = 0; i < 90; i++) w.step(dt, 2.8 / U, "walk", 0);
+  assert.equal(w.jog, 0);
+});
