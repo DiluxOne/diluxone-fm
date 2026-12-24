@@ -83,7 +83,7 @@
     return fields;
   }
   function voteOptions(list) {
-    if (!Array.isArray(list) || list.length !== 3) return false;
+    if (!Array.isArray(list) || list.length < 1 || list.length > 3) return false;
     const options = [];
     for (const [i, o] of list.entries()) {
       if (!isObject(o) || o.n !== i + 1 || typeof o.value !== "string" || !voteLabel(o.label) || !isInt(o.votes, 0, 1_000_000)) return false;
@@ -219,7 +219,8 @@
       if (!Number.isFinite(m.endsAt) || !Number.isFinite(m.closesAt)) return null;
       const fields = voteFields(m.fields);
       if (!fields) return null;
-      // The closed vote's options (#486): exactly three, numbered 1 to 3, a label and a count each; null: the open vote.
+      // The closed vote's options (#486): one to three (#569: as many as the library's playable genres), numbered from 1,
+      // a label and a count each; null: the open vote.
       const options = m.options === undefined || m.options === null ? null : voteOptions(m.options);
       if (options === false) return null;
       let result = null;

@@ -59,7 +59,9 @@ export type Settings = {
   audio: AudioQuality;
   // The library of recorded tracks (controller/library.ts, #485): a block whose bucket has at least minApproved approved
   // tracks plays them, none twice within the block or repeatHours, crossfading crossfadeSeconds; applied live.
-  library: { minApproved: number; repeatHours: number; crossfadeSeconds: number };
+  // `source` (#569, "Qué música suena"): "library" plays only approved tracks, whoever chose the music (composed only
+  // when no track can be played), "live" composes every track and the library does not play.
+  library: { minApproved: number; repeatHours: number; crossfadeSeconds: number; source: LibrarySource };
   // The block's music vote (#486): "closed" offers three numbered options among the genres the library plays (open
   // with fewer than 3), "open" takes any genre of the catalog; applied from the next vote that opens.
   vote: { mode: VoteMode };
@@ -114,6 +116,9 @@ export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], cro
 // people at once, and minutes between friends' visits. scene/messages.js and scene/life.js keep the same ranges.
 export const BEACH_RANGES = { estelitaEverySec: [60, 900], lifeDensity: [0, 2], peopleMax: [1, 4], friendPauseMin: [3, 60] } as const;
 export const BEACH_KEYS = ["estelitaEverySec", "lifeDensity", "peopleMax", "friends", "friendPauseMin"] as const;
+// Where the music comes from (#569): the library's approved tracks, or composed in real time.
+export type LibrarySource = "library" | "live";
+export const LIBRARY_SOURCES: readonly LibrarySource[] = ["library", "live"];
 // The quota split's units (their sum at most YOUTUBE_SPLIT_MAX, Google's 10,000 a day) and reading's paces in seconds.
 export const YOUTUBE_RANGES = { marginUnits: [0, 10_000], messagesUnits: [0, 10_000], activeSeconds: [1, 3600], quietSeconds: [1, 3600], emptySeconds: [1, 3600] } as const;
 export const YOUTUBE_SPLIT_MAX = 10_000;
@@ -145,7 +150,7 @@ export const DEFAULTS: Settings = Object.freeze({
   budget: { dailyUsd: 2, monthlyUsd: 30, stopAtMonthly: true },
   music: { ...ADMIN_MUSIC_DEFAULTS },
   audio: { ...AUDIO_DEFAULTS },
-  library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4 },
+  library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4, source: "library" },
   vote: { mode: "closed" },
   // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
   beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 },
@@ -193,7 +198,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
     else if (repertoire !== undefined) out.music.repertoire = repertoire as RepertoireSettings;
   }
   if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
-  if (p.library) Object.assign(out.library, pick(p.library, Object.keys(LIBRARY_RANGES)));
+  if (p.library) Object.assign(out.library, pick(p.library, [...Object.keys(LIBRARY_RANGES), "source"]));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
   if (p.beach) Object.assign(out.beach, pick(p.beach, [...BEACH_KEYS]));
   if (p.youtube) Object.assign(out.youtube, pick(p.youtube, Object.keys(YOUTUBE_RANGES)));
@@ -310,6 +315,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   for (const key of Object.keys(LIBRARY_RANGES) as (keyof typeof LIBRARY_RANGES)[]) {
     if (!isInt(library[key], LIBRARY_RANGES[key])) errors.push(`library.${key}: an integer from ${LIBRARY_RANGES[key][0]} to ${LIBRARY_RANGES[key][1]}`);
   }
+  if (!LIBRARY_SOURCES.includes(library.source)) errors.push(`library.source: ${LIBRARY_SOURCES.join(" or ")}`);
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
   errors.push(...beachErrors(s.beach));
   const yt = s.youtube || {};

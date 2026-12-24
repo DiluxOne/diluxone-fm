@@ -205,7 +205,7 @@ export function startControlServer(o: ControlServerOptions) {
     visits: controller.visits(),
     // For the Inicio page: is a scene (the stream's browser) connected, and where the chat comes from.
     // The public site's feed (#331): its counters only, or null when it is off.
-    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false }, music: controller.musicHealth(), publicFeed: controller.publicFeed?.() ?? null },
+    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false }, music: controller.musicHealth(), musicSource: controller.musicSource?.() ?? null, publicFeed: controller.publicFeed?.() ?? null },
     sceneState,
     ...(o.extraState?.() || {}),
   });
@@ -220,6 +220,8 @@ export function startControlServer(o: ControlServerOptions) {
   o.chat?.on("reply", chatLine);
   // The kiosk's music changed (playing, silent, a recovery): Inicio redraws.
   controller.on("music", () => push("state", state()));
+  // What plays now and from where (#569, "Qué música suena"): Música and Inicio redraw.
+  controller.on("music_source", () => push("state", state()));
   controller.on("report", (r: RoundReport) => {
     keep(reports, r, REPORTS);
     push("report", r);

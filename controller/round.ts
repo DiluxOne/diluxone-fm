@@ -14,9 +14,9 @@ import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, MUSIC_FIELDS, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
-import { CLEAR_CONFIDENCE, decide, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, RESOLVED_FIELDS, type BrainAnswer, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { CLEAR_CONFIDENCE, decide, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, splitGenre, RESOLVED_FIELDS, type BrainAnswer, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand, votesSomething } from "./understand.ts";
-import { inOptions, optionNumber, type VoteOption } from "./vote-options.ts";
+import { inOptions, optionLabel, optionNumber, type VoteOption } from "./vote-options.ts";
 import { filterMessages, greetsEstelita, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { recordSecurityEvent as logSecurityEvent } from "./store/events.ts";
@@ -218,6 +218,10 @@ export type RoundDeps = {
   weather?: () => WeatherMessage | null;
   // What the library plays per vibe (controller/library.ts libraryPlayable), for the autopilot's hour (#561).
   playable?: () => Playable;
+  // "Temas ya creados" (#569): the music that really plays for a decided one (controller/library.ts fitToLibrary),
+  // applied wherever the music on air is set, so the vote's result, the block and the title name it. Without it, or
+  // with "Compuesta en tiempo real", the music is kept as decided.
+  fitMusic?: (music: Music) => Music;
 };
 
 // The weather the controller sends the scene (controller/weather.ts, validated by scene/weather-model.js).
@@ -281,7 +285,9 @@ export class RoundRunner extends EventEmitter {
   // close that are read after it.
   #closingAt: number | null = null;
   #held: { message: ChatMessage; written: number }[] = [];
-  #closedVote: { tally: BlockTally; options: VoteOption[] | null; at: number; start: State; schedule?: Music } | null = null;
+  #closedVote: { tally: BlockTally; options: VoteOption[] | null; allowed: string[] | null; at: number; start: State; schedule?: Music } | null = null;
+  // The open vote's genres with "Temas ya creados" (#569): only these count; null, any genre of the catalog.
+  #allowed: string[] | null = null;
 
   constructor(deps: RoundDeps) {
     super();
@@ -297,8 +303,30 @@ export class RoundRunner extends EventEmitter {
   // Until a vote or a round decides, the music on air is the schedule's (#561): the controller keeps it here, so the
   // vote's "now", its close and the next vote's options start from what really plays. True when it changed.
   followSchedule(music: Music): boolean {
-    if (this.#last !== null || JSON.stringify(music) === JSON.stringify(this.music)) return false;
-    this.music = { ...music };
+    if (this.#last !== null) return false;
+    const fitted = this.#fit(music);
+    if (JSON.stringify(fitted) === JSON.stringify(this.music)) return false;
+    this.music = { ...fitted };
+    return true;
+  }
+
+  #fit(music: Music): Music {
+    return this.#deps.fitMusic ? { ...this.#deps.fitMusic(music) } : music;
+  }
+
+  // The music on air (and the next block's, once its vote closed) fitted again to what plays (#569): after a change of
+  // the music's source or of the library. When it changes, the block's line goes to the scene with it and the vote's
+  // "ahora" follows. True when the music on air changed.
+  refit(): boolean {
+    if (this.#next) this.#next = { ...this.#next, music: this.#fit(this.#next.music) };
+    const fitted = this.#fit(this.music);
+    if (JSON.stringify(fitted) === JSON.stringify(this.music)) return false;
+    this.music = fitted;
+    if (this.#last) {
+      this.#last = { ...this.#last, music: this.music, screen: blockScreen(this.music) };
+      this.#deps.broadcast(this.#last);
+    }
+    this.emit("vote");
     return true;
   }
 
@@ -348,8 +376,10 @@ export class RoundRunner extends EventEmitter {
 
   // The closed vote (#486): the options of the vote that opens now (null: the open vote). The controller chooses
   // them (controller/vote-options.ts) from the sets offered before (`offered`).
-  openVote(options: VoteOption[] | null): void {
+  // `allowed` (#569): with no options, the genres the open vote counts (the library's playable ones); null, any.
+  openVote(options: VoteOption[] | null, allowed: readonly string[] | null = null): void {
     this.#options = options && options.length ? options.map((o) => ({ ...o })) : null;
+    this.#allowed = !this.#options && allowed && allowed.length ? [...allowed] : null;
     if (this.#options) this.#offered = [...this.#offered, this.#options.map((o) => o.value)].slice(-OFFERED_KEPT);
     this.emit("vote");
     // What was written after the close while the close waited for its read: the new vote's (#587).
@@ -368,10 +398,18 @@ export class RoundRunner extends EventEmitter {
 
   // In the closed vote a genre counts only for an option, and an option's number alone votes for it; the vibe and the
   // speed count as ever.
-  #restrict(values: Ask["values"], text?: string, options = this.#options): Ask["values"] {
-    if (!options) return values;
-    const n = text === undefined ? null : optionNumber(text);
-    if (n) return { "music.genre": options.find((o) => o.n === n)!.value };
+  // In the open vote with allowed genres (#569) a genre outside them counts for nothing either.
+  #restrict(values: Ask["values"], text?: string, options = this.#options, allowed = this.#allowed): Ask["values"] {
+    if (!options) {
+      const genre = values["music.genre"];
+      if (!allowed || genre === undefined || allowed.includes(splitGenre(genre).genre)) return values;
+      const { "music.genre": _, ...rest } = values;
+      return rest;
+    }
+    // A number beyond the options ("3" in a vote of two) is no option's number: it votes for no genre.
+    const n = text === undefined ? null : optionNumber(text, options);
+    const option = n && options.find((o) => o.n === n);
+    if (option) return { "music.genre": option.value };
     const genre = values["music.genre"];
     if (genre === undefined || inOptions(genre, options)) return values;
     const { "music.genre": _, ...rest } = values;
@@ -388,7 +426,8 @@ export class RoundRunner extends EventEmitter {
       return;
     }
     const closed = this.#closedVote && written <= this.#closedVote.at ? this.#closedVote : null;
-    const number = (closed ? closed.options : this.#options) && optionNumber(message.text);
+    const options = closed ? closed.options : this.#options;
+    const number = options && optionNumber(message.text, options);
     if (!number && isGreeting(message.text) && !asksSomething(message.text)) return;
     const policy = this.#policy();
     const { accepted } = filterMessages([message], new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]), policy.blockedWords, new Set(policy.blockedChannels));
@@ -400,7 +439,7 @@ export class RoundRunner extends EventEmitter {
     }
     // Written before the close: its music votes go to the closed vote (with its options), the waves' and Estelita's
     // to the pass as ever.
-    const values = this.#restrict(ask.values, accepted[0].text, closed.options);
+    const values = this.#restrict(ask.values, accepted[0].text, closed.options, closed.allowed);
     const music = Object.fromEntries(Object.entries(values).filter(([f]) => MUSIC_FIELDS.includes(f as never)));
     const scene = Object.fromEntries(Object.entries(values).filter(([f]) => !MUSIC_FIELDS.includes(f as never)));
     if (Object.keys(scene).length && this.tally.add({ ...ask, values: scene })) this.emit("vote");
@@ -620,7 +659,7 @@ export class RoundRunner extends EventEmitter {
   // A vote: what the classifier reads as music or scene, or an option's number in a closed vote. A visit request is
   // not a vote: it is kept with the viewer's other messages, and the visits count one per viewer on their own.
   #isVote(text: string): boolean {
-    return votesSomething(text) || Boolean(this.#options && optionNumber(text));
+    return votesSomething(text) || Boolean(this.#options && optionNumber(text, this.#options));
   }
 
   // The greetings' checks: the filter, then on screen the screen line's (one with a link, an artist or a promotion
@@ -730,13 +769,15 @@ export class RoundRunner extends EventEmitter {
     const asks = accepted.map((m) => readAsk(m).ask);
     const summary = summarize(accepted, this.#deps.hints !== false);
     const items = summary.messages.map((m, id) => ({ id, ...m }));
-    // An option's number alone is read in code (#486): it never goes to the brain.
+    // An option's number alone is read in code (#486): it never goes to the brain, nor does a number beyond the options.
     const toBrain = unclear(items).filter((m) => !(this.#options && optionNumber(m.text)));
     const asksQuestion = items.some((m) => m.reading?.includes("question"));
     const start: State = { round: pass, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather: weatherNow };
     // The closed vote (#486): the options, and how many viewers asked for a genre outside them (counts only).
     const options = this.#options;
-    const outside = options ? new Set(asks.filter((a) => a.values["music.genre"] && !inOptions(a.values["music.genre"], options)).map(voterKey)).size : 0;
+    // What the reply lists (#569): the options, or the open vote's allowed genres (numbered 0: named alone).
+    const listed: VoteOption[] | null = options ?? (this.#allowed && this.#allowed.map((value) => ({ n: 0 as never, value, label: optionLabel(value) })));
+    const outside = listed ? new Set(asks.filter((a) => a.values["music.genre"] && !inOptions(a.values["music.genre"], listed)).map(voterKey)).size : 0;
     // The pass's count: the waves' and Estelita's votes since the last pass, and who asked for another hour (it is
     // always the real one: only the reply says so).
     const realTime = tally(asks)["scene.time_of_day"];
@@ -796,7 +837,7 @@ export class RoundRunner extends EventEmitter {
     this.#recordOffensive(pass, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
-    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options, outside }, policy.replies) };
+    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options: listed, outside }, policy.replies) };
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
     const passDecision = { ...outcome.decision, music: this.music };
     let check = validateDecision({ ...passDecision, ...(texts || template) }, context);
@@ -815,8 +856,8 @@ export class RoundRunner extends EventEmitter {
     if (!decision.chat_reply && (asksQuestion || outside)) decision.chat_reply = template.chat_reply;
     // The closed vote (#486): after a request outside the options or a question, the reply lists them; Claude's that
     // leaves them out gets the line added (or the template, when it would not fit).
-    if (options && (outside || asksQuestion) && decision.chat_reply && !listsOptions(decision.chat_reply, options)) {
-      const withOptions = `${decision.chat_reply} ${optionsLine(options, policy.replies)}`;
+    if (listed && (outside || asksQuestion) && decision.chat_reply && !listsOptions(decision.chat_reply, listed)) {
+      const withOptions = `${decision.chat_reply} ${optionsLine(listed, policy.replies)}`;
       decision.chat_reply = withOptions.length <= CHAT_REPLY_MAX ? withOptions : template.chat_reply;
     }
     this.#apply(decision);
@@ -873,7 +914,7 @@ export class RoundRunner extends EventEmitter {
     const weather = this.#deps.weather ? this.#deps.weather() : null;
     const round = Math.max(1, this.#round); // a block can close before its first pass
     const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
-    this.#closedVote = { tally: this.tally.take("music"), options: this.#options, at, start, ...(schedule && { schedule: { ...schedule } }) };
+    this.#closedVote = { tally: this.tally.take("music"), options: this.#options, allowed: this.#allowed, at, start, ...(schedule && { schedule: { ...schedule } }) };
     const { result, ...decided } = this.#decideClosed();
     this.#next = { music: decided.music, ...(decided.style && { style: decided.style }) };
     // The scene keeps the final counts and the winner until the next block (#515).
@@ -890,16 +931,17 @@ export class RoundRunner extends EventEmitter {
     const counts = tally.counts("music");
     if (schedule && !counts["music.genre"]?.length && !counts["music.vibe"]?.length) {
       const check = validateDecision({ round: start.round, groups: [], scene: start.scene, music: { ...schedule }, screen: blockScreen(schedule), chat_reply: null }, { round: start.round, scene: start.scene, music: start.music, authors: [] });
-      const music = check.ok ? { ...check.decision.music } : { ...start.music };
+      const music = this.#fit(check.ok ? { ...check.decision.music } : { ...start.music }); // what plays (#569)
       const result = voteResult(tally, music, { music: this.music, scene: this.scene }, options);
       return { music, previous: start.music, changes: [] as Change[], votes: musicVotes(tally), result };
     }
     const outcome = decide(counts, start, "music");
     const context: ValidationContext = { round: start.round, scene: start.scene, music: start.music, authors: [], ...(outcome.style && { style: outcome.style }) };
     const check = validateDecision({ ...outcome.decision, screen: blockScreen(outcome.decision.music), chat_reply: null }, context);
-    const music = check.ok ? { ...check.decision.music } : { ...start.music };
-    if (check.ok) music.bpm = inStyle(music.bpm, outcome.style, music.genre);
-    const style = check.ok ? outcome.style : undefined;
+    const decided = check.ok ? { ...check.decision.music } : { ...start.music };
+    if (check.ok) decided.bpm = inStyle(decided.bpm, outcome.style, decided.genre);
+    const music = this.#fit(decided);
+    const style = check.ok && music.genre === decided.genre ? outcome.style : undefined; // a profile is its genre's
     const result = voteResult(tally, music, { music: this.music, scene: this.scene }, options);
     return { music, previous: start.music, ...(style && { style }), changes: check.ok ? outcome.changes : [], votes: musicVotes(tally), result };
   }

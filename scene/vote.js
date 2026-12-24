@@ -11,6 +11,8 @@
   const FM = (root.FM = root.FM || {});
   const FIELD_LABELS = { "music.genre": "Música", "music.vibe": "Onda", "music.bpm": "Ritmo", "scene.waves": "Olas", "scene.estelita": "Estelita" };
   const HINT = "Escribí 1, 2 o 3 en el chat";
+  // Two options (#569, the library plays two genres): "Escribí 1 o 2 en el chat".
+  const hintFor = (options) => (options.length === 2 ? "Escribí 1 o 2 en el chat" : HINT);
 
   function create(doc, node) {
     let closesAt = 0;
@@ -94,7 +96,7 @@
         if (options) node.append(optionsRow(options, result ? result.n : null));
         // How to vote right under the options, before the other parameters' rows: the panel's height is capped, and
         // what the cap cuts is a row, never the hint.
-        if (options && !result && now < closesAt) node.append(el("div", "vote-hint", HINT));
+        if (options && !result && now < closesAt) node.append(el("div", "vote-hint", hintFor(options)));
         // The most voted parameters first: the panel's height is capped, so the least voted may not fit.
         for (const f of fields.slice().sort((a, b) => total(b) - total(a))) node.append(fieldRow(f));
       },
