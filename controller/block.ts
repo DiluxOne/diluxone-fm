@@ -6,6 +6,7 @@
 // The scene shows the count as it goes (a throttled `vote` message: counts and labels only, never authors).
 import catalog from "../scene/catalog.js";
 import genres from "../scene/genres.js";
+import stripMessages from "../scene/strip-messages.js";
 import { REPLY_DEFAULTS, type ReplyTexts } from "./reply-texts.ts";
 import { genreValue, label, RESOLVED_FIELDS, splitGenre, templateReply, type Ask, type Count, type Field, type Outcome, type Resolution, type Tally } from "./decide.ts";
 import { voterKey } from "./chat.ts";
@@ -165,10 +166,11 @@ export function passScreen(t: BlockTally, o: Outcome): string {
 }
 
 // The pass's reply when the brain writes none: today's template, and how the block's music vote goes.
-// `vote` (#486): the closed vote's options and how many asked for a genre outside them.
+// `vote` (#486): the closed vote's options and how many asked for a genre outside them; `turn` (#562): the options
+// line's variant; `voted` (#562): the options voted for this pass, by label.
 // `texts`: the template replies (controller/reply-texts.ts, #528).
-export function passReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked: boolean, t: BlockTally, vote: { options: readonly VoteOption[] | null; outside: number } = { options: null, outside: 0 }, texts: ReplyTexts = REPLY_DEFAULTS): string | null {
-  const base = templateReply(o, visits, audience, asked, vote.options, vote.outside, texts);
+export function passReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked: boolean, t: BlockTally, vote: { options: readonly VoteOption[] | null; outside: number; turn?: number; voted?: readonly string[] } = { options: null, outside: 0 }, texts: ReplyTexts = REPLY_DEFAULTS): string | null {
+  const base = templateReply(o, visits, audience, asked, vote.options, vote.outside, texts, vote.turn, vote.voted);
   const [genre] = t.counts("music")["music.genre"] || [];
   const lead = genre ? `La música se vota por bloque: va ganando ${valueLabel("music.genre", genre.value)}.` : "";
   if (!lead) return base;
@@ -190,7 +192,9 @@ export type VoteField = { field: Field; onAir: { value: string; label: string };
 export type VoteOptionCount = VoteOption & { votes: number };
 // What the block's vote decided at its close (#515): the music that comes next and the counts it was decided on, kept
 // for the scene until the next block starts (the tally itself starts over at the close). Labels and counts only.
-export type VoteResult = { value: string; label: string; n: number | null; options: VoteOptionCount[] | null; fields: VoteField[] };
+// `kept` (#605): whether the next block keeps the music on air (genre, style and vibe); `next`: that music in words
+// ("Pop tranqui"), so a close with no votes that hands the music to the schedule says what comes next.
+export type VoteResult = { value: string; label: string; n: number | null; options: VoteOptionCount[] | null; fields: VoteField[]; kept: boolean; next: string };
 export type VoteMessage = {
   type: "vote";
   fields: VoteField[];
@@ -245,17 +249,21 @@ export function voteMessage(
 }
 
 // The close's result (#515): the decided music (its genre and style) with the music's final counts, the options' when
-// the vote offered them; `n` is the decided genre's option number, null when it is none of them.
+// the vote offered them; `n` is the decided genre's option number, null when it is none of them; `kept` and `next`
+// (#605) whether the music on air stays, and the next music in words.
 export function voteResult(t: BlockTally, decided: Music, now: { music: Music; scene: Scene }, options: readonly VoteOption[] | null = null): VoteResult {
   const m = voteMessage(t, now, { endsAt: 0, closesAt: 0 }, options);
   const value = genreValue(decided.genre, decided.style);
   const option = options?.find((o) => o.value === decided.genre) ?? null;
+  const kept = value === genreValue(now.music.genre, now.music.style) && decided.vibe === now.music.vibe;
   return {
     value,
     label: option ? option.label : valueLabel("music.genre", value),
     n: option ? option.n : null,
     options: m.options,
     fields: m.fields.filter((f) => f.field.startsWith("music.")),
+    kept,
+    next: stripMessages.playingLabel(decided) || valueLabel("music.genre", value),
   };
 }
 

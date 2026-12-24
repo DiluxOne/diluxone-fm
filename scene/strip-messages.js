@@ -111,25 +111,37 @@
   function keepsText(result, left) {
     return `Seguimos con ${result.label} · cambia en ${clock(left)}`;
   }
+  // A closed vote nobody voted whose next block plays other music (#605: the schedule takes over): what comes next and
+  // when, "Ahora: Pop tranqui · empieza en 3:04". A result without `kept` (an older controller) reads as kept.
+  function changesText(result, left) {
+    return `Ahora: ${result.next || result.label} · empieza en ${clock(left)}`;
+  }
+  // What a closed vote nobody voted says: what stays (keepsText), or what comes next when the music changes.
+  function quietText(result, left) {
+    return result.kept === false ? changesText(result, left) : keepsText(result, left);
+  }
 
   // The band's vote line from the latest vote message (controller/block.ts), labels and counts only, with the one
   // countdown on air (#515): "Votación: [1] Cumbia 4 votos · [2] Rock 2 votos · [3] Pop 0 votos · cierra en 3:12" in the
   // closed vote (the "votos" words go first when it does not fit), "Votación: cumbia 4 · reggae 2 · cierra en 3:12" in
   // the open one. After the close, the final counts of the result, "cambia en m:ss" and what comes next ("· sigue
-  // Pop"); when nobody voted, what stays (#587: keepsText, "Seguimos con Pop · cambia en 3:04"). Null with no votes and
-  // no result.
+  // Pop"); when nobody voted, what stays (#587: keepsText, "Seguimos con Pop · cambia en 3:04"), or what comes next
+  // when the music changes all the same (#605: changesText, "Ahora: Pop tranqui · empieza en 3:04"). Null with no
+  // votes and no result.
   function voteText(vote, now) {
     if (!vote || !Array.isArray(vote.fields)) return null;
+    // One option (#569): nothing to choose, no vote line (the panel stays hidden too, scene/vote-panel.js).
+    if (Array.isArray(vote.options) && vote.options.length === 1) return null;
     const result = now >= vote.closesAt && vote.result ? vote.result : null;
     if (result) {
       const tail = ` · cambia en ${clock(vote.endsAt - now)} · sigue ${result.label}`;
       const head = "Votación cerrada: ";
       if (result.options) {
-        if (!result.options.some((o) => o.votes > 0)) return fit([keepsText(result, vote.endsAt - now)]);
+        if (!result.options.some((o) => o.votes > 0)) return fit([quietText(result, vote.endsAt - now)]);
         return fit([`${head}${optionsText(result.options)}${tail}`, `${head}${optionsText(result.options, true)}${tail}`, `Votación cerrada${tail}`]);
       }
       const top = mostVoted(result.fields || []);
-      if (!top) return fit([keepsText(result, vote.endsAt - now)]);
+      if (!top) return fit([quietText(result, vote.endsAt - now)]);
       return fit([`${head}${topValues(top, head, tail)}${tail}`, `Votación cerrada${tail}`]);
     }
     const left = now < vote.closesAt ? `cierra en ${clock(vote.closesAt - now)}` : `cambia en ${clock(vote.endsAt - now)}`;
@@ -142,5 +154,5 @@
     return fit([`Votación: ${topValues(top, "Votación: ", ` · ${left}`)} · ${left}`]);
   }
 
-  return { LIMITS, KINDS, BUILT_IN, ORDER, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, keepsText, voteText };
+  return { LIMITS, KINDS, BUILT_IN, ORDER, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, keepsText, changesText, quietText, voteText };
 });

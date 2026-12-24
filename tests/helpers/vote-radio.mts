@@ -37,11 +37,13 @@ function fakeClock(start: number) {
   };
 }
 
-// A library with six approved tracks of each genre in each of `vibes` (every vibe by default).
-function libraryOf(t: { after: (fn: () => void) => void }, genres: string[], vibes: string[]) {
+// A library with six approved tracks of each genre in each of `vibes` (every vibe by default), or in its own vibes
+// when `vibes` maps each genre to them (#605).
+function libraryOf(t: { after: (fn: () => void) => void }, genres: string[], vibes: string[] | Record<string, string[]>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-vote-controller-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  writeLibrary(dir, genres.flatMap((g) => vibes.flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
+  const vibesOf = (g: string) => (Array.isArray(vibes) ? vibes : vibes[g] || []);
+  writeLibrary(dir, genres.flatMap((g) => vibesOf(g).flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
   return new Library({ dir });
 }
 
@@ -51,7 +53,7 @@ export async function radioWith(
   genres: string[],
   settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } }),
   start = Date.now(),
-  vibes = ["tranqui", "arriba", "de-noche"],
+  vibes: string[] | Record<string, string[]> = ["tranqui", "arriba", "de-noche"],
   source?: ChatSource & ChatSink,
 ) {
   const chat = new SimulatedChat();

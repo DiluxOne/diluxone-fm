@@ -8,7 +8,7 @@ import path from "node:path";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withPanel, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
-import { REPLY_DEFAULTS, REPLY_KEYS, replyTextErrors, type ReplyTexts } from "./reply-texts.ts";
+import { REPLY_DEFAULTS, REPLY_KEYS, replyTextErrors, withCurrentReplies, type ReplyTexts } from "./reply-texts.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
 
 export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
@@ -59,7 +59,9 @@ export type Settings = {
   audio: AudioQuality;
   // The library of recorded tracks (controller/library.ts, #485): a block whose bucket has at least minApproved approved
   // tracks plays them, none twice within the block or repeatHours, crossfading crossfadeSeconds; applied live.
-  library: { minApproved: number; repeatHours: number; crossfadeSeconds: number };
+  // `source` (#569, "Qué música suena"): "library" plays only approved tracks, whoever chose the music (composed only
+  // when no track can be played), "live" composes every track and the library does not play.
+  library: { minApproved: number; repeatHours: number; crossfadeSeconds: number; source: LibrarySource };
   // The block's music vote (#486): "closed" offers three numbered options among the genres the library plays (open
   // with fewer than 3), "open" takes any genre of the catalog; applied from the next vote that opens.
   vote: { mode: VoteMode };
@@ -105,6 +107,9 @@ export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], 
 export const REVIEW_DAYS = [1, 30] as const;
 // A backup keeps the last 30 − backupsKept days of security events (controller/storage.ts), so at most 29 copies.
 export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], crossfadeSeconds: [0, 15] } as const;
+// Where the music comes from (#569): the library's approved tracks, or composed in real time.
+export type LibrarySource = "library" | "live";
+export const LIBRARY_SOURCES: readonly LibrarySource[] = ["library", "live"];
 // The quota split's units (their sum at most YOUTUBE_SPLIT_MAX, Google's 10,000 a day) and reading's paces in seconds.
 export const YOUTUBE_RANGES = { marginUnits: [0, 10_000], messagesUnits: [0, 10_000], activeSeconds: [1, 3600], quietSeconds: [1, 3600], emptySeconds: [1, 3600] } as const;
 export const YOUTUBE_SPLIT_MAX = 10_000;
@@ -136,7 +141,7 @@ export const DEFAULTS: Settings = Object.freeze({
   budget: { dailyUsd: 2, monthlyUsd: 30, stopAtMonthly: true },
   music: { ...ADMIN_MUSIC_DEFAULTS },
   audio: { ...AUDIO_DEFAULTS },
-  library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4 },
+  library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4, source: "library" },
   vote: { mode: "closed" },
   youtube: { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300 },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
@@ -182,7 +187,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
     else if (repertoire !== undefined) out.music.repertoire = repertoire as RepertoireSettings;
   }
   if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
-  if (p.library) Object.assign(out.library, pick(p.library, Object.keys(LIBRARY_RANGES)));
+  if (p.library) Object.assign(out.library, pick(p.library, [...Object.keys(LIBRARY_RANGES), "source"]));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
   if (p.youtube) Object.assign(out.youtube, pick(p.youtube, Object.keys(YOUTUBE_RANGES)));
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
@@ -280,6 +285,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   for (const key of Object.keys(LIBRARY_RANGES) as (keyof typeof LIBRARY_RANGES)[]) {
     if (!isInt(library[key], LIBRARY_RANGES[key])) errors.push(`library.${key}: an integer from ${LIBRARY_RANGES[key][0]} to ${LIBRARY_RANGES[key][1]}`);
   }
+  if (!LIBRARY_SOURCES.includes(library.source)) errors.push(`library.source: ${LIBRARY_SOURCES.join(" or ")}`);
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
   const yt = s.youtube || {};
   for (const key of Object.keys(YOUTUBE_RANGES) as (keyof typeof YOUTUBE_RANGES)[]) {
@@ -403,6 +409,20 @@ export function targetDefaults(env: Record<string, string | undefined>): Setting
   return targetFromEnv(env) === "home" ? { infra: { rates: { ...ZERO_RATES } } } : {};
 }
 
+// The defaults an admin can restore in Administración (#527): DEFAULTS, the one source, with the target's own (the
+// home target's infra rates are 0), without what no card edits back to a factory value (the engine chosen in
+// development, the months' real infra figures, moderation's dates). Shown next to each changed setting and filled by
+// "Valores de fábrica"; it carries only the code's defaults, no secret and no YouTube user data.
+export type FactoryDefaults = Omit<Settings, "engine" | "moderation" | "infra"> & {
+  moderation: Omit<Settings["moderation"], "blockedSince" | "blockedChannelsSince">;
+  infra: { rates: Settings["infra"]["rates"] };
+};
+export function factoryDefaults(target: Target = "vm"): FactoryDefaults {
+  const { engine: _engine, moderation, infra, ...rest } = clone(DEFAULTS);
+  const { blockedSince: _since, blockedChannelsSince: _channelsSince, ...lists } = moderation;
+  return { ...rest, moderation: lists, infra: { rates: target === "home" ? { ...ZERO_RATES } : infra.rates } };
+}
+
 const sameRates = (a: Settings["infra"]["rates"], b: Settings["infra"]["rates"]) =>
   (Object.keys(ZERO_RATES) as (keyof Settings["infra"]["rates"])[]).every((k) => a[k] === b[k]);
 
@@ -422,9 +442,12 @@ export class SettingsStore extends EventEmitter {
   #current: Settings;
   #now: () => number;
   #shortened: ShortenedText[] = [];
+  // Where it runs: its factory defaults are the target's (factoryDefaults).
+  readonly target: Target;
 
   constructor(options: SettingsStoreOptions = {}) {
     super();
+    this.target = options.target || "vm";
     this.#file = options.file;
     this.#now = options.now || Date.now;
     const defaults = stampBlocked(mergeSettings(DEFAULTS, options.defaults), this.#now());
@@ -450,6 +473,9 @@ export class SettingsStore extends EventEmitter {
         // above already filled them in; what the saved file lacked is what gets saved).
         const panel = { value: howto.value, added: withPanel(saved?.screenMessages).added };
         merged.screenMessages = panel.value;
+        // A reply still holding its default from before #562 (an order: "Para la próxima: escribí …") gets today's.
+        const replies = withCurrentReplies(merged.replies);
+        merged.replies = replies.value;
         const check = validateSettings(stampBlocked(merged, this.#now()));
         if (check.ok) {
           this.#current = check.settings;
@@ -462,7 +488,8 @@ export class SettingsStore extends EventEmitter {
           if (built.added.length) options.log?.(`settings: screen message(s) added: ${built.added.join(", ")}`);
           if (howto.replaced) options.log?.(`settings: ${howto.replaced} how-to text(s) moved to the new default`);
           if (panel.added.length) options.log?.(`settings: screen messages' ${panel.added.join(" and ")} added from the defaults`);
-          if (reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged)) this.#save();
+          if (replies.replaced.length) options.log?.(`settings: reply text(s) moved to the new default: ${replies.replaced.join(", ")}`);
+          if (replies.replaced.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged)) this.#save();
         } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);

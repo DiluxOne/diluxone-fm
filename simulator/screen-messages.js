@@ -9,6 +9,8 @@
 (function () {
   const ui = window.FMUI;
   const api = window.FMAPI;
+  const form = window.FMSettingsForm;
+  const CARD = "screen-messages"; // its one card in the save model (#527)
   const { $, el } = ui;
   const NAMES = {
     ai: "Aviso de inteligencia artificial",
@@ -53,13 +55,32 @@
   let draft = [];
   let panelDraft = null; // the vote panel's moments, or null when the server has none (before #515)
   let orderDraft = null; // the band's order of activity kinds
-  let dirty = false;
-  let savedAt = null; // when the last save answered; its confirmation stays until the next edit (#410)
   const units = new Map(); // `${id}:${field}` → "s" | "min"
 
   const unitOf = (id, field, sec) => units.get(`${id}:${field}`) || (sec % 60 === 0 ? "min" : "s");
-  const toSeconds = (value, unit) => Math.round(Number(value) * (unit === "min" ? 60 : 1));
-  const shown = (sec, unit) => (unit === "min" ? sec / 60 : sec);
+  const toSeconds = (value, unit) => Math.round(form.convertUnit(value, unit, "s"));
+  const shown = (sec, unit) => form.convertUnit(sec, "s", unit);
+
+  // #527: a built-in message saved differently from its factory version shows the factory value next to each field
+  // that differs ("de fábrica: 5 minutos"); custom messages have none. Painted with textContent.
+  const byId = (items) => new Map((items || []).map((m) => [m.id, m]));
+  const savedItem = (id) => app.state.settings && byId(app.state.settings.screenMessages.items).get(id);
+  const factoryItem = (id) => app.state.screenMessageDefaults && byId(app.state.screenMessageDefaults.items).get(id);
+  const duration = (sec) => (sec % 60 === 0 ? `${sec / 60} ${sec === 60 ? "minuto" : "minutos"}` : `${sec} ${sec === 1 ? "segundo" : "segundos"}`);
+  const FACTORY_TEXT = {
+    enabled: (v) => (v ? "prendido" : "apagado"),
+    everySec: duration,
+    showSec: duration,
+    texts: (v) => (v.length ? v.join(" / ") : "sin texto"),
+  };
+  function factoryHint(item, field) {
+    const saved = savedItem(item.id);
+    const factory = factoryItem(item.id);
+    if (item.kind === "custom" || !saved || !factory || JSON.stringify(saved[field]) === JSON.stringify(factory[field])) return null;
+    const hint = el("span", "factory-hint", `de fábrica: ${FACTORY_TEXT[field](factory[field])}`);
+    hint.dataset.factoryFor = `sm-${item.id}-${field}`;
+    return hint;
+  }
 
   function timeField(item, field, label) {
     const unit = unitOf(item.id, field, item[field]);
@@ -77,21 +98,23 @@
     const sync = () => {
       units.set(`${item.id}:${field}`, select.value);
       item[field] = toSeconds(input.value, select.value);
-      dirty = true;
-      note();
     };
     input.addEventListener("input", sync);
+    let current = unit;
     select.addEventListener("change", () => {
-      // Same duration, shown in the other unit.
-      units.set(`${item.id}:${field}`, select.value);
-      input.value = String(shown(item[field], select.value));
+      // The same duration, shown in the other unit: the number on screen converts (5 min → 300 s), saved or not.
+      if (input.value !== "") input.value = String(form.convertUnit(input.value, current, select.value));
+      current = select.value;
       input.min = minIn(select.value);
+      sync();
     });
     const wrap = el("div", "field");
     const id = `sm-${item.id}-${field}`;
     input.id = id;
     wrap.append(Object.assign(el("label"), { htmlFor: id, textContent: label }), el("div", "form-row"));
     wrap.lastChild.append(input, select);
+    const hint = factoryHint(item, field);
+    if (hint) wrap.append(hint);
     return wrap;
   }
 
@@ -106,21 +129,21 @@
     box.dataset.field = "enabled";
     box.addEventListener("change", () => {
       item.enabled = box.checked;
-      dirty = true;
-      note();
     });
     check.append(box, el("span", "", NAMES[item.kind] || "Mensaje propio"));
     head.append(el("h2", "", NAMES[item.kind] || "Mensaje propio"));
     head.firstChild.hidden = true; // the toggle's label is the visible title
     head.append(check);
+    const enabledHint = factoryHint(item, "enabled");
+    if (enabledHint) head.append(enabledHint);
     if (item.kind === "custom") {
       const del = el("button", "btn sm", "Borrar");
       del.type = "button";
       del.dataset.action = "delete";
       del.addEventListener("click", () => {
         draft = draft.filter((m) => m.id !== item.id);
-        dirty = true;
         render();
+        form.changed(CARD);
       });
       head.append(del);
     }
@@ -142,19 +165,13 @@
     text.id = `sm-${item.id}-text`;
     text.addEventListener("input", () => {
       item.texts = multi ? text.value.split("\n").map((t) => t.trim()).filter(Boolean) : [text.value];
-      dirty = true;
-      note();
     });
     const field = el("div", "field");
     field.append(Object.assign(el("label"), { htmlFor: text.id, textContent: multi ? `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno; los de fábrica entran en una línea)` : `Texto (hasta ${LIMITS.textMax} caracteres, hasta dos líneas en pantalla)` }), text);
+    const textHint = factoryHint(item, "texts");
+    if (textHint) field.append(textHint);
     c.append(field, row);
     return c;
-  }
-
-  // The status line: unsaved edits, else the last save's confirmation (which a redraw from the server's settings
-  // event keeps), else nothing.
-  function note() {
-    $("sm-saved").textContent = dirty ? "Hay cambios sin guardar." : savedAt === null ? "" : `Guardado a las ${ui.clockTime(savedAt)}.`;
   }
 
   // "Panel de votación" (#515): per moment a switch and its seconds, and the band's order with up/down buttons.
@@ -175,8 +192,6 @@
       box2.dataset.field = "moment-enabled";
       box2.addEventListener("change", () => {
         m.enabled = box2.checked;
-        dirty = true;
-        note();
       });
       check.append(box2, el("span", "", info.label));
       const [s0, s1] = SEC_RANGE[key];
@@ -185,8 +200,6 @@
       sec.dataset.field = "moment-sec";
       sec.addEventListener("input", () => {
         m.sec = Math.round(Number(sec.value));
-        dirty = true;
-        note();
       });
       const field = el("div", "field");
       field.append(Object.assign(el("label"), { htmlFor: sec.id, textContent: `Segundos (de ${s0} a ${s1})` }), sec);
@@ -208,8 +221,8 @@
         b.setAttribute("aria-label", `${text} ${NAMES[kind] || kind}`);
         b.addEventListener("click", () => {
           [orderDraft[i], orderDraft[to]] = [orderDraft[to], orderDraft[i]];
-          dirty = true;
           render();
+          form.changed(CARD);
         });
         li.append(b);
       }
@@ -224,50 +237,54 @@
     list.replaceChildren(...draft.map(card));
     panelCard();
     $("sm-add").disabled = draft.length >= LIMITS.itemsMax;
-    note();
   }
 
-  function load() {
-    if (dirty) return;
-    const sm = app.state.settings.screenMessages;
-    draft = JSON.parse(JSON.stringify(sm.items));
-    panelDraft = sm.panel ? JSON.parse(JSON.stringify(sm.panel)) : null;
-    orderDraft = sm.order ? sm.order.slice() : null;
-    render();
-  }
+  // The server's settings came: the card shows them unless it has changes of its own (the status line, "Hay cambios
+  // sin guardar." or the last save's time, is the save model's).
+  const load = () => form.refresh(CARD);
 
-  async function save(items, panel = panelDraft, order = orderDraft) {
-    const res = await api.settings({ screenMessages: { items, ...(panel && { panel }), ...(order && { order }) } });
-    if (res && res.settings) {
-      dirty = false;
-      savedAt = Date.now();
-      const sm = res.settings.screenMessages;
-      draft = JSON.parse(JSON.stringify(sm.items));
-      if (sm.panel) panelDraft = JSON.parse(JSON.stringify(sm.panel));
-      if (sm.order) orderDraft = sm.order.slice();
-      render();
-      ui.toast("Mensajes en pantalla guardados");
-    }
+  // The card's values: the items, and the vote panel's moments and the band's order when the server has them (#515).
+  const values = (sm) => ({ items: sm.items, ...(sm.panel && { panel: sm.panel }), ...(sm.order && { order: sm.order }) });
+
+  async function post(v) {
+    const res = await api.settings({ screenMessages: values(v) });
+    return Boolean(res && res.settings);
   }
 
   function init(appRef) {
     app = appRef;
-    $("sm-save").addEventListener("click", () => save(draft));
+    // Before the save model's own listener: the factory times come in the unit that fits them.
+    $("sm-reset").addEventListener("click", () => units.clear());
+    form.register({
+      id: CARD, root: $("screen-messages"), save: $("sm-save"), status: $("sm-saved"),
+      read: () => values({ items: draft, panel: panelDraft, order: orderDraft }),
+      fill: (v) => {
+        draft = v.items;
+        panelDraft = v.panel || null;
+        orderDraft = v.order || null;
+        render();
+      },
+      saved: () => (app.state.settings ? values(app.state.settings.screenMessages) : null),
+      // "Valores de fábrica": the factory messages, texts and times, own messages gone, and the panel's moments and the
+      // band's order where the server has them; nothing saved until Guardar.
+      defaults: () => {
+        const d = app.state.screenMessageDefaults;
+        if (!d) return null;
+        const sm = (app.state.settings && app.state.settings.screenMessages) || {};
+        return values({ items: d.items, panel: sm.panel && d.panel, order: sm.order && d.order });
+      },
+      factory: $("sm-reset"),
+      post,
+      done: "Mensajes en pantalla guardados",
+    });
     $("sm-add").addEventListener("click", () => {
       draft.push({ ...NEW_CUSTOM, texts: [""], id: `custom-${Date.now().toString(36)}` });
-      dirty = true;
       render();
+      form.changed(CARD);
       const last = $("sm-list").lastChild.querySelector('[data-field="text"]');
       if (last) last.focus();
     });
-    $("sm-reset").addEventListener("click", () => {
-      if (!window.confirm("Se vuelven a los mensajes, textos y tiempos de fábrica, y se borran los propios. ¿Seguimos?")) return;
-      units.clear();
-      const d = app.state.screenMessageDefaults;
-      save(d.items, d.panel || panelDraft, d.order || orderDraft);
-    });
     app.on("settings", load);
-    load();
   }
 
   window.FMScreenMessages = { init, load };
