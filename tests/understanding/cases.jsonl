@@ -1171,3 +1171,35 @@
 {"id":"c849","text":"te lo dedico, seguime en instagram","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
 {"id":"c850","text":"mirá mipagina punto com","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
 {"id":"c851","text":"saludos! sigan a @juancho_dj","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
+{"id":"p619-01","text":"juguemos","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-02","text":"juguemos con la pelotita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-03","text":"juguemos con la pelotita!!","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-04","text":"te tiro la pelota","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-05","text":"te tiro la pelota Estelita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-06","text":"yo te la tiro, la pelotita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-07","text":"yo te la tiro la pelota estelita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-08","text":"tirale la pelota","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-09","text":"tírale la pelota a Estelita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-10","text":"busca la pelota","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-11","text":"buscá la pelota Estelita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-12","text":"jugá Estelita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-13","text":"juga estelita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-14","text":"ponete a jugar","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-15","text":"ponete a jugar estelita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-16","text":"que juegue","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-17","text":"que juegue Estelita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-18","text":"vamos a jugar Estelita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-19","text":"vamos a jugar estelita!","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-20","text":"Estela jugá con la pelota","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"p619-21","text":"jugá Estela","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-619"]}
+{"id":"m619-01","text":"ayer jugó Boca","expect":{"intents":["chatter"]},"tags":["play-mention-619"]}
+{"id":"m619-02","text":"qué lindo juega","expect":{"intents":["chatter"]},"tags":["play-mention-619"]}
+{"id":"m619-03","text":"que lindo juega","expect":{"intents":["chatter"]},"tags":["play-mention-619"]}
+{"id":"m619-04","text":"juega Messi hoy","expect":{"intents":["chatter"]},"tags":["play-mention-619"]}
+{"id":"m619-05","text":"mi hijo juega al fútbol","expect":{"intents":["chatter"]},"tags":["play-mention-619"]}
+{"id":"m619-06","text":"ayer jugamos al truco","expect":{"intents":["chatter"]},"tags":["play-mention-619"]}
+{"id":"m619-07","text":"qué bien jugó la selección","expect":{"intents":["chatter"]},"tags":["play-mention-619"]}
+{"id":"m619-08","text":"el partido lo juega River","expect":{"intents":["chatter"]},"tags":["play-mention-619"]}
+{"id":"m619-09","text":"ayer jugué a la pelota con mis amigos","expect":{"intents":["chatter"]},"tags":["play-mention-619"]}
+{"id":"g619-01","text":"hola Estela","expect":{"intents":["greeting"]},"tags":["estela-619"]}
+{"id":"g619-02","text":"hola estela!","expect":{"intents":["greeting"]},"tags":["estela-619"]}

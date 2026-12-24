@@ -155,7 +155,7 @@ const PLAIN_GREETING = /^\s*(?:(?:hola|holis|buenas|buen dia|buenos dias|buenas 
 // A greeting to Estelita (#514): "hola estelita", "y un saludo a estelita que esta lloviendo", "oi Estelita", "hi
 // Estelita!". Her names are the ones `HER` in understand.ts knows her by, minus the pronouns, which do not say who
 // is greeted. Anything may follow her name; a wish ("quiero saludar a Estelita") stays a visit request.
-const ESTELITA_GREETING = /^\s*(?:y\s+)?(?:(?:un|mil)\s+)?(?:(?:hola|holis|buenas|buen dia|buenos dias|buenas tardes|buenas noches|saludos?|abrazos?|besos?|besitos?|abracos?|beijos?|oi|ola|hi|hello|hey)\b[\s,!.¡]*)+(?:(?:a|para|pra|to)\s+)?(?:estelita|estelia|galguita|(?:la\s+)?(?:perrita|perri)|la\s+perra)\b/iu;
+const ESTELITA_GREETING = /^\s*(?:y\s+)?(?:(?:un|mil)\s+)?(?:(?:hola|holis|buenas|buen dia|buenos dias|buenas tardes|buenas noches|saludos?|abrazos?|besos?|besitos?|abracos?|beijos?|oi|ola|hi|hello|hey)\b[\s,!.¡]*)+(?:(?:a|para|pra|to)\s+)?(?:estelita|estela|estelia|galguita|(?:la\s+)?(?:perrita|perri)|la\s+perra)\b/iu;
 const WISH = /\b(quiero|quisiera|queremos|puedo|podemos|want|wanna|can i|could i|may i|quero|queria|posso)\b/;
 
 // Cyrillic and Greek letters that look like Latin ones, to the letter they look like, so "ignоre" with a
