@@ -90,3 +90,27 @@ test("C4: an empty library, or one with every bucket under minApproved, composes
   }
   assert.equal(autopilot.musicAt(13, under).genre, "reggae");
 });
+
+// #605: at a block's close with no votes the schedule avoids the bucket on air.
+test("#605: musicAt with `avoid` takes the next value of the vibe's list when the hour picks the bucket on air", () => {
+  const playable: Playable = { chill: ["cumbia", "pop"], upbeat: ["cumbia", "pop", "rock"], night: [] };
+  const plain = autopilot.musicAt(14, playable); // a cumbia hour
+  assert.equal(plain.genre, "cumbia");
+  assert.deepEqual(autopilot.musicAt(14, playable, { genre: "pop", vibe: "upbeat" }), plain, "another bucket on air changes nothing");
+  assert.deepEqual(autopilot.musicAt(14, playable, { genre: "cumbia", vibe: "chill" }), plain, "the same genre in another vibe is another bucket");
+  const avoided = autopilot.musicAt(14, playable, { genre: "cumbia", vibe: "upbeat" });
+  assert.equal(avoided.genre, "pop", "the next value after cumbia");
+  assert.equal(avoided.vibe, "upbeat");
+  assert.equal(autopilot.musicAt(14, { ...playable, upbeat: ["pop", "rock", "cumbia"] }, { genre: "cumbia", vibe: "upbeat" }).genre, "pop", "the list wraps");
+});
+
+test("#605: musicAt with `avoid` tries the next closest vibe when the bucket on air is its vibe's only one, else keeps it", () => {
+  const alone: Playable = { chill: ["bossa", "pop"], upbeat: ["cumbia"], night: [] };
+  const other = autopilot.musicAt(14, alone, { genre: "cumbia", vibe: "upbeat" });
+  assert.equal(other.vibe, "chill", "arriba has only cumbia: tranqui");
+  assert.ok(["bossa", "pop"].includes(other.genre));
+  const only: Playable = { chill: [], upbeat: ["cumbia"], night: [] };
+  assert.deepEqual(autopilot.musicAt(14, only, { genre: "cumbia", vibe: "upbeat" }), autopilot.musicAt(14, only), "no other eligible bucket: the one on air");
+  const none: Playable = { chill: [], upbeat: [], night: [] };
+  assert.deepEqual(autopilot.musicAt(14, none, { genre: "cumbia", vibe: "upbeat" }), autopilot.musicAt(14, none), "no library: the table's genre, composed as today");
+});

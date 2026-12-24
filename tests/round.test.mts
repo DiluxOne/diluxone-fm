@@ -824,7 +824,10 @@ test("#515 C6: closeBlock keeps the closing counts and the winner in the vote me
       { n: 3, value: "pop", label: "Pop", votes: 3 },
     ],
     fields: m.result!.fields,
+    kept: false,
+    next: m.result!.next,
   });
+  assert.match(m.result!.next, /^pop /i, "the result names the music that comes next (#605)");
   assert.deepEqual(m.result!.fields.find((f) => f.field === "music.genre")!.values.map((v) => [v.value, v.votes]), [["pop", 3], ["rock", 1]]);
   assert.ok(m.result!.fields.every((f) => f.field.startsWith("music.")), "only the music's fields");
   // The next block counts from zero, and nothing of the result goes into its tally.

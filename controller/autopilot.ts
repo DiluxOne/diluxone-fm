@@ -34,7 +34,8 @@ export class BrainHealth {
 
 // What the scene is showing while on autopilot, so the next round starts from there. `playable`: what the library
 // plays per vibe (controller/library.ts libraryPlayable), so the hour plays the library when it can (#561).
-export function autopilotState(now: number, playable?: Playable): { scene: Scene; music: Music } {
+// `avoid` (#605): the music on air, never chosen again when the library has another bucket to play.
+export function autopilotState(now: number, playable?: Playable, avoid?: { genre: string; style?: string; vibe: string }): { scene: Scene; music: Music } {
   const date = new Date(now);
-  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date), playable);
+  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date), playable, avoid);
 }
