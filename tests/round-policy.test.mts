@@ -384,3 +384,22 @@ test("a visit is not a vote: one viewer's vote and visit both count in a pass, i
   assert.equal(report.visits!.requesters, 1);
   assert.equal(report.interactions!.length, 1);
 });
+
+test("one vote per viewer in a whole round too: a vote the brain resolves replaces the viewer's own, never adds to it (#514)", async () => {
+  const unread = "algo para la previa";
+  const { runner, inputs } = setup({}, (input) => ({
+    resolved: input.messages.filter((m: any) => m.text === unread).map((m: any) => ({ id: m.id, genre: "cumbia" })),
+    screen: "Cumbia",
+    chat_reply: null,
+  }));
+  runner.receive({ ...msg("Ana", "quiero pop"), channel: "UCana" });
+  runner.receive({ ...msg("Ana", unread), channel: "UCana" });
+  runner.receive({ ...msg("Leo", unread), channel: "UCleo" });
+  const report = await runner.runRound();
+  // The unread message reached the brain, and nothing was dropped as a repeat.
+  assert.ok(inputs[0].messages.some((m: any) => m.text === unread));
+  assert.equal(report.dropped.filter((d) => d.reason === "repeat").length, 0);
+  // Two viewers, two votes: Ana's latest (the resolved one) wins over her pop.
+  const groups = report.decision!.groups.map((g) => [g.request, g.votes]);
+  assert.deepEqual(groups, [["cumbia", 2]]);
+});

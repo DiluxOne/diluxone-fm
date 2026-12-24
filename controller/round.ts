@@ -12,7 +12,7 @@ import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, MUSIC_FIELDS, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
-import { CLEAR_CONFIDENCE, decide, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { CLEAR_CONFIDENCE, decide, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, RESOLVED_FIELDS, type BrainAnswer, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand, votesSomething } from "./understand.ts";
 import { inOptions, optionNumber, type VoteOption } from "./vote-options.ts";
 import { filterMessages, greetsEstelita, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
@@ -105,6 +105,38 @@ export type SceneMessage =
   | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
   | { type: "audio"; quality: AudioQuality }; // the Audio quality setting, to every scene (#428)
+
+// The round's asks with the brain's resolutions read into the messages they resolve, every message of the
+// resolved item's group taking them (as `#addResolved` does in a pass); the brain's reading of a field wins
+// over the classifier's unsure one for the same message.
+function withResolvedAsks(asks: Ask[], accepted: ChatMessage[], items: { id: number; text: string }[], resolved: Resolution[]): Ask[] {
+  const out = asks.map((a) => ({ ...a, values: { ...a.values } }));
+  const seen = new Set<number>();
+  for (const r of resolved) {
+    const item = items.find((i) => i.id === r.id);
+    if (!item || seen.has(r.id)) continue;
+    seen.add(r.id);
+    const values: Partial<Record<Field, string>> = {};
+    for (const [key, field] of RESOLVED_FIELDS) {
+      const value = key === "genre" && typeof r.genre === "string" ? genreValue(r.genre, r.style) : r[key];
+      if (typeof value === "string") values[field] = value;
+    }
+    accepted.forEach((m, i) => {
+      if (groupKey(m.text) === groupKey(item.text)) out[i].values = { ...out[i].values, ...values };
+    });
+  }
+  return out;
+}
+
+// One vote per viewer per parameter, the latest winning (#514): the filter keeps a viewer's non-votes, and the
+// brain may read one of them as a vote, so a viewer's earlier value for that field gives way to it.
+function oneVotePerViewer(asks: Ask[]): Ask[] {
+  const last = new Map<string, number>();
+  asks.forEach((a, i) => {
+    for (const field of Object.keys(a.values)) last.set(`${voterKey(a)}\u0000${field}`, i);
+  });
+  return asks.map((a, i) => ({ ...a, values: Object.fromEntries(Object.entries(a.values).filter(([field]) => last.get(`${voterKey(a)}\u0000${field}`) === i)) }));
+}
 
 export type RoundReport = {
   at: number;
@@ -454,7 +486,7 @@ export class RoundRunner extends EventEmitter {
     if (result.ok) {
       const brain = result.decision as BrainAnswer;
       if (brain.resolved) brain.resolved = greetingsVoteNothing(brain.resolved);
-      if (brain.resolved?.length) outcome = decide(withResolved(counted, items, brain.resolved), start);
+      if (brain.resolved?.length) outcome = decide(tally(oneVotePerViewer(withResolvedAsks(asks, accepted, items, brain.resolved))), start);
       resolved = visitsResolved(items, brain.resolved || []);
       uncovered = uncoveredOf(items, brain.resolved || []);
       brainResolved = brain.resolved || [];
