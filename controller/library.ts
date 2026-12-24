@@ -463,7 +463,9 @@ export class Library {
 export type LibraryPlay = { id: string; at: number; block: number | null };
 
 // Pure. From the bucket's approved tracks, every one not played in this block nor within repeatHours, weighted by
-// its rating (unrated counts as 3). When every one is excluded, the one played longest ago, never one played in this
+// its rating (unrated counts as 3) and, between tracks of the same rating, by how recently it was imported (#569): the
+// latest imported adds up to half a point (0.5 × how many of its rating were imported before it / how many there
+// are), so it never reaches the next rating. When every one is excluded, the one played longest ago, never one played in this
 // block while another is left. Null when the bucket has no approved track.
 export function pickLibraryTrack(bucket: LibraryTrack[], history: LibraryPlay[], now: number, settings: { repeatHours: number; block: number | null }, rng: () => number = Math.random): LibraryTrack | null {
   const approved = bucket.filter((t) => t.status === "approved");
@@ -473,7 +475,14 @@ export function pickLibraryTrack(bucket: LibraryTrack[], history: LibraryPlay[],
   const recent = new Set(history.filter((h) => h.at >= since).map((h) => h.id));
   const free = approved.filter((t) => !inBlock.has(t.id) && !recent.has(t.id));
   if (free.length) {
-    const weight = (t: LibraryTrack) => t.rating ?? 3;
+    const rating = (t: LibraryTrack) => t.rating ?? 3;
+    const imported = (t: LibraryTrack) => Date.parse(t.importedAt) || 0;
+    const recency = (t: LibraryTrack) => {
+      const peers = free.filter((x) => rating(x) === rating(t));
+      return (0.5 * peers.filter((x) => imported(x) < imported(t)).length) / peers.length;
+    };
+    const weights = new Map(free.map((t) => [t, rating(t) + recency(t)]));
+    const weight = (t: LibraryTrack) => weights.get(t) as number;
     const total = free.reduce((sum, t) => sum + weight(t), 0);
     let r = rng() * total;
     for (const t of free) {
