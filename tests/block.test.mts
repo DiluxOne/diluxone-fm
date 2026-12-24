@@ -606,3 +606,12 @@ test("a message the brain read as a greeting votes for nothing, whatever else it
   assert.deepEqual(t["music.genre"]?.map((c) => c.value), ["rock"]);
   assert.equal(t["music.vibe"], undefined);
 });
+
+test("block: with no votes the schedule's music is fitted to what plays, like a voted one (#605 with #569)", () => {
+  // The library plays only pop: any music is fitted to pop in its vibe.
+  const fitMusic = <M extends { genre: string }>(m: M): M => ({ ...m, genre: "pop" });
+  const { runner } = setup(undefined, { fitMusic });
+  const next = runner.closeBlock({ genre: "reggae", vibe: "chill", bpm: 80 });
+  assert.equal(next.music.genre, "pop", "the schedule's reggae is fitted to the playable pop");
+  assert.equal(next.music.vibe, "chill");
+});

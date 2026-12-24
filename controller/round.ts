@@ -925,7 +925,7 @@ export class RoundRunner extends EventEmitter {
     const counts = tally.counts("music");
     if (schedule && !counts["music.genre"]?.length && !counts["music.vibe"]?.length) {
       const check = validateDecision({ round: start.round, groups: [], scene: start.scene, music: { ...schedule }, screen: blockScreen(schedule), chat_reply: null }, { round: start.round, scene: start.scene, music: start.music, authors: [] });
-      const music = check.ok ? { ...check.decision.music } : { ...start.music };
+      const music = this.#fit(check.ok ? { ...check.decision.music } : { ...start.music }); // what plays (#569)
       const result = voteResult(tally, music, { music: this.music, scene: this.scene }, options);
       return { music, previous: start.music, changes: [] as Change[], votes: musicVotes(tally), result };
     }
