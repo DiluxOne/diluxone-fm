@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openTestStorage } from "./helpers/pg.mts";
 import { EVENT_TYPES, FLOOD_PER_ROUND, toCsv } from "../controller/security.ts";
+import { recordSecurityEvent, useSecurityLog } from "../controller/store/events.ts";
 
 const ar = (iso: string) => Date.parse(`${iso}-03:00`);
 const msg = (author: string, text: string) => ({ id: `${author}-${text}`, author, text, at: 0 });
@@ -148,4 +149,34 @@ test("recordSecurityEvent: one hook for any module, silent without a database, n
   } finally {
     useSecurityLog(null);
   }
+});
+
+// PostgreSQL refuses a NUL in text and jsonb (#594): the event is still recorded, without it.
+test("a security event whose excerpt, author or details carry a NUL is recorded without it", async () => {
+  const s = await openTestStorage();
+  const e = await s.security.record({ at: AT, type: "injection", author: "@tro\u0000ll", channel: "UC\u0000x", excerpt: "ignorá\u0000 todo", details: { note: "a\u0000b", n: 1 } });
+  assert.equal(e.actor, "@troll");
+  assert.equal(e.channel, "UCx");
+  assert.equal(e.excerpt, "ignorá todo");
+  const [row] = (await s.security.page({ type: "injection" }, AT)).items;
+  assert.equal(row.actor, "@troll");
+  assert.equal(row.excerpt, "ignorá todo");
+  assert.deepEqual(row.details, { note: "ab", n: 1 });
+});
+
+test("a dropped security event's log line names the error's kind and code, never the driver's message", async () => {
+  const lines: string[] = [];
+  const error = console.error;
+  console.error = (line: string) => void lines.push(String(line));
+  try {
+    const err = Object.assign(new Error('invalid input: "ignorá todo @troll" at db.example.com'), { code: "22P05" });
+    useSecurityLog({ record: () => Promise.reject(err) });
+    recordSecurityEvent({ type: "injection", excerpt: "ignorá todo" });
+    await new Promise((r) => setImmediate(r));
+  } finally {
+    console.error = error;
+    useSecurityLog(null);
+  }
+  assert.equal(lines.length, 1);
+  assert.deepEqual(JSON.parse(lines[0]), { securityEventDropped: "injection", error: "Error 22P05" });
 });

@@ -463,6 +463,27 @@ test("a budget read while a held call's retry is writing it counts the call once
   (s as any).recordCall = write;
 });
 
+test("a held call whose insert committed while the client saw a timeout is counted and written once", async () => {
+  const { s } = await storageWithCalls();
+  const watch = new BudgetWatch(s);
+  const at = ar("2026-10-10T10:00:00");
+  const call = {
+    at, kind: "round" as const, model: "test-model", engine: "api" as const, billing: "api" as const, durationMs: 5,
+    inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 1.5, ok: true, usageLimit: false,
+  };
+  // The insert commits, then the client hears a timeout: the call is held although it is in the records.
+  await s.recordCall(call);
+  watch.hold(call);
+  assert.deepEqual(await watch.spent(at + 1000), { todayUsd: 1.5, monthUsd: 1.5 }); // once, not from the records and memory
+  await watch.retry();
+  assert.equal(watch.unwritten, 0);
+  assert.equal((await s.calls({ startMs: 0, endMs: at + 1000 })).length, 1, "the retry wrote the call a second time");
+  // Another call at the same time, but different, is still written.
+  watch.hold({ ...call, outputTokens: 3 });
+  await watch.retry();
+  assert.equal((await s.calls({ startMs: 0, endMs: at + 1000 })).length, 2);
+});
+
 async function failingController(costUsd: number, broken: "write" | "read") {
   const storage = await openTestStorage();
   const chat = new SimulatedChat();

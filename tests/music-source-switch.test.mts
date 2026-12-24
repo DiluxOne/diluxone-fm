@@ -10,8 +10,8 @@ import { createAccessVerifier } from "../controller/access.ts";
 import { createAdminGuard } from "../controller/admin-guard.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { SettingsStore } from "../controller/settings.ts";
-import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 import { sourceRadio } from "./helpers/music-source-radio.mts";
 
 const require = createRequire(import.meta.url);
@@ -31,7 +31,7 @@ function sign() {
 
 async function admin(t: { after: (fn: () => void) => void }, settings?: SettingsStore) {
   const radio = await sourceRadio(t, settings ? { settings } : {});
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
   const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch, now: () => NOW });
   const guard = createAdminGuard({ mode: "production", verifier, storage, publicOrigin: "https://fm.example.com", rateLimit: { perMinute: 600, changesPerMinute: 60 }, now: () => NOW });
@@ -50,7 +50,7 @@ async function admin(t: { after: (fn: () => void) => void }, settings?: Settings
       req.end(body === undefined ? undefined : JSON.stringify(body));
     });
   const status = async () => JSON.parse((await request("GET", "/api/config")).body).health.musicSource;
-  const audits = () => storage.auditPage({ action: "settings.update" }, NOW + 60_000).items;
+  const audits = async () => (await storage.auditPage({ action: "settings.update" }, NOW + 60_000)).items;
   return { ...radio, request, status, audits };
 }
 
@@ -60,11 +60,11 @@ test("C6: a bad source is refused with 400 and changes nothing; a good one is sa
   assert.equal(bad.status, 400);
   assert.match(bad.body, /library\.source/);
   assert.equal(p.settings.get().library.source, "library");
-  assert.equal(p.audits().length, 0);
+  assert.equal((await p.audits()).length, 0);
   const ok = await p.request("POST", "/api/settings", { library: { source: "live" } });
   assert.equal(ok.status, 200);
   assert.equal(p.settings.get().library.source, "live");
-  const audit = p.audits()[0];
+  const audit = (await p.audits())[0];
   assert.equal(audit.actor, "dilo@example.com");
   assert.deepEqual(audit.details.changed.library, { source: "live" });
 });

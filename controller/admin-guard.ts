@@ -23,6 +23,8 @@ export type AdminGuard = {
   // samples, counted in their own per-actor budget (sceneFilesPerMinute), never in the general one (#389).
   check(req: http.IncomingMessage, res: http.ServerResponse, opts?: { sceneFile?: boolean }): Promise<AdminIdentity | null>;
   audit(who: AdminIdentity, action: string, o?: { target?: string; details?: Record<string, unknown> }): Promise<void>;
+  heldAudits(): number; // audit entries the records refused, held in memory until they are written
+  retryAudits(): Promise<void>; // writes the held entries, oldest first
 };
 // Where the production guard learns who is asking: Cloudflare Access (the VM's default) or Tailscale.
 export type AdminIdentitySource = { kind: "cloudflare" } | { kind: "tailscale"; allowedLogins: string[] };
@@ -45,6 +47,10 @@ const MAX_BODY = 64 * 1024;
 const TS_LOGIN = "tailscale-user-login"; // set by `tailscale serve` in HTTPS mode, overwriting a client's copy
 const FAILURE_LOG_MS = 60_000; // at most one auth_failure event per address per minute
 const LOCAL_LOG_MS = 3_600_000; // the emergency door is audited at most once an hour
+// An audit entry the records refuse is held and retried (every AUDIT_RETRY_MS and before each new one); with
+// MAX_HELD_AUDITS held, the guard refuses every change with 503 until they are written: no change goes unaudited.
+export const MAX_HELD_AUDITS = 200;
+const AUDIT_RETRY_MS = 30_000;
 const WINDOW_MS = 60_000;
 const SCENE_FILES_PER_MINUTE = 2000; // about six full loads of the Listening room's engine and its 311 samples
 export const LOCAL_DOOR_MAX_MS = 4 * 3_600_000; // the emergency door opens for 4 hours at most
@@ -117,15 +123,46 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     return null;
   };
 
-  // The records never stop a request: a failed write is logged by kind only.
+  // A failed write is logged by kind only; a security event is best effort, an audit entry is held (below).
   const failed = (what: string) => (err: unknown) => console.error(JSON.stringify({ records_failed: what, error: (err as Error)?.name || "Error" }));
   const event = (type: string, e: { author?: string; details?: Record<string, unknown> }) => void o.storage?.security.record({ type, at: now(), ...e }).catch(failed("security"));
 
   // The emergency door open at start: one high event with its closing time, for Seguridad and Inicio's alerts.
   if (o.localUntil !== undefined && now() < o.localUntil) event("local_door_open", { details: { until: new Date(o.localUntil).toISOString() } });
 
+  // The audit fails closed (#594): an entry the records refuse keeps its time and is held, retried oldest first,
+  // one retry at a time; while MAX_HELD_AUDITS are held, check() refuses every change.
+  type Entry = Parameters<Storage["audit"]>[0];
+  const held: Entry[] = [];
+  let retrying: Promise<void> | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  function retryAudits(): Promise<void> {
+    if (!held.length || !o.storage) return Promise.resolve();
+    const storage = o.storage;
+    retrying ??= (async () => {
+      while (held.length) {
+        await storage.audit(held[0]);
+        held.shift();
+      }
+      if (timer) clearInterval(timer), (timer = null);
+    })().finally(() => {
+      retrying = null;
+    });
+    return retrying;
+  }
   async function audit(who: AdminIdentity, action: string, a: { target?: string; details?: Record<string, unknown> } = {}): Promise<void> {
-    await o.storage?.audit({ at: now(), actor: who.actor, action, ip: who.ip, target: a.target, details: a.details }).catch(failed("audit"));
+    if (!o.storage) return;
+    const entry: Entry = { at: now(), actor: who.actor, action, ip: who.ip, target: a.target, details: a.details };
+    try {
+      await retryAudits();
+      await o.storage.audit(entry);
+    } catch (err) {
+      held.push(entry);
+      failed("audit")(err);
+      console.error(JSON.stringify({ audit_held: held.length }));
+      timer ??= setInterval(() => void retryAudits().catch(failed("audit")), AUDIT_RETRY_MS);
+      timer.unref?.();
+    }
   }
 
   // Development has no login, so it answers only to its own addresses: a page that re-binds its DNS name to
@@ -233,6 +270,8 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     maxBody,
     now,
     audit,
+    heldAudits: () => held.length,
+    retryAudits,
     async check(req, res, opts = {}) {
       headers(res);
       if (!production && !ownHost(req)) {
@@ -248,6 +287,11 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
       if (!who) return null;
       if (limited(who, change, opts.sceneFile === true && !change)) return refuse(res, 429, "too many requests", { "retry-after": "60" });
       if (Number(req.headers["content-length"] || 0) > maxBody) return refuse(res, 413, "request too large");
+      if (change && held.length >= MAX_HELD_AUDITS) {
+        // Retried once more before refusing: a change goes through only when its audit can be written.
+        await retryAudits().catch(failed("audit"));
+        if (held.length >= MAX_HELD_AUDITS) return refuse(res, 503, "the audit log cannot be written", { "retry-after": "30" });
+      }
       if (change) {
         const problem = csrfProblem(req);
         if (problem) {

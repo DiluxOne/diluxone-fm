@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import os from "node:os";
 import { createAccessVerifier } from "../controller/access.ts";
-import { createAdminGuard, localDoorUntil } from "../controller/admin-guard.ts";
+import { MAX_HELD_AUDITS, createAdminGuard, localDoorUntil } from "../controller/admin-guard.ts";
 import { BOT_PREFIX, SimulatedChat, stripBotPrefix, withBotPrefix } from "../controller/chat.ts";
 import { nearlySame } from "../controller/reply.ts";
 import { markBot, startControlServer } from "../controller/control-server.ts";
@@ -653,8 +653,50 @@ async function development() {
       });
       req.end(body);
     });
-  return { storage, port, request, passes: () => passes, close: () => (control.close(), controller.close()) };
+  return { storage, guard, port, request, passes: () => passes, close: () => (control.close(), controller.close()) };
 }
+
+// The audit fails closed (#594): a change whose audit entry the records refuse is held and written later, with its
+// own time; with MAX_HELD_AUDITS held, every change is refused with 503 and nothing is applied.
+test("a failed audit write is held and retried, and with too many held every change answers 503 unapplied", async () => {
+  const d = await development();
+  const write = d.storage.audit.bind(d.storage);
+  const errors = console.error;
+  console.error = () => {};
+  try {
+    const host = `127.0.0.1:${d.port}`;
+    const headers = { "content-type": "application/json", host, origin: `http://${host}` };
+    let down = true;
+    (d.storage as any).audit = (e: any) => (down ? Promise.reject(new Error("database down")) : write(e));
+    const ok = await d.request("POST", "/api/settings", headers, JSON.stringify({ blocks: { passMinutes: 3 } }));
+    assert.equal(ok.status, 200);
+    assert.equal(d.guard.heldAudits(), 1);
+    down = false;
+    await d.guard.retryAudits();
+    assert.equal(d.guard.heldAudits(), 0);
+    const [entry] = (await d.storage.auditPage({ action: "settings.update" }, NOW)).items;
+    assert.equal(entry.at, NOW);
+    assert.equal(entry.actor, "dev-local");
+
+    // Full: the next change is refused and never runs, until the entries can be written.
+    down = true;
+    for (let i = 0; i < MAX_HELD_AUDITS; i++) await d.guard.audit({ actor: "local", ip: "127.0.0.1", local: true }, "round.now");
+    assert.equal(d.guard.heldAudits(), MAX_HELD_AUDITS);
+    const refused = await d.request("POST", "/api/round-now", headers, "{}");
+    assert.equal(refused.status, 503);
+    assert.equal(d.passes(), 0, "a change ran with its audit unwritable");
+    assert.equal((await d.request("GET", "/api/config", { host })).status, 200, "reading still works");
+    down = false;
+    const after = await d.request("POST", "/api/round-now", headers, "{}");
+    assert.equal(after.status, 200);
+    assert.equal(d.passes(), 1);
+    assert.equal(d.guard.heldAudits(), 0);
+  } finally {
+    console.error = errors;
+    (d.storage as any).audit = write;
+    d.close();
+  }
+});
 
 test("C1: development answers only to its own Host: another one gets 421 and no action runs", async () => {
   const d = await development();

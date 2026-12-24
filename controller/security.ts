@@ -126,6 +126,8 @@ export function toCsv(rows: unknown[][]): string {
   return rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 
+const noNul = (s: string) => s.replace(/\u0000/g, "");
+
 export class SecurityLog {
   #repo: SecurityRepo;
 
@@ -138,10 +140,11 @@ export class SecurityLog {
     if (!type) throw new RangeError(`type: unknown security event type "${e.type}"`);
     const severity = e.severity && SEVERITIES.includes(e.severity) ? e.severity : type.severity;
     const at = e.at ?? Date.now();
-    const author = e.author ? e.author.slice(0, AUTHOR_MAX) : null;
-    const channel = e.channel ? e.channel.slice(0, CHANNEL_MAX) : null;
-    const excerpt = e.excerpt ? e.excerpt.slice(0, EXCERPT_MAX) : null;
-    const details = e.details || {};
+    // PostgreSQL refuses a NUL in text and in jsonb: a chat line carrying one is still recorded, without it.
+    const author = e.author ? noNul(e.author).slice(0, AUTHOR_MAX) : null;
+    const channel = e.channel ? noNul(e.channel).slice(0, CHANNEL_MAX) : null;
+    const excerpt = e.excerpt ? noNul(e.excerpt).slice(0, EXCERPT_MAX) : null;
+    const details = JSON.parse(JSON.stringify(e.details || {}, (_k, v) => (typeof v === "string" ? noNul(v) : v)));
     const id = await this.#repo.insert({ at, day: argentinaDate(at), type: e.type, severity, author, channel, excerpt, details: JSON.stringify(details) });
     return this.#event({ id, at, type: e.type, severity, author, channel, excerpt, details });
   }

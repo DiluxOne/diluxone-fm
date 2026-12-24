@@ -162,6 +162,13 @@ export async function computeCosts(storage: Storage, settings: Settings, billing
 // Tight: past 80% of either budget, when rounds go back to the default interval (controller/pace.ts).
 // A call whose write failed (a networked database, #594) is held in memory and counted from there until a retry
 // writes it, so a lost row never lets the hard caps fail open.
+// The same call: a held one and a row of the records, field by field (a call has no id before it is written).
+function sameCall(a: Omit<CallRow, "day">, b: Omit<CallRow, "day">): boolean {
+  return a.at === b.at && a.kind === b.kind && a.model === b.model && a.engine === b.engine && a.billing === b.billing && a.durationMs === b.durationMs
+    && a.inputTokens === b.inputTokens && a.outputTokens === b.outputTokens && a.cacheReadTokens === b.cacheReadTokens
+    && a.cacheCreationTokens === b.cacheCreationTokens && Math.abs(a.costUsd - b.costUsd) < 1e-9 && a.ok === b.ok && a.usageLimit === b.usageLimit;
+}
+
 export class BudgetWatch {
   #storage: Storage;
   #unwritten: Omit<CallRow, "day">[] = [];
@@ -187,7 +194,10 @@ export class BudgetWatch {
     if (!this.#unwritten.length) return Promise.resolve();
     this.#retrying ??= this.#exclusive(async () => {
       while (this.#unwritten.length) {
-        await this.#storage.recordCall(this.#unwritten[0]);
+        const call = this.#unwritten[0];
+        // An insert that committed while its client saw an error (a timeout) is already in the records: never twice.
+        const recorded = await this.#storage.calls({ startMs: call.at, endMs: call.at + 1 });
+        if (!recorded.some((r) => sameCall(r, call))) await this.#storage.recordCall(call);
         this.#unwritten.shift();
       }
     }).finally(() => {
@@ -211,7 +221,7 @@ export class BudgetWatch {
   #billable(startMs: number, now: number): Promise<number> {
     return this.#exclusive(async () => {
       const recorded = await this.#storage.calls({ startMs, endMs: now + 1 });
-      const held = this.#unwritten.filter((c) => c.at >= startMs && c.at <= now);
+      const held = this.#unwritten.filter((c) => c.at >= startMs && c.at <= now && !recorded.some((r) => sameCall(r, c)));
       return [...recorded, ...held].filter((c) => c.billing === "api").reduce((n, c) => n + callCost(c), 0);
     });
   }
