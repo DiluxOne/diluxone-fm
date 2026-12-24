@@ -160,11 +160,49 @@ export async function computeCosts(storage: Storage, settings: Settings, billing
 // stop flag (on by default), Claude off until the next Argentina day once the daily budget is spent and until the
 // next month once the monthly one is; when both are, the later wins (the autopilot keeps the radio going).
 // Tight: past 80% of either budget, when rounds go back to the default interval (controller/pace.ts).
+// A call whose write failed (a networked database, #594) is held in memory and counted from there until a retry
+// writes it, so a lost row never lets the hard caps fail open.
 export class BudgetWatch {
   #storage: Storage;
+  #unwritten: Omit<CallRow, "day">[] = [];
+  #retrying: Promise<void> | null = null;
 
   constructor(storage: Storage) {
     this.#storage = storage;
+  }
+
+  // A call the records refused: it counts against the budget from memory.
+  hold(call: Omit<CallRow, "day">): void {
+    this.#unwritten.push(call);
+  }
+
+  get unwritten(): number {
+    return this.#unwritten.length;
+  }
+
+  // Writes the held calls, oldest first; one that still fails stays held and the error is thrown. One retry at a time,
+  // so a call is never written twice.
+  retry(): Promise<void> {
+    if (!this.#unwritten.length) return Promise.resolve();
+    this.#retrying ??= (async () => {
+      try {
+        while (this.#unwritten.length) {
+          await this.#storage.recordCall(this.#unwritten[0]);
+          this.#unwritten.shift();
+        }
+      } finally {
+        this.#retrying = null;
+      }
+    })();
+    return this.#retrying;
+  }
+
+  // The billable spend from startMs to now: the records' calls and the held ones.
+  async #billable(startMs: number, now: number): Promise<number> {
+    const held = this.#unwritten.filter((c) => c.at >= startMs && c.at <= now);
+    return [...(await this.#storage.calls({ startMs, endMs: now + 1 })), ...held]
+      .filter((c) => c.billing === "api")
+      .reduce((n, c) => n + callCost(c), 0);
   }
 
   async check(settings: Settings, now: number): Promise<{ stopUntil: number | null; tight: boolean; events: string[] }> {
@@ -172,10 +210,7 @@ export class BudgetWatch {
     const events: string[] = [];
     const today = argentinaDate(now);
     const month = today.slice(0, 7);
-    const billable = async (startMs: number) =>
-      (await this.#storage.calls({ startMs, endMs: now + 1 }))
-        .filter((c) => c.billing === "api")
-        .reduce((n, c) => n + callCost(c), 0);
+    const billable = (startMs: number) => this.#billable(startMs, now);
     const once = async (type: string, period: { from: string; to: string }, details: Record<string, unknown>) => {
       if ((await this.#storage.security.page({ ...period, type, pageSize: 1 }, now)).total) return;
       await this.#storage.security.record({ at: now, type, details });
@@ -217,12 +252,7 @@ export class BudgetWatch {
   // feed's spend against the caps (controller/public-feed.ts).
   async spent(now: number): Promise<{ todayUsd: number; monthUsd: number }> {
     const today = argentinaDate(now);
-    const sum = async (startMs: number) =>
-      round4(
-        (await this.#storage.calls({ startMs, endMs: now + 1 }))
-          .filter((c) => c.billing === "api")
-          .reduce((n, c) => n + callCost(c), 0),
-      );
+    const sum = async (startMs: number) => round4(await this.#billable(startMs, now));
     return { todayUsd: await sum(dayStart(today)), monthUsd: await sum(monthStart(today.slice(0, 7))) };
   }
 }

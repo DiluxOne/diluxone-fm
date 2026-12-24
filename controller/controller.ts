@@ -131,6 +131,7 @@ const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may star
 const PRUNE_CHECK_MS = 3_600_000; // the records are pruned once per Argentina day, checked hourly
 const MINUTE_MS = 60_000; // the daily summary's time sample
 const FEED_STATE_MS = 60_000; // the public feed's state snapshot, day totals and spend
+const UNREADABLE_STOP_MS = 5 * 60_000; // Claude off this long when the spend cannot be read, then the budget is checked again
 // The close's fresh read of the chat (#587): the close waits for it at most this long, then goes on with what it has.
 export const CLOSE_READ_MS = 10_000;
 
@@ -184,16 +185,22 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const u = c.usage;
     const e = engine();
     const callEngine = u?.engine || e.engine;
-    // The records never stop the radio: a failed write is logged by kind only, and the budget is checked after it.
+    const row = {
+      at: c.at, kind, model: u?.model || "unknown", engine: callEngine, billing: callEngine === "api" ? "api" : e.billing, durationMs: c.durationMs,
+      inputTokens: u?.inputTokens ?? 0, outputTokens: u?.outputTokens ?? 0, cacheReadTokens: u?.cacheReadTokens ?? 0, cacheCreationTokens: u?.cacheCreationTokens ?? 0,
+      costUsd: u?.costUsd ?? 0, ok: c.ok, usageLimit: c.usageLimit,
+    } as const;
+    // The records never stop the radio: a failed write is logged by kind only and the call is held in memory, where
+    // the budget still counts it until a retry writes it; the budget is checked after it either way (#594).
     options.storage
-      .recordCall({
-        at: c.at, kind, model: u?.model || "unknown", engine: callEngine, billing: callEngine === "api" ? "api" : e.billing, durationMs: c.durationMs,
-        inputTokens: u?.inputTokens ?? 0, outputTokens: u?.outputTokens ?? 0, cacheReadTokens: u?.cacheReadTokens ?? 0, cacheCreationTokens: u?.cacheCreationTokens ?? 0,
-        costUsd: u?.costUsd ?? 0, ok: c.ok, usageLimit: c.usageLimit,
+      .recordCall(row)
+      .catch((err) => {
+        budget!.hold(row);
+        recordsFailed("call")(err);
       })
       .then(() => checkBudget())
       .then(() => feedSpend())
-      .catch(recordsFailed("call"));
+      .catch(recordsFailed("budget"));
   }
   function recordsFailed(what: string) {
     return (err: unknown) => log(JSON.stringify({ at: new Date().toISOString(), records_failed: what, error: (err as Error)?.name || "Error" }));
@@ -202,10 +209,38 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (!feed || !budget) return;
     feed.spend({ ...(await budget.spent(Date.now())), dailyCapUsd: current.budget.dailyUsd, monthlyCapUsd: current.budget.monthlyUsd });
   }
+  // The held calls are written first (one that still fails stays counted from memory). A spend that cannot be read
+  // is "cannot tell": Claude off for UNREADABLE_STOP_MS and the budget checked again then, so the caps fail closed.
+  let unreadableStop = false;
+  let unreadableTimer: ReturnType<typeof setTimeout> | null = null;
   async function checkBudget() {
-    const r = await budget!.check(current, Date.now());
+    await budget!.retry().catch(recordsFailed("call"));
+    let r: Awaited<ReturnType<BudgetWatch["check"]>>;
+    try {
+      r = await budget!.check(current, Date.now());
+    } catch (err) {
+      if (closed) throw err;
+      const until = Date.now() + UNREADABLE_STOP_MS;
+      if (until > budgetStopUntil) {
+        budgetStopUntil = until;
+        unreadableStop = true;
+      }
+      if (unreadableTimer) clearTimeout(unreadableTimer);
+      unreadableTimer = setTimeout(() => {
+        unreadableTimer = null;
+        checkBudget().catch(recordsFailed("budget"));
+      }, UNREADABLE_STOP_MS);
+      unreadableTimer.unref?.();
+      checkBrain();
+      throw err;
+    }
     if (r.stopUntil && r.stopUntil !== budgetStopUntil) {
       budgetStopUntil = r.stopUntil;
+      unreadableStop = false;
+      checkBrain();
+    } else if (!r.stopUntil && unreadableStop) {
+      budgetStopUntil = 0; // the spend reads again and is under the caps
+      unreadableStop = false;
       checkBrain();
     }
   }
@@ -1007,6 +1042,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       votes.stop();
       clearTimeout(trackTimer);
       clearInterval(brainTimer);
+      if (unreadableTimer) clearTimeout(unreadableTimer);
       clearInterval(pruneTimer);
       clearInterval(visitsTimer);
       clearInterval(minuteTimer);

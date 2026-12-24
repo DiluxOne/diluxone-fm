@@ -411,3 +411,74 @@ test("costs API and budgets: GET /api/costs (+ CSV), POST /api/costs/budgets", a
     dev.close();
   }
 });
+
+// A networked database can fail a write or a read (#594): the hard caps never fail open.
+test("a call whose write failed still counts against the budget from memory, and its retry writes it once", async () => {
+  const { s } = await storageWithCalls();
+  const watch = new BudgetWatch(s);
+  const at = ar("2026-10-10T10:00:00");
+  const call = {
+    at, kind: "round" as const, model: "test-model", engine: "api" as const, billing: "api" as const, durationMs: 5,
+    inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 2, ok: true, usageLimit: false,
+  };
+  watch.hold(call);
+  assert.equal(watch.unwritten, 1);
+  assert.equal((await watch.check(DEFAULTS, at + 1000)).stopUntil, ar("2026-10-11T00:00:00")); // US$ 2 of 2, none in the records
+  assert.deepEqual(await watch.spent(at + 1000), { todayUsd: 2, monthUsd: 2 });
+  await watch.retry();
+  assert.equal(watch.unwritten, 0);
+  assert.equal((await s.calls({ startMs: 0, endMs: at + 1000 })).length, 1);
+  assert.deepEqual(await watch.spent(at + 1000), { todayUsd: 2, monthUsd: 2 }); // counted once, not from memory and the records
+  // A retry that fails again keeps the call in memory.
+  watch.hold({ ...call, at: at + 1 });
+  const write = s.recordCall;
+  (s as any).recordCall = async () => { throw new Error("database down"); };
+  await assert.rejects(watch.retry());
+  assert.equal(watch.unwritten, 1);
+  (s as any).recordCall = write;
+});
+
+async function failingController(costUsd: number, broken: "write" | "read") {
+  const storage = await openTestStorage();
+  const chat = new SimulatedChat();
+  const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd, model: "test-model", engine: "api" as const };
+  const calls: unknown[] = [];
+  const brain = async (input: any) => {
+    calls.push(input);
+    return { ok: true as const, durationMs: 3, usage, decision: { round: input.round, groups: [], scene: input.current_state.scene, music: input.current_state.music, screen: "ok", chat_reply: null } };
+  };
+  const lines: string[] = [];
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: (l) => lines.push(l), settings: new SettingsStore({}), storage, engine: () => engineDefaults({}, "production") });
+  if (broken === "write") (storage as any).recordCall = async () => { throw new Error("database down"); };
+  else (storage as any).calls = async () => { throw new Error("database down"); };
+  return { storage, chat, calls, controller, lines };
+}
+
+test("a failed write of a call still trips the daily cap: Claude off with reason budget", async () => {
+  const t = await failingController(2, "write");
+  try {
+    t.chat.post("@a", "más olas");
+    await t.controller.runner.runRound(); // US$ 2 of 2, never written
+    await until(() => t.controller.brainStatus().reason === "budget");
+    assert.equal(t.controller.brainStatus().reason, "budget");
+    assert.equal(t.controller.brainStatus().on, false);
+    assert.ok(t.lines.some((l) => l.includes('"records_failed":"call"')));
+  } finally {
+    t.controller.close();
+  }
+});
+
+test("a spend that cannot be read turns Claude off with reason budget until it reads again", async () => {
+  const t = await failingController(0.01, "read");
+  try {
+    t.chat.post("@a", "más olas");
+    await t.controller.runner.runRound();
+    await until(() => t.controller.brainStatus().reason === "budget");
+    const status = t.controller.brainStatus();
+    assert.equal(status.reason, "budget");
+    assert.ok(status.until! > Date.now());
+    assert.ok(t.lines.some((l) => l.includes('"records_failed":"budget"')));
+  } finally {
+    t.controller.close();
+  }
+});
