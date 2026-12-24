@@ -211,7 +211,7 @@
   const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"];
   const OUTING_MS = [60000, 90000];
   const OUTING_MAX_MS = 180000;
-  const REST_MS = 30000;
+  const REST_MS = 32000; // 30 s at least, counted from when she has settled in the shade
   const BACK_MAX_MS = 45000; // not back in the shade by then (held by someone): the rest counts from here anyway
   const ASK_MS = 300000; // an outing asked while she rests waits this long at most (the next pass asks again)
   const cold = (w) => Boolean(w && typeof w.temperature === "number" && w.temperature < 14);
