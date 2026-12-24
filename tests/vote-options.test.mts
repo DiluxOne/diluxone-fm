@@ -9,6 +9,7 @@ import { chooseOptions, optionNumber, readOption, type VoteOption } from "../con
 import { eligibleGenres, Library } from "../controller/library.ts";
 import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
 import { radioWith } from "./helpers/vote-radio.mts";
+import { SettingsStore } from "../controller/settings.ts";
 
 const values = (o: VoteOption[] | null) => o?.map((x) => x.value) ?? null;
 
@@ -125,7 +126,8 @@ test("C1: the controller opens the vote with 3 options at start and new ones at 
   assert.ok(second.every((o: any) => o.votes === 0), "the new vote starts at 0");
 });
 
-test("C1: with 2 eligible genres the controller opens today's open vote", async (t) => {
-  const { lastVote } = await radioWith(t, ["cumbia", "rock"]);
+// #569: with "Temas ya creados" two genres make two options (tests/vote-options-library.test.mts); composing, today's vote.
+test("C1: with 2 eligible genres and Compuesta en tiempo real the controller opens today's open vote", async (t) => {
+  const { lastVote } = await radioWith(t, ["cumbia", "rock"], new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 }, library: { source: "live" } } }));
   assert.equal(lastVote().options, null);
 });

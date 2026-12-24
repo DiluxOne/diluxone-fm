@@ -246,9 +246,10 @@ test("C3: a bucket below minApproved plays the library when no bucket reaches mi
 test("C3: a block that leaves the library composes, and no library track follows the old bucket", async (t) => {
   const { scene, clock, calls, chat, controller } = await voteJazz(t, 6);
   assert.ok(scene.messages.some((m) => m.type === "library_track"));
-  for (const a of ["@d", "@e", "@f", "@g"]) chat.post(a, "pongan cumbia");
   controller.store.update({ library: { source: "live" } });
-  await clock.advance(30 * MIN); // the vote closes and the boundary: block 3 is cumbia, composed
+  await clock.advance(30 * MIN); // block 3 opens today's vote: the library's one genre is not enough for options
+  for (const a of ["@d", "@e", "@f", "@g"]) chat.post(a, "pongan cumbia");
+  await clock.advance(30 * MIN); // the vote closes and the boundary: block 4 is cumbia, composed
   const boundary = scene.messages.length;
   assert.ok(calls.some((c) => c.genre === "cumbia"), "the composer wrote the cumbia block");
   assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.genre, "cumbia");

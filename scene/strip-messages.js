@@ -120,6 +120,8 @@
   // no result.
   function voteText(vote, now) {
     if (!vote || !Array.isArray(vote.fields)) return null;
+    // One option (#569): nothing to choose, no vote line (the panel stays hidden too, scene/vote-panel.js).
+    if (Array.isArray(vote.options) && vote.options.length === 1) return null;
     const result = now >= vote.closesAt && vote.result ? vote.result : null;
     if (result) {
       const tail = ` · cambia en ${clock(vote.endsAt - now)} · sigue ${result.label}`;

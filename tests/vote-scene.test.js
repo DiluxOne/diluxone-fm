@@ -292,7 +292,9 @@ test("C3: the vote message keeps options only as three numbered labels and count
   assert.equal(messages.validate(VOTE).options, null);
   assert.equal(messages.validate({ ...CLOSED, options: null }).options, null);
   const bad = (options) => messages.validate({ ...CLOSED, options });
-  assert.equal(bad(OPTIONS.slice(0, 2)), null);
+  // #569: one to three options (as many as the library's playable genres).
+  assert.deepEqual(messages.validate({ ...CLOSED, options: OPTIONS.slice(0, 2) }).options, OPTIONS.slice(0, 2));
+  assert.equal(bad([]), null);
   assert.equal(bad([...OPTIONS, { n: 4, value: "jazz", label: "Jazz", votes: 0 }]), null);
   assert.equal(bad(OPTIONS.map((o) => ({ ...o, n: 1 }))), null);
   assert.equal(bad(OPTIONS.map((o, i) => (i ? o : { ...o, votes: -1 }))), null);

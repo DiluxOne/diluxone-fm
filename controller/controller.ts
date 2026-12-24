@@ -675,10 +675,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // the vibe the radio will be playing (`music`: the one just decided for the next block, or the one on air), the
   // genre that plays then left out with 4 or more of them. Null: the open vote, always so with vote.mode "open" (read
   // when a vote opens, so a change applies from the next one).
+  // "Temas ya creados" (#569): the closed vote offers as many options as playable genres, 1 to 3, and the open vote
+  // counts only the genres the library plays (in any vibe: the vibe is fitted). With nothing playable, today's vote.
   function openVote(music: { genre: string; style?: string; vibe: string }) {
-    if (current.vote.mode === "open") return runner.openVote(null);
+    const fromLibrary = current.library.source === "library";
+    const allowed = fromLibrary ? [...new Set(Object.values(playableNow()).flat().map((v) => v.split("/")[0]))] : [];
+    const open = allowed.length ? genres.ORDER.filter((g: string) => allowed.includes(g)) : null;
+    if (current.vote.mode === "open") return runner.openVote(null, open);
     const eligible = eligibleGenres(options.library, music.vibe, floorNow());
-    runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered));
+    runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered, fromLibrary ? 1 : undefined), open);
   }
 
   function scheduleBlock() {

@@ -25,9 +25,11 @@ export const optionLabel = (genre: string) => {
 // in catalog order, so over consecutive blocks every eligible genre comes up. The genre on air (`onAir`, with its
 // style or not) is left out when 4 or more are eligible, so the vote always changes the music; with exactly 3 it is
 // one choice among them. The options are numbered in catalog order.
-export function chooseOptions(eligible: readonly string[], onAir: string, history: readonly (readonly string[])[]): VoteOption[] | null {
+// `min` (#569): the fewest options that make a closed vote; "Temas ya creados" asks for 1, so the vote offers as many
+// numbered options as playable genres, 1 to 3.
+export function chooseOptions(eligible: readonly string[], onAir: string, history: readonly (readonly string[])[], min = OPTIONS_COUNT): VoteOption[] | null {
   const known = [...new Set(eligible)].filter((g) => order(g) >= 0);
-  if (known.length < OPTIONS_COUNT) return null;
+  if (!known.length || known.length < min) return null;
   const playing = splitGenre(onAir).genre;
   const pool = known.length > OPTIONS_COUNT ? known.filter((g) => g !== playing) : known;
   const lastOffered = (g: string) => history.findLastIndex((set) => set.includes(g));
