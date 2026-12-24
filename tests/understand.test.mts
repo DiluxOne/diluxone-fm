@@ -114,3 +114,19 @@ test("the golden dataset is big, valid and mostly clear", () => {
   }
   assert.equal(new Set(cases.map((c) => c.id)).size, cases.length);
 });
+
+test("C4 (#575): reggaetón, bachata, salsa and disco ask for their genre; salsa and disco as food or a record ask for none", () => {
+  const genre = (t: string) => understand(t).music?.genre;
+  for (const t of ["reggaeton", "reguetón", "reggaetón", "regueton", "pongan reggaeton"]) assert.equal(genre(t), "reggaeton", t);
+  assert.equal(genre("bachata"), "bachata");
+  assert.equal(genre("una bachata para bailar"), "bachata");
+  for (const t of ["salsa", "poné salsa", "salsa arriba", "quiero salsa"]) assert.equal(genre(t), "salsa", t);
+  for (const t of ["disco", "música disco", "disco de los 80", "pongan disco"]) assert.equal(genre(t), "disco", t);
+  // Never reggae for reggaetón, nor reggaetón for reggae.
+  assert.equal(genre("reggae"), "reggae");
+  assert.equal(genre("reggae roots"), "reggae");
+  // Food and a record ask for no genre.
+  assert.equal(genre("fideos con salsa"), undefined);
+  assert.equal(genre("qué buen disco sacaron"), undefined);
+  assert.equal(genre("me compré un disco"), undefined);
+});
