@@ -24,6 +24,8 @@
   const COAT_FAR = "#0a0a0a";
   const COAT_LIGHT = "#212121";
   const K = 0.32; // screen pixels per unit of depth toward the camera (ground foreshortening)
+  const GREETED_MS = 2500; // how long she reacts to a greeting from the chat (#514)
+  const BUBBLES = [1280, 720]; // the frame's bottom-right corner, where the greeting bubbles show
   const SHOULDER = [66, -2]; // from the hip along the spine (s, height)
   const FRONT = [32, 46]; // shoulder→elbow, elbow→carpus
   const HIND = [34, 33]; // hip→stifle, stifle→hock
@@ -1154,7 +1156,7 @@
       roll: { x: 0, v: 0 }, tail: { x: ALERT.tail, v: 0 }, tailAmp: { x: 0, v: 0 }, tailHz: { x: 1, v: 0 }, tailPhase: 0, wagS: { x: 0, v: 0 }, earNear: { x: 1, v: 0 }, earFar: { x: 1, v: 0 },
       excite: { x: 0, v: 0 }, eyelid: { x: 0, v: 0 },
       goal: null, goalState: null, goalUntil: 0, pauseUntil: 0,
-      look: 0, lookUntil: 0, sniffUntil: 0, nextIdle: 2500, cam: null, nextCam: 9000 + rnd() * 12000,
+      look: 0, lookUntil: 0, greetAsked: false, greetedUntil: 0, lastT: 0, sniffUntil: 0, nextIdle: 2500, cam: null, nextCam: 9000 + rnd() * 12000,
       blinkAt: 2500, lastBlink: -1000, twitchAt: 1800, barks: [], nextBark: 90000 + rnd() * 120000,
       focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
       waking: [], wakeDeadline: 0, awakeUntil: 0, standUntil: 0, stroll: null, strollUntil: 0,
@@ -1438,6 +1440,13 @@
       const asleep = dog.sleepDepth.x > 0.3;
       if (dog.actions.length) runActions(t, env);
       if (dog.waking.length) runWaking(t, env);
+      dog.lastT = t;
+      // A greeting from the chat (#514): awake, a short wag and a look toward the bubbles; asleep, nothing.
+      if (dog.greetAsked) {
+        dog.greetAsked = false;
+        if (!asleep) dog.greetedUntil = t + GREETED_MS;
+      }
+      if (asleep) dog.greetedUntil = 0;
 
       // ---- what catches her attention ---------------------------------------------------------------
       // A viewer's visit (greet, play, treat, pet) wakes her up; nothing else does.
@@ -1775,13 +1784,14 @@
         const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
         headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
       } else if (moving > 0.2 && wantsToMove) headTarget = clamp(angleTo(dog.heading, desiredHeading) * 0.6, -0.6, 0.6);
+      else if (t < dog.greetedUntil) headTarget = clamp(angleTo(v.shoulderHeading, Math.atan2((BUBBLES[1] - dog.y) / K, BUBBLES[0] - dog.x)), -1.2, 1.2);
       else if (t < dog.lookUntil) headTarget = dog.look;
       spring(dog.headTurn, headTarget + dog.snapSide.x * 0.55, dt, 20, 7.5);
       v.headHeading = v.shoulderHeading + dog.headTurn.x;
       v.neckHeading = v.shoulderHeading + dog.headTurn.x * 0.45;
 
       // ---- secondary motion on springs --------------------------------------------------------------
-      const excited = interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit") ? 1 : 0;
+      const excited = (interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit")) || t < dog.greetedUntil ? 1 : 0;
       spring(dog.playMouth, interest && interest.mouth ? interest.mouth * Math.sin(t / 160) ** 2 : 0, dt, 40, 9);
       spring(dog.excite, excited, dt, 6, 4);
       dog.exertion = clamp01(dog.exertion + (dog.speed / SPEED.run) * dt * 0.35 - dt * 0.03);
@@ -1934,6 +1944,10 @@
       update,
       draw,
       drawShadow,
+      // A viewer greeted her from the chat (#514): read at the next frame, ignored while she sleeps; never wakes her.
+      greeted() {
+        dog.greetAsked = true;
+      },
       act(action) {
         if (!ACTIONS.includes(action)) return false;
         dog.actions.push(action);
@@ -1945,7 +1959,7 @@
       // What the rest of the beach needs to know about her.
       info() {
         return {
-          x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3, sheltered: dog.sheltered.x, wet: dog.wet, drops: dog.drops.length,
+          x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3, greeted: dog.lastT < dog.greetedUntil, sheltered: dog.sheltered.x, wet: dog.wet, drops: dog.drops.length,
           r: (LOW[dog.still.name] && dog.still.k > 0.5) || dog.settling ? FOOTPRINT_LOW : FOOTPRINT, // sitting or lying she is compact
           head: dog.headScreen ? [dog.headScreen[0], dog.headScreen[1]] : [dog.x, dog.y],
           get body() { return dog.body || null; }, // always the last drawn one, so what rides on her follows exactly

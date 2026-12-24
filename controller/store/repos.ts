@@ -112,6 +112,9 @@ export class SecurityRepo {
   existsOn(day: string, type: string): boolean {
     return Boolean(this.#db.prepare("SELECT 1 FROM security_events WHERE day = ? AND type = ? LIMIT 1").get(day, type));
   }
+  latestOf(type: string): any {
+    return this.#db.prepare("SELECT * FROM security_events WHERE type = ? ORDER BY at DESC, id DESC LIMIT 1").get(type) ?? null;
+  }
   deleteBefore(ms: number): number {
     return this.#db.prepare("DELETE FROM security_events WHERE at < ?").run(ms).changes;
   }

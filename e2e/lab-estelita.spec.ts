@@ -292,3 +292,37 @@ test("C4: during the tug's pull the stick sits between the two mouths at its fix
   const off = Math.max(...brown.map((v: number, i: number) => Math.abs(v - seen.px[i])));
   expect(off, `the stick's middle is rgb(${seen.px.slice(0, 3)}), its colour ${seen.color}`).toBeLessThanOrEqual(24);
 });
+
+// #606: a friend's game looked frozen on air. Started from the Laboratorio (Luchita's button, and bows through the
+// command its routine buttons send, which has no button of its own), the dogs are at different places in two frames
+// taken during a lunge or a shift.
+test("C5: wrestle and bows started from the Laboratorio show the dogs at different places in two frames of the game", async () => {
+  test.setTimeout(150_000); // the friend walks in and says hello before the first game
+  await openTool(page, "Estelita y visitas");
+  await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    for (const routine of ["wrestle", "bows"]) {
+      if (routine === "wrestle") {
+        const button = page.locator("#actions button", { hasText: "Luchita" });
+        await button.click();
+        await expect(button).toHaveClass(/busy/);
+      } else {
+        const res = await stack.post("/api/dev", { command: "friend_routine", routine });
+        expect(res.status).toBeLessThan(300);
+      }
+      await expect.poll(async () => { const f = (await sceneState(page)).friend; return f && f.phase === "play" ? f.routine : null; }, { timeout: 60_000 }).toBe(routine);
+      // Frames every half second for up to 7 s (two lunge cycles of bows, more than a shift of wrestle), while the game
+      // lasts, until two of them show a dog at places more than 6 px apart.
+      const shots: { her: [number, number]; friend: [number, number] }[] = [];
+      const apart = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      let moved = 0;
+      await expect.poll(async () => {
+        const s = await sceneState(page);
+        if (s.friend && s.friend.routine === routine && Number.isFinite(s.friend.x)) shots.push({ her: [s.estelita.x, s.estelita.y], friend: [s.friend.x, s.friend.y] });
+        for (const a of shots) for (const b of shots) moved = Math.max(moved, apart(a.her, b.her), apart(a.friend, b.friend));
+        return moved;
+      }, { timeout: 7_000, intervals: [500] }).toBeGreaterThan(6);
+      expect(shots.length, `${routine}: frames of the game`).toBeGreaterThan(1);
+    }
+  });
+});

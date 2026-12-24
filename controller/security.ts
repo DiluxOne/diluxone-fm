@@ -18,7 +18,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   blocked_author: { severity: "info", label: "Mensaje de un autor bloqueado" },
   blocked_word: { severity: "info", label: "Mensaje con una palabra bloqueada" },
   flood: { severity: "warn", label: "Un autor inunda el chat" },
-  // the harm filter: every harmful message is a strike; the third in a day blocks the author
+  // the harm filter: every harmful message is a strike; `moderation.strikesToBlock` in a day (3 by default) block the author
   harm: { severity: "high", label: "Pedido para lastimar a Estelita" },
   auto_block: { severity: "high", label: "Autor bloqueado automáticamente" },
   // from the wider chat filter (insults and threats against people, sexual content)
@@ -58,6 +58,9 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   // from the broadcast recovery (controller/youtube.ts, issue #412)
   broadcast_recreated: { severity: "high", label: "YouTube terminó la transmisión: se creó una nueva" },
   broadcast_recreate_refused: { severity: "high", label: "YouTube terminó la transmisión: no se creó otra (una por hora)" },
+  // from the deploy (infra/deploy.sh's status, controller/deploy-status.ts, #584): the commits and the time only
+  deploy_done: { severity: "high", label: "Salió al aire una versión nueva de la radio" },
+  deploy_rolled_back: { severity: "high", label: "Una versión nueva no pasó la prueba al aire y se volvió a la anterior" },
   // from storage
   db_size: { severity: "warn", label: "La base de datos pasó el tamaño de aviso" },
 };
@@ -108,7 +111,7 @@ export type SecurityReport = {
   rejected?: boolean; // the brain answered, and validation turned the answer down
   replyDropped?: string; // the reply was promotion or quoted a viewer: only the reply was dropped
   usageLimit?: boolean;
-  struck?: string[]; // authors the harm filter blocked in this round (their third strike of the day)
+  struck?: string[]; // authors the harm filter blocked in this round (the strike that reached `moderation.strikesToBlock` today)
 };
 
 const list = (v: string | undefined) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
@@ -226,6 +229,12 @@ export class SecurityLog {
 
   happenedOn(day: string, type: string): boolean {
     return this.#repo.existsOn(day, type);
+  }
+
+  // The newest event of a type, or null: what the deploy's events are checked against (#584).
+  latest(type: string): SecurityEvent | null {
+    const row = this.#repo.latestOf(type);
+    return row ? this.#row(row) : null;
   }
 
   deleteBefore(ms: number): number {
