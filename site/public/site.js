@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  const GENRES = { lofi: "lofi", bossa: "bossa nova", cumbia: "cumbia", reggae: "reggae", electronic: "electrónica", jazz: "jazz", rock: "rock", pop: "pop", cuarteto: "cuarteto", chacarera: "chacarera", zamba: "zamba" };
+  const GENRES = { lofi: "lofi", bossa: "bossa nova", cumbia: "cumbia", reggae: "reggae", electronic: "electrónica", jazz: "jazz", rock: "rock", pop: "pop", cuarteto: "cuarteto", chacarera: "chacarera", zamba: "zamba", reggaeton: "reggaetón", salsa: "salsa", bachata: "bachata", disco: "disco" };
   const STYLES = { clasica: "clásica", villera: "villera", pop: "pop", santafesina: "santafesina", peruana: "peruana", colombiana: "colombiana" };
   const VIBES = { chill: "tranqui", upbeat: "arriba", night: "de noche" };
   const ESTELITA = { sitting: "sentada", watching_sea: "mirando el mar", trotting: "paseando", chasing_foam: "corriendo la espuma", sleeping: "durmiendo", playing_with_friend: "jugando" };

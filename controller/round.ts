@@ -459,11 +459,13 @@ export class RoundRunner extends EventEmitter {
 
   // In the closed vote a genre counts only for an option, and an option's number alone votes for it; the vibe and the
   // speed count as ever.
-  // In the open vote with allowed genres (#569) a genre outside them counts for nothing either.
+  // In the open vote with allowed genres (#569) a genre outside them counts for nothing either. A library-only genre
+  // (#575) counts only when the vote lists it (an option, or an allowed genre): never in an open vote that lists none.
   #restrict(values: Ask["values"], text?: string, options = this.#options, allowed = this.#allowed): Ask["values"] {
     if (!options) {
       const genre = values["music.genre"];
-      if (!allowed || genre === undefined || allowed.includes(splitGenre(genre).genre)) return values;
+      const g = genre === undefined ? undefined : splitGenre(genre).genre;
+      if (g === undefined || (allowed ? allowed.includes(g) : genres.composable(g))) return values;
       const { "music.genre": _, ...rest } = values;
       return rest;
     }
@@ -863,7 +865,9 @@ export class RoundRunner extends EventEmitter {
       const value = options && optionNumber(m.text, options) === o.n ? o.value : asks[i].values["music.genre"];
       return Boolean(value && inOptions(value, [o]));
     })).map((o) => o.label.toLowerCase()) : [];
-    const outside = listed ? new Set(asks.filter((a) => a.values["music.genre"] && !inOptions(a.values["music.genre"], listed)).map(voterKey)).size : 0;
+    // With nothing listed, a library-only genre (#575) is the one asked outside what the vote counts.
+    const asksOutside = (genre: string | undefined) => Boolean(genre) && (listed ? !inOptions(genre!, listed) : !genres.composable(splitGenre(genre!).genre));
+    const outside = new Set(asks.filter((a) => asksOutside(a.values["music.genre"])).map(voterKey)).size;
     // The pass's count: the waves' and Estelita's votes since the last pass, and who asked for another hour (it is
     // always the real one: only the reply says so).
     const realTime = tally(asks)["scene.time_of_day"];

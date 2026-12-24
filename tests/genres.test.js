@@ -64,17 +64,18 @@ test("in the browser the genres and the catalog hang from FM, with the moods", (
 test("the catalog, the schemas and the prompt come from the presets", () => {
   assert.deepEqual(catalog.GENRES, genres.ORDER);
   assert.deepEqual(roundSchema.properties.music.properties.genre.enum, genres.ORDER);
-  assert.deepEqual(trackSchema.properties.genre.enum, genres.ORDER);
+  // A sheet is only for a genre that can be composed: never a library-only one (#575).
+  assert.deepEqual(trackSchema.properties.genre.enum, genres.ORDER.filter(genres.composable));
   assert.deepEqual(require("../schema/brain.schema.json").properties.resolved.items.properties.genre.enum, genres.ORDER);
   const prompt = fs.readFileSync(path.join(__dirname, "..", "prompts", "round.md"), "utf8");
   for (const id of genres.ORDER) assert.ok(prompt.includes(`"${id}" (${genres.get(id).name})`), id);
   assert.ok(/Folklore fusión → chacarera/.test(prompt), "a genre we do not play yet maps to one we do");
 });
 
-test("every preset is playable: lines, instruments, modes and tempo", () => {
+test("every preset that can be composed is playable: lines, instruments, modes and tempo", () => {
   const props = trackSchema.properties;
   const lanes = /^[xo.\-]+$/;
-  for (const id of genres.ORDER) {
+  for (const id of genres.ORDER.filter(genres.composable)) {
     const p = genres.get(id);
     assert.equal(p.meter.stepsPerBar, 16, id);
     for (const g of p.grooves) {

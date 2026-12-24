@@ -139,7 +139,17 @@ const GENRES: [string, string[]][] = [
   ["cuarteto", ["cuarteto*", "cuartetazo", "cuartetero", "cuartetera", "tunga tunga"]],
   ["chacarera", ["chacarera*", "chaca", "folklore*", "folclore*", "folclor", "folklor", "folk", "malambo"]],
   ["zamba", ["zamba*", "zambita"]],
+  // The library-only genres (#575): played only from recorded tracks. "reggaeton" never reads as reggae: a typo needs
+  // the word's length, and the longer exact word wins.
+  ["reggaeton", ["reggaeton", "regueton", "reggaetonero", "reguetonero"]],
+  ["bachata", ["bachata", "bachatita"]],
+  ["salsa", ["salsa", "salsa brava", "salsita"]],
+  ["disco", ["musica disco", "disco de los 80", "disco de los ochenta", "disco ochentosa", "disco music", "disco"]],
 ];
+// The genre words that are also everyday words (salsa, the food; disco, a record or a nightclub): alone they ask for
+// music only as the whole message, next to a vibe or music words, or with a wish, as STYLE_ORIGIN does. "música
+// disco" and "disco de los 80" ask for it anywhere.
+const AMBIGUOUS_GENRE = new Set(["salsa", "disco"]);
 
 // A genre's styles (presets/genres/index.json `styles`), read after the genre: "cumbia villera", "cumbia pop". The
 // first one is what the genre alone means ("cumbia" is clásica).
@@ -183,12 +193,10 @@ const OFF_STYLES: [string, string, string[]][] = [
   ["tango", "night", ["tango*"]],
   ["milonga", "night", ["milonga"]],
   ["trap_argentino", "upbeat", ["trap"]],
-  ["reggaeton", "upbeat", ["reggaeton", "regueton", "reguetton", "reggaetton", "perreo", "funk carioca", "funk"]],
+  ["reggaeton", "upbeat", ["perreo", "funk carioca", "funk"]],
   ["rkt", "upbeat", ["rkt"]],
   ["hip_hop_argentino", "chill", ["hip hop", "rap", "freestyle", "trap argentino"]],
-  ["salsa", "upbeat", ["salsa"]],
   ["merengue", "upbeat", ["merengue"]],
-  ["bachata", "chill", ["bachata"]],
   ["candombe", "upbeat", ["candombe"]],
   ["murga_uruguaya", "upbeat", ["murga"]],
 ];
@@ -492,7 +500,10 @@ function read(text: string): Understanding {
   const scene: NonNullable<Understanding["scene"]> = {};
 
   // Music: an artist or song, a genre, an off-catalog style, a vibe, the tempo.
-  const genre = first(words, GENRES);
+  const matched = first(words, GENRES);
+  const genreWord = matched ? words.slice(matched.hit.at, matched.hit.end).join(" ") : "";
+  const genreAsked = !AMBIGUOUS_GENRE.has(genreWord) || words.length === 1 || musicContext || WISH.test(t) || Boolean(first(words, VIBES));
+  const genre = matched && genreAsked ? matched : null;
   const off = first(words, OFF_CATALOG);
   const found = findArtist(words, raw, genre?.value ?? off?.value.genre);
   const artist = found?.a ?? null;

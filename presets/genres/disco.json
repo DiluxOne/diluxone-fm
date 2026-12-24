@@ -1,0 +1,53 @@
+{
+  "id": "disco",
+  "name": "disco",
+  "libraryOnly": true,
+  "mood": "Disco de los 80 con bajo saltarín y cuerdas: sólo suena con temas grabados.",
+  "tempo": {
+    "range": [
+      112,
+      120
+    ],
+    "sweet": 114,
+    "real": "♩ = 112-120"
+  },
+  "vibes": {
+    "chill": {
+      "bpm": 114,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 120,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 112,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "musica disco",
+      "disco de los 80",
+      "disco ochentosa"
+    ],
+    "en": [
+      "disco",
+      "disco music",
+      "80s disco"
+    ],
+    "pt": [
+      "musica disco"
+    ],
+    "artists": []
+  },
+  "sources": [
+    "wiki_disco"
+  ]
+}

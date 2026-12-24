@@ -394,7 +394,9 @@ export function listsOptions(text: string, options: readonly { label: string }[]
 export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false, options: readonly { n: number; label: string }[] | null = null, outside = 0, texts: ReplyTexts = REPLY_DEFAULTS, turn = 0, voted: readonly string[] = []): string | null {
   const line = options && (asked || outside) ? optionsLine(options, texts, turn) : "";
   const parts: string[] = voted.length ? [fillReply(texts.votedFor, { genero: voted.join(" y ") })] : [];
-  parts.push(...(line ? [asked ? `${line} ${texts.whatElse}` : line] : asked ? [texts.whatToAsk] : []));
+  // A request outside what the vote counts gets the options, or with none (a library-only genre the radio cannot play
+  // now, #575) what can be asked.
+  parts.push(...(line ? [asked ? `${line} ${texts.whatElse}` : line] : asked || outside ? [texts.whatToAsk] : []));
   if (o.changes.length) {
     const cambios = o.changes.map((c) => label(c.field, c.value)).join(" y ");
     parts.push(audience >= texts.crowdFrom ? fillReply(texts.winCrowd, { cambios, votos: o.changes[0].votes }) : fillReply(texts.winFew, { cambios }));
