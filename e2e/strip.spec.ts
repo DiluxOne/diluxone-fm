@@ -118,10 +118,10 @@ test("C4: the playing line with a library track's name shows whole", async ({ pa
   }
 });
 
-// #530 C1: an invitation to greet saved in Mensajes en pantalla ("Invitaciones a saludar") reaches the live scene from
+// #530 (its criterion C1 is proven by tests/ticker.test.js; this is the flow's E2E): an invitation to greet saved in Mensajes en pantalla ("Invitaciones a saludar") reaches the live scene from
 // the controller and shows as the bubble at the bottom right with its text, first at `firstSec` and then every
 // `everySec`, for `showSec`. The scene runs on a paused fake clock moved one second at a time.
-test("C1 (#530): a saved invitation shows with its text at its frequency", async ({ browser }) => {
+test("#530: a saved invitation shows with its text at its frequency", async ({ browser }) => {
   const text = "Saludá a Estelita y contanos desde dónde mirás";
   const items = stripMessages.defaults().map((m: any) => (m.kind === "invite" ? { ...m, texts: [text], firstSec: 20, everySec: 60, showSec: 10, quietSec: 0 } : m));
   const stack = await startStack("production", { screenMessages: { items } });

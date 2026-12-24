@@ -254,7 +254,7 @@ test("the nap note follows its own on/off, text and timing", () => {
 
 // #530 C1: the invitations to greet ("Invitaciones a saludar", the invite item of Mensajes en pantalla) give the call
 // to greet its texts and its timing: the first one at `firstSec`, then one every `everySec`, each for `showSec`.
-test("the invite item sets the call to greet's texts and timing; disabled, none shows", () => {
+test("C1 (#530): the invite item sets the call to greet's texts and timing; disabled, none shows", () => {
   const invite = { id: "invite", kind: "invite", enabled: true, texts: ["Saludá a Estelita", "Contanos desde dónde mirás"], everySec: 120, showSec: 10, firstSec: 30, quietSec: 60 };
   const g = ticker.createGreetings({ start: T0 });
   g.invite(invite, T0);

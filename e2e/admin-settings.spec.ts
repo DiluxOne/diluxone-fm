@@ -144,9 +144,9 @@ test("C2: Mensajes en pantalla switches a message off and edits a text, kept aft
   expect(errors).toEqual([]);
 });
 
-// #530 C3: each card of Mensajes en pantalla previews its line with the scene's own strip code and styles, as the admin
+// #530 (its criterion C3 is proven by tests/simulator-screen-messages.test.js; this is the flow's E2E): each card of Mensajes en pantalla previews its line with the scene's own strip code and styles, as the admin
 // types and before saving: no settings request goes out, and a scene connected to the controller gets nothing.
-test("C3 (#530): the strip's preview shows an edited text before saving, without touching the live scene", async ({ page }) => {
+test("#530: the strip's preview shows an edited text before saving, without touching the live scene", async ({ page }) => {
   const errors = consoleErrors(page);
   // A scene's view of the controller: every message it sends after the hello.
   const scene = new WebSocket(`ws://127.0.0.1:${stack.ports.ws}`);
