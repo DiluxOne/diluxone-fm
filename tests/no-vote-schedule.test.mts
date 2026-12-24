@@ -35,3 +35,21 @@ test("C1: a cumbia arriba block that closes with no votes hands the next block t
   assert.ok(track.id.startsWith(`${next.genre}-arriba-`), `the library plays ${track.id}, of the new bucket`);
   assert.ok(!messages.some((m) => m.type === "track_sheet"), "nothing is composed");
 });
+
+// The library of 2026-12-22 (#605): cumbia, pop and rock in tranqui and arriba, bossa and reggae in tranqui.
+const EIGHT_BUCKETS = { cumbia: ["tranqui", "arriba"], pop: ["tranqui", "arriba"], rock: ["tranqui", "arriba"], bossa: ["tranqui"], reggae: ["tranqui"] };
+// 16:00 in Argentina: twelve blocks run from the afternoon's "arriba" into the evening's "tranqui".
+const AFTERNOON = Date.UTC(2026, 11, 22, 19, 0);
+
+test("C2: with 8 eligible buckets and 12 blocks in a row with no votes, no two in a row play the same bucket and at least 4 play", async (t) => {
+  const { controller, clock, messages } = await radioWith(t, Object.keys(EIGHT_BUCKETS), undefined, AFTERNOON, EIGHT_BUCKETS);
+  await clock.advance(MINUTE);
+  const played = [bucket(onAir(controller))];
+  for (let i = 1; i < 12; i++) {
+    await clock.advance(30 * MINUTE);
+    played.push(bucket(onAir(controller)));
+  }
+  for (let i = 1; i < played.length; i++) assert.notEqual(played[i], played[i - 1], `blocks ${i} and ${i + 1} both play ${played[i]} (${played.join(", ")})`);
+  assert.ok(new Set(played).size >= 4, `only ${new Set(played).size} buckets play: ${played.join(", ")}`);
+  assert.ok(!messages.some((m) => m.type === "track_sheet"), "every block plays the library, nothing is composed");
+});
