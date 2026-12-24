@@ -455,6 +455,9 @@
     "control:reply-visitOne": [
       "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
     ],
+    "control:reply-votedFor": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
     "control:reply-whatElse": [
       "C1: a reply with a link is refused next to its field, and the original texts come back"
     ],

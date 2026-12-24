@@ -255,6 +255,8 @@ export class RoundRunner extends EventEmitter {
   #queue: ChatMessage[] = [];
   #overflow = 0; // messages pushed out of the full queue since the last intake
   #round = 0;
+  // Which variant of the options line the next reply that lists them says (#562): replies in a row differ.
+  #optionsTurn = 0;
   #roundsAt: number[] = [];
   #pending: string[] = [];
   #greetings: GreetingItem[] = [];
@@ -776,6 +778,11 @@ export class RoundRunner extends EventEmitter {
     const options = this.#options;
     // What the reply lists (#569): the options, or the open vote's allowed genres (numbered 0: named alone).
     const listed: VoteOption[] | null = options ?? (this.#allowed && this.#allowed.map((value) => ({ n: 0 as never, value, label: optionLabel(value) })));
+    // The options voted for this pass by name or by number (#562): the reply tells them their vote counts.
+    const voted = listed ? listed.filter((o) => accepted.some((m, i) => {
+      const value = options && optionNumber(m.text, options) === o.n ? o.value : asks[i].values["music.genre"];
+      return Boolean(value && inOptions(value, [o]));
+    })).map((o) => o.label.toLowerCase()) : [];
     // With nothing listed, a library-only genre (#575) is the one asked outside what the vote counts.
     const asksOutside = (genre: string | undefined) => Boolean(genre) && (listed ? !inOptions(genre!, listed) : !genres.composable(splitGenre(genre!).genre));
     const outside = new Set(asks.filter((a) => asksOutside(a.values["music.genre"])).map(voterKey)).size;
@@ -838,7 +845,7 @@ export class RoundRunner extends EventEmitter {
     this.#recordOffensive(pass, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
-    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options: listed, outside }, policy.replies) };
+    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options: listed, outside, turn: this.#optionsTurn, voted }, policy.replies) };
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
     const passDecision = { ...outcome.decision, music: this.music };
     let check = validateDecision({ ...passDecision, ...(texts || template) }, context);
@@ -858,9 +865,11 @@ export class RoundRunner extends EventEmitter {
     // The closed vote (#486): after a request outside the options or a question, the reply lists them; Claude's that
     // leaves them out gets the line added (or the template, when it would not fit).
     if (listed && (outside || asksQuestion) && decision.chat_reply && !listsOptions(decision.chat_reply, listed)) {
-      const withOptions = `${decision.chat_reply} ${optionsLine(listed, policy.replies)}`;
+      const withOptions = `${decision.chat_reply} ${optionsLine(listed, policy.replies, this.#optionsTurn)}`;
       decision.chat_reply = withOptions.length <= CHAT_REPLY_MAX ? withOptions : template.chat_reply;
     }
+    // A reply that said this turn's options line moves the turn on, so the next one says another variant.
+    if (listed && decision.chat_reply?.includes(optionsLine(listed, policy.replies, this.#optionsTurn))) this.#optionsTurn++;
     this.#apply(decision);
     // What the brain read as a greeting goes to the greetings queue (#514), and not a second time as its pick.
     const brainGreet = this.#brainGreetings(items, accepted, brainResolved, policy, greeted);
