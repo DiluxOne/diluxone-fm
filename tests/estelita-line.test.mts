@@ -129,3 +129,43 @@ test("C2: the line on its own: the same request joins the first place, a viewer'
   assert.deepEqual(line.next(45_002), { kind: "state", state: "sleeping" });
   assert.equal(line.next(200_000), null);
 });
+
+// C3: at most 5 places, and nothing waits more than 3 minutes.
+test("C3: a line with 5 places takes no sixth different request", () => {
+  const { runner } = setup();
+  runner.receive(msg("@a", "correr")); // starts at once
+  const asks: [string, string][] = [["@b", "sentate"], ["@c", "que duerma Estelita"], ["@d", "que pasee Estelita"], ["@e", "que mire el mar Estelita"], ["@f", "quiero jugar con Estelita"]];
+  for (const [author, text] of asks) runner.receive(msg(author, text));
+  assert.equal(runner.waiting().length, 5);
+  runner.receive(msg("@g", "le traigo un premio a Estelita"));
+  assert.equal(runner.waiting().length, 5, "a full line takes nobody new");
+  assert.ok(!runner.waiting().some((r) => r.kind === "visit" && r.visit.kind === "treat"));
+  // The same request as a place already there still joins it.
+  runner.receive(msg("@h", "sentate"));
+  assert.equal(runner.waiting().length, 5);
+});
+
+test("C3: a request that waited more than 3 minutes is dropped and never starts", async () => {
+  const { EstelitaLine, WAIT_MAX_MS } = await import("../controller/estelita-line.ts");
+  const line = new EstelitaLine();
+  line.offer("a", { kind: "state", state: "chasing_foam" }, 0);
+  line.offer("b", { kind: "state", state: "sitting" }, 0);
+  assert.deepEqual(line.next(0), { kind: "state", state: "chasing_foam" });
+  // Busy past the 3 minutes: sentate expires while it waits.
+  assert.equal(line.next(WAIT_MAX_MS, true), null);
+  assert.equal(line.waiting(WAIT_MAX_MS).length, 1, "3 minutes exactly still waits");
+  assert.equal(line.next(WAIT_MAX_MS + 1, true), null);
+  assert.deepEqual(line.waiting(WAIT_MAX_MS + 1), []);
+  assert.equal(line.next(WAIT_MAX_MS + 2), null, "it never starts");
+
+  // Through the runner: the fifth state would start at about 184 s, past its 3 minutes.
+  const { runner, advance, states } = setup();
+  runner.receive(msg("@a", "correr"));
+  runner.receive(msg("@b", "sentate"));
+  runner.receive(msg("@c", "que duerma Estelita"));
+  runner.receive(msg("@d", "que pasee Estelita"));
+  runner.receive(msg("@e", "que mire el mar Estelita"));
+  advance(200_000);
+  assert.deepEqual(states(), ["chasing_foam", "sitting", "sleeping", "trotting"], "the fifth waited past 3 minutes");
+  assert.deepEqual(runner.waiting(), []);
+});
