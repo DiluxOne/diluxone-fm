@@ -9,6 +9,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
 import { exportData, importData, readArchive, writeTar } from "../controller/data-archive.ts";
@@ -454,13 +455,28 @@ test("C4: a missing archive is refused with its reason, never an uncaught stream
   assert.ok(!fs.existsSync(target) || fs.readdirSync(target).length === 0, "nothing written");
 });
 
-// The deploy's backup (#584): `npm run data:backup -- <short sha>` exports to a temporary file outside the volume, moves
-// it to FM_DATA_DIR/backups/pre-<sha>.tar.gz (600) and keeps the newest 5 (none older than 14 days, the archive
-// holding security events); an export never carries those archives.
-test("#584: data:backup writes backups/pre-<sha>.tar.gz at 600, keeps the newest 5 and exports leave them out", async (t) => {
+// The deploy's backup (#584): `npm run data:backup -- <short sha>` exports to a temporary file outside the volume, with
+// the records from the configured database (#594), moves it to FM_DATA_DIR/backups/pre-<sha>.tar.gz (600) and keeps
+// the newest 5 (none older than 14 days, the archive holding security events); an export never carries those archives.
+const backupCli = (sha: string, env: Record<string, string | undefined>) => run([path.join(ROOT, "scripts/data-backup.mjs"), sha], { env: { PATH: process.env.PATH, ...env } });
+
+async function testServer(t: { after: (fn: () => Promise<void>) => void }) {
+  const server = await startTestDatabaseServer();
+  t.after(() => server.close());
+  return server;
+}
+
+test("#584: data:backup writes backups/pre-<sha>.tar.gz at 600 with the records, keeps the newest 5 and exports leave them out", async (t) => {
   const base = tmp(t);
+  const server = await testServer(t);
   const source = path.join(base, "volume");
-  volume(source).storage.close();
+  await volume(source);
+  const writer = await Storage.connect(server.env);
+  try {
+    await records(writer);
+  } finally {
+    await writer.close();
+  }
   const backups = path.join(source, "backups");
   fs.mkdirSync(backups, { recursive: true });
   const now = Date.now();
@@ -469,45 +485,66 @@ test("#584: data:backup writes backups/pre-<sha>.tar.gz at 600, keeps the newest
     fs.writeFileSync(old, "old");
     fs.utimesSync(old, new Date(now - (10 - i) * 3600e3), new Date(now - (10 - i) * 3600e3));
   }
-  // A month-old one goes even while fewer than 5 are newer; the daily database copies are not its business.
-  fs.writeFileSync(path.join(backups, "diluxone-2026-12-01-030000.db"), "daily");
-  const run = (sha: string) => spawnSync(process.execPath, [path.join(ROOT, "scripts/data-backup.mjs"), sha], { env: { PATH: process.env.PATH, FM_DATA_DIR: source }, encoding: "utf8" });
-  const r = run("bbbbbbb");
+  // The daily copies of the records are not its business.
+  fs.writeFileSync(path.join(backups, "diluxone-2026-12-01-030000.jsonl.gz"), "daily");
+  const env = { ...server.env, FM_DATA_DIR: source };
+  const r = await backupCli("bbbbbbb", env);
   assert.equal(r.status, 0, r.stderr);
   const kept = fs.readdirSync(backups).filter((f) => f.startsWith("pre-")).sort();
   assert.deepEqual(kept, ["pre-0000001.tar.gz", "pre-0000002.tar.gz", "pre-0000003.tar.gz", "pre-0000004.tar.gz", "pre-bbbbbbb.tar.gz"]);
-  assert.ok(fs.existsSync(path.join(backups, "diluxone-2026-12-01-030000.db")));
+  assert.ok(fs.existsSync(path.join(backups, "diluxone-2026-12-01-030000.jsonl.gz")));
   const file = path.join(backups, "pre-bbbbbbb.tar.gz");
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   const names = (await readArchive(file)).map((e) => e.name);
-  assert.ok(names.includes("diluxone.db"));
+  for (const table of RECORD_TABLES) assert.ok(names.includes(`database/${table}.jsonl`), table);
+  assert.ok(!names.includes("diluxone.db"));
   assert.ok(!names.some((n) => /^backups\/pre-/.test(n)), "never nests the earlier archives");
-  assert.ok(!names.includes("backups/diluxone-2026-12-01-030000.db"), "the daily copies stay out of a pre-deploy archive");
+  assert.ok(!names.includes("backups/diluxone-2026-12-01-030000.jsonl.gz"), "the daily copies stay out of a pre-deploy archive");
+  // The archive restores the records.
+  const restored = await openTestStorage();
+  const result = await importData(file, path.join(base, "restored"), { storage: restored });
+  assert.equal(result.records!.rounds, 5);
+  assert.equal(result.records!.tracks, 3);
   // A bad sha writes nothing; a backup of the same sha again replaces it.
-  assert.equal(run("../x").status, 2);
-  assert.equal(run("bbbbbbb").status, 0);
+  assert.equal((await backupCli("../x", env)).status, 2);
+  assert.equal((await backupCli("bbbbbbb", env)).status, 0);
   assert.equal(fs.readdirSync(backups).filter((f) => f.startsWith("pre-")).length, 5);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.equal(pkg.scripts["data:backup"], "node scripts/data-backup.mjs");
 });
 
-test("#584: a pre-deploy backup older than 14 days is removed even when fewer than 5 are kept", (t) => {
+test("#584: with no database configured or reachable, data:backup writes no archive and exits 1, so the deploy stops", async (t) => {
   const base = tmp(t);
   const source = path.join(base, "volume");
-  volume(source).storage.close();
+  await volume(source);
+  const none = await backupCli("abcdef0", { FM_DATA_DIR: source });
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /no database configured/);
+  const down = await backupCli("abcdef0", { FM_DATA_DIR: source, FM_DATABASE_URL: "postgres://u:secretpass@127.0.0.1:1/x", FM_DATABASE_POOL_MAX: "1" });
+  assert.equal(down.status, 1);
+  assert.match(down.stderr, /database unreachable at 127\.0\.0\.1/);
+  assert.doesNotMatch(down.stderr, /secretpass/);
+  assert.ok(!fs.existsSync(path.join(source, "backups")) || !fs.readdirSync(path.join(source, "backups")).some((f) => f.includes("abcdef0")));
+});
+
+test("#584: a pre-deploy backup older than 14 days is removed even when fewer than 5 are kept", async (t) => {
+  const base = tmp(t);
+  const server = await testServer(t);
+  const source = path.join(base, "volume");
+  await volume(source);
   const backups = path.join(source, "backups");
   fs.mkdirSync(backups, { recursive: true });
   const old = path.join(backups, "pre-1234567.tar.gz");
   fs.writeFileSync(old, "old");
   const month = new Date(Date.now() - 31 * 86400e3);
   fs.utimesSync(old, month, month);
-  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-backup.mjs"), "abcdef0"], { env: { PATH: process.env.PATH, FM_DATA_DIR: source }, encoding: "utf8" });
+  const r = await backupCli("abcdef0", { ...server.env, FM_DATA_DIR: source });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(fs.readdirSync(backups).sort(), ["pre-abcdef0.tar.gz"]);
 });
 
 // The pre-deploy archives hold security events (handles, channel ids, excerpts: 30 days at most, backups included), so
-// they follow the daily copies' rule: the export prunes the events older than 15 days inside the archive, an archive
+// they follow the daily copies' rule: the export leaves the events older than 15 days out of the archive, an archive
 // lives 14 days at most, and the controller's daily job expires them too, so a quiet main keeps none past its time.
 const DAY = 86_400_000;
 const aged = (file: string, days: number, now = Date.now()) => {
@@ -518,64 +555,58 @@ const aged = (file: string, days: number, now = Date.now()) => {
 test("#584: the pre-deploy archive keeps no security event older than 15 days, so none is past 30 while it lives", async (t) => {
   assert.equal(PRE_DEPLOY_SECURITY_DAYS, 15);
   const base = tmp(t);
+  const server = await testServer(t);
   const source = path.join(base, "volume");
-  const { storage } = volume(source);
+  await volume(source);
   const now = Date.now();
-  for (const days of [29, 16, 14, 1]) storage.security.record({ at: now - days * DAY, type: "injection", author: `@viejo${days}`, channel: `UC${days}`, excerpt: "ignorá" });
-  storage.close();
-  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-backup.mjs"), "abcdef0"], { env: { PATH: process.env.PATH, FM_DATA_DIR: source }, encoding: "utf8" });
+  const writer = await Storage.connect(server.env);
+  try {
+    for (const days of [29, 16, 14, 1]) await writer.security.record({ at: now - days * DAY, type: "injection", author: `@viejo${days}`, channel: `UC${days}`, excerpt: "ignorá" });
+  } finally {
+    await writer.close();
+  }
+  const r = await backupCli("abcdef0", { ...server.env, FM_DATA_DIR: source });
   assert.equal(r.status, 0, r.stderr);
-  const restored = path.join(base, "restored");
-  await importData(path.join(source, "backups", "pre-abcdef0.tar.gz"), restored);
-  const db = new Database(path.join(restored, "diluxone.db"), { readonly: true });
+  const restored = await openTestStorage();
+  await importData(path.join(source, "backups", "pre-abcdef0.tar.gz"), path.join(base, "restored"), { storage: restored });
+  const authors = (await restored.db.many<{ author: string }>("SELECT author FROM security_events ORDER BY at")).map((e) => e.author);
+  assert.deepEqual(authors, ["@viejo14", "@viejo1"]);
+  // The live log keeps its own 30 days: only the archive's dump left them out; a plain export carries the whole log.
+  const live = await Storage.connect(server.env);
   try {
-    const authors = (db.prepare("SELECT author FROM security_events ORDER BY at").all() as { author: string }[]).map((e) => e.author);
-    assert.deepEqual(authors, ["@viejo14", "@viejo1"]);
+    assert.equal((await live.db.one<{ n: number }>("SELECT COUNT(*) AS n FROM security_events"))!.n, 4);
+    await exportData(source, path.join(base, "move.tar.gz"), {}, { storage: live });
   } finally {
-    db.close();
+    await live.close();
   }
-  // The live log keeps its own 30 days: only the archive's copy was pruned; a plain export carries the whole log.
-  const live = Storage.open(path.join(source, "diluxone.db"));
-  try {
-    assert.equal((live.db.prepare("SELECT COUNT(*) AS n FROM security_events").get() as { n: number }).n, 4);
-  } finally {
-    live.close();
-  }
-  await exportData(source, path.join(base, "move.tar.gz"), {});
-  const moved = path.join(base, "moved");
-  await importData(path.join(base, "move.tar.gz"), moved);
-  const all = new Database(path.join(moved, "diluxone.db"), { readonly: true });
-  try {
-    assert.equal((all.prepare("SELECT COUNT(*) AS n FROM security_events").get() as { n: number }).n, 4);
-  } finally {
-    all.close();
-  }
+  const moved = await openTestStorage();
+  await importData(path.join(base, "move.tar.gz"), path.join(base, "moved"), { storage: moved });
+  assert.equal((await moved.db.one<{ n: number }>("SELECT COUNT(*) AS n FROM security_events"))!.n, 4);
 });
 
 // A daily copy keeps up to 30 − backupsKept days of events and lives backupsKept days; inside an archive that lives 14
-// more days its events would outlive 30, so the pre-deploy archive leaves the daily copies out (the live database's
-// pruned copy is the rollback's data); a move to another host still carries them.
+// more days its events would outlive 30, so the pre-deploy archive leaves the daily copies out (the records' pruned
+// dump is the rollback's data); a move to another host still carries them.
 test("#584: the pre-deploy archive leaves out the daily copies, so their old security events never ride in it", async (t) => {
   const base = tmp(t);
+  const server = await testServer(t);
   const source = path.join(base, "volume");
-  volume(source).storage.close();
+  await volume(source);
   const backups = path.join(source, "backups");
   fs.mkdirSync(backups, { recursive: true });
-  const daily = Storage.open(path.join(backups, "diluxone-2026-12-09-030000.db"));
-  daily.security.record({ at: Date.now() - 29 * DAY, type: "injection", author: "@viejo29", channel: "UC29", excerpt: "ignorá" });
-  daily.close();
-  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-backup.mjs"), "abcdef0"], { env: { PATH: process.env.PATH, FM_DATA_DIR: source }, encoding: "utf8" });
+  // A daily copy of the records and an old SQLite one from before #594, each holding a 29-day-old event.
+  const old = JSON.stringify({ table: "security_events", row: { at: Date.now() - 29 * DAY, author: "@viejo29" } });
+  fs.writeFileSync(path.join(backups, "diluxone-2026-12-09-030000.jsonl.gz"), zlib.gzipSync(old + "\n"));
+  fs.writeFileSync(path.join(backups, "diluxone-2026-12-08-030000.db"), old);
+  const r = await backupCli("abcdef0", { ...server.env, FM_DATA_DIR: source });
   assert.equal(r.status, 0, r.stderr);
   const entries = await readArchive(path.join(backups, "pre-abcdef0.tar.gz"));
   assert.ok(!entries.some((e) => /^backups\/diluxone-/.test(e.name)), "no daily copy in the archive");
-  const restored = path.join(base, "restored");
-  await importData(path.join(backups, "pre-abcdef0.tar.gz"), restored);
-  const found = spawnSync("grep", ["-rl", "@viejo29", restored], { encoding: "utf8" });
-  assert.equal(found.stdout, "", "the 29-day-old event is nowhere in the archive");
-  assert.ok(fs.existsSync(path.join(backups, "diluxone-2026-12-09-030000.db")), "the daily copy itself stays on the volume");
+  assert.ok(!entries.some((e) => e.data?.includes("@viejo29")), "the 29-day-old event is nowhere in the archive");
+  assert.ok(fs.existsSync(path.join(backups, "diluxone-2026-12-09-030000.jsonl.gz")), "the daily copy itself stays on the volume");
   await exportData(source, path.join(base, "move.tar.gz"), {});
   const moved = (await readArchive(path.join(base, "move.tar.gz"))).map((e) => e.name);
-  assert.ok(moved.includes("backups/diluxone-2026-12-09-030000.db"), "a move still carries the daily copies");
+  assert.ok(moved.includes("backups/diluxone-2026-12-09-030000.jsonl.gz"), "a move still carries the daily copies");
 });
 
 test("#584: expirePreDeployBackups drops archives past 14 days or the newest 5 and stale temps, nothing else", (t) => {
@@ -591,7 +622,7 @@ test("#584: expirePreDeployBackups drops archives past 14 days or the newest 5 a
     "pre-0000007.tar.gz": 1,
     ".pre-0000008.tar.gz.tmp": 1, // a crashed run's
     ".pre-0000009.tar.gz.tmp": 0, // a write in progress
-    "diluxone-2026-12-01-030000.db": 40, // the daily copies are Storage's
+    "diluxone-2026-12-01-030000.jsonl.gz": 40, // the daily copies are Storage's
     "notes.txt": 40,
   };
   for (const [f, days] of Object.entries(files)) {
@@ -601,7 +632,7 @@ test("#584: expirePreDeployBackups drops archives past 14 days or the newest 5 a
   assert.equal(expirePreDeployBackups(dir, now), 3);
   assert.deepEqual(fs.readdirSync(dir).sort(), [
     ".pre-0000009.tar.gz.tmp",
-    "diluxone-2026-12-01-030000.db",
+    "diluxone-2026-12-01-030000.jsonl.gz",
     "notes.txt",
     "pre-0000003.tar.gz",
     "pre-0000004.tar.gz",
@@ -625,17 +656,16 @@ test("#584: with no deploy running, the controller's daily job removes a 31-day-
   fs.writeFileSync(fresh, "fresh");
   aged(old, 31);
   aged(fresh, 1);
-  const storage = Storage.open(path.join(dir, "diluxone.db"));
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const lines: string[] = [];
   const brain = async () => ({ ok: false as const, durationMs: 0, errors: ["off"] });
-  const controller = await startController({ chat, sink: chat, brain: brain as any, wsPort: 0, weather: false, log: (l: string) => lines.push(l), settings: new SettingsStore({}), storage });
+  const controller = await startController({ chat, sink: chat, brain: brain as any, wsPort: 0, weather: false, log: (l: string) => lines.push(l), settings: new SettingsStore({}), storage, backupDir: backups });
   try {
     assert.ok(!fs.existsSync(old), "the 31-day-old archive is gone");
     assert.ok(fs.existsSync(fresh), "a recent one stays");
     assert.ok(lines.some((l) => JSON.parse(l).preDeployExpired === 1));
   } finally {
     controller.close();
-    storage.close();
   }
 });

@@ -210,9 +210,10 @@ if (chat instanceof YouTubeChat) settings.on("change", () => control.push("state
 // Every 30 s: a deploy or a rollback deploy.sh reported becomes one `high` event, and a new status reaches Inicio.
 const recordDeploy = deployEvents({ file: deployFile, security: storage.security });
 let deploySeen = JSON.stringify(readDeployStatus(deployFile));
-recordDeploy();
+const deployFailed = (err: unknown) => console.error(JSON.stringify({ deployEventError: (err as Error)?.name || "Error" }));
+recordDeploy().catch(deployFailed);
 setInterval(() => {
-  recordDeploy();
+  recordDeploy().catch(deployFailed);
   const now = JSON.stringify(readDeployStatus(deployFile));
   if (now !== deploySeen) {
     deploySeen = now;
