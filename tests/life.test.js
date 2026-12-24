@@ -1194,3 +1194,51 @@ test("C1: in rain, drizzle or snow a voted state that takes her out takes her ou
   assert.equal(b.FM.life.outing("sleeping"), false);
   assert.equal(b.FM.life.outing("<script>"), false);
 });
+
+test("C2: in the rain every kind of visit starts at once, gets to its end with the visitor in a hood, and she goes back under the umbrella", () => {
+  const visits = {
+    greet: { kind: "greet", name: "Ana" },
+    play: { kind: "play", name: "Beto" },
+    treat: { kind: "treat", name: "Caro" },
+    pet: { kind: "pet", name: "Dani" },
+    greet_group: { kind: "greet_group", people: [{ name: "Eva" }, { name: "Fede" }] },
+    crowd_greet: { kind: "crowd_greet", names: ["Gabi", "Hugo"], count: 12 },
+    play_friend: { kind: "play_friend", name: "Ines", friend: { name: "Toto" } },
+  };
+  let seed = 640;
+  for (const [kind, m] of Object.entries(visits)) {
+    const b = rainBeach(seed++, RAIN);
+    const asked = b.now();
+    assert.equal(b.FM.life.interaction(m), true);
+    let started = null;
+    let left = false;
+    let throws = 0;
+    let fetched = false;
+    let ended = null;
+    let backAt = null;
+    const phases = new Set();
+    const looks = new Map();
+    b.run(240, (t) => {
+      const v = b.life.visiting || (b.life.friend && { kind: "play_friend", state: b.life.friend.phase });
+      if (v && started === null) started = t;
+      if (v) phases.add(v.state);
+      if (v && v.throws) throws = Math.max(throws, v.throws);
+      if (b.life.ball && b.life.ball.state === "carried") fetched = true;
+      if (!b.inShade()) left = true;
+      if (started !== null && !v && ended === null) ended = t;
+      if (ended !== null && backAt === null && b.inShade() && b.life.sheltering) backAt = t;
+      for (const e of b.life.entities) if (e.kind === "person" && (e.visit || e.friendSession)) looks.set(e.id, e.human.look);
+    });
+    assert.ok(started !== null && started - asked < 1000, `${kind}: started at once (${started})`);
+    assert.ok(left, `${kind}: she went out from under the umbrella`);
+    assert.ok(ended !== null, `${kind}: the visit got to its end`);
+    if (kind === "play") assert.ok(throws >= 1 && fetched, `${kind}: the ball was thrown and brought back`);
+    if (kind === "greet" || kind === "pet" || kind === "treat") assert.ok(phases.has("with") && phases.has("bye"), `${kind}: done (${[...phases]})`);
+    if (kind === "greet_group" || kind === "crowd_greet") assert.ok(phases.has("greet") || phases.has("bye") || phases.has("leaving"), `${kind}: done (${[...phases]})`);
+    if (kind !== "crowd_greet") {
+      assert.ok(looks.size >= 1, `${kind}: someone came`);
+      for (const look of looks.values()) assert.ok(look.hat === "hood" && !look.umbrella, `${kind}: the visitor wears a hood, hands free`);
+    }
+    assert.ok(backAt !== null, `${kind}: back under the umbrella`);
+  }
+});
