@@ -11,7 +11,7 @@ import weatherModel from "../scene/weather-model.js";
 import type { Request } from "./audience.ts";
 import type { Interaction } from "./validation.ts";
 import { fromName } from "./names.ts";
-import { fillReply, REPLY_DEFAULTS, type ReplyTexts } from "./reply-texts.ts";
+import { fillReply, OPEN_OPTIONS_LINE, OPTIONS_VARIANTS, REPLY_DEFAULTS, type ReplyTexts } from "./reply-texts.ts";
 import { styleFor } from "./artists.ts";
 import { artistById, understand, type Understanding } from "./understand.ts";
 import { BPM_STEP_MAX, WAVES_STEP_MAX, type Decision, type Group, type Music, type Scene } from "./validation.ts";
@@ -345,11 +345,16 @@ const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 // settings (controller/reply-texts.ts, #528): `texts` defaults to the ones the radio always wrote.
 export const WHAT_TO_ASK = REPLY_DEFAULTS.whatToAsk;
 
-// The closed vote's options in the chat (#486): "Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop."
-export function optionsLine(options: readonly { n: number; label: string }[], texts: ReplyTexts = REPLY_DEFAULTS): string {
+// The closed vote's options in the chat (#486, #562): "¿Qué ponemos después? Puede ser cumbia (1), rock (2) o pop (3):
+// decilo como quieras, con el nombre o el número 🎶". While the setting holds its default the line is the `turn`-th
+// of OPTIONS_VARIANTS, so replies in a row say it differently; an admin's own text is said every time.
+export function optionsLine(options: readonly { n: number; label: string }[], texts: ReplyTexts = REPLY_DEFAULTS, turn = 0): string {
   // An item numbered 0 is a genre the open vote allows (#569): it is named alone, there is no number to write.
-  const list = options.map((o) => (o.n ? `${o.n} ${o.label}` : o.label));
-  return fillReply(texts.optionsLine, { opciones: list.length > 1 ? `${list.slice(0, -1).join(", ")} o ${list.at(-1)}` : list[0] });
+  const list = options.map((o) => (o.n ? `${o.label.toLowerCase()} (${o.n})` : o.label.toLowerCase()));
+  const numbered = options.some((o) => o.n);
+  const k = OPTIONS_VARIANTS.length;
+  const text = texts.optionsLine !== REPLY_DEFAULTS.optionsLine ? texts.optionsLine : numbered ? OPTIONS_VARIANTS[((Math.trunc(turn) % k) + k) % k] : OPEN_OPTIONS_LINE;
+  return fillReply(text, { opciones: list.length > 1 ? `${list.slice(0, -1).join(", ")} o ${list.at(-1)}` : list[0] });
 }
 // Whether a reply names every option (its label), so it need not be added.
 export function listsOptions(text: string, options: readonly { label: string }[]): boolean {
@@ -358,9 +363,12 @@ export function listsOptions(text: string, options: readonly { label: string }[]
 }
 
 // `options` (#486): the closed vote's, listed when someone asked what to ask or asked for a genre outside them
-// (`outside`: how many); without them, today's answer to the question.
-export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false, options: readonly { n: number; label: string }[] | null = null, outside = 0, texts: ReplyTexts = REPLY_DEFAULTS): string | null {
-  const parts: string[] = options && (asked || outside) ? [asked ? `${optionsLine(options, texts)} ${texts.whatElse}` : optionsLine(options, texts)] : asked ? [texts.whatToAsk] : [];
+// (`outside`: how many), in the `turn`-th variant of the line (#562); without them, today's answer to the question.
+// `voted` (#562): the options voted for this pass (their labels), each told that its vote counts.
+export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false, options: readonly { n: number; label: string }[] | null = null, outside = 0, texts: ReplyTexts = REPLY_DEFAULTS, turn = 0, voted: readonly string[] = []): string | null {
+  const line = options && (asked || outside) ? optionsLine(options, texts, turn) : "";
+  const parts: string[] = voted.length ? [fillReply(texts.votedFor, { genero: voted.join(" y ") })] : [];
+  parts.push(...(line ? [asked ? `${line} ${texts.whatElse}` : line] : asked ? [texts.whatToAsk] : []));
   if (o.changes.length) {
     const cambios = o.changes.map((c) => label(c.field, c.value)).join(" y ");
     parts.push(audience >= texts.crowdFrom ? fillReply(texts.winCrowd, { cambios, votos: o.changes[0].votes }) : fillReply(texts.winFew, { cambios }));

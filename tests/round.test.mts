@@ -739,7 +739,7 @@ test("C4: after a request outside the options the template reply lists the 3 opt
   await runner.runPass();
   assert.equal(inputs.length, 0, "read in code: no call");
   assert.equal(replies.length, 1);
-  assert.match(replies[0], /escribí 1 Cumbia, 2 Rock o 3 Pop/);
+  assert.match(replies[0], /cumbia \(1\), rock \(2\) o pop \(3\)/);
 });
 
 test("C4: a question about what can be asked is answered with the options; in the open vote with today's answer", async () => {
@@ -748,7 +748,7 @@ test("C4: a question about what can be asked is answered with the options; in th
   closed.runner.openVote(CUMBIA_ROCK_POP);
   closed.runner.receive(from("UCq", "¿qué puedo pedir?"));
   await closed.runner.runPass();
-  assert.match(closed.replies[0], /escribí 1 Cumbia, 2 Rock o 3 Pop/);
+  assert.match(closed.replies[0], /cumbia \(1\), rock \(2\) o pop \(3\)/);
   assert.doesNotMatch(closed.replies[0], /rock, cumbia, reggae/);
   const open = setup(down);
   open.runner.receive(from("UCq", "¿qué puedo pedir?"));
@@ -757,7 +757,7 @@ test("C4: a question about what can be asked is answered with the options; in th
 });
 
 test("C4: the brain's input carries the options and how many asked outside them; its reply lists them", async () => {
-  const { runner, inputs, replies } = setup((input) => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: "¡Gracias por votar! Para la próxima: 1 Cumbia, 2 Rock o 3 Pop." }, durationMs: 5 }));
+  const { runner, inputs, replies } = setup((input) => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: "¡Gracias por sumarte! Se puede votar cumbia (1), rock (2) o pop (3)." }, durationMs: 5 }));
   runner.openVote(CUMBIA_ROCK_POP);
   runner.receive(from("UCd", "pongan reggae"));
   runner.receive(from("UCe", "jazz por favor"));
@@ -771,14 +771,14 @@ test("C4: the brain's input carries the options and how many asked outside them;
     outside_options: 2,
   });
   assert.ok(!JSON.stringify(inputs[0].vote).includes("UC"), "counts and labels only");
-  assert.match(replies[0], /1 Cumbia, 2 Rock o 3 Pop/);
+  assert.match(replies[0], /cumbia \(1\), rock \(2\) o pop \(3\)/);
   // A reply from Claude that leaves the options out gets them added.
   const bare = setup(() => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: "¡Qué lindo que estén acá!" }, durationMs: 5 }));
   bare.runner.openVote(CUMBIA_ROCK_POP);
   bare.runner.receive(from("UCd", "pongan reggae"));
   bare.runner.receive(from("UCq", "¿qué puedo pedir?"));
   await bare.runner.runPass();
-  assert.equal(bare.replies[0], "¡Qué lindo que estén acá! Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop.");
+  assert.equal(bare.replies[0], "¡Qué lindo que estén acá! ¿Qué ponemos después? Puede ser cumbia (1), rock (2) o pop (3): decilo como quieras, con el nombre o el número 🎶");
   // Claude writing no reply after a request outside the options: the template lists them.
   const silent = setup(() => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: null }, durationMs: 5 }));
   silent.runner.openVote(CUMBIA_ROCK_POP);
@@ -786,7 +786,7 @@ test("C4: the brain's input carries the options and how many asked outside them;
   silent.runner.receive(from("UCe", "algo de los wachiturros"));
   await silent.runner.runPass();
   assert.equal(silent.inputs.length, 1);
-  assert.match(silent.replies[0], /escribí 1 Cumbia, 2 Rock o 3 Pop/);
+  assert.match(silent.replies[0], /cumbia \(1\), rock \(2\) o pop \(3\)/);
   // The open vote: the input says so, with no options.
   const open = setup();
   open.runner.receive(from("UCq", "¿qué puedo pedir?"));
@@ -851,4 +851,49 @@ test("#515 C6: a close with no votes keeps a result that names what continues, a
   assert.deepEqual(result!.options!.map((o) => o.votes), [0, 0, 0]);
   assert.equal(runner.startBlock(), null, "the music stays");
   assert.equal(runner.vote(BLOCK).result, null);
+});
+
+// ---- #562: the options line invites, in variants that take turns ----------------------------------------------
+
+test("#562 C2: two passes in a row that list the options write different variants", async () => {
+  const { runner, replies, advance } = setup();
+  runner.openVote(CUMBIA_ROCK_POP);
+  runner.receive(from("UCd", "pongan reggae"));
+  await runner.runPass();
+  advance(5 * 60_000);
+  runner.receive(from("UCe", "jazz por favor"));
+  await runner.runPass();
+  assert.equal(replies.length, 2);
+  for (const r of replies) assert.match(r, /cumbia \(1\), rock \(2\) o pop \(3\)/);
+  assert.notEqual(replies[0], replies[1]);
+});
+
+test("#562 C3: a pass whose only message is a greeting gets no options in the template reply", async () => {
+  const { runner, replies } = setup(() => ({ ok: false, error: "down", usageLimit: false, durationMs: 1 }));
+  runner.openVote(CUMBIA_ROCK_POP);
+  runner.receive(from("UCg", "hola estelita!"));
+  await runner.runPass();
+  for (const r of replies) assert.doesNotMatch(r, /\(1\)|\(2\)|\(3\)|nombre o el número/);
+  // The template itself, given the options and a pass with no question and nothing asked outside them.
+  const { BlockTally, passReply } = await import("../controller/block.ts");
+  const none: any = { decision: {}, changes: [], ties: [], held: [], realTime: [], sheltered: [] };
+  assert.equal(passReply(none, { names: [], tier: "none" }, 1, false, new BlockTally(), { options: CUMBIA_ROCK_POP, outside: 0 }), null);
+});
+
+test("#562 C4: \"quiero escuchar pop\" with Pop on offer is told its vote for pop counts, with no options listed", async () => {
+  const { runner, replies, inputs } = setup();
+  runner.openVote(CUMBIA_ROCK_POP);
+  runner.receive(from("UCp", "quiero escuchar pop"));
+  await runner.runPass();
+  assert.equal(inputs.length, 0, "read in code: no call");
+  assert.equal(replies.length, 1);
+  assert.match(replies[0], /voto por pop ya cuenta/);
+  assert.doesNotMatch(replies[0], /cumbia|rock|\(1\)|\(2\)|\(3\)/i);
+  // The number alone votes for its option the same way.
+  const byNumber = setup();
+  byNumber.runner.openVote(CUMBIA_ROCK_POP);
+  byNumber.runner.receive(from("UCn", "2"));
+  await byNumber.runner.runPass();
+  assert.match(byNumber.replies[0], /voto por rock ya cuenta/);
+  assert.doesNotMatch(byNumber.replies[0], /cumbia|\(1\)|\(3\)/i);
 });

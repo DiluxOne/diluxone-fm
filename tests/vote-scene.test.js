@@ -174,7 +174,7 @@ test("C6: while the vote is open each option is a number badge, its genre and it
   overlay.vote(messages.validate({ ...CLOSED, options: OPTIONS.map((o, i) => (i ? o : { ...o, votes: 1 })) }), now);
   const node = doc.nodes.vote;
   assert.deepEqual(optionTexts(node), [["1", "Cumbia", "1 voto"], ["2", "Rock", "2 votos"], ["3", "Pop", "0 votos"]]);
-  assert.equal(one(node, "vote-hint").textContent, "Escribí 1, 2 o 3 en el chat");
+  assert.equal(one(node, "vote-hint").textContent, "Votá en el chat: el número o el nombre");
   // Nothing is ever parsed as HTML.
   assert.ok(!fs.readFileSync(path.join(__dirname, "..", "scene", "vote.js"), "utf8").includes("innerHTML"));
 });
@@ -372,4 +372,15 @@ test("C4: when the music on air changes, the panel's ahora and the band's Suena 
   assert.equal(ahora(), "ahora: cumbia villera tranqui");
   assert.equal(band(now + 60_000), "Suena: cumbia villera tranqui");
   assert.ok(!JSON.stringify(texts(doc.nodes.vote)).includes("bossa"));
+});
+
+test("#562 C5: the panel's invitation says the number or the name works, with two options too, never an order", () => {
+  for (const options of [OPTIONS, OPTIONS.slice(0, 2)]) {
+    const { overlay, doc } = world();
+    overlay.vote(messages.validate({ ...CLOSED, options }), now);
+    const hint = one(doc.nodes.vote, "vote-hint").textContent;
+    assert.match(hint, /número/);
+    assert.match(hint, /nombre/);
+    assert.doesNotMatch(hint, /^Escribí/);
+  }
 });
