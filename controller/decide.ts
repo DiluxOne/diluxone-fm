@@ -11,7 +11,7 @@ import weatherModel from "../scene/weather-model.js";
 import type { Request } from "./audience.ts";
 import type { Interaction } from "./validation.ts";
 import { fromName } from "./names.ts";
-import { fillReply, REPLY_DEFAULTS, type ReplyTexts } from "./reply-texts.ts";
+import { fillReply, OPEN_OPTIONS_LINE, OPTIONS_VARIANTS, REPLY_DEFAULTS, type ReplyTexts } from "./reply-texts.ts";
 import { styleFor } from "./artists.ts";
 import { artistById, understand, type Understanding } from "./understand.ts";
 import { BPM_STEP_MAX, WAVES_STEP_MAX, type Decision, type Group, type Music, type Scene } from "./validation.ts";
@@ -96,10 +96,13 @@ export type Tie = { field: Field; values: [string, string]; commands?: [string, 
 export type Held = { field: Field; current: string; asked: string; votes: number };
 export type Change = { field: Field; from: string | number; to: string | number; value: string; votes: number; authors: string[] };
 export type RealTime = { asked: string; votes: number };
-// Asked to take her out while it rains: she stays dry under the umbrella, and the reply says why.
+// Asked to take her out (or to visit her, `asked: "visit"`) in a storm: she stays under the umbrella, and the
+// reply says why (#618).
 export type Sheltered = { asked: string; votes: number };
 // `style`: the artist profile (id) the new genre was asked as, for the composer only: never in the decision.
-export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; sheltered: Sheltered[]; style?: string };
+// `outing` (#618): the state that takes her out which the pass's votes asked for while it rains with no storm,
+// whether or not it changed the scene, so the scene takes her out from under the umbrella again.
+export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; sheltered: Sheltered[]; style?: string; outing?: string };
 
 // The profile that accounts for more than half of the votes for the winning genre, if one does and it plays as
 // that genre.
@@ -116,12 +119,22 @@ export function inStyle(bpm: number, style: string | undefined, genre: string): 
 }
 
 // What takes her out from under the umbrella.
-const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"];
+export const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"];
 // Any rain, drizzle, snow or storm in the reading.
 export function raining(w: Weather | undefined): boolean {
   if (!w) return false;
   const v = weatherModel.visuals(w);
   return v.rain > 0 || v.drizzle || v.snow > 0 || v.storm;
+}
+// Thunder and lightning in the reading: the one weather that keeps her under the umbrella (#618).
+export function stormy(w: Weather | undefined): boolean {
+  return Boolean(w && weatherModel.visuals(w).storm);
+}
+// In a storm a visit waits under the umbrella too (#618): the pass's visits join `sheltered` (asked "visit"), so
+// the reply says the storm keeps her in instead of announcing a visit that will not come yet.
+export function stormKeepsVisits(o: Outcome, visits: number, w: Weather | undefined): Outcome {
+  if (!visits || !stormy(w) || o.sheltered.some((r) => r.asked === "visit")) return o;
+  return { ...o, sheltered: [...o.sheltered, { asked: "visit", votes: visits }] };
 }
 // The weather reading the waves are clamped to (real, or simulated in the dev center); none: the chat decides.
 export type Weather = { code?: number; wind?: { speed: number } } | null;
@@ -166,7 +179,10 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
   const held: Held[] = [];
   const realTime: RealTime[] = [];
   const sheltered: Sheltered[] = [];
-  const wet = raining(s.weather);
+  const storm = stormy(s.weather);
+  // Rain, drizzle or snow with no storm: she goes out when asked, and the scene is told so (#618).
+  const outdoorRain = raining(s.weather) && !storm;
+  let outing: string | undefined;
   const winners: Count[] = [];
   const winnerField = new Map<Count, Field>();
   const holding = s.lastMusicChangeAt !== undefined && s.now - s.lastMusicChangeAt < (s.holdMinutes ?? HOLD_MINUTES) * 60_000;
@@ -188,7 +204,11 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
       }
     }
     const isDirection = field === "music.bpm" || field === "scene.waves";
-    if (!isDirection && first.value === current(field, s)) continue; // already so
+    if (!isDirection && first.value === current(field, s)) {
+      // Already so: in the rain, asking again for a state that takes her out is a new outing.
+      if (field === "scene.estelita" && outdoorRain && OUTDOOR.includes(first.value)) outing = first.value;
+      continue;
+    }
     if (holding && (field === "music.genre" || field === "music.vibe")) {
       const all = list.reduce((n, c) => n + c.votes, 0);
       // Against the music on air: its genre's votes, or for another style of the same genre, that style's.
@@ -224,10 +244,11 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
     if (field === "music.bpm") music.bpm += w.value === "up" ? BPM_STEP_MAX : -BPM_STEP_MAX;
     if (field === "scene.waves") scene.waves = weatherModel.clampWaves(Math.round(Math.min(1, Math.max(0, scene.waves + (w.value === "up" ? WAVES_STEP_MAX : -WAVES_STEP_MAX))) * 100) / 100, s.weather ?? null);
     if (field === "scene.estelita") {
-      if (wet && OUTDOOR.includes(w.value)) {
+      if (storm && OUTDOOR.includes(w.value)) {
         sheltered.push({ asked: w.value, votes: w.votes });
         continue;
       }
+      if (outdoorRain && OUTDOOR.includes(w.value)) outing = w.value;
       scene.estelita = w.value;
     }
     const settled = genres.settle(music, s.music);
@@ -246,7 +267,7 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
     .sort((a, b) => b.c.votes - a.c.votes)
     .slice(0, GROUPS_MAX)
     .map(({ field, c }) => ({ request: label(field, c.value), votes: c.votes, applied: applied.some((a) => winnerField.get(a) === field && a.value === c.value) }));
-  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered, ...(style && { style }) };
+  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered, ...(style && { style }), ...(outing && { outing }) };
 }
 
 // The visits the classifier read, one per author: kind, the name they gave (or their handle) and their look.
@@ -332,7 +353,7 @@ export function describe(o: Outcome, visits: { tier: string; names: string[] } &
     held: o.held.map((h) => ({ field: h.field, stays: label(h.field, h.current), asked: label(h.field, h.asked), votes: h.votes })),
     ties: o.ties.map((t) => ({ field: t.field, between: t.values.map((v) => label(t.field, v)), ...(t.commands && { commands: t.commands }) })),
     ...(o.realTime.length && { real_time: o.realTime.map((r) => ({ asked: label("scene.time_of_day", r.asked), votes: r.votes })) }),
-    ...(o.sheltered.length && { sheltered: o.sheltered.map((r) => ({ asked: label("scene.estelita", r.asked), votes: r.votes })) }),
+    ...(o.sheltered.length && { sheltered: o.sheltered.map((r) => ({ asked: r.asked === "visit" ? "visita" : label("scene.estelita", r.asked), votes: r.votes })) }),
     visits,
   };
 }
@@ -345,11 +366,16 @@ const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 // settings (controller/reply-texts.ts, #528): `texts` defaults to the ones the radio always wrote.
 export const WHAT_TO_ASK = REPLY_DEFAULTS.whatToAsk;
 
-// The closed vote's options in the chat (#486): "Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop."
-export function optionsLine(options: readonly { n: number; label: string }[], texts: ReplyTexts = REPLY_DEFAULTS): string {
+// The closed vote's options in the chat (#486, #562): "¿Qué ponemos después? Puede ser cumbia (1), rock (2) o pop (3):
+// decilo como quieras, con el nombre o el número 🎶". While the setting holds its default the line is the `turn`-th
+// of OPTIONS_VARIANTS, so replies in a row say it differently; an admin's own text is said every time.
+export function optionsLine(options: readonly { n: number; label: string }[], texts: ReplyTexts = REPLY_DEFAULTS, turn = 0): string {
   // An item numbered 0 is a genre the open vote allows (#569): it is named alone, there is no number to write.
-  const list = options.map((o) => (o.n ? `${o.n} ${o.label}` : o.label));
-  return fillReply(texts.optionsLine, { opciones: list.length > 1 ? `${list.slice(0, -1).join(", ")} o ${list.at(-1)}` : list[0] });
+  const list = options.map((o) => (o.n ? `${o.label.toLowerCase()} (${o.n})` : o.label.toLowerCase()));
+  const numbered = options.some((o) => o.n);
+  const k = OPTIONS_VARIANTS.length;
+  const text = texts.optionsLine !== REPLY_DEFAULTS.optionsLine ? texts.optionsLine : numbered ? OPTIONS_VARIANTS[((Math.trunc(turn) % k) + k) % k] : OPEN_OPTIONS_LINE;
+  return fillReply(text, { opciones: list.length > 1 ? `${list.slice(0, -1).join(", ")} o ${list.at(-1)}` : list[0] });
 }
 // Whether a reply names every option (its label), so it need not be added.
 export function listsOptions(text: string, options: readonly { label: string }[]): boolean {
@@ -358,9 +384,12 @@ export function listsOptions(text: string, options: readonly { label: string }[]
 }
 
 // `options` (#486): the closed vote's, listed when someone asked what to ask or asked for a genre outside them
-// (`outside`: how many); without them, today's answer to the question.
-export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false, options: readonly { n: number; label: string }[] | null = null, outside = 0, texts: ReplyTexts = REPLY_DEFAULTS): string | null {
-  const parts: string[] = options && (asked || outside) ? [asked ? `${optionsLine(options, texts)} ${texts.whatElse}` : optionsLine(options, texts)] : asked ? [texts.whatToAsk] : [];
+// (`outside`: how many), in the `turn`-th variant of the line (#562); without them, today's answer to the question.
+// `voted` (#562): the options voted for this pass (their labels), each told that its vote counts.
+export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false, options: readonly { n: number; label: string }[] | null = null, outside = 0, texts: ReplyTexts = REPLY_DEFAULTS, turn = 0, voted: readonly string[] = []): string | null {
+  const line = options && (asked || outside) ? optionsLine(options, texts, turn) : "";
+  const parts: string[] = voted.length ? [fillReply(texts.votedFor, { genero: voted.join(" y ") })] : [];
+  parts.push(...(line ? [asked ? `${line} ${texts.whatElse}` : line] : asked ? [texts.whatToAsk] : []));
   if (o.changes.length) {
     const cambios = o.changes.map((c) => label(c.field, c.value)).join(" y ");
     parts.push(audience >= texts.crowdFrom ? fillReply(texts.winCrowd, { cambios, votos: o.changes[0].votes }) : fillReply(texts.winFew, { cambios }));
@@ -372,7 +401,10 @@ export function templateReply(o: Outcome, visits: { names: string[]; tier: strin
   }
   if (o.realTime.length) parts.push(texts.realTime);
   if (o.sheltered.length) parts.push(texts.sheltered);
-  if (visits.tier === "crowd") parts.push(texts.visitCrowd);
+  // In a storm the visits wait: the sheltered line answers them (#618).
+  if (o.sheltered.some((r) => r.asked === "visit")) {
+    // nothing more: the visit comes when the storm passes
+  } else if (visits.tier === "crowd") parts.push(texts.visitCrowd);
   else if (visits.names.length) parts.push(fillReply(visits.names.length > 1 ? texts.visitMany : texts.visitOne, { nombres: visits.names.slice(0, 3).join(", ") }));
   let text = "";
   for (const p of parts) if ((text ? `${text} ${p}` : p).length <= 200) text = text ? `${text} ${p}` : p;
