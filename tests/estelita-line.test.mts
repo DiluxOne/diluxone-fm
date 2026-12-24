@@ -215,3 +215,43 @@ test("C5: Claude hears what she did and what waits as catalog values only", asyn
   assert.deepEqual(inputs[0].decided.estelita_waiting, ["sitting"]);
   assert.equal(JSON.stringify(inputs[0].decided).includes("@leo"), false);
 });
+
+// C6: only what the filter keeps enters the line, and a state pinned by hand wins over it.
+test("C6: a message the filter drops, or from a blocked channel or name, puts nothing in the line", () => {
+  const { runner, advance, states, visits } = setup({ policy: { blockedChannels: ["UC-troll"], blockedAuthors: ["@malo"], blockedWords: ["boludo"] } });
+  runner.receive(msg("@troll", "que corra Estelita", "UC-troll"));
+  runner.receive(msg("@otro", "quiero jugar con Estelita", "UC-troll")); // a new name, the same channel
+  runner.receive(msg("@malo", "sentate", "UC-malo"));
+  runner.receive(msg("@x", "que corra Estelita, boludo"));
+  runner.receive(msg("@y", "que duerma Estelita www.spam.com"));
+  runner.receive(msg("@z", "quiero pegarle a Estelita"));
+  advance(10_000);
+  assert.deepEqual(runner.waiting(), []);
+  assert.deepEqual(states(), []);
+  assert.deepEqual(visits(), []);
+});
+
+test("C6: a state pinned by hand is never changed by the line; visits still come, and the states wait their turn", () => {
+  let pinned = true;
+  const { runner, advance, states, visits } = setup({ pinned: () => pinned });
+  runner.receive(msg("@ana", "que corra Estelita"));
+  runner.receive(msg("@leo", "quiero jugar con Estelita"));
+  advance(10_000);
+  assert.deepEqual(states(), []);
+  assert.equal(runner.scene.estelita, "watching_sea");
+  assert.deepEqual(visits(), ["play"]);
+  assert.deepEqual(runner.waiting(), [{ kind: "state", state: "chasing_foam" }]);
+  pinned = false; // "Automático": once the visit on the beach ends
+  advance(30_000);
+  assert.deepEqual(states(), ["chasing_foam"]);
+});
+
+test("C6: the controller tells the runner when the Laboratorio pins her state", async () => {
+  const { createDevOverrides } = await import("../controller/dev-overrides.ts");
+  const overrides = createDevOverrides();
+  assert.equal(overrides.holds("estelita_state"), false);
+  overrides.remember({ type: "dev", command: "estelita_state", state: "sleeping" });
+  assert.equal(overrides.holds("estelita_state"), true);
+  overrides.remember({ type: "dev", command: "estelita_state", state: "auto" });
+  assert.equal(overrides.holds("estelita_state"), false);
+});
