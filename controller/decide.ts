@@ -360,7 +360,9 @@ export function listsOptions(text: string, options: readonly { label: string }[]
 // `options` (#486): the closed vote's, listed when someone asked what to ask or asked for a genre outside them
 // (`outside`: how many); without them, today's answer to the question.
 export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false, options: readonly { n: number; label: string }[] | null = null, outside = 0, texts: ReplyTexts = REPLY_DEFAULTS): string | null {
-  const parts: string[] = options && (asked || outside) ? [asked ? `${optionsLine(options, texts)} ${texts.whatElse}` : optionsLine(options, texts)] : asked ? [texts.whatToAsk] : [];
+  // A request outside what the vote counts gets the options, or with none (a library-only genre the radio cannot play
+  // now, #575) what can be asked.
+  const parts: string[] = options && (asked || outside) ? [asked ? `${optionsLine(options, texts)} ${texts.whatElse}` : optionsLine(options, texts)] : asked || outside ? [texts.whatToAsk] : [];
   if (o.changes.length) {
     const cambios = o.changes.map((c) => label(c.field, c.value)).join(" y ");
     parts.push(audience >= texts.crowdFrom ? fillReply(texts.winCrowd, { cambios, votos: o.changes[0].votes }) : fillReply(texts.winFew, { cambios }));
