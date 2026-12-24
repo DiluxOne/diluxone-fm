@@ -860,7 +860,10 @@ test("#530: on autopilot the brain sees Estelita at the step 'Estelita y la play
   let fail = true;
   let clock = Date.parse("2026-10-24T20:00:00Z");
   // A moment where the saved step (15 minutes) and the scene's own (150 s) put Estelita in different activities.
-  while (JSON.stringify(autopilotState(clock, undefined, undefined, 900).scene) === JSON.stringify(autopilotState(clock).scene)) clock += 150_000;
+  // Bounded: a day of 150 s steps; without the saved step the two never differ, and that must fail, not hang.
+  const differs = (t: number) => JSON.stringify(autopilotState(t, undefined, undefined, 900).scene) !== JSON.stringify(autopilotState(t).scene);
+  for (let i = 0; i < 576 && !differs(clock); i++) clock += 150_000;
+  assert.ok(differs(clock), "autopilotState takes Estelita's step from the saved setting");
   const runner = new RoundRunner({
     brain: async (input) => {
       inputs.push(input);
