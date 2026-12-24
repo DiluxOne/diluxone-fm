@@ -16,8 +16,8 @@ import { startController } from "../controller/controller.ts";
 import { Library, libraryBucket, pickLibraryTrack, bucketForMusic, type LibraryTrack } from "../controller/library.ts";
 import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { SettingsStore } from "../controller/settings.ts";
-import { Storage } from "../controller/storage.ts";
 import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { openTestStorage } from "./helpers/pg.mts";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
@@ -161,7 +161,7 @@ function composer(calls: { genre: string; vibe: string }[]) {
 // it before any vote. At 21:00 the schedule's lofi is composed until then.
 async function voteJazz(t: { after: (fn: () => void) => void }, approved: number, named = false) {
   const library = jazzLibrary(t, 0, named);
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const clock = fakeClock(NOW);
   const calls: { genre: string; vibe: string }[] = [];
@@ -213,7 +213,8 @@ test("C3: a block whose bucket has minApproved approved tracks plays them, cross
   assert.equal(scene.messages.filter((m) => m.type === "track_sheet").length, sheetsBefore, "no sheet meanwhile");
   assert.equal(calls.filter((c) => c.genre === "jazz").length, 0);
   // Each kept in the records as the library's, with its id.
-  const kept = storage.tracks({ pageSize: 50 }).items.filter((x) => x.source === "library");
+  await new Promise((r) => setTimeout(r, 20)); // the records are written in the background
+  const kept = (await storage.tracks({ pageSize: 50 })).items.filter((x) => x.source === "library");
   assert.deepEqual(kept.map((x) => x.libraryId).sort(), [...ids].sort());
   assert.ok(kept.every((x) => x.genre === "jazz" && x.title === first.title));
 
@@ -425,7 +426,8 @@ test("C4: a named library track goes on air as \"<template> · <name>\", and the
   assert.deepEqual(messages.validate(first), first);
   assert.deepEqual(messages.validate(track), track);
   // The records keep the whole title.
-  const kept = storage.tracks({ pageSize: 5 }).items.find((x) => x.libraryId === first.id);
+  await new Promise((r) => setTimeout(r, 20)); // the records are written in the background
+  const kept = (await storage.tracks({ pageSize: 5 })).items.find((x) => x.libraryId === first.id);
   assert.equal(kept?.title, first.title);
 });
 

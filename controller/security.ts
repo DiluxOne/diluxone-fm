@@ -126,6 +126,8 @@ export function toCsv(rows: unknown[][]): string {
   return rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 
+const noNul = (s: string) => s.replace(/\u0000/g, "");
+
 export class SecurityLog {
   #repo: SecurityRepo;
 
@@ -133,22 +135,23 @@ export class SecurityLog {
     this.#repo = repo;
   }
 
-  record(e: SecurityInput): SecurityEvent {
+  async record(e: SecurityInput): Promise<SecurityEvent> {
     const type = EVENT_TYPES[e.type];
     if (!type) throw new RangeError(`type: unknown security event type "${e.type}"`);
     const severity = e.severity && SEVERITIES.includes(e.severity) ? e.severity : type.severity;
     const at = e.at ?? Date.now();
-    const author = e.author ? e.author.slice(0, AUTHOR_MAX) : null;
-    const channel = e.channel ? e.channel.slice(0, CHANNEL_MAX) : null;
-    const excerpt = e.excerpt ? e.excerpt.slice(0, EXCERPT_MAX) : null;
-    const details = e.details || {};
-    const id = this.#repo.insert({ at, day: argentinaDate(at), type: e.type, severity, author, channel, excerpt, details: JSON.stringify(details) });
+    // PostgreSQL refuses a NUL in text and in jsonb: a chat line carrying one is still recorded, without it.
+    const author = e.author ? noNul(e.author).slice(0, AUTHOR_MAX) : null;
+    const channel = e.channel ? noNul(e.channel).slice(0, CHANNEL_MAX) : null;
+    const excerpt = e.excerpt ? noNul(e.excerpt).slice(0, EXCERPT_MAX) : null;
+    const details = JSON.parse(JSON.stringify(e.details || {}, (_k, v) => (typeof v === "string" ? noNul(v) : v)));
+    const id = await this.#repo.insert({ at, day: argentinaDate(at), type: e.type, severity, author, channel, excerpt, details: JSON.stringify(details) });
     return this.#event({ id, at, type: e.type, severity, author, channel, excerpt, details });
   }
 
   // The events a round brings: filtered messages, flooding, a rejected answer, the caps and the plan's limit.
-  fromReport(r: SecurityReport, context: { blockedAuthors?: string[]; blockedChannels?: string[] } = {}): SecurityEvent[] {
-    const out: SecurityEvent[] = [];
+  async fromReport(r: SecurityReport, context: { blockedAuthors?: string[]; blockedChannels?: string[] } = {}): Promise<SecurityEvent[]> {
+    const out: SecurityInput[] = [];
     const base = { at: r.at, details: r.round !== undefined ? { round: r.round } : {} };
     const blocked = new Set((context.blockedAuthors || []).map((a) => a.toLowerCase()));
     const channels = new Set(context.blockedChannels || []);
@@ -162,7 +165,7 @@ export class SecurityLog {
         : d.reason === "abuse" ? "abuse"
         : d.reason === "sexual" ? "sexual"
         : null;
-      if (type) out.push(this.record({ ...base, type, author: d.message.author, channel: d.message.channel, excerpt: d.message.text }));
+      if (type) out.push(({ ...base, type, author: d.message.author, channel: d.message.channel, excerpt: d.message.text }));
     }
 
     const byAuthor = new Map<string, Message[]>(); // by viewer (channel): a flood under several names is one
@@ -172,15 +175,18 @@ export class SecurityLog {
     }
     for (const messages of byAuthor.values()) {
       if (messages.length < FLOOD_PER_ROUND) continue;
-      out.push(this.record({ ...base, type: "flood", author: messages[0].author, channel: messages[0].channel, excerpt: messages[0].text, details: { ...base.details, messages: messages.length } }));
+      out.push(({ ...base, type: "flood", author: messages[0].author, channel: messages[0].channel, excerpt: messages[0].text, details: { ...base.details, messages: messages.length } }));
     }
 
-    if (r.usageLimit) out.push(this.record({ ...base, type: "usage_limit", details: { ...base.details, error: (r.errors || []).join("; ").slice(0, 300) } }));
-    else if (r.rejected && r.errors?.length) out.push(this.record({ ...base, type: "brain_rejected", details: { ...base.details, errors: r.errors } }));
-    if (r.replyDropped) out.push(this.record({ ...base, type: "reply_dropped", details: { ...base.details, reason: r.replyDropped } }));
-    if (r.skipped === "hourly-cap" || r.capped) out.push(this.record({ ...base, type: "hourly_cap" }));
-    for (const author of r.struck || []) out.push(this.record({ ...base, type: "auto_block", author, channel: r.dropped.find((d) => d.message.author === author)?.message.channel, details: { ...base.details, reason: "third harmful message of the day" } }));
-    return out;
+    if (r.usageLimit) out.push(({ ...base, type: "usage_limit", details: { ...base.details, error: (r.errors || []).join("; ").slice(0, 300) } }));
+    else if (r.rejected && r.errors?.length) out.push(({ ...base, type: "brain_rejected", details: { ...base.details, errors: r.errors } }));
+    if (r.replyDropped) out.push(({ ...base, type: "reply_dropped", details: { ...base.details, reason: r.replyDropped } }));
+    if (r.skipped === "hourly-cap" || r.capped) out.push(({ ...base, type: "hourly_cap" }));
+    for (const author of r.struck || []) out.push(({ ...base, type: "auto_block", author, channel: r.dropped.find((d) => d.message.author === author)?.message.channel, details: { ...base.details, reason: "third harmful message of the day" } }));
+    // One after the other, in the order they happened.
+    const events: SecurityEvent[] = [];
+    for (const e of out) events.push(await this.record(e));
+    return events;
   }
 
   #filter(q: SecurityQuery, now: number): { range: Range; filter: SecurityFilter } {
@@ -202,20 +208,20 @@ export class SecurityLog {
   }
 
   #row(r: any): SecurityEvent {
-    return this.#event({ ...r, details: JSON.parse(r.details) });
+    return this.#event({ ...r, details: typeof r.details === "string" ? JSON.parse(r.details) : r.details });
   }
 
   // Newest first.
-  page(q: SecurityQuery, now = Date.now()): Page<SecurityEvent> {
+  async page(q: SecurityQuery, now = Date.now()): Promise<Page<SecurityEvent>> {
     const { range, filter } = this.#filter(q, now);
     const { page, pageSize, offset } = paging(q);
-    const rows = this.#repo.list(filter, { limit: pageSize, offset }, "newest");
-    return { from: range.from, to: range.to, page, pageSize, total: this.#repo.count(filter), items: rows.map((r) => this.#row(r)) };
+    const rows = await this.#repo.list(filter, { limit: pageSize, offset }, "newest");
+    return { from: range.from, to: range.to, page, pageSize, total: await this.#repo.count(filter), items: rows.map((r) => this.#row(r)) };
   }
 
   // For an audit: every matching event, oldest first, as CSV.
-  csv(q: SecurityQuery, now = Date.now()): string {
-    const rows = this.#repo.list(this.#filter(q, now).filter, { limit: CSV_MAX_ROWS, offset: 0 }, "oldest");
+  async csv(q: SecurityQuery, now = Date.now()): Promise<string> {
+    const rows = await this.#repo.list(this.#filter(q, now).filter, { limit: CSV_MAX_ROWS, offset: 0 }, "oldest");
     const header = ["id", "fecha_hora_argentina", "tipo", "descripcion", "severidad", "actor", "extracto", "detalles"];
     return toCsv([
       header,
@@ -227,17 +233,17 @@ export class SecurityLog {
     return this.#repo.countsByDay(window);
   }
 
-  happenedOn(day: string, type: string): boolean {
+  happenedOn(day: string, type: string): Promise<boolean> {
     return this.#repo.existsOn(day, type);
   }
 
   // The newest event of a type, or null: what the deploy's events are checked against (#584).
-  latest(type: string): SecurityEvent | null {
-    const row = this.#repo.latestOf(type);
+  async latest(type: string): Promise<SecurityEvent | null> {
+    const row = await this.#repo.latestOf(type);
     return row ? this.#row(row) : null;
   }
 
-  deleteBefore(ms: number): number {
+  deleteBefore(ms: number): Promise<number> {
     return this.#repo.deleteBefore(ms);
   }
 }

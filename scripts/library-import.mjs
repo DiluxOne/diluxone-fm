@@ -18,7 +18,7 @@ if (!folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
 }
 let naming;
 try {
-  naming = openNaming(process.env);
+  naming = await openNaming(process.env);
 } catch (err) {
   console.error(`library: ${err.message}`);
   process.exit(1);
@@ -31,5 +31,5 @@ for (const { file, reason } of result.refused) console.error(`${file}: refused: 
 console.log(`library: ${result.added.length} added, ${result.skipped.length} already there, ${result.refused.length} refused (${library.dir})`);
 const added = result.added.map((name) => name.replace(/\.mp3$/i, ""));
 if (added.length) printNaming(await nameTracks(library, naming.brain, { storage: naming.storage, settings: naming.settings, engine: naming.engine, ids: added }));
-naming.close();
+await naming.close();
 process.exit(result.refused.length ? 1 : 0);

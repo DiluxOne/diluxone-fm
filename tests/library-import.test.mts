@@ -2,7 +2,7 @@
 // its optional sidecar) into FM_DATA_DIR/library as pending, with its duration, sha256, loudness and provenance;
 // a second import of the same folder changes nothing, and a file whose genre or vibe is not in the catalog, whose
 // prompt names an artist, or that is not an MP3 is refused with the reason. It never deletes anything.
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
@@ -12,6 +12,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { Library, mp3Info, parseTrackName } from "../controller/library.ts";
 import { fakeFfmpeg, mp3Bytes } from "./helpers/library-fixtures.mjs";
+import { startTestDatabaseServer, type TestDatabaseServer } from "./helpers/pg-server.mts";
 
 const run = promisify(execFile);
 const ROOT = path.join(import.meta.dirname, "..");
@@ -22,11 +23,19 @@ function tmp(t: { after: (fn: () => void) => void }) {
   return dir;
 }
 
+// The records the CLI opens (#594): one throwaway PostgreSQL for the file, served from this process.
+let dbServer: Promise<TestDatabaseServer> | null = null;
+after(async () => {
+  if (dbServer) await (await dbServer).close();
+});
+
 // Runs the CLI as `npm run library:import -- <folder>` does, with a fake ffmpeg first on the PATH.
 async function importCli(folder: string, dataDir: string, bin: string) {
+  dbServer ??= startTestDatabaseServer();
+  const database = (await dbServer).env;
   try {
     const r = await run(process.execPath, [path.join(ROOT, "scripts/library-import.mjs"), folder], {
-      env: { ...process.env, FM_DATA_DIR: dataDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+      env: { ...process.env, ...database, FM_DATA_DIR: dataDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
     });
     return { code: 0, stdout: r.stdout, stderr: r.stderr };
   } catch (err) {

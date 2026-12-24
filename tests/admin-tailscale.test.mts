@@ -12,7 +12,7 @@ import { adminIdentityFromEnv, createAdminGuard, type AdminGuardOptions } from "
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
-import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 import { UsageLog } from "../controller/usage.ts";
 
 const NOW = Date.parse("2026-11-23T21:00:00-03:00");
@@ -20,9 +20,9 @@ const ORIGIN = "https://home.tail1234.ts.net:8443";
 const TAILSCALE = { kind: "tailscale" as const, allowedLogins: ["dilo@example.com", "pablo@github"] };
 
 // A production control server on 127.0.0.1 with a guard in the given identity mode, a real controller and
-// in-memory storage.
+// a throwaway PostgreSQL for the records.
 async function production(guardOptions: Partial<AdminGuardOptions> = {}) {
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
@@ -62,13 +62,13 @@ test("C1: Tailscale mode: an allowed login from loopback gets in, and its change
     assert.equal(changed.status, 200);
     assert.equal(JSON.parse(changed.body).settings.blocks.blockMinutes, 45);
 
-    const audit = p.storage.auditPage({}, NOW).items;
+    const audit = (await p.storage.auditPage({}, NOW)).items;
     const settings = audit.find((a) => a.action === "settings.update")!;
     assert.equal(settings.actor, "dilo@example.com");
     assert.equal(settings.ip, "127.0.0.1");
     // The first request of the day is the login, audited once, with its security event.
     assert.equal(audit.filter((a) => a.action === "login" && a.actor === "dilo@example.com").length, 1);
-    assert.equal(p.storage.security.page({ type: "admin_login" }, NOW).total, 2);
+    assert.equal((await p.storage.security.page({ type: "admin_login" }, NOW)).total, 2);
 
     // CSRF still holds: a change from another origin is refused even with a good login.
     const evil = await p.request("POST", "/api/settings", { ...json, origin: "https://evil.example" }, "{}");
@@ -107,19 +107,19 @@ test("C2: Tailscale mode: no login, a login not allowed, or the header through C
       assert.equal(r.status, 403, what);
       assert.doesNotMatch(r.body, /settings/, what);
     }
-    const failures = p.storage.security.page({ type: "auth_failure" }, NOW).items;
+    const failures = (await p.storage.security.page({ type: "auth_failure" }, NOW)).items;
     assert.ok(failures.length >= 1);
     assert.equal(failures[0].details.path, "/api/config");
     // The event keeps ip, reason and path, never the attempted login.
     assert.ok(!JSON.stringify(failures).includes("intruder"));
-    assert.ok(!p.storage.auditPage({}, NOW).items.some((a) => a.action === "login"));
+    assert.ok(!(await p.storage.auditPage({}, NOW)).items.some((a) => a.action === "login"));
   } finally {
     p.close();
   }
 });
 
 test("C2: Tailscale mode: the header from a non-loopback peer is removed before anything reads it, and refused", async () => {
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const guard = createAdminGuard({ mode: "production", storage, now: () => NOW, identity: TAILSCALE });
   for (const peer of ["192.168.1.20", "100.101.102.103", "::ffff:10.0.0.4"]) {
     const { req, res, answer } = fakeRequest(peer, { "tailscale-user-login": "dilo@example.com" });
@@ -127,7 +127,7 @@ test("C2: Tailscale mode: the header from a non-loopback peer is removed before 
     assert.equal(answer.status, 403, peer);
     assert.equal(req.headers["tailscale-user-login"], undefined, peer);
   }
-  const events = storage.security.page({ type: "auth_failure" }, NOW).items;
+  const events = (await storage.security.page({ type: "auth_failure" }, NOW)).items;
   assert.equal(events.length, 3);
   for (const e of events) assert.match(e.details.reason, /non-loopback/);
   // Through a local cloudflared (loopback too) the header goes as well.
@@ -140,7 +140,7 @@ test("C2: Tailscale mode: the header from a non-loopback peer is removed before 
 });
 
 test("C2: Tailscale mode: the emergency door still opens on loopback without the header, never through Cloudflare", async () => {
-  const guard = createAdminGuard({ mode: "production", storage: Storage.open(":memory:"), now: () => NOW, identity: TAILSCALE, localUntil: NOW + 3_600_000 });
+  const guard = createAdminGuard({ mode: "production", storage: await openTestStorage(), now: () => NOW, identity: TAILSCALE, localUntil: NOW + 3_600_000 });
   const door = fakeRequest("127.0.0.1", {});
   assert.deepEqual(await guard.check(door.req, door.res), { actor: "local", ip: "127.0.0.1", local: true });
   const viaCf = fakeRequest("127.0.0.1", { "cf-access-jwt-assertion": "a.b.c" });
@@ -162,7 +162,7 @@ test("C3: a bad identity configuration refuses the start, and production without
   assert.throws(() => adminIdentityFromEnv({ ...logins, FM_CF_ACCESS_AUD: "a1b2" }), /one identity source/);
   assert.throws(() => adminIdentityFromEnv({ FM_ADMIN_IDENTITY: "tailnet" }), /cloudflare or tailscale/);
 
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
@@ -200,15 +200,15 @@ test("C4: Cloudflare stays the default, ignores Tailscale-User-Login, and a vali
   const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch: async () => new Response(JSON.stringify({ keys: [jwk] })), now: () => NOW });
 
   for (const identity of [undefined, { kind: "cloudflare" as const }]) {
-    const storage = Storage.open(":memory:");
+    const storage = await openTestStorage();
     const guard = createAdminGuard({ mode: "production", storage, verifier, now: () => NOW, identity });
     const only = fakeRequest("127.0.0.1", { "tailscale-user-login": "dilo@example.com" });
     assert.equal(await guard.check(only.req, only.res), null);
     assert.equal(only.answer.status, 403);
-    assert.match(storage.security.page({ type: "auth_failure" }, NOW).items[0].details.reason, /missing Access token/);
+    assert.match((await storage.security.page({ type: "auth_failure" }, NOW)).items[0].details.reason, /missing Access token/);
 
     const access = fakeRequest("127.0.0.1", { "cf-access-jwt-assertion": jwt, "cf-connecting-ip": "203.0.113.5", "cf-ray": "x", "tailscale-user-login": "dilo@example.com" });
     assert.deepEqual(await guard.check(access.req, access.res), { actor: "pablo@example.com", ip: "203.0.113.5", local: false });
-    assert.ok(storage.auditPage({}, NOW).items.some((a) => a.action === "login" && a.actor === "pablo@example.com"));
+    assert.ok((await storage.auditPage({}, NOW)).items.some((a) => a.action === "login" && a.actor === "pablo@example.com"));
   }
 });

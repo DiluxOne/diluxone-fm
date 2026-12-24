@@ -19,14 +19,13 @@ import { startControlServer } from "./control-server.ts";
 import { openLibrary } from "./library.ts";
 import { deployStatusFile, restartFiles, streamRestarter } from "./paths.ts";
 import { deployEvents, readDeployStatus } from "./deploy-status.ts";
-import { startDataDir } from "./data-dir.ts";
+import { startDataDir, startDatabase } from "./data-dir.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
 import { musicFromSettings } from "./music-settings.ts";
 import { publicFeedConfig } from "./public-feed.ts";
 import { SettingsStore, targetDefaults, targetFromEnv, type Target } from "./settings.ts";
-import { Storage } from "./storage.ts";
 import { recordSecurityEvent, useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 
@@ -70,7 +69,7 @@ const scenePort = Number(env.FM_SCENE_PORT || 8080);
 const wsPort = Number(env.FM_WS_PORT || 8081);
 const controlPort = Number(env.FM_CONTROL_PORT || 8083);
 // The data volume (controller/paths.ts): FM_DATA_DIR on the VM, and the scene runs as its own service (FM_SPAWN_SCENE=0).
-// It is checked before anything opens it (#504): a folder that is missing, read-only or where SQLite cannot lock stops
+// It is checked before anything opens it (#504): a folder that is missing, read-only or where a file cannot be written and read back stops
 // the start with its reason.
 const data = startDataDir(env, path.join(ROOT, "data"));
 if (data.line) {
@@ -93,14 +92,21 @@ const brain = createConfiguredBrain({
   config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
 });
 const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log });
-// Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
-const storage = Storage.open(path.join(dataDir, "diluxone.db"));
-storage.importStatsDir(path.join(dataDir, "stats"));
+// Records in PostgreSQL (controller/storage.ts, FM_DATABASE_URL's database, the station FM_STATION_ID): checked and
+// migrated before anything else uses them (#594); the daily summary's older JSON files are imported once.
+const records = await startDatabase(env);
+if (records.line) {
+  console.log(records.line);
+  process.exit(1);
+}
+const storage = records.storage!;
+await storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
+await usage.preload();
 // The library of recorded tracks (#485): FM_DATA_DIR/library, outside the repository; a bad manifest is refused.
 const library = openLibrary(path.join(dataDir, "library"));
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
-for (const entry of settings.loadAudit()) storage.audit(entry); // what loading the settings changed on its own (#373)
+for (const entry of settings.loadAudit()) await storage.audit(entry); // what loading the settings changed on its own (#373)
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
 const youTubeOptions = youTubeOptionsFromEnv(env);
 const chat = youTubeOptions
@@ -145,7 +151,7 @@ try {
   process.exit(1);
 }
 console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or FM_PUBLIC_FEED_TOKEN missing)");
-const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
+const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, backupDir: path.join(dataDir, "backups"), mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
@@ -204,9 +210,10 @@ if (chat instanceof YouTubeChat) settings.on("change", () => control.push("state
 // Every 30 s: a deploy or a rollback deploy.sh reported becomes one `high` event, and a new status reaches Inicio.
 const recordDeploy = deployEvents({ file: deployFile, security: storage.security });
 let deploySeen = JSON.stringify(readDeployStatus(deployFile));
-recordDeploy();
+const deployFailed = (err: unknown) => console.error(JSON.stringify({ deployEventError: (err as Error)?.name || "Error" }));
+recordDeploy().catch(deployFailed);
 setInterval(() => {
-  recordDeploy();
+  recordDeploy().catch(deployFailed);
   const now = JSON.stringify(readDeployStatus(deployFile));
   if (now !== deploySeen) {
     deploySeen = now;

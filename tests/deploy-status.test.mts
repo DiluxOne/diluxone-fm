@@ -10,7 +10,7 @@ import path from "node:path";
 import { readDeployStatus, deployEvents } from "../controller/deploy-status.ts";
 import { deployStatusFile } from "../controller/paths.ts";
 import { EVENT_TYPES } from "../controller/security.ts";
-import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const DEPLOYED = { result: "deployed", commit: "bbbbbbb", previous: "aaaaaaa", title: "feat: the radio deploys itself (#584)", deployedAt: "2026-12-21T10:00:00Z", checkedAt: "2026-12-21T10:05:00Z", hold: null, refused: null };
@@ -76,82 +76,110 @@ test("C5: a missing, unreadable or invalid status is null, so Inicio shows nothi
 // The tests' clock: the fixtures' deploys are a day old, whatever day the suite runs.
 const NOW = Date.parse("2026-12-22T10:00:00Z");
 
-test("C5: a deploy and a rollback each record one high event with the commits and the time only, once, across restarts", (t) => {
+test("C5: a deploy and a rollback each record one high event with the commits and the time only, once, across restarts", async (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "deploy-status.json");
   assert.equal(EVENT_TYPES.deploy_done.severity, "high");
   assert.equal(EVENT_TYPES.deploy_rolled_back.severity, "high");
-  const storage = Storage.open(path.join(dir, "diluxone.db"));
-  t.after(() => storage.close());
-  const events = () => storage.security.page({}, Date.now()).items.filter((e: any) => e.type.startsWith("deploy_"));
+  const storage = await openTestStorage();
+  const events = async () => (await storage.security.page({}, Date.now())).items.filter((e: any) => e.type.startsWith("deploy_"));
   const check = deployEvents({ file, security: storage.security, now: () => NOW });
 
-  assert.equal(check(), null, "no file, no event");
+  assert.equal(await check(), null, "no file, no event");
   fs.writeFileSync(file, JSON.stringify(DEPLOYED));
-  assert.equal(check(), "deploy_done");
-  assert.equal(check(), null, "the same deploy once");
+  assert.equal(await check(), "deploy_done");
+  assert.equal(await check(), null, "the same deploy once");
   // The controller restarted (a deploy restarts it): the stored event still counts.
-  assert.equal(deployEvents({ file, security: storage.security, now: () => NOW })(), null);
-  assert.deepEqual(events().map((e: any) => [e.type, e.severity, e.details]), [["deploy_done", "high", { commit: "bbbbbbb", previous: "aaaaaaa", deployedAt: "2026-12-21T10:00:00Z" }]]);
+  assert.equal(await deployEvents({ file, security: storage.security, now: () => NOW })(), null);
+  assert.deepEqual((await events()).map((e: any) => [e.type, e.severity, e.details]), [["deploy_done", "high", { commit: "bbbbbbb", previous: "aaaaaaa", deployedAt: "2026-12-21T10:00:00Z" }]]);
   // Nothing new and a pin record nothing.
   fs.writeFileSync(file, JSON.stringify({ ...DEPLOYED, result: "unchanged" }));
-  assert.equal(check(), null);
+  assert.equal(await check(), null);
   fs.writeFileSync(file, JSON.stringify({ ...DEPLOYED, result: "held", hold: "feat/x" }));
-  assert.equal(check(), null);
+  assert.equal(await check(), null);
   // A rollback is its own event.
   fs.writeFileSync(file, JSON.stringify({ ...DEPLOYED, result: "rolled_back", commit: "aaaaaaa", previous: "ccccccc", deployedAt: "2026-12-21T11:00:00Z", refused: "ccccccc" }));
-  assert.equal(check(), "deploy_rolled_back");
-  assert.equal(check(), null);
-  const rolled = events().find((e: any) => e.type === "deploy_rolled_back");
+  assert.equal(await check(), "deploy_rolled_back");
+  assert.equal(await check(), null);
+  const rolled = (await events()).find((e: any) => e.type === "deploy_rolled_back");
   assert.deepEqual(rolled.details, { commit: "aaaaaaa", previous: "ccccccc", deployedAt: "2026-12-21T11:00:00Z" });
   assert.equal(rolled.actor, null);
   assert.equal(rolled.excerpt, null);
   // A second deploy at another time is another event.
   fs.writeFileSync(file, JSON.stringify({ ...DEPLOYED, commit: "ddddddd", deployedAt: "2026-12-21T11:30:00Z" }));
-  assert.equal(check(), "deploy_done");
-  assert.equal(events().length, 3);
+  assert.equal(await check(), "deploy_done");
+  assert.equal((await events()).length, 3);
 });
 
-test("C5: a deploy or a rollback the controller only sees after the next run rewrote the result is still recorded, once, by its deployedAt", (t) => {
+test("C5: a deploy or a rollback the controller only sees after the next run rewrote the result is still recorded, once, by its deployedAt", async (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "deploy-status.json");
-  const storage = Storage.open(path.join(dir, "diluxone.db"));
-  t.after(() => storage.close());
+  const storage = await openTestStorage();
   const check = deployEvents({ file, security: storage.security, now: () => NOW });
-  const types = () => storage.security.page({}, Date.now()).items.filter((e: any) => e.type.startsWith("deploy_")).map((e: any) => [e.type, e.details]);
+  const types = async () => (await storage.security.page({}, Date.now())).items.filter((e: any) => e.type.startsWith("deploy_")).map((e: any) => [e.type, e.details]);
   // A rollback, read only after the next run found main still at the refused commit: unchanged, the refused one kept.
   fs.writeFileSync(file, JSON.stringify({ ...DEPLOYED, result: "unchanged", commit: "aaaaaaa", previous: "ccccccc", deployedAt: "2026-12-21T11:00:00Z", refused: "ccccccc" }));
-  assert.equal(check(), "deploy_rolled_back");
-  assert.equal(check(), null);
+  assert.equal(await check(), "deploy_rolled_back");
+  assert.equal(await check(), null);
   // The same, read while pinned.
   fs.writeFileSync(file, JSON.stringify({ ...DEPLOYED, result: "held", hold: "feat/x", commit: "aaaaaaa", previous: "ccccccc", deployedAt: "2026-12-21T11:00:00Z", refused: "ccccccc" }));
-  assert.equal(check(), null, "the same rollback once");
+  assert.equal(await check(), null, "the same rollback once");
   // A deploy, read only after the next run found nothing new.
   fs.writeFileSync(file, JSON.stringify({ ...DEPLOYED, result: "unchanged", commit: "ddddddd", previous: "aaaaaaa", deployedAt: "2026-12-21T11:30:00Z" }));
-  assert.equal(check(), "deploy_done");
-  assert.deepEqual(types(), [
+  assert.equal(await check(), "deploy_done");
+  assert.deepEqual(await types(), [
     ["deploy_done", { commit: "ddddddd", previous: "aaaaaaa", deployedAt: "2026-12-21T11:30:00Z" }],
     ["deploy_rolled_back", { commit: "aaaaaaa", previous: "ccccccc", deployedAt: "2026-12-21T11:00:00Z" }],
   ]);
   // A commit provisioned by hand has no deployedAt: nothing.
   fs.writeFileSync(file, JSON.stringify({ ...DEPLOYED, result: "unchanged", deployedAt: null }));
-  assert.equal(check(), null);
+  assert.equal(await check(), null);
 });
 
-test("C5: a deploy older than the security log's 30 days is not recorded again once its event was purged", (t) => {
+test("C5: a deploy older than the security log's 30 days is not recorded again once its event was purged", async (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "deploy-status.json");
-  const storage = Storage.open(path.join(dir, "diluxone.db"));
-  t.after(() => storage.close());
+  const storage = await openTestStorage();
   const now = Date.parse("2026-12-21T10:00:00Z");
   const check = deployEvents({ file, security: storage.security, now: () => now });
   // No deploy for 31 days: the event was purged, the status file still names the old deployedAt.
   fs.writeFileSync(file, JSON.stringify({ ...DEPLOYED, result: "unchanged", deployedAt: "2026-11-20T09:59:00Z" }));
-  assert.equal(check(), null);
-  assert.equal(storage.security.page({}, now).items.filter((e: any) => e.type.startsWith("deploy_")).length, 0);
+  assert.equal(await check(), null);
+  assert.equal((await storage.security.page({}, now)).items.filter((e: any) => e.type.startsWith("deploy_")).length, 0);
   // One 29 days old is still recorded.
   fs.writeFileSync(file, JSON.stringify({ ...DEPLOYED, deployedAt: "2026-11-22T10:00:00Z" }));
-  assert.equal(check(), "deploy_done");
+  assert.equal(await check(), "deploy_done");
+});
+
+test("C5: two checks that overlap record one deploy once, and a failing write does not stop the next check", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-deploy-status-"));
+  try {
+    const file = path.join(dir, "deploy-status.json");
+    fs.writeFileSync(file, JSON.stringify(DEPLOYED));
+    const stored: any[] = [];
+    let fail = true;
+    const security = {
+      latest: async (type: string) => {
+        await new Promise((r) => setTimeout(r, 5));
+        return stored.filter((e) => e.type === type).at(-1) ?? null;
+      },
+      record: async (e: any) => {
+        await new Promise((r) => setTimeout(r, 5));
+        if (fail) {
+          fail = false;
+          throw new Error("database down");
+        }
+        stored.push(e);
+        return e;
+      },
+    };
+    const check = deployEvents({ file, security: security as any, now: () => NOW });
+    await assert.rejects(check(), /database down/);
+    assert.deepEqual(await Promise.all([check(), check(), check()]), ["deploy_done", null, null]);
+    assert.equal(stored.length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("C5: the controller sends the status to Inicio in its state, and Inicio paints a Despliegue card with textContent", () => {
