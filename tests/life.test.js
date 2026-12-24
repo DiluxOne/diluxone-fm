@@ -1326,3 +1326,36 @@ test("C6: in a storm she stays under the umbrella whatever the chat asks, and th
   });
   assert.ok(visited, "the visit came once the storm passed");
 });
+
+test("C7: an outing in the rain at 30 fps, out, back, the shake and a storm sending her running back, never jumps", () => {
+  // Paws swing fast in a lope; a pop or a teleport is far bigger (the same steps as estelita.test.js).
+  const limits = { x: 14, y: 6, heading: 0.2, hipH: 5, tilt: 0.12, neck: 0.25, head: 0.25, tail: 0.3, flF: 20, hlF: 20 };
+  for (const [state, stormAt] of [["chasing_foam", null], ["trotting", 30], ["watching_sea", null]]) {
+    const b = rainBeach(690, RAIN, state);
+    const ctx = fakeContext();
+    b.FM.life.outing(state);
+    let prev = null;
+    let shook = 0;
+    let left = false;
+    let start = b.now();
+    b.run(200, (t) => {
+      if (stormAt !== null && t - start >= stormAt * 1000) b.env.weather = STORM;
+      b.dog.draw(ctx, t, b.env);
+      const now = b.dog.sample();
+      if (prev) {
+        for (const key of Object.keys(limits)) {
+          let delta = Math.abs(now[key] - prev[key]);
+          if (key === "heading" || key === "head") delta = Math.abs(Math.atan2(Math.sin(now[key] - prev[key]), Math.cos(now[key] - prev[key])));
+          assert.ok(delta <= limits[key], `${state}${stormAt ? " + storm" : ""} at ${((t - start) / 1000).toFixed(2)} s: ${key} jumped ${delta.toFixed(3)}`);
+        }
+      }
+      prev = now;
+      if (!b.inShade()) left = true;
+      shook = Math.max(shook, b.dog.info().shakes);
+    });
+    assert.ok(left, `${state}: she went out`);
+    assert.ok(shook >= 2, `${state}: she shook when back (${shook})`);
+    assert.ok(b.inShade() && b.life.sheltering, `${state}: back under the umbrella`);
+    if (stormAt !== null) assert.ok(b.life.outingState.open === false, "the storm closed the outing");
+  }
+});
