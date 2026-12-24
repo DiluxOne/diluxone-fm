@@ -16,6 +16,7 @@
   const CROWD_NAMES = 3;
   const VOTE_FIELDS = ["music.genre", "music.vibe", "music.bpm", "scene.waves", "scene.estelita"];
   const VOTE_VALUES_MAX = 5;
+  const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]; // controller/decide.ts
   const VOTE_LABEL_MAX = 40;
   const FRIEND_BREEDS = ["lab", "chocolate", "golden", "shepherd", "street", "white", "terrier", "dachshund"];
   const FRIEND_COLORS = ["black", "brown", "chocolate", "golden", "cream", "white", "grey"];
@@ -252,6 +253,11 @@
     // The bot replied in the chat after a pass (#443): no fields, so a forged frame has nothing to carry.
     chat_replied() {
       return { type: "chat_replied" };
+    },
+    // The chat took her out in the rain (#618): only a state that takes her out from under the umbrella.
+    estelita_outing(m) {
+      if (!OUTDOOR.includes(m.state)) return null;
+      return { type: "estelita_outing", state: m.state };
     },
     // The controller's music watchdog asks the kiosk to rebuild its music on a new audio context (#428): no field.
     music_rebuild() {

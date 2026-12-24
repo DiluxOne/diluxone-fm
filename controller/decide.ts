@@ -96,10 +96,13 @@ export type Tie = { field: Field; values: [string, string]; commands?: [string, 
 export type Held = { field: Field; current: string; asked: string; votes: number };
 export type Change = { field: Field; from: string | number; to: string | number; value: string; votes: number; authors: string[] };
 export type RealTime = { asked: string; votes: number };
-// Asked to take her out while it rains: she stays dry under the umbrella, and the reply says why.
+// Asked to take her out (or to visit her, `asked: "visit"`) in a storm: she stays under the umbrella, and the
+// reply says why (#618).
 export type Sheltered = { asked: string; votes: number };
 // `style`: the artist profile (id) the new genre was asked as, for the composer only: never in the decision.
-export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; sheltered: Sheltered[]; style?: string };
+// `outing` (#618): the state that takes her out which the pass's votes asked for while it rains with no storm,
+// whether or not it changed the scene, so the scene takes her out from under the umbrella again.
+export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; sheltered: Sheltered[]; style?: string; outing?: string };
 
 // The profile that accounts for more than half of the votes for the winning genre, if one does and it plays as
 // that genre.
@@ -116,12 +119,16 @@ export function inStyle(bpm: number, style: string | undefined, genre: string): 
 }
 
 // What takes her out from under the umbrella.
-const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"];
+export const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"];
 // Any rain, drizzle, snow or storm in the reading.
 export function raining(w: Weather | undefined): boolean {
   if (!w) return false;
   const v = weatherModel.visuals(w);
   return v.rain > 0 || v.drizzle || v.snow > 0 || v.storm;
+}
+// Thunder and lightning in the reading: the one weather that keeps her under the umbrella (#618).
+export function stormy(w: Weather | undefined): boolean {
+  return Boolean(w && weatherModel.visuals(w).storm);
 }
 // The weather reading the waves are clamped to (real, or simulated in the dev center); none: the chat decides.
 export type Weather = { code?: number; wind?: { speed: number } } | null;
@@ -166,7 +173,10 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
   const held: Held[] = [];
   const realTime: RealTime[] = [];
   const sheltered: Sheltered[] = [];
-  const wet = raining(s.weather);
+  const storm = stormy(s.weather);
+  // Rain, drizzle or snow with no storm: she goes out when asked, and the scene is told so (#618).
+  const outdoorRain = raining(s.weather) && !storm;
+  let outing: string | undefined;
   const winners: Count[] = [];
   const winnerField = new Map<Count, Field>();
   const holding = s.lastMusicChangeAt !== undefined && s.now - s.lastMusicChangeAt < (s.holdMinutes ?? HOLD_MINUTES) * 60_000;
@@ -188,7 +198,11 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
       }
     }
     const isDirection = field === "music.bpm" || field === "scene.waves";
-    if (!isDirection && first.value === current(field, s)) continue; // already so
+    if (!isDirection && first.value === current(field, s)) {
+      // Already so: in the rain, asking again for a state that takes her out is a new outing.
+      if (field === "scene.estelita" && outdoorRain && OUTDOOR.includes(first.value)) outing = first.value;
+      continue;
+    }
     if (holding && (field === "music.genre" || field === "music.vibe")) {
       const all = list.reduce((n, c) => n + c.votes, 0);
       // Against the music on air: its genre's votes, or for another style of the same genre, that style's.
@@ -224,10 +238,11 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
     if (field === "music.bpm") music.bpm += w.value === "up" ? BPM_STEP_MAX : -BPM_STEP_MAX;
     if (field === "scene.waves") scene.waves = weatherModel.clampWaves(Math.round(Math.min(1, Math.max(0, scene.waves + (w.value === "up" ? WAVES_STEP_MAX : -WAVES_STEP_MAX))) * 100) / 100, s.weather ?? null);
     if (field === "scene.estelita") {
-      if (wet && OUTDOOR.includes(w.value)) {
+      if (storm && OUTDOOR.includes(w.value)) {
         sheltered.push({ asked: w.value, votes: w.votes });
         continue;
       }
+      if (outdoorRain && OUTDOOR.includes(w.value)) outing = w.value;
       scene.estelita = w.value;
     }
     const settled = genres.settle(music, s.music);
@@ -246,7 +261,7 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
     .sort((a, b) => b.c.votes - a.c.votes)
     .slice(0, GROUPS_MAX)
     .map(({ field, c }) => ({ request: label(field, c.value), votes: c.votes, applied: applied.some((a) => winnerField.get(a) === field && a.value === c.value) }));
-  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered, ...(style && { style }) };
+  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered, ...(style && { style }), ...(outing && { outing }) };
 }
 
 // The visits the classifier read, one per author: kind, the name they gave (or their handle) and their look.

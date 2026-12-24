@@ -13,7 +13,7 @@ import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, MUSIC_FIELDS, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
-import { CLEAR_CONFIDENCE, decide, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, splitGenre, RESOLVED_FIELDS, type BrainAnswer, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { CLEAR_CONFIDENCE, OUTDOOR, decide, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, splitGenre, RESOLVED_FIELDS, type BrainAnswer, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand, votesSomething } from "./understand.ts";
 import { inOptions, optionLabel, optionNumber, type VoteOption } from "./vote-options.ts";
 import { filterMessages, greetsEstelita, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
@@ -104,6 +104,7 @@ export type SceneMessage =
   | ({ type: "interaction" } & SceneVisit)
   | { type: "hello"; mode: "development" | "production" }
   | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
+  | { type: "estelita_outing"; state: string } // the chat took her out in the rain (#618): a catalog state, one-shot
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
   | { type: "audio"; quality: AudioQuality } // the Audio quality setting, to every scene (#428)
   | { type: "schedule"; music: Music }; // the autopilot's music for the hour as the controller decided it (#561)
@@ -577,7 +578,8 @@ export class RoundRunner extends EventEmitter {
     // Waiting, or the brain read something that changes what already went on air ("bossita para la tarde").
     const changed = JSON.stringify([decision.scene, decision.music]) !== JSON.stringify([this.scene, this.music]);
     if (waits || changed) this.#apply(decision, outcome.style);
-    else if (decision.screen !== this.#last?.screen && this.#last) {
+    this.#outing(outcome.outing, decision);
+    if (!(waits || changed) && decision.screen !== this.#last?.screen && this.#last) {
       this.#last = { ...this.#last, screen: decision.screen };
       this.#deps.broadcast(this.#last);
     }
@@ -867,6 +869,7 @@ export class RoundRunner extends EventEmitter {
     // A reply that said this turn's options line moves the turn on, so the next one says another variant.
     if (listed && decision.chat_reply?.includes(optionsLine(listed, policy.replies, this.#optionsTurn))) this.#optionsTurn++;
     this.#apply(decision);
+    this.#outing(outcome.outing, decision);
     // What the brain read as a greeting goes to the greetings queue (#514), and not a second time as its pick.
     const brainGreet = this.#brainGreetings(items, accepted, brainResolved, policy, greeted);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
@@ -1102,6 +1105,12 @@ export class RoundRunner extends EventEmitter {
   }
 
   // The decision's scene and music go on air (and a new track when the genre or the vibe changed).
+  // The chat asked to take her out while it rains with no storm (#618): the scene opens an outing from under the
+  // umbrella, also when the state asked for was already on. A one-shot: never replayed to a scene that reconnects.
+  #outing(state: string | undefined, decision: Decision): void {
+    if (state && OUTDOOR.includes(state) && decision.scene.estelita === state) this.#deps.broadcast({ type: "estelita_outing", state });
+  }
+
   #apply(decision: Decision, style?: string): void {
     const previous = this.music;
     this.scene = decision.scene;

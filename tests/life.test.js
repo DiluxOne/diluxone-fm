@@ -729,8 +729,8 @@ test("a taut leash never moves its dog back against its heading", () => {
   for (const r of runs) assert.ok(r.back <= 1e-6, `seed ${r.seed}: a taut leash moved its dog ${r.back.toExponential(2)} m back`);
 });
 
-// #140: any rain and she goes under the umbrella, dry, and stays there; the beach empties; visits wait.
-test("rain: she takes shelter under the umbrella (asleep there at night), visits wait, the beach empties", () => {
+// #140, #618: rain sends her under the umbrella; in a storm she stays there and visits wait until it clears.
+test("storm: she takes shelter under the umbrella (asleep there at night), visits wait until it clears", () => {
   for (const estelita of ["chasing_foam", "sleeping"]) {
     const FM = load(["estelita.js", "human.js", "life.js"]);
     FM.beach.UMBRELLA = [1080, 548];
@@ -744,7 +744,7 @@ test("rain: she takes shelter under the umbrella (asleep there at night), visits
     for (let i = 0; i < 30 * 150; i++) {
       const t = i * FRAME;
       if (i === 30 * 20) {
-        env.weather = { precipitation: 0.4, drizzle: false, storm: false, temperature: 12 };
+        env.weather = { precipitation: 0.4, drizzle: false, storm: true, temperature: 12 };
         FM.life.interaction({ kind: "greet", name: "Ana" });
       }
       dog.update(1 / 30, t, env);
@@ -754,11 +754,11 @@ test("rain: she takes shelter under the umbrella (asleep there at night), visits
       const d = Math.hypot(me.X - pole.X, me.Z - pole.Z);
       if (i > 30 * 20 && d < FM.space.FOOTPRINT.umbrellaShade && dog.info().speed < 3) underFor += 1 / 30;
     }
-    assert.ok(life.sheltering, `${estelita}: sheltering in the rain`);
+    assert.ok(life.sheltering, `${estelita}: sheltering in the storm`);
     assert.ok(underFor > 60, `${estelita}: under the umbrella ${underFor.toFixed(0)} s of the last 130`);
     if (estelita === "sleeping") assert.ok(dog.info().asleep, "asleep under the umbrella");
     else assert.ok(["down", "rest"].includes(dog.info().still), `lying there (${dog.info().still})`);
-    assert.equal(visited, false, "the visit waits until it clears");
+    assert.equal(visited, false, "the visit waits until the storm passes");
     // It clears: the visit comes.
     env.weather = { precipitation: 0, temperature: 18 };
     let came = false;
@@ -1123,4 +1123,74 @@ test("a beach chair the swash reaches is folded and picked up before stepping aw
   assert.ok(onSand > 30, `frames with the chair on the sand: ${onSand}`);
   assert.equal(p.chair, null, "the chair is back in the hand");
   assert.ok(FM.space.toGround(p.x, p.y).Z <= FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z + 0.25, "and stepped up the beach");
+});
+
+// ---- #618: in the rain she goes out when the chat asks ------------------------------------------------------
+
+const RAIN = { precipitation: 0.4, drizzle: false, storm: false, temperature: 16 };
+const DRIZZLE = { precipitation: 0.15, drizzle: true, storm: false, temperature: 22 };
+const SNOW = { precipitation: 0, snow: 0.5, drizzle: false, storm: false, temperature: 0 };
+const STORM = { precipitation: 0.8, drizzle: false, storm: true, temperature: 15 };
+
+// A rainy beach with the umbrella, nobody walking by, Estelita settled in the shade after `settle` seconds.
+function rainBeach(seed, weather, estelita = "watching_sea", settle = 40) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  FM.beach.UMBRELLA = [1080, 548];
+  const life = FM.life.create({ random: seeded(seed) });
+  const dog = FM.estelita.create({ random: seeded(seed + 1) });
+  FM.life.setDensity(0);
+  const env = { estelita, waves: 0.5, bpm: 84, light: 0.7, period: "day", life, weather };
+  const pole = FM.space.toGround(1080, 548);
+  let i = 0;
+  const shadeM = () => {
+    const me = FM.space.toGround(dog.info().x, dog.info().y);
+    return Math.hypot(me.X - pole.X, me.Z - pole.Z);
+  };
+  const inShade = () => shadeM() < FM.space.FOOTPRINT.umbrellaShade;
+  const step = (fn) => {
+    const t = i * FRAME;
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    if (fn) fn(t);
+    i++;
+    return t;
+  };
+  const run = (seconds, fn) => {
+    for (const end = i + Math.round(seconds * 30); i < end; ) step(fn);
+  };
+  run(settle);
+  return { FM, life, dog, env, inShade, shadeM, run, step, now: () => i * FRAME };
+}
+
+test("C1: in rain, drizzle or snow a voted state that takes her out takes her out 60 to 90 s, then back under the umbrella", () => {
+  let seed = 600;
+  for (const [name, weather] of [["rain", RAIN], ["drizzle", DRIZZLE], ["snow", SNOW]]) {
+    for (const state of ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]) {
+      const b = rainBeach(seed++, weather, "sitting");
+      assert.ok(b.inShade() && b.life.sheltering, `${name}/${state}: sheltered before the vote`);
+      b.env.estelita = state;
+      assert.equal(b.FM.life.outing(state), true);
+      let left = null;
+      let closed = null;
+      let backAt = null;
+      b.run(150, (t) => {
+        const o = b.life.outingState;
+        if (left === null && !b.inShade()) left = t;
+        if (closed === null && left !== null && !o.open) closed = t;
+        if (closed !== null && backAt === null && b.inShade()) backAt = t;
+      });
+      const o = b.life.outingState;
+      assert.ok(left !== null, `${name}/${state}: she left the shade`);
+      assert.equal(o.reason, "state");
+      const out = (o.until - o.since) / 1000;
+      assert.ok(out >= 60 && out <= 90, `${name}/${state}: out ${out.toFixed(1)} s`);
+      assert.ok(closed !== null && (closed - o.since) / 1000 <= 90.5, `${name}/${state}: the outing closed in time`);
+      assert.ok(backAt !== null, `${name}/${state}: back under the umbrella`);
+      assert.ok(b.life.sheltering, `${name}/${state}: sheltering again`);
+    }
+  }
+  // A state that does not take her out is no outing.
+  const b = rainBeach(700, RAIN);
+  assert.equal(b.FM.life.outing("sleeping"), false);
+  assert.equal(b.FM.life.outing("<script>"), false);
 });

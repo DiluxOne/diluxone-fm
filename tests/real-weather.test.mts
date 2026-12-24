@@ -88,9 +88,8 @@ test("a simulated clock and weather reach the brain: its reply matches the scree
   assert.equal(inputs[0].current_state.weather.description, "niebla");
 });
 
-test("in the rain the chat cannot take her out from under the umbrella; the reply says why, warmly", () => {
-  const drizzle: WeatherMessage = { ...sunny, description: "llovizna", code: 53, precipitation: { rain: 0.3, showers: 0, snow: 0 } };
-  for (const weather of [storm, drizzle]) {
+test("in a storm the chat cannot take her out from under the umbrella; the reply says why, warmly", () => {
+  for (const weather of [storm]) {
     const o = decide(tally(asks("que persiga la espuma", "que corra!", "que juegue con un perrito")), { ...state(weather), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
     assert.equal(o.decision.scene.estelita, "sitting", `${weather.description}: she stays sheltered`);
     assert.ok(o.sheltered.length >= 1, `${weather.description}: the request is reported as sheltered`);
@@ -102,4 +101,33 @@ test("in the rain the chat cannot take her out from under the umbrella; the repl
   const dry = decide(tally(asks("que persiga la espuma", "que corra!", "que persiga la espuma!")), { ...state(sunny), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
   assert.equal(dry.decision.scene.estelita, "chasing_foam");
   assert.deepEqual(dry.sheltered, []);
+});
+
+// #618: rain, drizzle or snow is no wall: a vote that takes her out is applied as on a dry day, and the pass names
+// the outing it asked for, so the scene takes her out from under the umbrella.
+const rain: WeatherMessage = { ...sunny, description: "lluvia", code: 61, cloud: 90, precipitation: { rain: 1.2, showers: 0, snow: 0 } };
+const drizzle: WeatherMessage = { ...sunny, description: "llovizna", code: 53, precipitation: { rain: 0.03, showers: 0, snow: 0 } };
+const snow: WeatherMessage = { ...sunny, description: "nieve", code: 73, temperature: 0, precipitation: { rain: 0, showers: 0, snow: 1 } };
+const outdoorVote = (value: string) => ({ "scene.estelita": [{ value, votes: 3, text: value, authors: ["@a", "@b", "@c"] }] });
+
+test("C1: in rain, drizzle or snow the 4 states that take her out are applied, with no `sheltered`, and name the outing", () => {
+  for (const weather of [rain, drizzle, snow]) {
+    for (const value of ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]) {
+      const o = decide(outdoorVote(value), { ...state(weather), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } }, "scene");
+      assert.equal(o.decision.scene.estelita, value, `${weather.description}: ${value} applied`);
+      assert.deepEqual(o.sheltered, [], `${weather.description}: ${value} is not sheltered`);
+      assert.equal(o.outing, value, `${weather.description}: ${value} names the outing`);
+    }
+  }
+  // Dry: no outing to signal; a state that stays in (sleeping) neither.
+  assert.equal(decide(outdoorVote("trotting"), { ...state(sunny), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } }, "scene").outing, undefined);
+  assert.equal(decide(outdoorVote("sleeping"), { ...state(rain), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } }, "scene").outing, undefined);
+});
+
+test("C1: the scene accepts an outing only for a state that takes her out, and keeps nothing else", async () => {
+  const { default: messages } = await import("../scene/messages.js");
+  for (const state of ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]) {
+    assert.deepEqual(messages.validate({ type: "estelita_outing", state, author: "@x", text: "hi" }), { type: "estelita_outing", state });
+  }
+  for (const state of ["sleeping", "sitting", "<b>", 3, undefined]) assert.equal(messages.validate({ type: "estelita_outing", state }), null);
 });

@@ -438,13 +438,23 @@ test("pass: the waves stay within what the real weather allows", async () => {
   assert.ok(runner.scene.waves < 1);
 });
 
-test("pass: in the rain Estelita stays under the umbrella however many ask", async () => {
+test("pass: in the rain she goes out when asked, and the scene is told to take her out (#618)", async () => {
   const rain = { type: "weather" as const, temperature: 14, description: "lluvia", code: 63, precipitation: { rain: 3, showers: 0, snow: 0 }, wind: { speed: 10, direction: 90 } };
-  const { runner, replies } = setup(undefined, { weather: () => rain });
+  const { runner, sent } = setup(undefined, { weather: () => rain });
+  for (const a of ["@a", "@b", "@c"]) runner.receive(msg(a, "que corra"));
+  await runner.runPass();
+  assert.equal(runner.scene.estelita, "chasing_foam");
+  assert.deepEqual(sent.filter((m) => m.type === "estelita_outing"), [{ type: "estelita_outing", state: "chasing_foam" }]);
+});
+
+test("pass: in a storm Estelita stays under the umbrella however many ask", async () => {
+  const storm = { type: "weather" as const, temperature: 14, description: "tormenta", code: 95, precipitation: { rain: 3, showers: 0, snow: 0 }, wind: { speed: 10, direction: 90 } };
+  const { runner, replies, sent } = setup(undefined, { weather: () => storm });
   for (const a of ["@a", "@b", "@c"]) runner.receive(msg(a, "que corra"));
   await runner.runPass();
   assert.notEqual(runner.scene.estelita, "chasing_foam");
   assert.match(replies[0], /sombrilla/);
+  assert.equal(sent.filter((m) => m.type === "estelita_outing").length, 0);
 });
 
 test("block: a tie keeps the music, and a block with no music votes keeps it too", () => {
