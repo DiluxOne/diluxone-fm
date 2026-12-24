@@ -113,6 +113,9 @@ export type SceneMessage =
   | { type: "hello"; mode: "development" | "production" }
   | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
   | { type: "estelita_outing"; state: string } // the chat took her out in the rain (#618): a catalog state, one-shot
+  // A state Estelita's line starts (#619): her state alone, never a round (a round would end the scene's autopilot and
+  // freeze the schedule's music and waves before any round or block decided).
+  | { type: "estelita"; state: string }
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
   | { type: "audio"; quality: AudioQuality } // the Audio quality setting, to every scene (#428)
   | { type: "schedule"; music: Music }; // the autopilot's music for the hour as the controller decided it (#561)
@@ -228,9 +231,6 @@ export type RoundDeps = {
   // applied wherever the music on air is set, so the vote's result, the block and the title name it. Without it, or
   // with "Compuesta en tiempo real", the music is kept as decided.
   fitMusic?: (music: Music) => Music;
-  // #619: the music the scene plays now (the controller's), sent with a state the line starts so the scene's music
-  // never moves with it; without it, the runner's.
-  onAirMusic?: () => Music;
   // #619: Estelita's state pinned by hand (the Laboratorio): the line starts no state while it holds.
   pinned?: () => boolean;
 };
@@ -284,6 +284,8 @@ export class RoundRunner extends EventEmitter {
   #line = new EstelitaLine();
   #served = new Set<string>();
   #did: LineRequest[] = [];
+  // The last state the line started, for a scene that reconnects with no round to carry it (#621).
+  #lineSent: string | null = null;
   // The line's visits: who asked each (for the report's interactions, never the scene), and the viewers whose visit
   // started since the last pass (one visit each a pass, as the pass's planner gives).
   #askedBy = new WeakMap<SceneVisit, Interaction>();
@@ -400,7 +402,7 @@ export class RoundRunner extends EventEmitter {
   }
 
   // #619: a message the filter keeps and the classifier reads clearly as a state of hers or a visit goes to her line
-  // at once, with no call to Claude. A visit joins only while fewer than LINE_VISITS_MAX + 1 wait unstarted; the
+  // at once, with no call to Claude. A visit joins only while fewer than LINE_VISITS_MAX wait unstarted; the
   // rest wait for the pass's planner (a group, or a greeting to everyone). True when the line took it.
   #toLine(message: ChatMessage): boolean {
     if (isGreeting(message.text) && !asksSomething(message.text)) return false;
@@ -521,6 +523,7 @@ export class RoundRunner extends EventEmitter {
       { type: "track", title: this.track.title, number: this.track.number },
     ];
     if (this.#last && this.status === "normal") out.push(this.#last);
+    else if (this.#lineSent) out.push({ type: "estelita", state: this.scene.estelita }); // the line works with Claude off too
     if (this.#greetings.length) out.push({ type: "greetings", items: this.#greetings });
     return out;
   }
@@ -1256,13 +1259,15 @@ export class RoundRunner extends EventEmitter {
     return { ...o, sheltered: [...o.sheltered, ...kept.map((asked) => ({ asked, votes: 1 }))], line: { done, waiting: waiting.map(lineItem) } };
   }
 
-  // A state from the line (#619): the round message the scene already applies, with the music it plays now; in the
-  // rain (no storm) one that takes her out opens an outing too (#618).
+  // A state from the line (#619): her state alone, as its own scene message. It never writes the round the runner
+  // keeps (#last), so before any round the runner stays undecided, the schedule keeps the music and the waves, and the
+  // scene keeps its autopilot; after one, the kept round carries her state for a scene that reconnects. In the rain
+  // (no storm) one that takes her out opens an outing too (#618).
   #lineState(state: string, outdoorRain: boolean): void {
     this.scene = { ...this.scene, estelita: state };
-    const base = { type: "round" as const, round: Math.max(1, this.#round), scene: this.scene, screen: this.#last?.screen ?? "" };
-    this.#last = { ...base, music: this.#last?.music ?? this.music };
-    this.#deps.broadcast({ ...base, music: this.#deps.onAirMusic?.() ?? this.#last.music });
+    if (this.#last) this.#last = { ...this.#last, scene: this.scene };
+    this.#lineSent = state;
+    this.#deps.broadcast({ type: "estelita", state });
     if (outdoorRain && OUTDOOR.includes(state)) this.#deps.broadcast({ type: "estelita_outing", state });
     this.#did.push({ kind: "state", state });
   }

@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { RoundRunner, type RoundPolicy } from "../controller/round.ts";
 import type { BrainResult } from "../controller/brain.ts";
 import type { ChatMessage } from "../controller/chat.ts";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const messages = require("../scene/messages.js");
 
 type Sent = { type: string; [key: string]: unknown };
 
@@ -39,7 +43,8 @@ function setup(options: { policy?: Partial<RoundPolicy>; brain?: (input: any) =>
       runner.playInteraction();
     }
   };
-  const states = () => sent.filter((m) => m.type === "round").map((m) => (m.scene as { estelita: string }).estelita);
+  // A state from the line goes as its own scene message (never a round, which would end the scene's autopilot).
+  const states = () => sent.filter((m) => m.type === "estelita").map((m) => m.state as string);
   const visits = () => sent.filter((m) => m.type === "interaction").map((m) => m.kind);
   return { runner, sent, replies, inputs, advance, states, visits, now: () => clock };
 }
@@ -254,4 +259,39 @@ test("C6: the controller tells the runner when the Laboratorio pins her state", 
   assert.equal(overrides.holds("estelita_state"), true);
   overrides.remember({ type: "dev", command: "estelita_state", state: "auto" });
   assert.equal(overrides.holds("estelita_state"), false);
+});
+
+// Review of #621: a state the line starts before any round or block decided is no round. The schedule keeps the
+// music (followSchedule), the scene keeps its own autopilot (no round message, so no roundSeen), and a scene that
+// reconnects gets her state back.
+test("C1: a line state before any round leaves the runner undecided, the schedule followed and no round sent", () => {
+  const { runner, sent, advance, states } = setup();
+  assert.equal(runner.decided, false);
+  runner.receive(msg("@ana", "que duerma Estelita"));
+  advance(4_000);
+  assert.deepEqual(states(), ["sleeping"]);
+  assert.equal(sent.filter((m) => m.type === "round").length, 0, "no round message: the scene's autopilot keeps going");
+  assert.equal(runner.decided, false);
+  assert.equal(runner.followSchedule({ genre: "jazz", vibe: "tranqui", bpm: 80 }), true);
+  assert.equal(runner.music.genre, "jazz");
+  assert.deepEqual(runner.snapshot().filter((m) => m.type === "estelita"), [{ type: "estelita", state: "sleeping" }]);
+  assert.equal(runner.snapshot().some((m) => m.type === "round"), false);
+});
+
+test("C1: after a round, a line state goes alone and a reconnecting scene's round carries it", async () => {
+  const { runner, sent, advance } = setup({ policy: { brainOn: true } });
+  runner.receive(msg("@leo", "mas olas"));
+  await runner.runPass();
+  const rounds = sent.filter((m) => m.type === "round").length;
+  runner.receive(msg("@ana", "Estelita sentate"));
+  advance(4_000);
+  assert.equal(sent.filter((m) => m.type === "round").length, rounds, "the line sends no round");
+  const round = runner.snapshot().find((m) => m.type === "round") as any;
+  assert.equal(round.scene.estelita, "sitting");
+  assert.equal(runner.snapshot().some((m) => m.type === "estelita"), false, "the round already says it");
+});
+
+test("C1: the scene accepts an estelita message with a catalog state only, and drops what a forged frame adds", () => {
+  assert.deepEqual(messages.validate({ type: "estelita", state: "sleeping", text: "hola" }), { type: "estelita", state: "sleeping" });
+  for (const state of ["dancing", "<b>", 3, undefined]) assert.equal(messages.validate({ type: "estelita", state }), null);
 });

@@ -412,13 +412,14 @@ test("pass: with Claude off there is no call and no reply, and the scene runs on
   const { runner, inputs, replies, sent } = setup(undefined, { policy: () => ({ brainOn: false, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }) });
   runner.receive(msg("@a", "que duerma"));
   runner.receive(msg("@b", "me encanta ver el mar desde acá"));
-  // Estelita's line (#619) is all code: she goes to sleep as soon as it is read, Claude off or not.
-  assert.equal(sent.filter((m) => m.type === "round").length, 1);
+  // Estelita's line (#619) is all code: she goes to sleep as soon as it is read, Claude off or not, as her state
+  // alone (no round, so the scene's own autopilot keeps going).
+  assert.deepEqual(sent.filter((m) => m.type === "estelita"), [{ type: "estelita", state: "sleeping" }]);
   const report = await runner.runPass();
   assert.equal(report.skipped, "brain-off");
   assert.equal(inputs.length, 0);
   assert.equal(replies.length, 0);
-  assert.equal(sent.filter((m) => m.type === "round").length, 1);
+  assert.equal(sent.filter((m) => m.type === "round").length, 0);
   // The bars still start over each pass.
   assert.deepEqual(runner.tally.counts("scene"), {});
 });

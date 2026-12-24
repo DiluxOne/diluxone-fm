@@ -259,6 +259,11 @@
       if (!OUTDOOR.includes(m.state)) return null;
       return { type: "estelita_outing", state: m.state };
     },
+    // A state Estelita's line started (#619): a catalog state alone, never a round.
+    estelita(m) {
+      if (!catalog.ESTELITA.includes(m.state)) return null;
+      return { type: "estelita", state: m.state };
+    },
     // The controller's music watchdog asks the kiosk to rebuild its music on a new audio context (#428): no field.
     music_rebuild() {
       return { type: "music_rebuild" };
