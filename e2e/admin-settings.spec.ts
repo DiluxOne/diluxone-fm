@@ -232,6 +232,18 @@ test("C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of
   await expect(section.locator("#beach-friends")).not.toBeChecked();
   await expect(section.locator("#beach-pause")).toHaveValue("20");
   await expectAudited(page, "beach");
+  // One save model (#527): each saved value that differs from its default says it, and "Valores de fábrica" fills the
+  // defaults without saving.
+  section = await open(page, "al-aire");
+  await expect(section.locator("#beach-save")).toBeDisabled();
+  await expect(section.locator('[data-factory-for="beach-people"]')).toHaveText("de fábrica: 2");
+  await expect(section.locator('[data-factory-for="beach-estelitaEverySec"]')).toHaveText("de fábrica: 2.5 minutos");
+  await section.locator("#beach-defaults").click();
+  await expect(section.locator("#beach-people")).toHaveValue("2");
+  await expect(section.locator("#beach-pause")).toBeEnabled();
+  await expect(section.locator("#beach-save")).toBeEnabled();
+  expect((await settings(stack)).beach).toEqual(saved);
+  section = await reload(page, "al-aire");
 
   section = await open(page, "al-aire");
   await section.locator("#beach-people").fill("5");

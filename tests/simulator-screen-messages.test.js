@@ -245,7 +245,7 @@ test("the Consejos sentence follows the saved tips item: minutes, seconds below 
 
 // #530: each card gets a preview block when the preview script is on the page, and the invite card its own timing.
 test("the invitations' card has its texts and its first-time and quiet fields; each card has a preview block", async () => {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "strip-preview.js", "screen-messages.js"], routes: {} });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "strip-preview.js", "screen-messages.js"], routes: {} });
   const items = require("../scene/strip-messages.js").defaults();
   const app = { state: { settings: { screenMessages: { items } }, screenMessageDefaults: { items } }, on: () => {} };
   p.window.FMScreenMessages.init(app);
@@ -351,7 +351,7 @@ test("#515 with #527: a panel or order change enables Guardar, and Valores de f�
 // #530 C3: editing a kind's text redraws its card's preview with the edited text before saving, and the page sends
 // nothing for it: no settings request, no request at all, and no socket to the live scene.
 test("C3 (#530): the preview shows an edited text before saving, with no settings request and nothing sent to the scene", async () => {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "strip-preview.js", "screen-messages.js"], routes: {} });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "strip-preview.js", "screen-messages.js"], routes: {} });
   const sockets = [];
   p.window.WebSocket = class {
     constructor(url) {
@@ -385,4 +385,29 @@ test("C3 (#530): the preview shows an edited text before saving, with no setting
   assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.", "nothing was saved");
   assert.deepEqual(p.calls.slice(before), [], "no request: no settings call");
   assert.deepEqual(sockets, [], "no socket to the scene");
+});
+
+// #527 with #530: the invitations' own times show their factory value too when saved differently.
+test("#530: the invitations' first-time and quiet fields show their factory value when saved differently", async () => {
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js"], routes: {} });
+  const defaults = require("../scene/strip-messages.js").defaults();
+  const items = defaults.map((m) => (m.kind === "invite" ? { ...m, firstSec: 600, quietSec: 0 } : m));
+  const app = { state: { settings: { screenMessages: { items } }, screenMessageDefaults: { items: defaults } }, on: () => {} };
+  p.window.FMScreenMessages.init(app);
+  const hint = (f) => p.document.querySelector(`[data-factory-for="sm-invite-${f}"]`);
+  assert.equal(hint("firstSec").textContent, "de fábrica: 90 segundos");
+  assert.equal(hint("quietSec").textContent, "de fábrica: 150 segundos");
+  assert.equal(hint("everySec"), null);
+});
+
+// The cards stay as they are when a settings event brings what they already show, and come back from an edit when
+// the save model drops it.
+test("#530: an unchanged settings event keeps the cards; leaving an edit redraws them from what is saved", async () => {
+  const p = await open();
+  const before = card(p, "ai");
+  p.handlers.settings();
+  assert.equal(card(p, "ai"), before, "the same cards, no preview rebuilt");
+  p.type(field(p, "ai", "text"), "Aviso nuevo");
+  p.window.FMSettingsForm.discard();
+  assert.equal(field(p, "ai", "text").value, "Música creada por una IA");
 });

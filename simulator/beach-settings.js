@@ -21,23 +21,12 @@
   ];
 
   let app = null;
-  let dirty = false;
+  const minutes = (sec) => `${sec / 60} ${sec === 60 ? "minuto" : "minutos"}`;
 
-  function note(text) {
-    $("beach-saved").textContent = text;
-  }
-
-  // The controls from the saved settings, unless the admin is editing them.
-  function load() {
-    if (dirty || !app.state.settings || !app.state.settings.beach) return;
-    const b = app.state.settings.beach;
-    $("beach-estelita").value = String(b.estelitaEverySec / 60);
-    $("beach-density").value = String(b.lifeDensity);
-    $("beach-people").value = String(b.peopleMax);
-    $("beach-friends").checked = b.friends;
-    $("beach-pause").value = String(b.friendPauseMin);
-    $("beach-pause").disabled = !b.friends;
-  }
+  // No pause to set while friends do not come on their own.
+  const syncPause = () => {
+    $("beach-pause").disabled = !$("beach-friends").checked;
+  };
 
   // What the controls hold, in the settings' units: the minutes of Estelita's step become whole seconds.
   function read() {
@@ -50,30 +39,40 @@
     };
   }
 
-  async function save() {
-    const res = await api.settings({ beach: read() });
-    if (res && res.settings) {
-      dirty = false;
-      load();
-      note(`Guardado a las ${ui.clockTime(Date.now())}.`);
-      ui.toast("Estelita y la playa guardadas");
-    }
-  }
+  // The server's settings came: the card shows them unless it has changes of its own (the save model's, #527).
+  const load = () => window.FMSettingsForm.refresh("beach");
 
   function init(appRef) {
     app = appRef;
     const density = $("beach-density");
     for (const [value, label] of DENSITY) density.append(Object.assign(document.createElement("option"), { value: String(value), textContent: label }));
-    for (const id of ["beach-estelita", "beach-density", "beach-people", "beach-friends", "beach-pause"]) {
-      $(id).addEventListener(id === "beach-friends" || id === "beach-density" ? "change" : "input", () => {
-        dirty = true;
-        $("beach-pause").disabled = !$("beach-friends").checked;
-        note("Hay cambios sin guardar.");
-      });
-    }
-    $("beach-save").addEventListener("click", save);
+    $("beach-friends").addEventListener("change", syncPause);
+    // Administración's one save model (#527): one "Guardar" enabled only while the card differs from what is saved,
+    // "de fábrica: …" next to each value that differs, and "Valores de fábrica" filling the defaults without saving.
+    window.FMSettingsForm.register({
+      id: "beach", root: $("beach-settings"), save: $("beach-save"), status: $("beach-saved"), factory: $("beach-defaults"),
+      fields: [
+        { key: "lifeDensity", node: density, type: "number" },
+        { key: "peopleMax", node: $("beach-people") },
+        { key: "friends", node: $("beach-friends") },
+        { key: "friendPauseMin", node: $("beach-pause") },
+      ],
+      // Estelita's step is shown in minutes and saved in seconds.
+      read: () => ({ estelitaEverySec: read().estelitaEverySec }),
+      fill: (v) => {
+        if ("estelitaEverySec" in v) $("beach-estelita").value = String(v.estelitaEverySec / 60);
+      },
+      hints: [{ key: "estelitaEverySec", anchor: $("beach-estelita"), label: minutes }],
+      onFill: syncPause,
+      saved: () => (app.state.settings && app.state.settings.beach ? { ...app.state.settings.beach } : null),
+      defaults: () => (app.state.settingsDefaults && app.state.settingsDefaults.beach ? { ...app.state.settingsDefaults.beach } : null),
+      post: async (v) => {
+        const res = await api.settings({ beach: v });
+        return Boolean(res && res.settings);
+      },
+      done: "Estelita y la playa guardadas",
+    });
     app.on("settings", load);
-    load();
   }
 
   window.FMBeachSettings = { init, load, read, DENSITY };
