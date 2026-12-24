@@ -193,6 +193,11 @@ test("styleFor gives every profile's traits for its genre, and never its name, a
   assert.ok(artists.length > 150);
   for (const a of artists) {
     const p = profiles.find((x: any) => x.id === a.id);
+    // A profile of a library-only genre (#575) has no style to compose with: that genre is never composed.
+    if (!genres.composable(a.genre)) {
+      assert.equal(styleFor(a.id, a.genre), null, a.id);
+      continue;
+    }
     const style = styleFor(a.id, a.genre)!;
     assert.ok(style, a.id);
     assert.deepEqual(namesOwn(p, values(style).join(" | ")), [], a.id);

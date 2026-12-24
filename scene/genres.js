@@ -8,6 +8,10 @@
   else (root.FM = root.FM || {}).genres = mod;
 })(typeof self !== "undefined" ? self : this, function (data) {
   const ORDER = data.order;
+  // The library-only genres (#575): played only from approved library tracks, never composed (no meter, grooves or
+  // instruments in their presets). `composable` says whether the composer and the generator may write a genre.
+  const LIBRARY_ONLY = new Set(data.libraryOnly || []);
+  const composable = (id) => ORDER.includes(id) && !LIBRARY_ONLY.has(id);
   const BY_STYLE = data.styles || {};
   // A genre's styles, in order: the first is what the genre alone means ("cumbia" is clásica).
   const STYLES = Object.fromEntries(Object.entries(BY_STYLE).map(([genre, styles]) => [genre, Object.keys(styles)]));
@@ -55,7 +59,8 @@
   // The real tempo for people: "♩ = 132" for a bossa at engine 66.
   const BEATS = { quarter: ["♩", 1], half: ["♩", 2], dotted_quarter: ["♩.", 1], dotted_half: ["𝅗𝅥.", 1] };
   function realTempo(id, bpm) {
-    const [symbol, factor] = BEATS[get(id).meter.engineBeat];
+    const meter = get(id).meter;
+    const [symbol, factor] = BEATS[(meter && meter.engineBeat) || "quarter"];
     return `${symbol} = ${Math.round(bpm * factor)}`;
   }
 
@@ -75,10 +80,10 @@
   }
 
   // The enabled genre a bible genre plays as (its own preset, a stand-in, or the closest one); null if unknown.
-  const BY_RESEARCH = new Map([...ORDER.map((id) => [get(id).research, id]), ...data.others.map((o) => [o.id, o.genre])]);
+  const BY_RESEARCH = new Map([...ORDER.filter((id) => get(id).research).map((id) => [get(id).research, id]), ...data.others.map((o) => [o.id, o.genre])]);
   function closestTo(bibleId) {
     return get(bibleId) ? bibleId : BY_RESEARCH.get(bibleId) || null;
   }
 
-  return { ORDER, STYLES, OTHERS: data.others, get, styleOf, playing, rangeOf, clampBpm, settle, realTempo, namesArtist, closestTo };
+  return { ORDER, LIBRARY_ONLY, composable, STYLES, OTHERS: data.others, get, styleOf, playing, rangeOf, clampBpm, settle, realTempo, namesArtist, closestTo };
 });
