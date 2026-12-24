@@ -444,7 +444,7 @@ export class RoundRunner extends EventEmitter {
     if (this.#overCap(now)) return this.#report({ ...base, skipped: "hourly-cap" });
 
     // The schedule at the radio's hour (the dev center's clock when it simulates one), as the scene hears it.
-    if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(clock.now(now).getTime(), this.#deps.playable?.(), policy.estelitaEverySec));
+    if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(clock.now(now).getTime(), this.#deps.playable?.(), undefined, policy.estelitaEverySec));
     const round = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
 
@@ -723,7 +723,7 @@ export class RoundRunner extends EventEmitter {
     // Claude off (by hand or by schedule): no call at all, and the scene runs on its own (AGENTS.md).
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
 
-    if (this.mode === "autopilot") this.scene = autopilotState(clock.now(now).getTime(), this.#deps.playable?.(), policy.estelitaEverySec).scene;
+    if (this.mode === "autopilot") this.scene = autopilotState(clock.now(now).getTime(), this.#deps.playable?.(), undefined, policy.estelitaEverySec).scene;
     const pass = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
     const started = performance.now();

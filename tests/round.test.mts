@@ -852,3 +852,30 @@ test("#515 C6: a close with no votes keeps a result that names what continues, a
   assert.equal(runner.startBlock(), null, "the music stays");
   assert.equal(runner.vote(BLOCK).result, null);
 });
+
+test("#530: on autopilot the brain sees Estelita at the step 'Estelita y la playa' saves", async () => {
+  const { autopilotState } = await import("../controller/autopilot.ts");
+  const sent: Sent[] = [];
+  const inputs: any[] = [];
+  let fail = true;
+  let clock = Date.parse("2026-10-24T20:00:00Z");
+  // A moment where the saved step (15 minutes) and the scene's own (150 s) put Estelita in different activities.
+  while (JSON.stringify(autopilotState(clock, undefined, undefined, 900).scene) === JSON.stringify(autopilotState(clock).scene)) clock += 150_000;
+  const runner = new RoundRunner({
+    brain: async (input) => {
+      inputs.push(input);
+      return fail ? { ok: false, error: "x", usageLimit: true, durationMs: 1 } : { ok: true, decision: answerFor(input), durationMs: 5 };
+    },
+    broadcast: (m) => sent.push(m as Sent),
+    reply: () => {},
+    now: () => clock,
+    maxPerHour: 20,
+    policy: () => ({ brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedChannels: [], blockedWords: [], estelitaEverySec: 900 }),
+  });
+  runner.receive(msg("@a", "más olas"));
+  await runner.runRound();
+  fail = false;
+  runner.receive(msg("@a", "más olas"));
+  await runner.runRound();
+  assert.equal(inputs[1].current_state.scene.estelita, autopilotState(clock, undefined, undefined, 900).scene.estelita);
+});
