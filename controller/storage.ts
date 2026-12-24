@@ -618,7 +618,7 @@ export class Storage {
     return r ? { id, old: r.old, rating: rating as number | null } : null;
   }
 
-  // The Sala de escucha's demos (#372): each cumbia style, cuarteto, chacarera and zamba (simulator/listening.js),
+  // The Sala de escucha's demos (#372): each cumbia style, cuarteto, chacarera and zamba (admin/listening.js),
   // rated 1 to 5 for the samples they played with (`samplesVersion`). The composer never reads them.
   demoRatings(): { samples: string; items: { genre: string; style: string | null; rating: number; ratedAt: number }[] } {
     const samples = samplesVersion();

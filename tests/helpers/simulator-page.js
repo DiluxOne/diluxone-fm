@@ -1,4 +1,4 @@
-// The control center's real page (simulator/index.html) in jsdom, with the simulator scripts run as the browser
+// The control center's real page (admin/index.html) in jsdom, with the simulator scripts run as the browser
 // runs them (plain scripts on `window`). The real file path is kept so coverage counts the files. fetch and
 // EventSource are fakes the test drives; timers can be a manual clock.
 const fs = require("node:fs");
@@ -6,7 +6,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
 
-const DIR = path.join(__dirname, "..", "..", "simulator");
+const DIR = path.join(__dirname, "..", "..", "admin");
 
 class FakeEventSource {
   static all = [];

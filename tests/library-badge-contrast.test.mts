@@ -1,5 +1,5 @@
 // Temas nuevos' status badges (#493, C2): each status is a filled badge ("Pendiente", "Aprobado", "Descartado") with
-// its own fill, text and border tokens in simulator/styles.css, so it reads the same whatever is behind it. The text
+// its own fill, text and border tokens in admin/styles.css, so it reads the same whatever is behind it. The text
 // passes WCAG 2.x AA on its own fill (4.5:1), and the border, the badge's edge, passes the non-text 3:1 against the
 // control center's dark surfaces and against white, so it holds on a light page too. e2e/library.spec.ts runs axe's
 // color-contrast on the rows under light and dark emulation; tests/simulator-listening.test.js checks the text.
@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-const CSS = fs.readFileSync(path.join(import.meta.dirname, "..", "simulator", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const CSS = fs.readFileSync(path.join(import.meta.dirname, "..", "admin", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 function rootTokens(css: string): Map<string, string> {
   const out = new Map<string, string>();

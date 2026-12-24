@@ -65,9 +65,9 @@ const ACTIVITY = grouping.MAX_LINES; // the Actividad feed's last lines, grouped
 const USAGE_DAYS = 7;
 const TOP_REQUESTS = 10;
 const USAGE_PUSH_MS = 60_000;
-// The page: simulator/index.html at "/", and its scripts and styles by plain file name (no folders, no dots
+// The page: admin/index.html at "/", and its scripts and styles by plain file name (no folders, no dots
 // beyond the extension), so nothing else in the repo can be reached.
-const PAGE_DIR = "simulator";
+const PAGE_DIR = "admin";
 const ASSET = /^\/([a-z][a-z0-9-]*\.(js|css))$/;
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".ogg": "audio/ogg" };
 // The Listening room plays a track's sheet with the scene's own music engine, in the page: a fixed list of scene

@@ -1,5 +1,5 @@
 // Where chat messages come from and where the bot's replies go. YouTube plugs in here later
-// (liveChatMessages.streamList / insert, docs/SPEC.md 4.4); for now the simulator does.
+// (liveChatMessages.streamList / insert, docs/SPEC.md 4.4); for now the control center does.
 import { EventEmitter } from "node:events";
 
 // How the bot's replies are named wherever the radio shows them: "(IA)" is part of the AI disclosure.
@@ -41,12 +41,12 @@ export function withBotPrefix(text: string, max = REPLY_MAX): string {
   const kept = cut > 0 ? body.slice(0, cut).join("").trimEnd() : body.slice(0, room).join("");
   return BOT_PREFIX + kept;
 }
-// The simulator's channel for the bot: a viewer's emulated one is `sim-` plus their name, so a viewer called "bot"
+// The control center's channel for the bot: a viewer's emulated one is `sim-` plus their name, so a viewer called "bot"
 // never gets this one.
 export const SIM_BOT_CHANNEL = "sim:bot";
 
 // `author` is the display name, only for what is shown (replies, the screen): it is neither unique nor fixed.
-// `channel` is the viewer's stable id (YouTube's `authorDetails.channelId`, an emulated one in the simulator), the
+// `channel` is the viewer's stable id (YouTube's `authorDetails.channelId`, an emulated one in the control center), the
 // only key for who someone is: votes, strikes and blocks.
 export type ChatMessage = {
   id: string;
@@ -105,7 +105,7 @@ export class PendingYouTubeChat extends EventEmitter implements ChatSource, Chat
   }
 }
 
-// A chat that lives in memory: the simulator page posts viewer messages into it and reads the
+// A chat that lives in memory: the control center's page posts viewer messages into it and reads the
 // bot's replies back from its events ("message" and "reply").
 export class SimulatedChat extends EventEmitter implements ChatSource, ChatSink {
   #onMessage: ((message: ChatMessage) => void) | null = null;

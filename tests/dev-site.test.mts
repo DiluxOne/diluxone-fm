@@ -58,7 +58,7 @@ function tempDir(t: test.TestContext) {
   return dir;
 }
 
-// C1's run, shared with C4: the dev site, the simulator's controller pushing to it, a pass, and every log line.
+// C1's run, shared with C4: the dev site, the control center's controller pushing to it, a pass, and every log line.
 async function pushOnePass(t: test.TestContext) {
   const { startDevSite } = await load("scripts/dev-site.mjs");
   const { devFeedConfig } = await load("controller/dev-feed.ts");
@@ -98,7 +98,7 @@ test("npm run dev with the site's URL and token: a pass shows on the dev site's 
 
   const source = readFileSync(path.join(ROOT, "controller/simulate.ts"), "utf8");
   assert.match(source, /import \{ devFeedConfig \} from "\.\/dev-feed\.ts"/);
-  assert.match(source, /publicFeed = devFeedConfig\(env, /, "the simulator builds the feed with devFeedConfig");
+  assert.match(source, /publicFeed = devFeedConfig\(env, /, "the control center builds the feed with devFeedConfig");
   assert.match(source, /startController\(\{ publicFeed,/, "and passes it to the controller");
 });
 
@@ -113,14 +113,14 @@ test("npm run dev without the site's URL and token: no feed, nothing pushed, it 
   assert.throws(() => devFeedConfig({ FM_SITE_INGEST_URL: "ftp://127.0.0.1/ingest" }, tokenFile), /must be https/);
   assert.throws(() => devFeedConfig({ FM_SITE_INGEST_URL: "http://127.0.0.1/ingest", FM_PUBLIC_FEED_TOKEN: "short" }, tokenFile), /shorter than 32/);
 
-  // A site listening, and the simulator started with neither variable: it says the feed is off and sends nothing.
+  // A site listening, and the control center started with neither variable: it says the feed is off and sends nothing.
   const requests: string[] = [];
   const site = http.createServer((req, res) => (requests.push(req.url || ""), res.end()));
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve) => site.close(() => resolve())));
   const { FM_SITE_INGEST_URL: _u, FM_PUBLIC_FEED_TOKEN: _t, FM_MODE: _m, ...base } = process.env;
   mkdirSync(path.join(dir, "data")); // an FM_DATA_DIR that is named is never created, only checked (#504)
-  // The simulator needs its ports in its environment before it starts, so they are picked first: a port another
+  // The control center needs its ports in its environment before it starts, so they are picked first: a port another
   // file took in between (EADDRINUSE, and it never started) starts it again on fresh ones, at most 3 times (#503).
   const started = await retryOnTakenPort(async ([scenePort, wsPort, simPort]: number[]) => {
     const sim = spawn(process.execPath, [path.join(ROOT, "controller/simulate.ts")], {
@@ -135,7 +135,7 @@ test("npm run dev without the site's URL and token: no feed, nothing pushed, it 
     if (!/control center \(development\) on/.test(run.out) && /EADDRINUSE/.test(run.out)) {
       sim.kill("SIGKILL");
       await run.exited;
-      throw Object.assign(new Error("a port was taken before the simulator bound it"), { code: "EADDRINUSE" });
+      throw Object.assign(new Error("a port was taken before the control center bound it"), { code: "EADDRINUSE" });
     }
     return run;
   }, 3, 3);
@@ -177,7 +177,7 @@ test("npm run dev:site twice: the same token, mode 600, never tracked by git (C3
   assert.equal(pkg.scripts["dev:site"], "node scripts/dev-site.mjs");
 });
 
-test("the simulator pushing to the dev site: its log carries counts and reasons only, never the token or the payload (C4)", async (t) => {
+test("the control center pushing to the dev site: its log carries counts and reasons only, never the token or the payload (C4)", async (t) => {
   const { siteLog, token, sitePort, state } = await pushOnePass(t);
   assert.ok(state.passes.length, "the pass arrived");
   assert.ok(siteLog.some((l) => /^ingest: 202 /.test(l)), "the accepted pushes are logged");

@@ -431,7 +431,7 @@ The public site for technical viewers, `https://radio.pablodiloreto.com`, is the
 
 ### Desarrollo local
 
-Before anything reaches the App Service, the site and the feed run together on the laptop (#444). Run `npm run dev:site` in one terminal: the site (`scripts/dev-site.mjs`, never deployed with `site/`) listens on `http://127.0.0.1:8183` with its state in `data/dev/site`, and generates its feed token once in `data/dev/site/feed-token` (mode 600, git-ignored, never logged). In another terminal run `FM_SITE_INGEST_URL=http://127.0.0.1:8183/ingest npm run dev`: the simulator reads that token when `FM_PUBLIC_FEED_TOKEN` is unset (`controller/dev-feed.ts`), logs `public feed: on` and pushes the same feed as production. Open `http://127.0.0.1:8183` and the panels fill at each pass. Without `FM_SITE_INGEST_URL`, `npm run dev` pushes nothing (`public feed: off`).
+Before anything reaches the App Service, the site and the feed run together on the laptop (#444). Run `npm run dev:site` in one terminal: the site (`scripts/dev-site.mjs`, never deployed with `site/`) listens on `http://127.0.0.1:8183` with its state in `data/dev/site`, and generates its feed token once in `data/dev/site/feed-token` (mode 600, git-ignored, never logged). In another terminal run `FM_SITE_INGEST_URL=http://127.0.0.1:8183/ingest npm run dev`: the control center reads that token when `FM_PUBLIC_FEED_TOKEN` is unset (`controller/dev-feed.ts`), logs `public feed: on` and pushes the same feed as production. Open `http://127.0.0.1:8183` and the panels fill at each pass. Without `FM_SITE_INGEST_URL`, `npm run dev` pushes nothing (`public feed: off`).
 
 ### Prerequisites
 

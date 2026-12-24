@@ -1,6 +1,6 @@
 # Administración review · December 2026
 
-Dilo tunes the radio live, by watching the stream and the chat, and wants as much as possible to be a setting in Administración rather than a code change (#521). This review has two parts: what is still hard-coded in `controller/`, `scene/` and `simulator/` that an admin would want to change, and how Administración reads and works today for a non-technical admin, page by page, at 1366 and 390 px. It records findings and proposals only: it opens no issue and changes no code. Dilo picks from the list at the end.
+Dilo tunes the radio live, by watching the stream and the chat, and wants as much as possible to be a setting in Administración rather than a code change (#521). This review has two parts: what is still hard-coded in `controller/`, `scene/` and `admin/` that an admin would want to change, and how Administración reads and works today for a non-technical admin, page by page, at 1366 and 390 px. It records findings and proposals only: it opens no issue and changes no code. Dilo picks from the list at the end.
 
 ## How it was done
 
@@ -92,16 +92,16 @@ What is already a setting is left out: Claude on, off, its schedule and exceptio
 | `controller/music-health.ts:35` | `BROWSER_RESTART_EVERY_MS` | `15 * 60_000` | maybe | Inicio › Música · "Pausa entre reinicios (min)" · 5–60 · 15 |
 | `controller/music-health.ts:41` | `ON_AIR_RECOVERED_MS` | `15 * 60_000` | maybe | Inicio › Música · "Aire sano para empezar de nuevo (min)" · 5–60 · 15 |
 | `scene/main.js:485` | `PROBE_EVERY_MS` (render load probe) | `10 * 60_000` | maybe | Claude › Calidad de audio · "Medir la carga cada (min)" · 5–60 · 10 |
-| `controller/music-health.ts:37` | `ON_AIR_SILENT_DB` | `-70` | no | Stays in code (also copied in `simulator/admin.js`) |
+| `controller/music-health.ts:37` | `ON_AIR_SILENT_DB` | `-70` | no | Stays in code (also copied in `admin/admin.js`) |
 | `scene/director.js:21` | `RELOAD_EVERY_MS` | `10 * 60 * 1000` | no | Stays in code |
 | **Administración itself** | | | | |
-| `simulator/api.js:33` | `PAGE_SIZE` | `25` | yes | Configuración › General · "Filas por página" (this browser) · 10–100 · 25 |
-| `simulator/ui.js:136` | toast duration | `3500` | maybe | Configuración › General · "Los avisos duran (s)" (this browser) · 2–10 · 3.5 |
-| `simulator/admin.js:1508` | Inicio's refresh | `60_000` | maybe | Configuración › General · "Actualizar Inicio cada (s)" · 15–300 · 60 |
-| `simulator/listening.js:34` | `DEMO_SECONDS` | `30` | maybe | Sala de escucha › Demos · "Duración de cada demo (s)" · 15–120 · 30 |
-| `simulator/listening.js:36` | `LOAD_MS` (give-up) | `15000` | no | Stays in code: the 15 s give-up is a rule (AGENTS.md) |
-| `simulator/admin.js:146` | `FRAME_POLL_MS` | `2_000` | no | Stays in code: the stream writes one frame every 2 s |
-| `simulator/admin.js:13` | `CHAT_MAX` | `400` | no | Stays in code |
+| `admin/api.js:33` | `PAGE_SIZE` | `25` | yes | Configuración › General · "Filas por página" (this browser) · 10–100 · 25 |
+| `admin/ui.js:136` | toast duration | `3500` | maybe | Configuración › General · "Los avisos duran (s)" (this browser) · 2–10 · 3.5 |
+| `admin/admin.js:1508` | Inicio's refresh | `60_000` | maybe | Configuración › General · "Actualizar Inicio cada (s)" · 15–300 · 60 |
+| `admin/listening.js:34` | `DEMO_SECONDS` | `30` | maybe | Sala de escucha › Demos · "Duración de cada demo (s)" · 15–120 · 30 |
+| `admin/listening.js:36` | `LOAD_MS` (give-up) | `15000` | no | Stays in code: the 15 s give-up is a rule (AGENTS.md) |
+| `admin/admin.js:146` | `FRAME_POLL_MS` | `2_000` | no | Stays in code: the stream writes one frame every 2 s |
+| `admin/admin.js:13` | `CHAT_MAX` | `400` | no | Stays in code |
 
 ### Not configurable
 
@@ -172,7 +172,7 @@ Each page below has its two screenshots and its findings, or "Sin hallazgos". Di
 
 | ID | Severity | Dimension | What happens | Proposal |
 | --- | --- | --- | --- | --- |
-| A13 | medium | consistency | The "Consejos" card says "Cada unos 3 minutos la franja de abajo muestra un consejo" (fixed text, `simulator/index.html:329`), while Mensajes en pantalla sets the tips every 200 s, and any value an admin saves there: the page states a number it does not read. | Build the sentence from the saved setting, or drop the number. |
+| A13 | medium | consistency | The "Consejos" card says "Cada unos 3 minutos la franja de abajo muestra un consejo" (fixed text, `admin/index.html:329`), while Mensajes en pantalla sets the tips every 200 s, and any value an admin saves there: the page states a number it does not read. | Build the sentence from the saved setting, or drop the number. |
 | A14 | low | grouping | Three checkboxes and a pointer to another page: the page is too thin to stand alone, and "En pantalla" and "Mensajes en pantalla" read as the same thing in the menu. | Merge it into one "En pantalla" page with the strip's messages, as A1 proposes. |
 
 ## Mensajes en pantalla

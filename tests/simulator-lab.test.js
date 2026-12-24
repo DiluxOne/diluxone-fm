@@ -1,4 +1,4 @@
-// Laboratorio (simulator/lab.js) in the real control-center page: each tool sends the command it names to the
+// Laboratorio (admin/lab.js) in the real control-center page: each tool sends the command it names to the
 // API (a stubbed fetch records it) and each state the server pushes is drawn on the badges, chips and notes.
 const test = require("node:test");
 const assert = require("node:assert/strict");

@@ -81,13 +81,13 @@ test("C1: the document has both parts and states the commit it was read at", () 
   assert.match(text, /\bcommit `?[0-9a-f]{7,40}`?/, "the document does not name the commit it was read at");
 });
 
-test("C1: every hard-coded item names its file under controller/, scene/ or simulator/, a line inside it and its value", () => {
+test("C1: every hard-coded item names its file under controller/, scene/ or admin/, a line inside it and its value", () => {
   const body = section(doc(), PART1);
   const items = rows(tableAfter(body, "### Hard-coded")).filter((r) => !/^\*\*.*\*\*$/.test(r[0])); // "| **Vote** | | |" rows only head an area
   assert.ok(items.length >= 20, `only ${items.length} hard-coded items`);
   for (const [ref, constant, value, change, proposal] of items) {
-    const m = ref.match(/^`?((?:controller|scene|simulator)\/[^`:\s]+):(\d+)`?$/);
-    assert.ok(m, `"${ref}" is not a path:line under controller/, scene/ or simulator/`);
+    const m = ref.match(/^`?((?:controller|scene|admin)\/[^`:\s]+):(\d+)`?$/);
+    assert.ok(m, `"${ref}" is not a path:line under controller/, scene/ or admin/`);
     const file = path.join(ROOT, m[1]);
     assert.ok(fs.existsSync(file), `${m[1]} does not exist`);
     const lines = fs.readFileSync(file, "utf8").split("\n").length;
