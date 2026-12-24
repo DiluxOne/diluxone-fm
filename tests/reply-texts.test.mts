@@ -6,7 +6,9 @@ import { templateReply, optionsLine, type Outcome } from "../controller/decide.t
 import { BlockTally, passReply } from "../controller/block.ts";
 import { RoundRunner, type RoundPolicy } from "../controller/round.ts";
 import { SettingsStore } from "../controller/settings.ts";
-import { REPLY_DEFAULTS, fillReply, replyTextErrors } from "../controller/reply-texts.ts";
+import { REPLY_DEFAULTS, OPTIONS_VARIANTS, fillReply, replyTextErrors } from "../controller/reply-texts.ts";
+import { optionLabel } from "../controller/vote-options.ts";
+import genres from "../scene/genres.js";
 import type { ChatMessage } from "../controller/chat.ts";
 
 const NEW_ASK = "Pedí un género con su número, o que Estelita corra o duerma. ¡También más olas!";
@@ -49,7 +51,7 @@ test("C1: every default fills to the reply the radio wrote before", () => {
   const D = REPLY_DEFAULTS;
   assert.equal(D.whatToAsk, "Podés pedir música (rock, cumbia, reggae, jazz, lofi…) o que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!");
   assert.equal(D.whatElse, "También podés pedir que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!");
-  assert.equal(optionsLine([{ n: 1, label: "Cumbia" }, { n: 2, label: "Rock" }, { n: 3, label: "Pop" }]), "Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop.");
+  assert.equal(optionsLine([{ n: 1, label: "Cumbia" }, { n: 2, label: "Rock" }, { n: 3, label: "Pop" }]), "¿Qué ponemos después? Puede ser cumbia (1), rock (2) o pop (3): decilo como quieras, con el nombre o el número 🎶");
   assert.equal(fillReply(D.winCrowd, { cambios: "cumbia y tranqui", votos: 12 }), "¡Ganó cumbia y tranqui con 12 votos!");
   assert.equal(fillReply(D.winFew, { cambios: "cumbia" }), "¡Va cumbia!");
   assert.equal(D.crowdFrom, 31);
@@ -147,4 +149,31 @@ test("C2: an old settings file without replies loads with the defaults, and a ha
   assert.equal(new SettingsStore({ file, log: (l) => lines.push(l) }).get().rounds.repliesPerDay, 300);
   assert.match(lines.join("\n"), /replies\.whatToAsk: contains a link/);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- #562: the options line is an invitation, in a few variants that take turns ----------------------------------
+
+const CUMBIA_ROCK_POP = [{ n: 1, label: "Cumbia" }, { n: 2, label: "Rock" }, { n: 3, label: "Pop" }];
+
+test("#562 C1: every variant names the options with their numbers, says the name or the number works, and fits", () => {
+  assert.ok(OPTIONS_VARIANTS.length >= 3, "a few variants");
+  assert.equal(REPLY_DEFAULTS.optionsLine, OPTIONS_VARIANTS[0]);
+  const longest = [...genres.ORDER].map(optionLabel).sort((a, b) => b.length - a.length).slice(0, 3).map((label, i) => ({ n: i + 1, label }));
+  OPTIONS_VARIANTS.forEach((variant, turn) => {
+    assert.deepEqual(replyTextErrors({ ...REPLY_DEFAULTS, optionsLine: variant }), [], variant);
+    const line = optionsLine(CUMBIA_ROCK_POP, REPLY_DEFAULTS, turn);
+    assert.equal(line, fillReply(variant, { opciones: "cumbia (1), rock (2) o pop (3)" }));
+    assert.match(line, /cumbia \(1\), rock \(2\) o pop \(3\)/);
+    assert.match(line, /nombre/);
+    assert.match(line, /número/);
+    assert.doesNotMatch(line, /Para la próxima: escribí/i);
+    assert.ok(optionsLine(longest, REPLY_DEFAULTS, turn).length <= 200, `${variant} with the longest labels`);
+  });
+});
+
+test("#562 C2: optionsLine with consecutive turns says different variants; an admin's own text is kept every time", () => {
+  for (let turn = 0; turn < OPTIONS_VARIANTS.length * 2; turn++) assert.notEqual(optionsLine(CUMBIA_ROCK_POP, REPLY_DEFAULTS, turn), optionsLine(CUMBIA_ROCK_POP, REPLY_DEFAULTS, turn + 1));
+  const own = { ...REPLY_DEFAULTS, optionsLine: "Elegí entre {opciones}." };
+  assert.equal(optionsLine(CUMBIA_ROCK_POP, own, 0), "Elegí entre cumbia (1), rock (2) o pop (3).");
+  assert.equal(optionsLine(CUMBIA_ROCK_POP, own, 1), "Elegí entre cumbia (1), rock (2) o pop (3).");
 });

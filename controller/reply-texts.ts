@@ -45,10 +45,21 @@ export const REPLY_TEXT_MAX = 200;
 // From this audience up the win reply says the votes ("¡Ganó … con 12 votos!"); below, "¡Va …!".
 export const CROWD_FROM_RANGE = [5, 200] as const;
 
+// The closed vote's options line (#562): an invitation, never an order, saying that the name or the number works.
+// A few fixed variants take turns (`optionsLine`'s `turn`) while the setting holds its default, the first of them.
+export const OPTIONS_VARIANTS: readonly string[] = Object.freeze([
+  "¿Qué ponemos después? Puede ser {opciones}: decilo como quieras, con el nombre o el número 🎶",
+  "Lo que sigue lo eligen ustedes entre {opciones}: vale el nombre o el número 🎶",
+  "¿Te sumás a elegir lo que viene? Están {opciones}, y sirve tanto el nombre como el número 🎶",
+  "Para lo que sigue hay {opciones}: con el nombre o el número alcanza, como te quede cómodo 🎶",
+]);
+// The open vote's list has no numbers (#569): the line says the name alone.
+export const OPEN_OPTIONS_LINE = "¿Qué ponemos después? Puede ser {opciones}: pedilo con el nombre 🎶";
+
 export const REPLY_DEFAULTS: Readonly<ReplyTexts> = Object.freeze({
   whatToAsk: "Podés pedir música (rock, cumbia, reggae, jazz, lofi…) o que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!",
   whatElse: "También podés pedir que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!",
-  optionsLine: "Para la próxima: escribí {opciones}.",
+  optionsLine: OPTIONS_VARIANTS[0],
   winCrowd: "¡Ganó {cambios} con {votos} votos!",
   winFew: "¡Va {cambios}!",
   crowdFrom: 31,

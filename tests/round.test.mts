@@ -739,7 +739,7 @@ test("C4: after a request outside the options the template reply lists the 3 opt
   await runner.runPass();
   assert.equal(inputs.length, 0, "read in code: no call");
   assert.equal(replies.length, 1);
-  assert.match(replies[0], /escribí 1 Cumbia, 2 Rock o 3 Pop/);
+  assert.match(replies[0], /cumbia \(1\), rock \(2\) o pop \(3\)/);
 });
 
 test("C4: a question about what can be asked is answered with the options; in the open vote with today's answer", async () => {
@@ -748,7 +748,7 @@ test("C4: a question about what can be asked is answered with the options; in th
   closed.runner.openVote(CUMBIA_ROCK_POP);
   closed.runner.receive(from("UCq", "¿qué puedo pedir?"));
   await closed.runner.runPass();
-  assert.match(closed.replies[0], /escribí 1 Cumbia, 2 Rock o 3 Pop/);
+  assert.match(closed.replies[0], /cumbia \(1\), rock \(2\) o pop \(3\)/);
   assert.doesNotMatch(closed.replies[0], /rock, cumbia, reggae/);
   const open = setup(down);
   open.runner.receive(from("UCq", "¿qué puedo pedir?"));
@@ -757,7 +757,7 @@ test("C4: a question about what can be asked is answered with the options; in th
 });
 
 test("C4: the brain's input carries the options and how many asked outside them; its reply lists them", async () => {
-  const { runner, inputs, replies } = setup((input) => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: "¡Gracias por votar! Para la próxima: 1 Cumbia, 2 Rock o 3 Pop." }, durationMs: 5 }));
+  const { runner, inputs, replies } = setup((input) => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: "¡Gracias por sumarte! Se puede votar cumbia (1), rock (2) o pop (3)." }, durationMs: 5 }));
   runner.openVote(CUMBIA_ROCK_POP);
   runner.receive(from("UCd", "pongan reggae"));
   runner.receive(from("UCe", "jazz por favor"));
@@ -771,14 +771,14 @@ test("C4: the brain's input carries the options and how many asked outside them;
     outside_options: 2,
   });
   assert.ok(!JSON.stringify(inputs[0].vote).includes("UC"), "counts and labels only");
-  assert.match(replies[0], /1 Cumbia, 2 Rock o 3 Pop/);
+  assert.match(replies[0], /cumbia \(1\), rock \(2\) o pop \(3\)/);
   // A reply from Claude that leaves the options out gets them added.
   const bare = setup(() => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: "¡Qué lindo que estén acá!" }, durationMs: 5 }));
   bare.runner.openVote(CUMBIA_ROCK_POP);
   bare.runner.receive(from("UCd", "pongan reggae"));
   bare.runner.receive(from("UCq", "¿qué puedo pedir?"));
   await bare.runner.runPass();
-  assert.equal(bare.replies[0], "¡Qué lindo que estén acá! Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop.");
+  assert.equal(bare.replies[0], "¡Qué lindo que estén acá! ¿Qué ponemos después? Puede ser cumbia (1), rock (2) o pop (3): decilo como quieras, con el nombre o el número 🎶");
   // Claude writing no reply after a request outside the options: the template lists them.
   const silent = setup(() => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: null }, durationMs: 5 }));
   silent.runner.openVote(CUMBIA_ROCK_POP);
@@ -786,7 +786,7 @@ test("C4: the brain's input carries the options and how many asked outside them;
   silent.runner.receive(from("UCe", "algo de los wachiturros"));
   await silent.runner.runPass();
   assert.equal(silent.inputs.length, 1);
-  assert.match(silent.replies[0], /escribí 1 Cumbia, 2 Rock o 3 Pop/);
+  assert.match(silent.replies[0], /cumbia \(1\), rock \(2\) o pop \(3\)/);
   // The open vote: the input says so, with no options.
   const open = setup();
   open.runner.receive(from("UCq", "¿qué puedo pedir?"));
