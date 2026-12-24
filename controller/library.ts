@@ -11,6 +11,7 @@ import type http from "node:http";
 import path from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import schema from "../schema/library.schema.json" with { type: "json" };
+import autopilot from "../scene/autopilot.js";
 import genres from "../scene/genres.js";
 import { artistNamedIn, namesSong } from "./artists.ts";
 import { dataDir } from "./paths.ts";
@@ -534,6 +535,36 @@ export function libraryPlayable(library: Library | undefined, minApproved: numbe
     }
   }
   return playable;
+}
+
+// "Temas ya creados" (#569): the music that really plays for a decided one (a vote, the schedule). `plays` says whether
+// the library plays a music's bucket now (libraryBucket at the floor); `playable` is libraryPlayable's map. The same
+// music when its bucket plays; else the same genre (its style, or the genre's playable one) in the closest vibe (#561's
+// order, scene/autopilot.js CLOSEST_VIBES); else another playable genre in the first vibe that has one, rotating by
+// `rotate` (the Argentina hour, as the schedule's substitute does). A new vibe or genre takes its preset's bpm. The
+// input untouched when nothing is playable (it composes, never silence).
+type FitMusic = { genre: string; style?: string; vibe: string; bpm: number };
+const CLOSEST_VIBES: Record<string, string[]> = autopilot.CLOSEST_VIBES;
+function musicOfValue(value: string, vibe: string): FitMusic {
+  const [genre, style] = value.split("/");
+  const music: FitMusic = { genre, vibe, bpm: genres.get(genre, style).vibes[vibe].bpm };
+  if (style) music.style = style;
+  return music;
+}
+export function fitToLibrary<M extends FitMusic>(music: M, playable: Playable, plays: (m: FitMusic) => boolean, rotate = 0): M | FitMusic {
+  if (plays(music)) return music;
+  const lists = playable as Record<string, string[]>;
+  const vibes = CLOSEST_VIBES[music.vibe] || [music.vibe];
+  for (const vibe of vibes) {
+    const same = { genre: music.genre, ...(music.style && { style: music.style }), vibe };
+    if (vibe !== music.vibe && plays({ ...same, bpm: music.bpm })) return musicOfValue(music.style && music.style !== genres.STYLES[music.genre]?.[0] ? `${music.genre}/${music.style}` : music.genre, vibe);
+    const style = (lists[vibe] || []).find((v) => v.split("/")[0] === music.genre);
+    if (style) return musicOfValue(style, vibe);
+  }
+  const vibe = vibes.find((v) => (lists[v] || []).length);
+  if (!vibe) return music;
+  const values = lists[vibe];
+  return musicOfValue(values[Math.abs(Math.floor(rotate)) % values.length], vibe);
 }
 
 // ---- serving a track's file ------------------------------------------------------------------------------

@@ -215,6 +215,10 @@ export type RoundDeps = {
   weather?: () => WeatherMessage | null;
   // What the library plays per vibe (controller/library.ts libraryPlayable), for the autopilot's hour (#561).
   playable?: () => Playable;
+  // "Temas ya creados" (#569): the music that really plays for a decided one (controller/library.ts fitToLibrary),
+  // applied wherever the music on air is set, so the vote's result, the block and the title name it. Without it, or
+  // with "Compuesta en tiempo real", the music is kept as decided.
+  fitMusic?: (music: Music) => Music;
 };
 
 // The weather the controller sends the scene (controller/weather.ts, validated by scene/weather-model.js).
@@ -294,8 +298,30 @@ export class RoundRunner extends EventEmitter {
   // Until a vote or a round decides, the music on air is the schedule's (#561): the controller keeps it here, so the
   // vote's "now", its close and the next vote's options start from what really plays. True when it changed.
   followSchedule(music: Music): boolean {
-    if (this.#last !== null || JSON.stringify(music) === JSON.stringify(this.music)) return false;
-    this.music = { ...music };
+    if (this.#last !== null) return false;
+    const fitted = this.#fit(music);
+    if (JSON.stringify(fitted) === JSON.stringify(this.music)) return false;
+    this.music = { ...fitted };
+    return true;
+  }
+
+  #fit(music: Music): Music {
+    return this.#deps.fitMusic ? { ...this.#deps.fitMusic(music) } : music;
+  }
+
+  // The music on air (and the next block's, once its vote closed) fitted again to what plays (#569): after a change of
+  // the music's source or of the library. When it changes, the block's line goes to the scene with it and the vote's
+  // "ahora" follows. True when the music on air changed.
+  refit(): boolean {
+    if (this.#next) this.#next = { ...this.#next, music: this.#fit(this.#next.music) };
+    const fitted = this.#fit(this.music);
+    if (JSON.stringify(fitted) === JSON.stringify(this.music)) return false;
+    this.music = fitted;
+    if (this.#last) {
+      this.#last = { ...this.#last, music: this.music, screen: blockScreen(this.music) };
+      this.#deps.broadcast(this.#last);
+    }
+    this.emit("vote");
     return true;
   }
 
@@ -883,9 +909,10 @@ export class RoundRunner extends EventEmitter {
     const outcome = decide(tally.counts("music"), start, "music");
     const context: ValidationContext = { round: start.round, scene: start.scene, music: start.music, authors: [], ...(outcome.style && { style: outcome.style }) };
     const check = validateDecision({ ...outcome.decision, screen: blockScreen(outcome.decision.music), chat_reply: null }, context);
-    const music = check.ok ? { ...check.decision.music } : { ...start.music };
-    if (check.ok) music.bpm = inStyle(music.bpm, outcome.style, music.genre);
-    const style = check.ok ? outcome.style : undefined;
+    const decided = check.ok ? { ...check.decision.music } : { ...start.music };
+    if (check.ok) decided.bpm = inStyle(decided.bpm, outcome.style, decided.genre);
+    const music = this.#fit(decided);
+    const style = check.ok && music.genre === decided.genre ? outcome.style : undefined; // a profile is its genre's
     const result = voteResult(tally, music, { music: this.music, scene: this.scene }, options);
     return { music, previous: start.music, ...(style && { style }), changes: check.ok ? outcome.changes : [], votes: musicVotes(tally), result };
   }

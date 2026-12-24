@@ -30,7 +30,7 @@ import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealt
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
 import { createDevOverrides } from "./dev-overrides.ts";
-import { bucketForMusic, eligibleGenres, libraryBucket, libraryFloor, libraryPlayable, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay, type Playable } from "./library.ts";
+import { bucketForMusic, eligibleGenres, fitToLibrary, libraryBucket, libraryFloor, libraryPlayable, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay, type Playable } from "./library.ts";
 import { genreValue } from "./decide.ts";
 import { chooseOptions } from "./vote-options.ts";
 import { expirePreDeployBackups } from "./pre-deploy-backups.ts";
@@ -235,6 +235,13 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // How many approved tracks a bucket needs to play now.
   const floorNow = () => (playableNow(), floor);
   const scheduleMusic = () => autopilotState(scheduleNow(), playableNow()).music;
+  // "Temas ya creados" (#569): a decided music the library cannot play becomes the one it can (fitToLibrary), the
+  // substitute rotating by the hour as the schedule's does; "Compuesta en tiempo real" keeps it as decided.
+  function fitMusic<M extends { genre: string; style?: string; vibe: string; bpm: number }>(music: M): M {
+    if (current.library.source === "live") return music;
+    const plays = (m: { genre: string; style?: string; vibe: string }) => Boolean(libraryBucket(options.library, bucketForMusic(m), floorNow()));
+    return fitToLibrary(music, playableNow(), plays, Math.floor(sceneClock.argentinaHour(new Date(scheduleNow())))) as M;
+  }
   function blockFrom(at: number, number: number) {
     const b = current.blocks;
     return { number, startedAt: at, endsAt: at + b.blockMinutes * MINUTE_MS, closesAt: at + (b.blockMinutes - b.closeMinutes) * MINUTE_MS, closed: false };
@@ -352,6 +359,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
       playable: playableNow,
+      fitMusic,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
       recordSecurityEvent: (event) => {
         if (fresh !== runner) return;
@@ -482,6 +490,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // `asked`: the control center asked for it (someone is watching, so the cost guard lets Claude compose).
   async function newTrack(titleHint?: string, asked = false) {
     if (closed) return;
+    // A decided music the library cannot play turns into the one it can before the track starts (#569).
+    if (!manualMusic) runner.refit();
     // A bucket with enough approved tracks plays the library (#485): no composition. Asked from the control center
     // while it plays, the next library track comes now.
     if (libraryFor(currentMusic())) {
@@ -874,8 +884,19 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items, panel: next.screenMessages.panel, order: next.screenMessages.order });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
+    if (next.library.source !== before.library.source) switchSource();
     events.emit("settings", next);
   });
+
+  // "Qué música suena" changed (#569): the music on air is fitted again (or kept, for "live"), the schedule follows,
+  // and the track on air is replaced at once: the library's next track, or a composed one.
+  function switchSource() {
+    playableKey = "";
+    runner.refit();
+    checkSchedule(false);
+    if (current.library.source === "live") stopLibrary();
+    void newTrack();
+  }
 
   // The next pass, passMinutes after this one.
   function schedulePass(at = clock.now() + current.blocks.passMinutes * MINUTE_MS) {
