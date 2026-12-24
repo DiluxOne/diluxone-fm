@@ -78,6 +78,9 @@
   // rest) or who waits on it in turn: nobody waits on them. With no way round, a free walker turns back after
   // STILL_GIVE_UP_MS (#391).
   const STILL_GIVE_UP_MS = 6000;
+  // Head-on with someone who cannot turn back (a visit, a friend's owner on their way to the ball) and who waits on
+  // it in turn: a free walker gives way after YIELD_MS, since the other's wait holds a game on air (#609).
+  const YIELD_MS = 2000;
   const STILL_SPEED = 15; // px/s: Estelita or anyone slower than this stands still
   // Boxed in under the canopy (held both ways, turning back gets them nowhere), a walker held SHADE_SQUEEZE_MS
   // squeezes past whoever holds them for SQUEEZE_MS, as a held visit does: they step aside, only the pole stops it.
@@ -784,10 +787,14 @@
       if (e.blockedSince === null || e.blockedSince === undefined) {
         e.blockedSince = t;
         e.stillHold = false;
+        e.yields = false;
       }
       // Held at any time of this wait by someone it is no use waiting on (Estelita asleep, a friend's owner
       // standing, a walker held by it in turn), it turns back sooner: held in turn by another, it still waited (#391).
-      if (!e.stillHold && noUseWaiting(e)) e.stillHold = true;
+      const useless = noUseWaiting(e);
+      if (!e.stillHold && useless) e.stillHold = true;
+      // Just turned back (it gave way a moment ago), it does not turn round again so soon: no back and forth.
+      if (useless === "yield" && !(t - e.turnedAt < GIVE_UP_MS)) e.yields = true;
       if (creeping) e.blockedSince = Math.min(e.blockedSince, e.creep.t);
       const held = t - e.blockedSince;
       let what = e.heldBy === "static" ? e.heldWhat : null;
@@ -840,7 +847,7 @@
     }
 
     function giveUpAfter(e) {
-      return underShade(e) ? SHADE_GIVE_UP_MS : e.free && e.stillHold ? STILL_GIVE_UP_MS : GIVE_UP_MS;
+      return underShade(e) ? SHADE_GIVE_UP_MS : e.free && e.yields ? YIELD_MS : e.free && e.stillHold ? STILL_GIVE_UP_MS : GIVE_UP_MS;
     }
 
     // Is it no use waiting on what holds it (or holds its own dog on the leash)? Someone standing still (Estelita
@@ -863,7 +870,11 @@
         const lead = o.leashed && o.owner ? o.owner : o;
         const since = e.blockedSince ?? Infinity;
         const theirs = lead.blockedSince ?? Infinity;
-        return !lead.free || since < theirs || (since === theirs && e.id < lead.id);
+        // Someone who cannot turn back (a visit, a friend's owner): it gives way, and soon ("yield", YIELD_MS).
+        const bound = lead.kind === "person" && (Boolean(lead.friendSession) || (Boolean(lead.visit) && lead.visit.state !== "leaving"));
+        if (bound) return "yield";
+        if (!lead.free) return true;
+        return since < theirs || (since === theirs && e.id < lead.id);
       }
       return !((o.want || 0) > 0) && Math.abs(o.vx || 0) < STILL_SPEED;
     }

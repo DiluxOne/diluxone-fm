@@ -320,6 +320,38 @@ test("a walker held by the umbrella's pole takes a detour on its free side and g
   assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.05, `${closest.toFixed(2)} m from the pole`);
 });
 
+// #609 (seed 3 of the live day): a free walker and someone who cannot turn back (a visit, a friend's owner on
+// their way to the ball) held head-on, each by the other. The walker gives way after about 2 s, not the 6 s of
+// someone standing: the other's wait holds Estelita (and a friend's game) still on air.
+test("a walker head-on with a visit that waits on it in turn gives way within about 2 s", () => {
+  const { FM, life, dog, env, place } = emptyBeach(5);
+  Object.assign(dog, { x: 1150, y: 560, asleep: false });
+  life.interaction({ kind: "greet", name: "Ana" });
+  let t = 0;
+  let v = null;
+  for (; t < 5000 && !v; t += FRAME) {
+    life.update(1 / 30, t, env, dog);
+    v = life.entities.find((e) => e.visit) || null;
+  }
+  assert.ok(v, "the visit came in");
+  const g = FM.space.toGround(640, 560);
+  const w = place(g.X + 0.9, g.Z, -1);
+  const [x, y] = FM.space.fromGround(g.X, g.Z);
+  Object.assign(v, { x, y, lane: y, dir: 1, heading: 0, vx: v.speed, avoidY: undefined });
+  const pv = [v.x, v.y];
+  const pw = [w.x, w.y];
+  const t0 = t;
+  let turned = null;
+  for (; t < t0 + 12000 && turned === null; t += FRAME) {
+    Object.assign(v, { x: pv[0], y: pv[1] });
+    Object.assign(w, { x: pw[0], y: pw[1] });
+    life.update(1 / 30, t, env, dog);
+    if (w.dir === 1) turned = (t - t0) / 1000;
+  }
+  assert.equal(v.visit.state, "walking", "the visit still on its way");
+  assert.ok(turned !== null && turned <= 3, `the walker turned back after ${turned} s`);
+});
+
 // #313: already beside the pole along the beach, the other side is across the pole's row: the detour stays on the
 // walker's own side, even with someone standing past it there, never one it could only reach through the pole.
 test("a walker beside the umbrella's pole keeps its detour on its own side", () => {
