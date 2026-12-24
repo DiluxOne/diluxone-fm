@@ -279,3 +279,19 @@ test("C3 (#486): the vote carries the closed vote's options as catalog values, l
   ]);
   assert.equal(votes[1].data.options, null);
 });
+
+test("#569: a closed vote of 1 or 2 options passes the schema and reaches the site", async () => {
+  const mod = await feedModule();
+  const { feed, sent, clock } = setup(mod);
+  feed.vote({ type: "vote", endsAt: 1, closesAt: 1, fields: [], options: [{ n: 1, value: "pop", label: "Pop", votes: 1 }] });
+  feed.vote({ type: "vote", endsAt: 1, closesAt: 1, fields: [], options: [
+    { n: 1, value: "cumbia", label: "Cumbia", votes: 2 },
+    { n: 2, value: "rock", label: "Rock", votes: 0 },
+  ] });
+  assert.equal(feed.push("vote", { fields: [], options: [] }), false, "an empty list of options is refused");
+  await clock.advance(3_000);
+  feed.close();
+  assert.equal(feed.counters().dropped.invalid, 1);
+  const votes = sent.flatMap((s) => JSON.parse(s.body).messages).filter((m: any) => m.type === "vote");
+  assert.deepEqual(votes.map((v: any) => v.data.options.map((o: any) => o.value)), [["pop"], ["cumbia", "rock"]]);
+});

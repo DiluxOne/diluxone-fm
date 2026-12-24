@@ -403,8 +403,10 @@ export class RoundRunner extends EventEmitter {
       const { "music.genre": _, ...rest } = values;
       return rest;
     }
-    const n = text === undefined ? null : optionNumber(text);
-    if (n) return { "music.genre": options.find((o) => o.n === n)!.value };
+    // A number beyond the options ("3" in a vote of two) is no option's number: it votes for no genre.
+    const n = text === undefined ? null : optionNumber(text, options);
+    const option = n && options.find((o) => o.n === n);
+    if (option) return { "music.genre": option.value };
     const genre = values["music.genre"];
     if (genre === undefined || inOptions(genre, options)) return values;
     const { "music.genre": _, ...rest } = values;
@@ -421,7 +423,8 @@ export class RoundRunner extends EventEmitter {
       return;
     }
     const closed = this.#closedVote && written <= this.#closedVote.at ? this.#closedVote : null;
-    const number = (closed ? closed.options : this.#options) && optionNumber(message.text);
+    const options = closed ? closed.options : this.#options;
+    const number = options && optionNumber(message.text, options);
     if (!number && isGreeting(message.text) && !asksSomething(message.text)) return;
     const policy = this.#policy();
     const { accepted } = filterMessages([message], new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]), policy.blockedWords, new Set(policy.blockedChannels));
@@ -653,7 +656,7 @@ export class RoundRunner extends EventEmitter {
   // A vote: what the classifier reads as music or scene, or an option's number in a closed vote. A visit request is
   // not a vote: it is kept with the viewer's other messages, and the visits count one per viewer on their own.
   #isVote(text: string): boolean {
-    return votesSomething(text) || Boolean(this.#options && optionNumber(text));
+    return votesSomething(text) || Boolean(this.#options && optionNumber(text, this.#options));
   }
 
   // The greetings' checks: the filter, then on screen the screen line's (one with a link, an artist or a promotion
@@ -763,7 +766,7 @@ export class RoundRunner extends EventEmitter {
     const asks = accepted.map((m) => readAsk(m).ask);
     const summary = summarize(accepted, this.#deps.hints !== false);
     const items = summary.messages.map((m, id) => ({ id, ...m }));
-    // An option's number alone is read in code (#486): it never goes to the brain.
+    // An option's number alone is read in code (#486): it never goes to the brain, nor does a number beyond the options.
     const toBrain = unclear(items).filter((m) => !(this.#options && optionNumber(m.text)));
     const asksQuestion = items.some((m) => m.reading?.includes("question"));
     const start: State = { round: pass, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather: weatherNow };

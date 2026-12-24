@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { SettingsStore } from "../controller/settings.ts";
-import { chooseOptions } from "../controller/vote-options.ts";
+import { chooseOptions, optionNumber, readOption } from "../controller/vote-options.ts";
 import { libraryTracks, sourceRadio } from "./helpers/music-source-radio.mts";
 
 const require = createRequire(import.meta.url);
@@ -81,4 +81,37 @@ test("C5: with one playable genre the vote has one option, its panel stays hidde
   assert.equal(messagesCheck.validate(four), null);
   const gap = { ...vote, options: [{ n: 2, value: "pop", label: "Pop", votes: 0 }] };
   assert.equal(messagesCheck.validate(gap), null);
+});
+
+test("C5: a number beyond the options is no option's number", () => {
+  const two = chooseOptions(["cumbia", "rock"], "pop", [], 1)!;
+  assert.equal(optionNumber("2", two), 2);
+  assert.equal(optionNumber("3", two), null);
+  assert.equal(optionNumber("#3"), 3, "without the options any of 1 to 3");
+  assert.equal(readOption("3", two), null);
+  assert.equal(readOption("2", two), "rock");
+});
+
+test("C5: a number beyond the options votes for nothing, in the live vote and in one written before the close", async (t) => {
+  for (const [genres, beyond, valid] of [[["cumbia", "rock"], ["3"], "2"], [["pop"], ["2", "3"], "1"]] as const) {
+    const radio = await sourceRadio(t, { tracks: libraryTracks([...genres], ["arriba", "tranqui"], 8) });
+    const { runner } = radio.controller;
+    const options = runner.options!;
+    assert.equal(options.length, genres.length);
+    const at = radio.clock.now();
+    let i = 0;
+    for (const text of beyond) assert.doesNotThrow(() => runner.receive({ id: `m${++i}`, author: `@x${i}`, channel: `UC-x${i}`, text, at }));
+    runner.receive({ id: `m${++i}`, author: "@ok", channel: "UC-ok", text: valid, at });
+    await radio.clock.advance(1_500);
+    const value = options.at(-1)!.value;
+    assert.deepEqual(genreCounts(radio.lastVote()), { [value]: 1 }, `only "${valid}" counts in a vote of ${genres.length}`);
+    // After the close, a vote written before it and read now: the closed vote's options bound it the same way.
+    const { closesAt } = radio.controller.block();
+    await radio.clock.advance(closesAt - radio.clock.now() + 1_000);
+    for (const text of beyond) assert.doesNotThrow(() => runner.receive({ id: `m${++i}`, author: `@y${i}`, channel: `UC-y${i}`, text, at: closesAt - 5_000 }, true));
+    runner.receive({ id: `m${++i}`, author: "@ok2", channel: "UC-ok2", text: valid, at: closesAt - 5_000 }, true);
+    await radio.clock.advance(1_000);
+    const result = runner.vote(radio.controller.block()).result!;
+    assert.equal(result.options!.reduce((sum, o) => sum + o.votes, 0), 2, "the two valid votes, nothing for the numbers beyond");
+  }
 });
