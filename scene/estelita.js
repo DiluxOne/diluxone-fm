@@ -25,6 +25,22 @@
   const COAT_LIGHT = "#212121";
   const K = 0.32; // screen pixels per unit of depth toward the camera (ground foreshortening)
   const GREETED_MS = 2500; // how long she reacts to a greeting from the chat (#514)
+  // The rain (#618): out in it her coat is soaked in about RAIN_WET_S; back in the shade wetter than SHAKE_FROM she
+  // shakes 2 or 3 bursts of SHAKE_S, then lies down and dries in SHELTER_DRY_S at most.
+  const RAIN_WET_S = 60;
+  const SHAKE_FROM = 0.3;
+  const SHAKE_S = 1.1;
+  const SHAKE_GAP_MS = 350;
+  const SHELTER_DRY_S = 240;
+  const DROPS_MAX = 64; // the drops' pool: never more at once
+  const DROP_MIN = 1.1; // a shaken-off drop's radius, at least: over 2 px wide at 1280×720
+  // Awake under the umbrella she does one of these small things every MOMENT_EVERY_MS, never one twice in a row,
+  // never leaving the shade (#618): each lasts MOMENT_MS.
+  const MOMENTS = ["nose_out", "watch_drops", "head_tilt", "sit_up_look_sea", "turn_over", "look_at_camera"];
+  const MOMENT_EVERY_MS = [20000, 60000];
+  const MOMENT_FIRST_MS = [6000, 16000]; // the first one after she has settled
+  const MOMENT_MS = { nose_out: 3200, watch_drops: 4200, head_tilt: 2200, sit_up_look_sea: 6500, turn_over: 5000, look_at_camera: 3600 };
+  const SHELTER_NEAR_M = 0.5; // with no umbrella drawn (tests), this close to her shelter spot she is under it
   const BUBBLES = [1280, 720]; // the frame's bottom-right corner, where the greeting bubbles show
   const SHOULDER = [66, -2]; // from the hip along the spine (s, height)
   const FRONT = [32, 46]; // shoulder→elbow, elbow→carpus
@@ -1144,6 +1160,15 @@
     return Math.hypot(a.X - b.X, a.Z - b.Z) < FM.space.FOOTPRINT.umbrellaShade + FOOTPRINT;
   }
 
+  // The weather now (scene/sky-weather.js), or the one a test passes in env.weather; any rain, drizzle, snow or storm.
+  function weatherOf(env) {
+    if (env && env.weather) return env.weather;
+    return FM.weather && FM.weather.current ? FM.weather.current() : null;
+  }
+  function raining(w) {
+    return Boolean(w && ((w.precipitation || 0) > 0.03 || w.drizzle || (w.snow || 0) > 0.03 || w.storm));
+  }
+
   function create(options) {
     const opts = options || {};
     const rnd = opts.random || Math.random;
@@ -1161,6 +1186,8 @@
       focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
       waking: [], wakeDeadline: 0, awakeUntil: 0, standUntil: 0, stroll: null, strollUntil: 0,
       play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null, playMouth: { x: 0, v: 0 }, petted: { x: 0, v: 0 }, sheltered: { x: 0, v: 0 }, touchSide: 1, breathing: { phase: 0, rate: 0.3 },
+      moment: null, lastMoment: null, moments: 0, nextMoment: 0, shelterFlip: false,
+      rainShake: null, rainShook: false, shakes: 0, dropsEmitted: 0, shakeHead: 0, rainBurst: false,
     };
     const v = {
       hipHeading: dog.heading, shoulderHeading: dog.heading, neckHeading: dog.heading, headHeading: dog.heading,
@@ -1173,6 +1200,20 @@
         dog.barks.push({ at: when, fired: false, first: i === 0 });
         when += 280 + rnd() * 140;
       }
+    }
+
+    // How far she is from a point on screen, in meters on the sand.
+    function metersTo(p) {
+      const s = scaleAt(dog.y);
+      return Math.hypot((p[0] - dog.x) / s, (p[1] - dog.y) / (K * s)) * UNIT_M;
+    }
+    // Under the umbrella's canopy (its shade's footprint); with no umbrella on the beach, at her shelter spot.
+    function underCanopy(spot) {
+      const at = FM.beach && FM.beach.UMBRELLA;
+      if (!at) return metersTo(spot) < SHELTER_NEAR_M;
+      const a = FM.space.toGround(dog.x, dog.y);
+      const b = FM.space.toGround(at[0], at[1]);
+      return Math.hypot(a.X - b.X, a.Z - b.Z) < FM.space.FOOTPRINT.umbrellaShade;
     }
 
     function foamAt(x, t, env) {
@@ -1399,8 +1440,9 @@
       else if (action === "look_at_camera") dog.cam = { start: t, end: t + 4200, tilt: (rnd() < 0.5 ? -1 : 1) * 0.28, asked: true };
       else if (action === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.32 };
       else if (action === "shake") {
-        dog.shake = 1.1;
+        dog.shake = SHAKE_S;
         dog.shakeWet = dog.wet > 0.3;
+        dog.rainBurst = false;
       } else if (action === "sniff") {
         if (nearSea(t, env)) {
           // Never at the water line (it would look like drinking the sea, #398): a few steps up the beach first,
@@ -1433,6 +1475,19 @@
         dog.forced = null;
         dog.zoomUntil = 0;
       }
+    }
+
+    // One of the shelter's moments, never the last one again (#618).
+    function startMoment(t) {
+      const kinds = MOMENTS.filter((k) => k !== dog.lastMoment);
+      const kind = kinds[Math.floor(rnd() * kinds.length)];
+      dog.moment = { kind, start: t, end: t + MOMENT_MS[kind] };
+      dog.lastMoment = kind;
+      dog.moments++;
+      dog.nextMoment = t + MOMENT_EVERY_MS[0] + rnd() * (MOMENT_EVERY_MS[1] - MOMENT_EVERY_MS[0]);
+      if (kind === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.3 }; // at the patter on the canopy
+      else if (kind === "look_at_camera") dog.cam = { start: t, end: t + MOMENT_MS[kind], tilt: (rnd() < 0.5 ? -1 : 1) * 0.24, asked: true };
+      else if (kind === "turn_over") dog.shelterFlip = !dog.shelterFlip;
     }
 
     function update(dt, t, env) {
@@ -1474,6 +1529,29 @@
       spring(dog.petted, interest && interest.petted ? 1 : 0, dt, 8, 5);
       // Sheltering from the rain under the umbrella: the ears go down (she never gets wet there).
       spring(dog.sheltered, interest && interest.shelter ? 1 : 0, dt, 5, 4);
+      // Rain (#618): under the canopy (at her spot there) she stays dry; anywhere else it falls on her.
+      const rainOn = raining(weatherOf(env));
+      const inShelter = Boolean(interest && interest.shelter && interest.spot && underCanopy(interest.spot));
+      if (!(interest && interest.shelter)) {
+        dog.rainShake = null;
+        dog.rainShook = false; // out again: the next time back she shakes again
+      }
+      // Awake under the umbrella, a small moment now and then (#618); none asleep, while she shakes or out of it.
+      const resting = inShelter && !dog.rainShake && !asleep && state !== "sleeping";
+      if (!resting) {
+        if (!inShelter || asleep || state === "sleeping") {
+          dog.moment = null;
+          dog.nextMoment = 0;
+        }
+      } else if (!dog.nextMoment) dog.nextMoment = t + MOMENT_FIRST_MS[0] + rnd() * (MOMENT_FIRST_MS[1] - MOMENT_FIRST_MS[0]);
+      else if (!dog.moment && t >= dog.nextMoment && dog.speed < 3) startMoment(t);
+      if (dog.moment && t > dog.moment.end) dog.moment = null;
+      // Back wet under the umbrella (#618): she plants her feet and shakes 2 or 3 bursts, once, then lies down.
+      if (inShelter && !dog.rainShake && !dog.rainShook && dog.wet > SHAKE_FROM && !asleep) {
+        dog.rainShake = { n: 2 + (rnd() < 0.5 ? 1 : 0), done: 0, next: t + 300 };
+        dog.rainShook = true;
+        dog.shakes = 0;
+      }
       if (!asleep && state !== "sleeping" && t > dog.nextBark) {
         scheduleBarks(t, 1 + Math.floor(rnd() * 2));
         dog.nextBark = t + 120000 + rnd() * 180000;
@@ -1505,6 +1583,16 @@
         // rub, run after the ball. She faces the visitor unless she is chasing (or the beach gives a facing).
         const face = interest.face === null ? null : typeof interest.face === "number" ? interest.face : Math.atan2((interest.y - interest.spot[1]) / K, interest.x - interest.spot[0]);
         goal = { at: [interest.spot[0], interest.spot[1]], face, gait: interest.gait || "trot", still: interest.still || "sit", visit: true };
+        // Back wet under the umbrella she stays on her feet until she has shaken it off (#618).
+        // Standing she is too big for her spot by the pole: she shakes where she stopped, already under the canopy.
+        if (interest.shelter && dog.rainShake) goal = { ...goal, at: dog.rainShake.at || (dog.rainShake.at = [dog.x, dog.y]), still: "stand" };
+        else if (interest.shelter) {
+          // Her moments there: turned the other way (she gets up, turns and lies down again), sitting up to look.
+          if (dog.shelterFlip && typeof goal.face === "number") goal.face = Math.PI - goal.face;
+          const m = dog.moment;
+          if (m && m.kind === "sit_up_look_sea") goal.still = "sit";
+          if (m && m.kind === "turn_over" && t < m.start + 1800) goal = { ...goal, at: [dog.x, dog.y], still: "stand" };
+        }
         if (interest.pickup) {
           // Something to pick up (the fetch ball): she goes to stand short of it by her mouth's reach, then stops
           // there and reaches down to it.
@@ -1727,26 +1815,52 @@
 
       // ---- water --------------------------------------------------------------------------------------
       const nearWater = dog.y < foamAt(dog.x, t, env) + 40;
-      dog.wet = clamp01(dog.wet + (nearWater ? dt * 0.4 : -dt / 300));
-      if (!nearWater && dog.wet > 0.55 && dog.speed < 5 && dog.shake <= 0 && state !== "chasing_foam") {
-        dog.shake = 1.1;
+      const rainOut = rainOn && !inShelter;
+      dog.wet = clamp01(dog.wet + (nearWater ? dt * 0.4 : rainOut ? dt / RAIN_WET_S : inShelter ? -dt / SHELTER_DRY_S : -dt / 300));
+      // Out of the sea and wet, she shakes once where she stops; in the rain the shade's routine does it (below).
+      if (!rainOn && !nearWater && dog.wet > 0.55 && dog.speed < 5 && dog.shake <= 0 && state !== "chasing_foam") {
+        dog.shake = SHAKE_S;
         dog.shakeWet = true;
+        dog.rainBurst = false;
         dog.wet -= 0.35;
       }
+      if (dog.rainShake && dog.shake <= 0 && t >= dog.rainShake.next) {
+        const R = dog.rainShake;
+        if (R.done >= R.n) dog.rainShake = null;
+        else if (dog.still.name === "stand" && dog.still.k >= 1 && dog.speed < 3 && Math.abs(dog.omega) < 0.15) {
+          dog.shake = SHAKE_S;
+          dog.shakeWet = true;
+          dog.rainBurst = true;
+          R.done++;
+          R.next = t + SHAKE_S * 1000 + SHAKE_GAP_MS;
+          dog.shakes = R.done;
+          dog.wet = Math.max(0, dog.wet - 0.12);
+        }
+      }
+      dog.shakeHead = 0;
       if (dog.shake > 0) {
         dog.shake = Math.max(0, dog.shake - dt);
-        const env1 = Math.sin(Math.PI * (1 - dog.shake / 1.1));
+        const along = 1 - dog.shake / SHAKE_S; // the shake runs from her head to her tail
+        const env1 = Math.sin(Math.PI * along);
         const k = Math.sin(dog.shake * 38) * env1;
-        pose = { ...pose, tilt: pose.tilt + 0.05 * k, hip: [pose.hip[0] + 2 * k, pose.hip[1]] };
-        // Water flies off her coat radially from the body, in arcs; only after she has been in the sea.
-        if (dog.shakeWet && dog.drops.length < 36 && rnd() < 0.8) {
+        const hipK = dog.rainBurst ? 0.4 + 0.6 * along : 1;
+        pose = { ...pose, tilt: pose.tilt + 0.05 * k, hip: [pose.hip[0] + 2 * k * hipK, pose.hip[1]] };
+        if (dog.rainBurst) dog.shakeHead = 0.22 * k * (1 - along);
+        // Water flies off her coat radially from the body, in arcs; only when she is wet (the sea or the rain).
+        const n = dog.rainBurst ? (rnd() < 0.5 ? 2 : 1) : rnd() < 0.8 ? 1 : 0;
+        for (let j = 0; j < n && dog.shakeWet && dog.drops.length < (dog.rainBurst ? DROPS_MAX : 36); j++) {
           const s = scaleAt(dog.y);
           const a = rnd() * Math.PI * 2;
-          const cx = dog.x + Math.cos(dog.heading) * 4 * s;
-          const cy = dog.y - (dog.pose.hip[1] + 6) * s;
+          // From where the shake is along her body: the head first, the tail last (#618); from the middle after the sea.
+          const off = dog.rainBurst ? 14 - 30 * along : 4;
+          const cx = dog.x + Math.cos(dog.heading) * off * s;
+          const cy = dog.y - (dog.pose.hip[1] + 6) * s + Math.sin(dog.heading) * off * K * s;
           const r = (12 + rnd() * 14) * s;
           const speed = (110 + rnd() * 120) * Math.min(1.4, s);
-          dog.drops.push({ size: (1.2 + rnd() * 1.2) * Math.min(1.3, s), x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.7, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed * 0.6 - 60, life: 0.9 });
+          const size = (1.2 + rnd() * 1.2) * Math.min(1.3, s);
+          // A rain shake's drops land on the sand around her (a row a little in front of or behind her feet).
+          dog.drops.push({ size: dog.rainBurst ? Math.max(DROP_MIN, size) : size, x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.7, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed * 0.6 - 60, life: 0.9, floor: dog.rainBurst ? dog.y + (rnd() - 0.3) * 14 * s : null });
+          if (dog.rainBurst) dog.dropsEmitted++;
         }
       }
       if (dog.y < foamAt(dog.x, t, env) + 12 && dog.speed > 120 && dog.drops.length < 40 && rnd() < dt * 18) {
@@ -1763,9 +1877,18 @@
         };
       }
       for (const d of dog.drops) {
-        d.vy += 380 * dt;
-        d.x += d.vx * dt;
-        d.y += d.vy * dt;
+        if (d.floor && !d.landed && d.vy > 0 && d.y >= d.floor) {
+          // On the sand: it stops there and soaks in.
+          d.y = d.floor;
+          d.vx = d.vy = 0;
+          d.landed = true;
+          d.life = Math.min(d.life, 0.3);
+        }
+        if (!d.landed) {
+          d.vy += 380 * dt;
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+        }
         d.life -= dt * 1.4;
       }
       if (dog.drops.length && dog.drops[0].life <= 0) dog.drops = dog.drops.filter((d) => d.life > 0);
@@ -1779,14 +1902,20 @@
       v.hipHeading = dog.heading - dog.bend.x * 0.5;
 
       let headTarget = 0;
-      if (dog.cam) headTarget = clamp(angleTo(v.shoulderHeading, Math.PI / 2), -1.5, 1.5);
+      const mk = dog.moment ? dog.moment.kind : null;
+      if (mk === "nose_out" || mk === "sit_up_look_sea") {
+        // Out toward the rain and the sea; the nose out ends in a little flick of the head, shaking the drop off.
+        headTarget = clamp(angleTo(v.shoulderHeading, -Math.PI / 2), -1.3, 1.3);
+        if (mk === "nose_out" && t > dog.moment.end - 700) headTarget += 0.22 * Math.sin((t - dog.moment.end) / 45);
+      } else if (mk === "watch_drops") headTarget = 0.5 * Math.sin((t - dog.moment.start) / 450); // following the drops
+      else if (dog.cam) headTarget = clamp(angleTo(v.shoulderHeading, Math.PI / 2), -1.5, 1.5);
       else if (interest) {
         const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
         headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
       } else if (moving > 0.2 && wantsToMove) headTarget = clamp(angleTo(dog.heading, desiredHeading) * 0.6, -0.6, 0.6);
       else if (t < dog.greetedUntil) headTarget = clamp(angleTo(v.shoulderHeading, Math.atan2((BUBBLES[1] - dog.y) / K, BUBBLES[0] - dog.x)), -1.2, 1.2);
       else if (t < dog.lookUntil) headTarget = dog.look;
-      spring(dog.headTurn, headTarget + dog.snapSide.x * 0.55, dt, 20, 7.5);
+      spring(dog.headTurn, headTarget + dog.snapSide.x * 0.55 + dog.shakeHead, dt, 20, 7.5);
       v.headHeading = v.shoulderHeading + dog.headTurn.x;
       v.neckHeading = v.shoulderHeading + dog.headTurn.x * 0.45;
 
@@ -1956,10 +2085,18 @@
       get position() {
         return [dog.x, dog.y];
       },
+      // For tests: the drops in the air or on the sand right now.
+      dropsNow() {
+        return dog.drops.slice();
+      },
       // What the rest of the beach needs to know about her.
       info() {
         return {
           x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3, greeted: dog.lastT < dog.greetedUntil, sheltered: dog.sheltered.x, wet: dog.wet, drops: dog.drops.length,
+          // The rain's shake (#618): the bursts of the latest one and the drops shaken off the rain since she was made.
+          shakes: dog.shakes, dropsEmitted: dog.dropsEmitted, shaking: Boolean(dog.rainShake),
+          // Her moments under the umbrella (#618): the latest kind and how many since she was made.
+          moment: dog.lastMoment, moments: dog.moments,
           r: (LOW[dog.still.name] && dog.still.k > 0.5) || dog.settling ? FOOTPRINT_LOW : FOOTPRINT, // sitting or lying she is compact
           head: dog.headScreen ? [dog.headScreen[0], dog.headScreen[1]] : [dog.x, dog.y],
           get body() { return dog.body || null; }, // always the last drawn one, so what rides on her follows exactly

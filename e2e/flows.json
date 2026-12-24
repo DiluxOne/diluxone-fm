@@ -673,7 +673,8 @@
       "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
     ],
     "control:visit-name": [
-      "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn"
+      "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn",
+      "#618: in the simulated rain a visit takes Estelita out with the visitor in a hood, and a storm keeps her under the umbrella"
     ],
     "control:vote-mode": [
       "Votación de la música in Administración switches the next vote to the open one, and back (C5)"
@@ -688,10 +689,12 @@
       "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
     ],
     "control:w-rain": [
-      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real",
+      "#618: in the simulated rain a visit takes Estelita out with the visitor in a hood, and a storm keeps her under the umbrella"
     ],
     "control:w-storm": [
-      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real",
+      "#618: in the simulated rain a visit takes Estelita out with the visitor in a hood, and a storm keeps her under the umbrella"
     ],
     "control:w-sunrise": [
       "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"

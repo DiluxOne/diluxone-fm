@@ -60,7 +60,7 @@ test("C1: every default fills to the reply the radio wrote before", () => {
   assert.equal(fillReply(D.tie, { a: "cumbia", b: "rock" }), "Empate entre cumbia y rock: ¿quién lo define? 🎶");
   assert.equal(fillReply(D.tieCommands, { a: "cumbia", b: "rock", comando_a: "1", comando_b: "2" }), "Empate entre cumbia y rock: ¿quién lo define? Vale 1, 2 o el nombre 🎶");
   assert.equal(D.realTime, "Acá el cielo y la hora son los de verdad: es Mar de Ajó en vivo 🌊");
-  assert.equal(D.sheltered, "Con esta lluvia Estelita no sale de abajo de la sombrilla ☔ Cuando pare, sale.");
+  assert.equal(D.sheltered, "Con esta tormenta Estelita se queda abajo de la sombrilla ⛈️ Cuando pase, sale.");
   assert.equal(D.visitCrowd, "¡Son un montón! Estelita los saluda a todos desde la orilla.");
   assert.equal(fillReply(D.visitOne, { nombres: "@ana" }), "¡@ana pasa a saludar a Estelita!");
   assert.equal(fillReply(D.visitMany, { nombres: "@ana, @beto" }), "¡@ana, @beto pasan a saludar a Estelita!");
@@ -197,5 +197,28 @@ test("#562 C5: a saved file holding the old order-like defaults gets the new one
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).replies.optionsLine, REPLY_DEFAULTS.optionsLine, "saved");
   fs.writeFileSync(file, JSON.stringify({ ...saved, replies: { ...saved.replies, optionsLine: "Elegí entre {opciones}." } }));
   assert.equal(new SettingsStore({ file }).get().replies.optionsLine, "Elegí entre {opciones}.");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// #618: only a storm keeps her under the umbrella, so the sheltered reply talks about the storm; an admin's text stays.
+test("#618 C6: the sheltered reply's default is the storm's, and an admin's saved text is kept", async () => {
+  assert.match(REPLY_DEFAULTS.sheltered, /tormenta/);
+  assert.doesNotMatch(REPLY_DEFAULTS.sheltered, /lluvia/);
+  assert.deepEqual(replyTextErrors({ ...REPLY_DEFAULTS }), []);
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "replies-618-"));
+  const file = path.join(dir, "settings.json");
+  const saved = new SettingsStore().get() as any;
+  // An admin's own text stays, and the template says it.
+  const own = "Hay tormenta: Estelita espera abajo de la sombrilla.";
+  fs.writeFileSync(file, JSON.stringify({ ...saved, replies: { ...saved.replies, sheltered: own } }));
+  const loaded = new SettingsStore({ file }).get().replies;
+  assert.equal(loaded.sheltered, own);
+  assert.equal(templateReply({ ...empty(), sheltered: [{ asked: "trotting", votes: 3 }] }, { names: [], tier: "none" }, 3, false, null, 0, loaded), own);
+  // The old rain default, untouched by anyone, becomes the storm's.
+  fs.writeFileSync(file, JSON.stringify({ ...saved, replies: { ...saved.replies, sheltered: "Con esta lluvia Estelita no sale de abajo de la sombrilla ☔ Cuando pare, sale." } }));
+  assert.equal(new SettingsStore({ file }).get().replies.sheltered, REPLY_DEFAULTS.sheltered);
   fs.rmSync(dir, { recursive: true, force: true });
 });

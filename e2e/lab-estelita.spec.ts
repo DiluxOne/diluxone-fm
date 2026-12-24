@@ -2,7 +2,7 @@
 // Actividad line) and its effect reaches the scene, read from what the scene says (#stage, FM.debug), never pixels.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { activityLines, expectActivity, openLab, openTool, resetStream, sceneState, sceneStep, stage } from "./helpers/lab";
+import { activityLines, expectActivity, openLab, openTool, resetStream, sceneEval, sceneState, sceneStep, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -278,4 +278,37 @@ test("C5: wrestle and bows started from the Laboratorio show the dogs at differe
       expect(shots.length, `${routine}: frames of the game`).toBeGreaterThan(1);
     }
   });
+});
+
+// #618: in the simulated rain a visit takes her out from under the umbrella, its visitor in a hood; a storm sends her
+// back and the next visit waits. Read from what the scene says (FM.life), never pixels.
+test("#618: in the simulated rain a visit takes Estelita out with the visitor in a hood, and a storm keeps her under the umbrella", async () => {
+  test.setTimeout(120_000);
+  const beach = () => sceneEval(page, () => {
+    const life = (window as any).FM?.life;
+    return life ? { outing: life.outingState, visiting: life.visiting } : null;
+  });
+  await openTool(page, "Hora y clima");
+  const who = page.locator('[data-who="weather"]');
+  try {
+    await sceneStep(page, async () => {
+      await resetStream(page, stack);
+      await page.locator("#w-rain").fill("2");
+      await expect(stage(page)).toHaveAttribute("data-weather", "lluvia", { timeout: 5_000 });
+      await openTool(page, "Estelita y visitas");
+      await page.locator("#visit-name").fill("Ana");
+      await page.locator("#visit-kinds button").nth(VISITS.findIndex(([kind]) => kind === "greet")).click();
+      // She goes out at once for the visit, and the visitor comes in a hood.
+      await expect.poll(async () => (await beach())?.outing?.open, { timeout: 10_000 }).toBe(true);
+      await expect.poll(async () => (await beach())?.visiting?.hood, { timeout: 10_000 }).toBe(true);
+      // A storm: the outing closes at once and she runs back under the umbrella.
+      await openTool(page, "Hora y clima");
+      await page.locator("#w-storm").check();
+      await expect(stage(page)).toHaveAttribute("data-weather", "tormenta", { timeout: 5_000 });
+      await expect.poll(async () => (await beach())?.outing?.open, { timeout: 10_000 }).toBe(false);
+    });
+  } finally {
+    await openTool(page, "Hora y clima");
+    await who.locator('[data-mode="auto"]').click();
+  }
 });
