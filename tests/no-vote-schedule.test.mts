@@ -3,7 +3,12 @@
 // schedule's has none), never the bucket that just played when another one is eligible. A voted block decides as ever.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { radioWith } from "./helpers/vote-radio.mts";
+
+const require = createRequire(import.meta.url);
+const autopilot = require("../scene/autopilot.js");
+const genres = require("../scene/genres.js");
 
 const MINUTE = 60_000;
 // 13:40 in Argentina (UTC−3): a reggae hour of the afternoon, whose library stand-in plays; its block ends at 14:10.
@@ -52,4 +57,29 @@ test("C2: with 8 eligible buckets and 12 blocks in a row with no votes, no two i
   for (let i = 1; i < played.length; i++) assert.notEqual(played[i], played[i - 1], `blocks ${i} and ${i + 1} both play ${played[i]} (${played.join(", ")})`);
   assert.ok(new Set(played).size >= 4, `only ${new Set(played).size} buckets play: ${played.join(", ")}`);
   assert.ok(!messages.some((m) => m.type === "track_sheet"), "every block plays the library, nothing is composed");
+});
+
+// 14:10 in Argentina: a cumbia hour, cumbia arriba on air; its block ends at 14:40, still a cumbia hour.
+const CUMBIA_HOUR = Date.UTC(2026, 11, 22, 17, 10);
+
+test("C3: a block whose vote closes with votes for a genre plays the voted genre, not the schedule's", async (t) => {
+  const { controller, chat, clock } = await radioWith(t, ["cumbia", "rock", "pop"], undefined, CUMBIA_HOUR, ["arriba"]);
+  assert.equal(bucket(onAir(controller)), "cumbia|upbeat");
+  // What the schedule would hand the next block with no votes: vote for the other one.
+  const scheduled = autopilot.musicAt(14 + 40 / 60, { chill: [], upbeat: genres.ORDER.filter((g: string) => ["cumbia", "rock", "pop"].includes(g)), night: [] }, { genre: "cumbia", vibe: "upbeat" }).genre;
+  const voted = scheduled === "rock" ? "pop" : "rock";
+  await clock.advance(5 * MINUTE);
+  chat.post("@mar_azul", voted);
+  chat.post("@lean", voted);
+  await clock.advance(25 * MINUTE + 1000);
+  assert.equal(bucket(onAir(controller)), `${voted}|upbeat`, `the block plays the voted ${voted}`);
+});
+
+test("C3: a vote for the music on air keeps it: the schedule never overrides a vote", async (t) => {
+  const { controller, chat, clock } = await radioWith(t, ["cumbia", "rock", "pop"], undefined, CUMBIA_HOUR, ["arriba"]);
+  assert.equal(bucket(onAir(controller)), "cumbia|upbeat");
+  await clock.advance(5 * MINUTE);
+  chat.post("@mar_azul", "cumbia");
+  await clock.advance(25 * MINUTE + 1000);
+  assert.equal(bucket(onAir(controller)), "cumbia|upbeat", "the chat voted for cumbia: cumbia stays");
 });
