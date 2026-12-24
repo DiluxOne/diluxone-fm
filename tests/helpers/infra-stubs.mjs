@@ -12,6 +12,12 @@
 // and whether the token showed up in the helper's file, an argument or an environment value. seedToken(stubs) writes a
 // secrets.env with FM_REPO_TOKEN set and gives the stubs the same token.
 //
+// For infra/deploy.sh (#584): flock (state().flockBusy makes it time out), systemd-run (the backup), runuser (runs the
+// rest of its command), ffmpeg's volumedetect read (state().ffmpeg.peak, the max_volume it prints; null: the read
+// fails), git show <sha>:infra/provision.sh (a fake provision.sh that logs "provision <args>" to calls.log and writes
+// the commit it was given to .fm-deployed; a sha in state().provisionFails exits 1) and git log -1 --format=%s
+// (state().titles[sha]). makeStubs({ commands: ["sleep"] }) adds a sleep that returns at once.
+//
 // makeStubs() gives { dir, root, bin, run(script, args, opts), calls(), stats(), state(), setState(fn), reset(), cleanup() }.
 import fs from "node:fs";
 import os from "node:os";
@@ -24,7 +30,7 @@ const REPO = path.resolve(path.dirname(SELF), "..", "..");
 // What NodeSource's nodejs package is, per major (the fake apt-get installs it after the fake curl fetched its setup).
 const NODESOURCE = { 22: "v22.18.0", 26: "v26.13.1" };
 
-const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo", "ffmpeg", "powercfg.exe", "cmd.exe", "wslpath", "tailscale.exe"];
+const COMMANDS = ["flock", "systemd-run", "runuser", "az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo", "ffmpeg", "powercfg.exe", "cmd.exe", "wslpath", "tailscale.exe"];
 export const REMOTE_COMMIT = "1111111111111111111111111111111111111111";
 export const PUBLIC_IP = "20.30.40.50";
 // A fake fine-grained token for the tests' secrets.env: one plain word, so no scanner reads it as a real one.
@@ -67,7 +73,16 @@ const fresh = () => ({
   sitePages: {}, // URL -> { status, body }: what the fake curl answers for the public site (infra/site/verify.sh)
 });
 
-export function makeStubs() {
+// The fake provision.sh git show hands deploy.sh: it logs its arguments and records the commit it deployed.
+export const FAKE_PROVISION = [
+  "#!/usr/bin/env bash",
+  'echo "provision $*" >>"$FM_STUB_DIR/calls.log"',
+  'sha=""',
+  'while [[ $# -gt 0 ]]; do if [[ "$1" == --deploy ]]; then sha="$2"; shift; fi; shift; done',
+  'printf "commit %s\\n" "$sha" >"$FM_PROVISION_ROOT/opt/diluxone/.fm-deployed"',
+].join("\n") + "\n";
+
+export function makeStubs(opts = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-infra-"));
   const root = path.join(dir, "root");
   const bin = path.join(dir, "bin");
@@ -75,7 +90,7 @@ export function makeStubs() {
   fs.mkdirSync(bin);
   // systemd runs as PID 1, as on the VM and on a WSL2 with systemd=true (provision.sh --home checks it).
   fs.mkdirSync(path.join(root, "run", "systemd", "system"), { recursive: true });
-  for (const name of COMMANDS) {
+  for (const name of [...COMMANDS, ...(opts.commands || [])]) {
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${SELF}" ${name} "$@"\n`, { mode: 0o755 });
   }
   const statePath = path.join(dir, "state.json");
@@ -493,7 +508,15 @@ function stub(name, args) {
         s.heads[path.resolve(dest)] = commit;
       };
       if (rest[0] === "clone") checkout(rest[rest.length - 1], s.remote.main);
-      else if (rest[0] === "fetch") s.heads[`${path.resolve(cwd)} FETCH_HEAD`] = s.remote[rest[rest.length - 1]];
+      else if (rest[0] === "fetch") {
+        const ref = rest[rest.length - 1];
+        s.heads[`${path.resolve(cwd)} FETCH_HEAD`] = /^[0-9a-f]{40}$/.test(ref) ? ref : s.remote[ref];
+      } else if (rest[0] === "show") {
+        const [sha, file] = rest[1].split(":");
+        if (file !== "infra/provision.sh") return 128;
+        process.stdout.write((s.provisionFails || []).includes(sha) ? "#!/usr/bin/env bash\necho \"provision $*\" >>\"$FM_STUB_DIR/calls.log\"\nexit 1\n" : FAKE_PROVISION);
+        return 0;
+      } else if (rest[0] === "log") out((s.titles || {})[rest[rest.length - 1]] ?? `title of ${rest[rest.length - 1].slice(0, 7)}`);
       else if (rest[0] === "rev-parse") out(rest[1] === "FETCH_HEAD" ? s.heads[`${path.resolve(cwd)} FETCH_HEAD`] : s.heads[path.resolve(cwd)]);
       else if (rest[0] === "checkout") checkout(cwd, rest[rest.length - 1]);
       save();
@@ -521,7 +544,24 @@ function stub(name, args) {
       out(s.sudo);
       return 0;
     }
+    case "flock":
+      return s.flockBusy ? 1 : 0;
+    case "runuser": {
+      const at = args.indexOf("--");
+      const r = spawnSync(args[at + 1], args.slice(at + 2), { stdio: "inherit" });
+      return r.status ?? 1;
+    }
     case "ffmpeg": {
+      // The deploy's health read (#584): volumedetect's max_volume on stderr, as ffmpeg prints it.
+      if (args.includes("volumedetect")) {
+        const peak = s.ffmpeg.peak === undefined ? "-14.2" : s.ffmpeg.peak;
+        if (peak === null) {
+          process.stderr.write("[in#0 @ 0x5580] Error opening input: Connection refused\n");
+          return 1;
+        }
+        process.stderr.write(`[Parsed_volumedetect_0 @ 0x5581] mean_volume: -30.1 dB\n[Parsed_volumedetect_0 @ 0x5581] max_volume: ${peak} dB\n`);
+        return 0;
+      }
       // One frame of the display through a cropdetect on each band the filter graph crops (crop=W:H:X:Y,cropdetect@name):
       // the page (state().ffmpeg.crop, W:H:X:Y of the frame) as that band sees it, on stderr as ffmpeg prints it at
       // -loglevel info; a band with no page in it, or crop "black", prints cropdetect's negative crop for nothing found.
