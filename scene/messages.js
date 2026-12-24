@@ -213,7 +213,8 @@
       return null;
     },
     // The chat's live count (controller/block.ts): counts and labels only. After the close it also carries the
-    // result (#515): the decided genre and the final counts, kept until the next block, and when it was decided.
+    // result (#515): the decided genre and the final counts, kept until the next block, and when it was decided; and
+    // (#605) whether the music stays and what comes next, a catalog label.
     vote(m) {
       if (!Number.isFinite(m.endsAt) || !Number.isFinite(m.closesAt)) return null;
       const fields = voteFields(m.fields);
@@ -228,7 +229,10 @@
         const rFields = voteFields(r.fields);
         const rOptions = r.options === null ? null : voteOptions(r.options);
         if (!rFields || rOptions === false) return null;
-        result = { value: r.value, label: r.label, n: r.n, options: rOptions, fields: rFields };
+        // #605: whether the music stays at the next block (`kept`) and the music that comes next in words (`next`).
+        if (r.kept !== undefined && typeof r.kept !== "boolean") return null;
+        if (r.next !== undefined && !voteLabel(r.next)) return null;
+        result = { value: r.value, label: r.label, n: r.n, options: rOptions, fields: rFields, ...(r.kept !== undefined && { kept: r.kept }), ...(r.next !== undefined && { next: r.next }) };
       }
       let decidedAt = null;
       if (m.decidedAt !== undefined && m.decidedAt !== null) {
