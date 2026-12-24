@@ -234,11 +234,11 @@ test("C3: a block whose bucket has minApproved approved tracks plays them, cross
   assert.ok(controller.music());
 });
 
-test("C3: a bucket below minApproved plays composed music as today", async (t) => {
+// #569: the floor is minApproved only while some bucket reaches it; here none does, so the short buckets play.
+test("C3: a bucket below minApproved plays the library when no bucket reaches minApproved (#569's floor)", async (t) => {
   const { scene, calls } = await voteJazz(t, 5);
-  assert.equal(scene.messages.filter((m) => m.type === "library_track").length, 0);
-  assert.ok(calls.some((c) => c.genre === "jazz"), "the composer wrote the jazz block");
-  assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.genre, "jazz");
+  assert.match(scene.messages.filter((m) => m.type === "library_track").at(-1)?.id ?? "", /^jazz-/);
+  assert.equal(calls.filter((c) => c.genre === "jazz").length, 0, "the composer never wrote the jazz block");
 });
 
 test("C3: a block that leaves the library composes, and no library track follows the old bucket", async (t) => {

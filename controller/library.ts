@@ -495,6 +495,22 @@ export function libraryBucket(library: Library | undefined, bucket: string | nul
   return tracks.length >= minApproved ? tracks : null;
 }
 
+// The floor of "Temas ya creados" (#569): minApproved while any bucket of the library has that many approved tracks
+// with their file there, so a short bucket does not repeat the same few; when none reaches it, 1, so any bucket with a
+// playable track plays.
+export function libraryFloor(library: Library | undefined, minApproved: number): number {
+  if (!library || library.error()) return 1;
+  const counts = new Map<string, number>();
+  for (const t of library.tracks()) {
+    if (t.status !== "approved" || library.resolve(t.id) === null) continue;
+    const bucket = bucketOf(t.genre, t.vibe);
+    const n = (counts.get(bucket) ?? 0) + 1;
+    if (n >= minApproved) return minApproved;
+    counts.set(bucket, n);
+  }
+  return 1;
+}
+
 // The genres the closed vote may offer for a vibe (#486, controller/vote-options.ts): those with a bucket (the genre
 // alone or one of its styles) that libraryBucket would play, in catalog order. The same check the player makes.
 export function eligibleGenres(library: Library | undefined, vibe: string, minApproved: number): string[] {

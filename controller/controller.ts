@@ -30,7 +30,7 @@ import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealt
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
 import { createDevOverrides } from "./dev-overrides.ts";
-import { bucketForMusic, eligibleGenres, libraryBucket, libraryPlayable, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay, type Playable } from "./library.ts";
+import { bucketForMusic, eligibleGenres, libraryBucket, libraryFloor, libraryPlayable, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay, type Playable } from "./library.ts";
 import { genreValue } from "./decide.ts";
 import { chooseOptions } from "./vote-options.ts";
 import { expirePreDeployBackups } from "./pre-deploy-backups.ts";
@@ -217,17 +217,23 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // Argentina hour, the block or minApproved changes, so an approval counts from the next hour or block without a
   // manifest scan on every call. The hour is the scene's (the dev center's clock when forced, the real one on air).
   const scheduleNow = () => sceneClock.now(clock.now()).getTime();
+  // "Qué música suena" (#569): with "live" nothing plays from the library and the schedule's table is composed; with
+  // "library" the floor is minApproved while any bucket reaches it, else 1 (libraryFloor), kept with the same key.
   let playableKey = "";
   let playable: Playable = { chill: [], upbeat: [], night: [] };
+  let floor = 1;
   function playableNow(): Playable {
-    const minApproved = current.library.minApproved;
-    const key = `${Math.floor(sceneClock.argentinaHour(new Date(scheduleNow())))}|${block.number}|${minApproved}`;
+    const { minApproved, source } = current.library;
+    const key = `${Math.floor(sceneClock.argentinaHour(new Date(scheduleNow())))}|${block.number}|${minApproved}|${source}`;
     if (key !== playableKey) {
       playableKey = key;
-      playable = libraryPlayable(options.library, minApproved);
+      floor = source === "live" ? minApproved : libraryFloor(options.library, minApproved);
+      playable = source === "live" ? { chill: [], upbeat: [], night: [] } : libraryPlayable(options.library, floor);
     }
     return playable;
   }
+  // How many approved tracks a bucket needs to play now.
+  const floorNow = () => (playableNow(), floor);
   const scheduleMusic = () => autopilotState(scheduleNow(), playableNow()).music;
   function blockFrom(at: number, number: number) {
     const b = current.blocks;
@@ -578,8 +584,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let libraryOffInBlock: number | null = null; // the block the library is off in, after the early ends
   // The approved tracks of the music's bucket when it has library.minApproved of them; the music "a mano" in the
   // dev center keeps priority. `nextBlock`: asked for the next block, which an off library does not reach.
+  // With "Compuesta en tiempo real" (#569) the library never plays.
   const libraryFor = (music: { genre: string; style?: string; vibe: string }, nextBlock = false) =>
-    manualMusic || (!nextBlock && libraryOffInBlock === block.number) ? null : libraryBucket(options.library, bucketForMusic(music), current.library.minApproved);
+    current.library.source === "live" || manualMusic || (!nextBlock && libraryOffInBlock === block.number) ? null : libraryBucket(options.library, bucketForMusic(music), floorNow());
   function stopLibrary() {
     if (!libraryOnAir) return;
     clock.clearTimeout(libraryOnAir.timer);
@@ -660,7 +667,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // when a vote opens, so a change applies from the next one).
   function openVote(music: { genre: string; style?: string; vibe: string }) {
     if (current.vote.mode === "open") return runner.openVote(null);
-    const eligible = eligibleGenres(options.library, music.vibe, current.library.minApproved);
+    const eligible = eligibleGenres(options.library, music.vibe, floorNow());
     runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered));
   }
 
