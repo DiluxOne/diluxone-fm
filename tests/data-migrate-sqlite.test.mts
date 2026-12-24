@@ -127,7 +127,8 @@ test("after the controller's first start, --replace moves the old file over the 
 
   const run = (args: string[]) =>
     promisify(execFile)("npm", ["run", "--silent", "data:migrate-sqlite", "--", ...args], { cwd: ROOT, env: { ...process.env, ...server.env }, encoding: "utf8", timeout: 120_000 });
-  await assert.rejects(run([file]), (err: any) => /already holds records/.test(err.stderr) && /--replace/.test(err.stderr));
+  // Only the station's own rows: the hint names --replace and how many rows it would delete.
+  await assert.rejects(run([file]), (err: any) => /already holds records/.test(err.stderr) && /--replace/.test(err.stderr) && /2 rows of mar-de-ajo/.test(err.stderr));
   const r = await run(["--replace", file]);
   for (const [table, n] of Object.entries(counts)) assert.match(r.stdout, new RegExp(`^${table}: ${n}$`, "m"));
 
@@ -136,6 +137,10 @@ test("after the controller's first start, --replace moves the old file over the 
   for (const [table, n] of Object.entries(counts)) {
     assert.equal((await storage.db.many(`SELECT 1 FROM ${table}`)).length, n, `${table}: only the old file's rows`);
   }
+  // With a row --replace would not clear (another station's), the refusal does not point to --replace.
+  await storage.db.query("INSERT INTO stations (id, name, created_at) VALUES ('otra', 'otra', 1) ON CONFLICT DO NOTHING");
+  await storage.db.query("INSERT INTO admin_audit (station_id, at, day, actor, action) VALUES ('otra', 1, '2026-01-01', 'x', 'y')");
+  await assert.rejects(run([file]), (err: any) => /already holds records/.test(err.stderr) && !/--replace/.test(err.stderr));
   // Another station's rows are never cleared: the replace refuses and changes nothing.
   const db = await openMigratedDb();
   await db.query("INSERT INTO stations (id, name, created_at) VALUES ('otra', 'otra', 1) ON CONFLICT DO NOTHING");

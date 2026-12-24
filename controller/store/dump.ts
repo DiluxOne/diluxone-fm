@@ -71,6 +71,22 @@ export async function rowCounts(db: Db): Promise<Record<string, number>> {
   return out;
 }
 
+// How many rows --replace would delete (the station's own) and how many it would leave and still be refused by
+// (another station's, or the audit's rows of no station).
+export async function replaceableRows(db: Db, station: string): Promise<{ own: number; other: number }> {
+  let own = 0;
+  let other = 0;
+  for (const table of RECORD_TABLES) {
+    const r = (await db.one<{ own: number; other: number }>(
+      `SELECT COUNT(*) FILTER (WHERE station_id = $1) AS own, COUNT(*) FILTER (WHERE station_id IS DISTINCT FROM $1) AS other FROM ${table}`,
+      [station],
+    ))!;
+    own += Number(r.own);
+    other += Number(r.other);
+  }
+  return { own, other };
+}
+
 // Throws unless every record table is empty (any station's row refuses it): what loadRows needs, checked before a
 // restore writes anything else.
 export async function assertEmpty(db: Db): Promise<void> {

@@ -7,6 +7,7 @@
 import { importSqlite } from "../controller/sqlite-import.ts";
 import { Storage } from "../controller/storage.ts";
 import { describeTarget } from "../controller/store/connect.ts";
+import { replaceableRows } from "../controller/store/dump.ts";
 
 const args = process.argv.slice(2);
 const replace = args[0] === "--replace";
@@ -27,8 +28,12 @@ try {
   for (const [table, n] of Object.entries(counts)) console.log(`${table}: ${n}`);
 } catch (err) {
   console.error(`data:migrate-sqlite: ${err.message}`);
-  if (!replace && /already holds records/.test(err.message)) {
-    console.error("data:migrate-sqlite: stop fm-round and run it again with --replace to delete this station's rows first, in the same transaction");
+  // --replace is only hinted when it would work: every row is the running station's, as after its first start.
+  const rows = !replace && /already holds records/.test(err.message) ? await replaceableRows(storage.db, storage.station).catch(() => null) : null;
+  if (rows && rows.own > 0 && rows.other === 0) {
+    console.error(
+      `data:migrate-sqlite: the database holds ${rows.own} rows of ${storage.station} only; if they are what the controller wrote on its first start, stop fm-round, back up first (npm run data:export) and run it again with --replace to delete them first, in the same transaction`,
+    );
   }
   process.exitCode = 1;
 } finally {
