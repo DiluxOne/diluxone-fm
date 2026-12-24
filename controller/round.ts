@@ -7,6 +7,7 @@ import clock from "../scene/clock.js";
 import genres from "../scene/genres.js";
 import weatherModel from "../scene/weather-model.js";
 import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
+import type { Playable } from "./library.ts";
 import type { Brain, BrainResult } from "./brain.ts";
 import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
@@ -104,7 +105,8 @@ export type SceneMessage =
   | { type: "hello"; mode: "development" | "production" }
   | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
-  | { type: "audio"; quality: AudioQuality }; // the Audio quality setting, to every scene (#428)
+  | { type: "audio"; quality: AudioQuality } // the Audio quality setting, to every scene (#428)
+  | { type: "schedule"; music: Music }; // the autopilot's music for the hour as the controller decided it (#561)
 
 // The round's asks with the brain's resolutions read into the messages they resolve, every message of the
 // resolved item's group taking them (as `#addResolved` does in a pass); the brain's reading of a field wins
@@ -211,6 +213,8 @@ export type RoundDeps = {
   // The current weather reading (real, or simulated in the dev center): the sky and the time of day are always
   // real, and the waves stay within what this weather allows (decide.ts).
   weather?: () => WeatherMessage | null;
+  // What the library plays per vibe (controller/library.ts libraryPlayable), for the autopilot's hour (#561).
+  playable?: () => Playable;
 };
 
 // The weather the controller sends the scene (controller/weather.ts, validated by scene/weather-model.js).
@@ -285,6 +289,14 @@ export class RoundRunner extends EventEmitter {
   // Whether a round has decided the music yet (until then the scene plays the autopilot's choice).
   get decided(): boolean {
     return this.#last !== null;
+  }
+
+  // Until a vote or a round decides, the music on air is the schedule's (#561): the controller keeps it here, so the
+  // vote's "now", its close and the next vote's options start from what really plays. True when it changed.
+  followSchedule(music: Music): boolean {
+    if (this.#last !== null || JSON.stringify(music) === JSON.stringify(this.music)) return false;
+    this.music = { ...music };
+    return true;
   }
 
   // A new track from the composer.
@@ -428,7 +440,8 @@ export class RoundRunner extends EventEmitter {
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
     if (this.#overCap(now)) return this.#report({ ...base, skipped: "hourly-cap" });
 
-    if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now));
+    // The schedule at the radio's hour (the dev center's clock when it simulates one), as the scene hears it.
+    if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(clock.now(now).getTime(), this.#deps.playable?.()));
     const round = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
 
@@ -707,7 +720,7 @@ export class RoundRunner extends EventEmitter {
     // Claude off (by hand or by schedule): no call at all, and the scene runs on its own (AGENTS.md).
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
 
-    if (this.mode === "autopilot") this.scene = autopilotState(now).scene;
+    if (this.mode === "autopilot") this.scene = autopilotState(clock.now(now).getTime(), this.#deps.playable?.()).scene;
     const pass = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
     const started = performance.now();

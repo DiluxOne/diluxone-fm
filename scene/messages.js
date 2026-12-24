@@ -93,6 +93,11 @@
   }
 
   const validators = {
+    // The autopilot's music for the hour as the controller decided it (#561): the genre the library really plays.
+    schedule(m) {
+      const mu = music(m.music);
+      return mu ? { type: "schedule", music: mu } : null;
+    },
     round(m) {
       if (!isInt(m.round, 1, Number.MAX_SAFE_INTEGER)) return null;
       const s = scene(m.scene);
