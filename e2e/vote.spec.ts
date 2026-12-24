@@ -269,8 +269,11 @@ test.describe("the closed vote on air", () => {
     await expect(scene.locator("#vote .vote-options")).toHaveCount(1);
     await stack.endBlock();
     await expect(scene.locator("#vote .vote-options")).toHaveCount(0);
+    // With "Temas ya creados" (#569) the open vote counts only what the library plays: reggae counts for nothing, rock does.
     await stack.chat([{ author: "@abierta", text: "reggae" }]);
-    await expect(scene.locator("#vote")).toContainText("reggae");
+    await stack.chat([{ author: "@abierta2", text: "rock" }]);
+    await expect(scene.locator("#vote")).toContainText("rock");
+    await expect(scene.locator("#vote")).not.toContainText("reggae");
     // Closed again: the options come back at the next opening.
     await select.selectOption("closed");
     await page.locator("#blocks-save").click();

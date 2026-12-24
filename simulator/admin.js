@@ -447,7 +447,7 @@
     $("brain-now").textContent = `Ahora: ${app.brainLine(brain)}`;
     $("override-clear").disabled = !s.brain.override;
     renderBlocks(s.blocks);
-    renderVote(s.vote);
+    renderVote(s.vote, s.library);
     renderBlocked(s.moderation);
     renderBlockNotes();
     for (const id of SETTINGS_CARDS) form.refresh(id);
@@ -617,12 +617,18 @@
   }
   // Votación de la música (#486): closed, three numbered options among the genres the library plays (open while fewer
   // than 3 have enough approved tracks); open, any genre. It applies from the next vote that opens.
-  function renderVote(v) {
+  // With "Temas ya creados" (#569) the vote offers or counts only the genres the library can play.
+  function renderVote(v, library) {
     if (!v) return;
+    const fromLibrary = !library || library.source !== "live";
     $("vote-note").textContent =
       v.mode === "closed"
-        ? "Cada bloque ofrece 3 géneros numerados de la biblioteca y el chat vota con el número o el nombre; con menos de 3 géneros con temas aprobados, la votación es abierta. Rige desde la próxima votación."
-        : "El chat pide cualquier género del catálogo. Rige desde la próxima votación.";
+        ? fromLibrary
+          ? "Cada bloque ofrece hasta 3 géneros numerados que la biblioteca puede tocar y el chat vota con el número o el nombre; con uno solo no hay nada que elegir y la votación no sale en pantalla. Rige desde la próxima votación."
+          : "Cada bloque ofrece 3 géneros numerados de la biblioteca y el chat vota con el número o el nombre; con menos de 3 géneros con temas aprobados, la votación es abierta. Rige desde la próxima votación."
+        : fromLibrary
+          ? "El chat pide cualquier género que la biblioteca pueda tocar; otro no cuenta. Rige desde la próxima votación."
+          : "El chat pide cualquier género del catálogo. Rige desde la próxima votación.";
   }
   // Cuota de YouTube (#513, settings.json's `youtube`): the margin nobody spends, the replies' share and reading's paces;
   // reading gets the rest of the 10,000 units a day. Saved by the card's one "Guardar" (#527), applied live, audited.
