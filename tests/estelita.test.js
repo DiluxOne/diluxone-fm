@@ -636,3 +636,44 @@ test("C4: under the umbrella from the start of the rain she stays dry and never 
   assert.equal(dog.info().dropsEmitted, 0, "no water shaken off");
   assert.equal(dog.info().shakes, 0, "no shake");
 });
+
+// #618: awake under the umbrella in the rain she is no statue: a small moment every 20 to 60 s, never the same
+// twice in a row, never leaving the shade; asleep there, none.
+test("C5: ten minutes awake under the umbrella: 10 moments or more, 4 kinds or more, none twice in a row, always in the shade; asleep, none", () => {
+  for (const seed of [31, 32, 33]) {
+    const FM = load(["estelita.js"]);
+    const dog = FM.estelita.create({ random: seeded(seed) });
+    const spot = [dog.info().x, dog.info().y];
+    const interest = { kind: "visit", id: "shelter", shelter: true, x: spot[0], y: spot[1] + 60, spot, gait: "trot", still: "down", face: Math.PI - 0.5, wake: true };
+    const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", weather: RAIN, life: { interest: () => interest } };
+    const home = FM.space.toGround(spot[0], spot[1]);
+    const ctx = fakeContext();
+    const kinds = [];
+    let count = 0;
+    let farthest = 0;
+    for (let i = 0; i < 30 * 600; i++) {
+      dog.update(1 / 30, i * FRAME, env);
+      if (i % 3 === 0) dog.draw(ctx, i * FRAME, env);
+      const info = dog.info();
+      if (info.moments > count) {
+        count = info.moments;
+        kinds.push(info.moment);
+      }
+      const me = FM.space.toGround(info.x, info.y);
+      farthest = Math.max(farthest, Math.hypot(me.X - home.X, me.Z - home.Z));
+    }
+    assert.ok(count >= 10, `${seed}: ${count} moments in 10 minutes`);
+    assert.ok(new Set(kinds).size >= 4, `${seed}: kinds ${[...new Set(kinds)]}`);
+    for (let k = 1; k < kinds.length; k++) assert.notEqual(kinds[k], kinds[k - 1], `${seed}: ${kinds[k]} twice in a row`);
+    assert.ok(farthest < 0.5, `${seed}: she stays in the shade (${farthest.toFixed(2)} m from her spot)`);
+  }
+  // Asleep under the umbrella at night: none.
+  const FM = load(["estelita.js"]);
+  const dog = FM.estelita.create({ random: seeded(34) });
+  const spot = [dog.info().x, dog.info().y];
+  const interest = { kind: "visit", id: "shelter", shelter: true, x: spot[0], y: spot[1] + 60, spot, gait: "trot", still: "rest", face: Math.PI - 0.5, wake: true };
+  const env = { estelita: "sleeping", waves: 0.5, bpm: 84, light: 0.3, period: "night", weather: RAIN, life: { interest: () => interest } };
+  for (let i = 0; i < 30 * 600; i++) dog.update(1 / 30, i * FRAME, env);
+  assert.ok(dog.info().asleep, "asleep");
+  assert.equal(dog.info().moments, 0, "no moments while she sleeps");
+});
