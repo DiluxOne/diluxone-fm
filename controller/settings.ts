@@ -8,7 +8,7 @@ import path from "node:path";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withPanel, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
-import { REPLY_DEFAULTS, REPLY_KEYS, replyTextErrors, type ReplyTexts } from "./reply-texts.ts";
+import { REPLY_DEFAULTS, REPLY_KEYS, replyTextErrors, withCurrentReplies, type ReplyTexts } from "./reply-texts.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
 
 export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
@@ -473,6 +473,9 @@ export class SettingsStore extends EventEmitter {
         // above already filled them in; what the saved file lacked is what gets saved).
         const panel = { value: howto.value, added: withPanel(saved?.screenMessages).added };
         merged.screenMessages = panel.value;
+        // A reply still holding its default from before #562 (an order: "Para la próxima: escribí …") gets today's.
+        const replies = withCurrentReplies(merged.replies);
+        merged.replies = replies.value;
         const check = validateSettings(stampBlocked(merged, this.#now()));
         if (check.ok) {
           this.#current = check.settings;
@@ -485,7 +488,8 @@ export class SettingsStore extends EventEmitter {
           if (built.added.length) options.log?.(`settings: screen message(s) added: ${built.added.join(", ")}`);
           if (howto.replaced) options.log?.(`settings: ${howto.replaced} how-to text(s) moved to the new default`);
           if (panel.added.length) options.log?.(`settings: screen messages' ${panel.added.join(" and ")} added from the defaults`);
-          if (reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged)) this.#save();
+          if (replies.replaced.length) options.log?.(`settings: reply text(s) moved to the new default: ${replies.replaced.join(", ")}`);
+          if (replies.replaced.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged)) this.#save();
         } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);

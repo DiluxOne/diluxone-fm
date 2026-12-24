@@ -57,8 +57,8 @@ test("C1: every default fills to the reply the radio wrote before", () => {
   assert.equal(fillReply(D.winFew, { cambios: "cumbia" }), "¡Va cumbia!");
   assert.equal(D.crowdFrom, 31);
   assert.equal(fillReply(D.held, { actual: "cumbia", pedido: "rock" }), "cumbia sigue un rato más; si siguen pidiendo rock, entra en la próxima.");
-  assert.equal(fillReply(D.tie, { a: "cumbia", b: "rock" }), "Empate entre cumbia y rock: ¡desempaten!");
-  assert.equal(fillReply(D.tieCommands, { a: "cumbia", b: "rock", comando_a: "1", comando_b: "2" }), "Empate entre cumbia y rock: escribí 1 o 2.");
+  assert.equal(fillReply(D.tie, { a: "cumbia", b: "rock" }), "Empate entre cumbia y rock: ¿quién lo define? 🎶");
+  assert.equal(fillReply(D.tieCommands, { a: "cumbia", b: "rock", comando_a: "1", comando_b: "2" }), "Empate entre cumbia y rock: ¿quién lo define? Vale 1, 2 o el nombre 🎶");
   assert.equal(D.realTime, "Acá el cielo y la hora son los de verdad: es Mar de Ajó en vivo 🌊");
   assert.equal(D.sheltered, "Con esta lluvia Estelita no sale de abajo de la sombrilla ☔ Cuando pare, sale.");
   assert.equal(D.visitCrowd, "¡Son un montón! Estelita los saluda a todos desde la orilla.");
@@ -177,4 +177,25 @@ test("#562 C2: optionsLine with consecutive turns says different variants; an ad
   const own = { ...REPLY_DEFAULTS, optionsLine: "Elegí entre {opciones}." };
   assert.equal(optionsLine(CUMBIA_ROCK_POP, own, 0), "Elegí entre cumbia (1), rock (2) o pop (3).");
   assert.equal(optionsLine(CUMBIA_ROCK_POP, own, 1), "Elegí entre cumbia (1), rock (2) o pop (3).");
+});
+
+test("#562 C5: a saved file holding the old order-like defaults gets the new ones on load; an admin's text stays", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "replies-562-"));
+  const file = path.join(dir, "settings.json");
+  const saved = new SettingsStore().get() as any;
+  const { votedFor: _new, ...before562 } = saved.replies;
+  fs.writeFileSync(file, JSON.stringify({ ...saved, replies: { ...before562, optionsLine: "Para la próxima: escribí {opciones}.", tie: "Empate entre {a} y {b}: ¡desempaten!", tieCommands: "Empate entre {a} y {b}: escribí {comando_a} o {comando_b}.", held: "{actual} sigue; {pedido} después" } }));
+  const loaded = new SettingsStore({ file }).get().replies;
+  assert.equal(loaded.optionsLine, REPLY_DEFAULTS.optionsLine);
+  assert.equal(loaded.tie, REPLY_DEFAULTS.tie);
+  assert.equal(loaded.tieCommands, REPLY_DEFAULTS.tieCommands);
+  assert.equal(loaded.votedFor, REPLY_DEFAULTS.votedFor);
+  assert.equal(loaded.held, "{actual} sigue; {pedido} después", "an admin's text stays");
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).replies.optionsLine, REPLY_DEFAULTS.optionsLine, "saved");
+  fs.writeFileSync(file, JSON.stringify({ ...saved, replies: { ...saved.replies, optionsLine: "Elegí entre {opciones}." } }));
+  assert.equal(new SettingsStore({ file }).get().replies.optionsLine, "Elegí entre {opciones}.");
+  fs.rmSync(dir, { recursive: true, force: true });
 });

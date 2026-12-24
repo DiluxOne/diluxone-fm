@@ -68,14 +68,26 @@ export const REPLY_DEFAULTS: Readonly<ReplyTexts> = Object.freeze({
   winFew: "¡Va {cambios}!",
   crowdFrom: 31,
   held: "{actual} sigue un rato más; si siguen pidiendo {pedido}, entra en la próxima.",
-  tie: "Empate entre {a} y {b}: ¡desempaten!",
-  tieCommands: "Empate entre {a} y {b}: escribí {comando_a} o {comando_b}.",
+  tie: "Empate entre {a} y {b}: ¿quién lo define? 🎶",
+  tieCommands: "Empate entre {a} y {b}: ¿quién lo define? Vale {comando_a}, {comando_b} o el nombre 🎶",
   realTime: "Acá el cielo y la hora son los de verdad: es Mar de Ajó en vivo 🌊",
   sheltered: "Con esta lluvia Estelita no sale de abajo de la sombrilla ☔ Cuando pare, sale.",
   visitCrowd: "¡Son un montón! Estelita los saluda a todos desde la orilla.",
   visitOne: "¡{nombres} pasa a saludar a Estelita!",
   visitMany: "¡{nombres} pasan a saludar a Estelita!",
 });
+
+// The defaults before #562, which read as orders: a saved file still holding one exactly gets today's default on
+// load; a text an admin wrote stays.
+export const LEGACY_REPLY_DEFAULTS: Readonly<Partial<Record<ReplyTextKey, string>>> = Object.freeze({
+  optionsLine: "Para la próxima: escribí {opciones}.",
+  tie: "Empate entre {a} y {b}: ¡desempaten!",
+  tieCommands: "Empate entre {a} y {b}: escribí {comando_a} o {comando_b}.",
+});
+export function withCurrentReplies(replies: ReplyTexts): { value: ReplyTexts; replaced: ReplyTextKey[] } {
+  const replaced = (Object.keys(LEGACY_REPLY_DEFAULTS) as ReplyTextKey[]).filter((k) => replies[k] === LEGACY_REPLY_DEFAULTS[k]);
+  return { value: { ...replies, ...Object.fromEntries(replaced.map((k) => [k, REPLY_DEFAULTS[k]])) }, replaced };
+}
 
 const PLACEHOLDER = /\{([^{}]*)\}/g;
 const CONTROL = /[\u0000-\u001f\u007f]/;

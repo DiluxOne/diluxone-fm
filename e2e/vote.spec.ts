@@ -157,7 +157,19 @@ test.describe("the closed vote on air", () => {
     await expect(scene.locator("#vote .vote-option")).toHaveCount(3, { timeout: 15_000 });
     await expect(scene.locator("#vote .vote-badge")).toHaveText(["1", "2", "3"]);
     await expect(scene.locator("#vote .vote-count").first()).toHaveText(/^\d+ votos?$/);
-    await expect(scene.locator("#vote .vote-hint")).toHaveText("Escribí 1, 2 o 3 en el chat");
+    await expect(scene.locator("#vote .vote-hint")).toHaveText("Votá en el chat: el número o el nombre");
+    // #562 C5: the invitation says the number or the name works, on one line inside the panel at 1280×720.
+    const line = await scene.evaluate(() => {
+      const hint = document.querySelector("#vote .vote-hint")!;
+      const panel = document.querySelector("#vote")!.getBoundingClientRect();
+      const box = hint.getBoundingClientRect();
+      return { height: box.height, lineHeight: parseFloat(getComputedStyle(hint).lineHeight), left: box.left, right: box.right, panelLeft: panel.left, panelRight: panel.right, scrollWidth: (hint as HTMLElement).scrollWidth, clientWidth: (hint as HTMLElement).clientWidth };
+    });
+    expect(line.height).toBe(line.lineHeight);
+    expect(line.left).toBeGreaterThanOrEqual(line.panelLeft);
+    expect(line.right).toBeLessThanOrEqual(line.panelRight);
+    expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
+    await test.info().attach("vote-panel-hint.png", { body: await scene.screenshot(), contentType: "image/png" });
     // A vibe and a speed vote with the options: their rows come after the hint, so the panel's height cap (97 px)
     // takes a row, never how to vote, which sits right under the options (the panel's 4 px gap).
     await stack.chat([
