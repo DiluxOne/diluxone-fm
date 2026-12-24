@@ -118,7 +118,7 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 
 ```json
 { "type": "round", "round": 32, "scene": {...}, "music": {...}, "screen": "..." }
-{ "type": "greetings", "items": [{ "author": "@lean", "text": "saludos desde Córdoba" }] }
+{ "type": "greetings", "items": [{ "author": "@lean", "text": "saludos desde Córdoba" }, { "author": "@sol", "text": "hola Estelita!", "toEstelita": true }] }
 { "type": "track", "title": "Estelita persigue la espuma", "number": 12 }
 { "type": "hello", "mode": "development" | "production" }
 { "type": "status", "mode": "normal" | "autopilot" | "off" }
@@ -240,7 +240,7 @@ Node.js 20+ with TypeScript. Modules:
 - `filter.ts`: drops, before anything reaches the model:
   - messages with URLs or domains;
   - messages longer than 200 characters (truncated) or empty;
-  - repeats from the same author in the pass (one counts);
+  - a viewer's second vote in the pass (one vote counts; a vote asks for the music or the scene); their other messages (a greeting, a visit request, a question, a kind word) are kept, 3 at most, the rest dropped as `repeat` (#514);
   - manipulation patterns ("ignore", "instructions", "system", "prompt", "you are now", and their equivalents in Spanish and Portuguese);
   - wanting to hurt Estelita or any animal (`harm`);
   - insults, threats and death wishes against people (`abuse`);
@@ -622,7 +622,7 @@ The repertoire (#333) replays a well-rated stored sheet instead of composing, at
 
 ### 6.0 Blocks and passes are decided by counting (`controller/decide.ts`)
 
-Everything that can be computed is: the pre-classifier (`controller/understand.ts`, with the artist profiles in `presets/artists/artists.json`) reads each accepted message, one per author, into values for `music.genre`, `music.vibe`, `music.bpm` (up/down), `scene.waves` (up/down), `scene.estelita`, `scene.time_of_day` and a visit (kind, name, look). `tally` counts one vote per author per value and `decide` applies the rules of 6.3. The counting part takes a few milliseconds (`decideMs` in the round report). Claude only resolves what the classifier couldn't read clearly (confidence below 0.8: unknown artists or styles, odd phrasings), answers questions and writes `chat_reply`, `screen`, `track_title` and the `on_screen` picks (`schema/brain.schema.json`, `prompts/round.md`). The controller merges the brain's resolutions into the count, recomputes and validates the merged decision against `schema/round.schema.json`.
+Everything that can be computed is: the pre-classifier (`controller/understand.ts`, with the artist profiles in `presets/artists/artists.json`) reads each accepted message (one vote per viewer, their other messages kept) into values for `music.genre`, `music.vibe`, `music.bpm` (up/down), `scene.waves` (up/down), `scene.estelita`, `scene.time_of_day` and a visit (kind, name, look). `tally` counts one vote per author per value and `decide` applies the rules of 6.3. The counting part takes a few milliseconds (`decideMs` in the round report). Claude only resolves what the classifier couldn't read clearly (confidence below 0.8: unknown artists or styles, odd phrasings), answers questions and writes `chat_reply`, `screen`, `track_title` and the `on_screen` picks (`schema/brain.schema.json`, `prompts/round.md`). The controller merges the brain's resolutions into the count, recomputes and validates the merged decision against `schema/round.schema.json`.
 
 - The count is live (4.4): `decide` takes a field group, the scene's at each pass and the music's at the block's close, so each applies only its own fields. A pass's report keeps the round report's shape with `kind: "pass"`, so the records and the daily summary read it as before (a pass with no call counts as a pass, not a brain call).
 - The brain has `BRAIN_TIMEOUT_MS` (20 s). Late, failed or with a text that does not validate (a link, an @ outside the pass, an artist's name), the count stands and a template reply in Rioplatense Spanish goes out (`templateReply`; the report says `fallback: true`). Three failures in a row still hand the scene to the autopilot, as before.
@@ -669,7 +669,7 @@ Scored per field (exact match, plus missing and extra intents), with the worst f
 
 ### 6.2a Brain output (`schema/brain.schema.json`)
 
-`resolved` (items by `id`, each with only the fields it asks for: `genre`, `vibe`, `bpm`, `waves`, `estelita`, `time_of_day`, a `visit` kind and its `name`, and `uncovered` + `asked` for what we don't have), `chat_reply` (or null), `screen`, `track_title` (optional), `on_screen` (optional).
+`resolved` (items by `id`, each with only the fields it asks for: `genre`, `vibe`, `bpm`, `waves`, `estelita`, `time_of_day`, a `visit` kind and its `name`, a `greeting` (`estelita` or `radio`) for a greeting the classifier missed, which goes to the greetings queue and votes for nothing (#514), and `uncovered` + `asked` for what we don't have), `chat_reply` (or null), `screen`, `track_title` (optional), `on_screen` (optional).
 
 ### 6.2 The round decision (`schema/round.schema.json`)
 
