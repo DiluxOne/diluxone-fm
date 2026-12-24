@@ -157,11 +157,13 @@ function composer(calls: { genre: string; vibe: string }[]) {
   });
 }
 
+// The tracks are approved while the vote is open (#561): with approved jazz from the start the schedule would play
+// it before any vote. At 21:00 the schedule's lofi is composed until then.
 async function voteJazz(t: { after: (fn: () => void) => void }, approved: number, named = false) {
-  const library = jazzLibrary(t, approved, named);
+  const library = jazzLibrary(t, 0, named);
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
-  const clock = fakeClock(START);
+  const clock = fakeClock(NOW);
   const calls: { genre: string; vibe: string }[] = [];
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
@@ -177,6 +179,7 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   });
   await new Promise((r) => setTimeout(r, 50));
   for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
+  library.setStatusMany(library.tracks().filter((x) => Number(x.id.slice(-2)) <= approved).map((x) => x.id), "approved");
   await clock.advance(25 * MIN); // the vote closes
   const composedAtClose = calls.length;
   await clock.advance(5 * MIN); // the boundary: block 2 is jazz

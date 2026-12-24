@@ -2,6 +2,7 @@
 // (it runs the hourly schedule of scene/autopilot.js by itself); a round that works takes it back.
 import sceneAutopilot from "../scene/autopilot.js";
 import clock from "../scene/clock.js";
+import type { Playable } from "./library.ts";
 import type { Music, Scene } from "./validation.ts";
 
 export const FAILURES_TO_AUTOPILOT = 3;
@@ -31,9 +32,10 @@ export class BrainHealth {
   }
 }
 
-// What the scene is showing while on autopilot, so the next round starts from there. `everySec`: how often Estelita
-// changes activity ("Estelita y la playa", #530), the scene's own step by default.
-export function autopilotState(now: number, everySec: number = sceneAutopilot.BLOCK_SECONDS): { scene: Scene; music: Music } {
+// What the scene is showing while on autopilot, so the next round starts from there. `playable`: what the library
+// plays per vibe (controller/library.ts libraryPlayable), so the hour plays the library when it can (#561).
+// `everySec`: how often Estelita changes activity ("Estelita y la playa", #530), the scene's own step by default.
+export function autopilotState(now: number, playable?: Playable, everySec: number = sceneAutopilot.BLOCK_SECONDS): { scene: Scene; music: Music } {
   const date = new Date(now);
-  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date, everySec));
+  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date, everySec), playable);
 }

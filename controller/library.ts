@@ -502,6 +502,24 @@ export function eligibleGenres(library: Library | undefined, vibe: string, minAp
   return genres.ORDER.filter((genre: string) => (genres.STYLES[genre] || [null]).some((style: string | null) => libraryBucket(library, bucketForMusic({ genre, style, vibe }), minApproved)));
 }
 
+// What the schedule may play from the library (#561, scene/autopilot.js musicAt): for each scene vibe, the genre
+// values with a bucket libraryBucket would play ("cumbia", or "cumbia/villera" when only a style has one), one per
+// genre (its first style with a bucket), in catalog order. Empty lists for no library or a manifest error.
+export type Playable = { chill: string[]; upbeat: string[]; night: string[] };
+export function libraryPlayable(library: Library | undefined, minApproved: number): Playable {
+  const playable: Playable = { chill: [], upbeat: [], night: [] };
+  if (!library || library.error()) return playable;
+  for (const vibe of Object.keys(playable) as (keyof Playable)[]) {
+    for (const genre of genres.ORDER as string[]) {
+      const styles: (string | null)[] = genres.STYLES[genre] || [null];
+      const i = styles.findIndex((style) => libraryBucket(library, bucketForMusic({ genre, style, vibe }), minApproved));
+      if (i < 0) continue;
+      playable[vibe].push(i === 0 || !styles[i] ? genre : `${genre}/${styles[i]}`);
+    }
+  }
+  return playable;
+}
+
 // ---- serving a track's file ------------------------------------------------------------------------------
 
 // Sends an MP3 the library resolved, whole or one byte range, streamed (never read whole into memory).
