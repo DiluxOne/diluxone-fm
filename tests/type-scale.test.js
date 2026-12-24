@@ -106,9 +106,13 @@ function sceneContext() {
   };
 }
 
-// Each tag painted with `name`: its font, background and text, from the recording.
+// Each tag painted with `name`: its font, background and text, from the recording. Its background is the one under
+// its text centred on it: a person who steps a little between two recorded frames (#606: the owner's weight shift)
+// leaves the backgrounds of both frames under the same point.
 function tagsOf(rec, name) {
-  return rec.texts.filter((t) => t.text === name).map((t) => ({ ...t, rect: rec.rects.find((r) => t.x > r.x && t.x < r.x + r.w && t.y > r.y && t.y < r.y + r.h) }));
+  const off = (t, r) => Math.abs(r.x + r.w / 2 - (t.x + t.width / 2));
+  const under = (t) => rec.rects.filter((r) => t.x > r.x && t.x < r.x + r.w && t.y > r.y && t.y < r.y + r.h).sort((a, b) => off(t, a) - off(t, b))[0];
+  return rec.texts.filter((t) => t.text === name).map((t) => ({ ...t, rect: under(t) }));
 }
 
 function assertTag(tag, label) {

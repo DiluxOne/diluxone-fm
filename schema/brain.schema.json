@@ -31,6 +31,10 @@
             "maxLength": 20,
             "description": "The visitor's name (or handle without the @)."
           },
+          "greeting": {
+            "enum": ["estelita", "radio"],
+            "description": "A greeting the matcher missed: to Estelita, or to the radio and its people."
+          },
           "uncovered": {
             "enum": ["artist", "song", "genre", "other"],
             "description": "What we don't have that they asked for."

@@ -8,6 +8,7 @@ import path from "node:path";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withPanel, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
+import { REPLY_DEFAULTS, REPLY_KEYS, replyTextErrors, type ReplyTexts } from "./reply-texts.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
 
 export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
@@ -26,8 +27,11 @@ export type Settings = {
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
   // The messages rotating in the bottom strip (controller/screen-messages.ts): the AI disclosure, the tips, the nap note, custom ones.
   screenMessages: ScreenMessages;
+  // The template replies the code writes when Claude writes none, and the win reply's crowd cut-off
+  // (controller/reply-texts.ts, #528): applied from the next pass.
+  replies: ReplyTexts;
   // blockedSince: when each blocked author (lowercased) was blocked or last renewed, in ms. A block lasts
-  // BLOCK_DAYS: the daily job drops older ones (expireBlocked), as handles are kept 30 days at most (YouTube API data rules).
+  // blockDays (BLOCK_DAYS at most): the daily job drops older ones (expireBlocked), as handles are kept 30 days at most (YouTube API data rules).
   // blockedChannels: the viewers blocked by their stable id (YouTube's channelId), whatever name they write with;
   // blockedChannelsSince dates them the same way (ids as they are: they are case-sensitive). The names in
   // blockedAuthors are the older way and keep working until removed; new blocks are only ever added by channel.
@@ -37,6 +41,8 @@ export type Settings = {
     blockedChannels: string[];
     blockedChannelsSince: Record<string, number>;
     blockedWords: string[];
+    strikesToBlock: number; // harmful messages in an Argentina day that block the viewer's channel
+    blockDays: number; // how long a block lasts, 30 days at most (YouTube API data rules)
   };
   // How long the records are kept (controller/storage.ts prunes once a day).
   retention: { roundsDays: number; securityDays: number; auditDays: number };
@@ -60,6 +66,10 @@ export type Settings = {
   // "Estelita y la playa" (#530): how often Estelita changes activity, the beach's life density, the most people at
   // once, and whether friends come on their own with the least minutes between them; sent live to the scene.
   beach: BeachSettings;
+  // YouTube's daily quota (controller/youtube.ts, #513): a margin nobody spends and the replies' share, in units of the
+  // 10,000 a day (reading gets the rest), and how often reading looks at the chat by how it is: an open vote with recent
+  // messages, a quiet chat, nobody watching (never faster than YouTube asks). Applied live.
+  youtube: { marginUnits: number; messagesUnits: number; activeSeconds: number; quietSeconds: number; emptySeconds: number };
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
@@ -76,6 +86,7 @@ export type SettingsPatch = {
   blocks?: Partial<Settings["blocks"]>;
   onScreen?: Partial<Settings["onScreen"]>;
   screenMessages?: Partial<ScreenMessages>;
+  replies?: Partial<ReplyTexts>;
   moderation?: Partial<Settings["moderation"]>;
   retention?: Partial<Settings["retention"]>;
   review?: Partial<Settings["review"]>;
@@ -87,6 +98,7 @@ export type SettingsPatch = {
   library?: Partial<Settings["library"]>;
   vote?: Partial<Settings["vote"]>;
   beach?: Partial<BeachSettings>;
+  youtube?: Partial<Settings["youtube"]>;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
 
@@ -102,13 +114,17 @@ export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], cro
 // people at once, and minutes between friends' visits. scene/messages.js and scene/life.js keep the same ranges.
 export const BEACH_RANGES = { estelitaEverySec: [60, 900], lifeDensity: [0, 2], peopleMax: [1, 4], friendPauseMin: [3, 60] } as const;
 export const BEACH_KEYS = ["estelitaEverySec", "lifeDensity", "peopleMax", "friends", "friendPauseMin"] as const;
+// The quota split's units (their sum at most YOUTUBE_SPLIT_MAX, Google's 10,000 a day) and reading's paces in seconds.
+export const YOUTUBE_RANGES = { marginUnits: [0, 10_000], messagesUnits: [0, 10_000], activeSeconds: [1, 3600], quietSeconds: [1, 3600], emptySeconds: [1, 3600] } as const;
+export const YOUTUBE_SPLIT_MAX = 10_000;
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
 const WORD_MAX = 60;
 const AUTHOR_MAX = 60;
 const CHANNEL_MAX = 64;
-export const BLOCK_DAYS = 30;
+export const BLOCK_DAYS = 30; // the default and the most a block lasts
+export const MODERATION_RANGES = { strikesToBlock: [1, 10], blockDays: [1, BLOCK_DAYS] } as const;
 
 export const DEFAULTS: Settings = Object.freeze({
   version: 1,
@@ -121,7 +137,8 @@ export const DEFAULTS: Settings = Object.freeze({
   blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
   screenMessages: screenMessageDefaults(),
-  moderation: { blockedAuthors: [], blockedSince: {}, blockedChannels: [], blockedChannelsSince: {}, blockedWords: [] },
+  replies: { ...REPLY_DEFAULTS },
+  moderation: { blockedAuthors: [], blockedSince: {}, blockedChannels: [], blockedChannelsSince: {}, blockedWords: [], strikesToBlock: 3, blockDays: BLOCK_DAYS },
   retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
   review: { enabled: false, days: 30 },
   storage: { warnMb: 1500, backupsKept: 14 },
@@ -132,6 +149,7 @@ export const DEFAULTS: Settings = Object.freeze({
   vote: { mode: "closed" },
   // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
   beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 },
+  youtube: { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300 },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,
@@ -155,6 +173,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
   // The list is replaced whole, and so are the panel's moments and the band's order when the patch has them (#515).
   if (p.screenMessages) out.screenMessages = { ...base.screenMessages, ...p.screenMessages };
+  if (p.replies) Object.assign(out.replies, pick(p.replies, [...REPLY_KEYS]));
   if (p.moderation) {
     // The dates merge name by name (channel by channel), so a renewal sends only the one it renews.
     const { blockedSince, blockedChannelsSince, ...moderation } = p.moderation;
@@ -177,6 +196,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.library) Object.assign(out.library, pick(p.library, Object.keys(LIBRARY_RANGES)));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
   if (p.beach) Object.assign(out.beach, pick(p.beach, [...BEACH_KEYS]));
+  if (p.youtube) Object.assign(out.youtube, pick(p.youtube, Object.keys(YOUTUBE_RANGES)));
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;
@@ -270,6 +290,9 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   if (!Array.isArray(channels) || channels.length > BLOCKED_MAX || !channels.every(isChannel)) errors.push(`moderation.blockedChannels: up to ${BLOCKED_MAX} channel ids`);
   if (!isDates(m.blockedChannelsSince, CHANNEL_MAX)) errors.push(`moderation.blockedChannelsSince: a date in ms for each blocked channel`);
   if (!isWordList(m.blockedWords, WORD_MAX)) errors.push(`moderation.blockedWords: up to ${BLOCKED_MAX} words of ${WORD_MAX} characters`);
+  if (!isInt(m.strikesToBlock, MODERATION_RANGES.strikesToBlock)) errors.push(`moderation.strikesToBlock: an integer from ${MODERATION_RANGES.strikesToBlock[0]} to ${MODERATION_RANGES.strikesToBlock[1]}`);
+  if (!isInt(m.blockDays, MODERATION_RANGES.blockDays)) errors.push(`moderation.blockDays: whole days from ${MODERATION_RANGES.blockDays[0]} to ${MODERATION_RANGES.blockDays[1]} (YouTube API data rules)`);
+  errors.push(...replyTextErrors(s.replies));
   const keep = s.retention || {};
   for (const key of Object.keys(RETENTION_RANGES) as (keyof typeof RETENTION_RANGES)[]) {
     const [min, max] = RETENTION_RANGES[key];
@@ -289,6 +312,12 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   }
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
   errors.push(...beachErrors(s.beach));
+  const yt = s.youtube || {};
+  for (const key of Object.keys(YOUTUBE_RANGES) as (keyof typeof YOUTUBE_RANGES)[]) {
+    const [min, max] = YOUTUBE_RANGES[key];
+    if (!isInt(yt[key], YOUTUBE_RANGES[key])) errors.push(`youtube.${key}: ${key.endsWith("Units") ? "whole units" : "whole seconds"} from ${min} to ${max}`);
+  }
+  if (Number.isInteger(yt.marginUnits) && Number.isInteger(yt.messagesUnits) && yt.marginUnits + yt.messagesUnits > YOUTUBE_SPLIT_MAX) errors.push("youtube: the margin and the messages' share add up to 10,000 units at most");
   const infra = s.infra || {};
   if (!Array.isArray(infra.monthly) || infra.monthly.length > 120) errors.push("infra.monthly: up to 120 months");
   else
@@ -339,12 +368,14 @@ export function stampBlocked(settings: Settings, now: number): Settings {
   return out;
 }
 
-// The daily job: drops every author and channel blocked (or last renewed) more than BLOCK_DAYS ago. Pure.
+// The daily job: drops every author and channel blocked (or last renewed) more than moderation.blockDays ago (never
+// more than BLOCK_DAYS). Pure.
 export function expireBlocked(settings: Settings, now: number): Settings {
   const out = stampBlocked(settings, now);
   const m = out.moderation;
-  m.blockedAuthors = m.blockedAuthors.filter((name) => now - m.blockedSince[nameKey(name)] <= BLOCK_DAYS * DAY_MS);
-  m.blockedChannels = m.blockedChannels.filter((id) => now - m.blockedChannelsSince[channelKey(id)] <= BLOCK_DAYS * DAY_MS);
+  const days = Math.min(Number.isInteger(m.blockDays) && m.blockDays > 0 ? m.blockDays : BLOCK_DAYS, BLOCK_DAYS);
+  m.blockedAuthors = m.blockedAuthors.filter((name) => now - m.blockedSince[nameKey(name)] <= days * DAY_MS);
+  m.blockedChannels = m.blockedChannels.filter((id) => now - m.blockedChannelsSince[channelKey(id)] <= days * DAY_MS);
   return stampBlocked(out, now);
 }
 

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { filterMessages, hasLink, isGreeting, TEXT_MAX } from "../controller/filter.ts";
+import * as filter from "../controller/filter.ts";
+import { asksSomething } from "../controller/understand.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 
 let next = 0;
@@ -237,4 +239,23 @@ test("plain greetings to the room are greetings; anything asking for something i
   for (const t of [...greetings, "hola a todos, quiero jugar con Estelita", "hola poné cumbia", "hola qué música hay"]) {
     assert.equal(isGreeting(t), greetings.includes(t), t);
   }
+});
+
+test("a greeting to Estelita is a greeting; a wish to greet her is a visit request (#514 C1)", () => {
+  const toHer = ["hola estelita", "saludos a estelita", "un saludo a estelita", "y un saludo a estelita que esta lloviendo", "oi Estelita", "hi Estelita!"];
+  for (const t of toHer) assert.equal(isGreeting(t), true, t);
+  assert.equal(isGreeting("quiero saludar a Estelita"), false);
+  // Read through the module so the test fails on an assertion, not on the import, before the export exists.
+  const greetsEstelita = (t: string): boolean => (filter as Record<string, unknown> & { greetsEstelita?: (t: string) => boolean }).greetsEstelita?.(t) ?? false;
+  for (const t of toHer) assert.equal(greetsEstelita(t), true, t);
+  assert.equal(greetsEstelita("quiero saludar a Estelita"), false);
+  assert.equal(greetsEstelita("hola a todos!"), false);
+  assert.equal(greetsEstelita("saludos desde Córdoba!"), false);
+  assert.equal(asksSomething("y un saludo a estelita que esta lloviendo"), false);
+});
+
+test("the names a greeting to Estelita reads are hers only: la perrita, perri, la perra; not any word starting with perr (#514)", async () => {
+  const { greetsEstelita } = await import("../controller/filter.ts");
+  for (const t of ["hola perrita", "hola la perrita", "hola perri", "saludos a la perra"]) assert.equal(greetsEstelita(t), true, t);
+  for (const t of ["hola perritos", "hola la perrera", "hola perrito", "hola la perruna"]) assert.equal(greetsEstelita(t), false, t);
 });

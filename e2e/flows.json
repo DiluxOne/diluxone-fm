@@ -84,7 +84,7 @@
     ],
     "control:admin.js:tableButton:button": [
       "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
     "control:admin.js:windowRow:\"Desde\"": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
@@ -124,17 +124,17 @@
     "control:beach-save": [
       "C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of-range values; Consejos follows the tips"
     ],
+    "control:block-days": [
+      "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
+    ],
     "control:block-minutes": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:block-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
     ],
-    "control:blocked-authors": [
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
-    ],
     "control:blocked-words": [
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
     "control:bpm": [
       "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
@@ -371,7 +371,8 @@
       "C4: a flood counts one vote per viewer, and a tie counts half and half"
     ],
     "control:moderation-save": [
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen",
+      "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
     ],
     "control:monitor-chat-speak": [
       "Monitor: axe finds nothing new with the chat read aloud"
@@ -402,9 +403,58 @@
     "control:random-author": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
+    "control:replies-defaults": [
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
     "control:replies-per-day": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
+    ],
+    "control:replies-save": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat",
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
+    "control:reply-crowdFrom": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-held": [
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
+    "control:reply-optionsLine": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-realTime": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-sheltered": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-tie": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-tieCommands": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-visitCrowd": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-visitMany": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-visitOne": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-whatElse": [
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
+    "control:reply-whatToAsk": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-winCrowd": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-winFew": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
     ],
     "control:reset": [
       "C7: Empezar transmisión nueva restarts the scene and the chat, clears the rounds, and keeps every setting"
@@ -534,6 +584,9 @@
     "control:stats-to": [
       "C6: Resumen filters by date and exports the filtered days as CSV"
     ],
+    "control:strikes-to-block": [
+      "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
+    ],
     "control:temperature": [
       "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
     ],
@@ -561,6 +614,7 @@
       "C1: each action and game of Estelita shows its busy label and an Actividad line, and reaches the scene within 5 s",
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene",
       "C1: each visit kind shows its busy label and an Actividad line, and its visitor reaches the scene within 5 s",
+      "C5: wrestle and bows started from the Laboratorio show the dogs at different places in two frames of the game",
       "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn"
     ],
     "control:ui.js:drawer:\"Cerrar\"": [
@@ -628,6 +682,24 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
+    "control:yt-active": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-empty": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-margin": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-messages": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-quiet": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-save": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
     "overlay:#canvas": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
     ],
@@ -635,7 +707,9 @@
       "YouTube quota exhausted: the control center says so and the radio keeps playing"
     ],
     "overlay:#greetings": [
-      "greetings and the on-screen categories follow the control center"
+      "greetings and the on-screen categories follow the control center",
+      "a greeting to Estelita through the fake YouTube shows as a bubble at the bottom right (#514 C4)",
+      "a greeting to Estelita has her react in the scene: FM.debug reports it while she is awake (#514 C4)"
     ],
     "overlay:#live": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
@@ -684,7 +758,8 @@
       "C1: every Administración page opens with its main content and no console error",
       "C1: in production the menu has its groups in order, and walking every group finds every control of today",
       "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits",
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
     "route:#/claude": [
       "${size.name}: layout, scrolling and accessibility of every page",
@@ -720,6 +795,8 @@
       "${size.name}: layout, scrolling and accessibility of every page",
       "C1: every Administración page opens with its main content and no console error",
       "C1: Inicio's preview shows what goes on air when asked, and hides again",
+      "C3 (#513): Inicio says the chat is read by list every N s because of the quota",
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits",
       "C2: each old route opens the page that now holds its control"
     ],
     "route:#/laboratorio": [

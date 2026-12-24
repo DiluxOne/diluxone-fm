@@ -23,6 +23,7 @@ function chatFor(fake: Fake, extra: Record<string, unknown> = {}) {
     maxBackoffMs: 100,
     idlePollMs: 50,
     quotaPerDay: 1_000_000,
+    paces: { activeMs: 0, quietMs: 0, emptyMs: 0 }, // YouTube's interval rules, not the chat's pace (#513)
     log: () => {},
     ...extra,
   });
