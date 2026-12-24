@@ -294,7 +294,7 @@ test("pass: the brain's resolutions join the live count, one vote per author", a
   assert.equal(inputs.length, 1);
   const genre = runner.tally.counts("music")["music.genre"]!;
   assert.deepEqual(genre.map((c) => [c.value, c.votes]), [["jazz", 2], ["cumbia", 1]]);
-  // Estelita's votes applied at the pass (and the scene's bars start over).
+  // What the brain read as a state of hers joins her line at the pass and starts (#619); the scene's bars start over.
   assert.equal(runner.scene.estelita, "sleeping");
   assert.deepEqual(runner.tally.counts("scene"), {});
 });
@@ -387,11 +387,13 @@ test("pass: with Claude off there is no call and no reply, and the scene runs on
   const { runner, inputs, replies, sent } = setup(undefined, { policy: () => ({ brainOn: false, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }) });
   runner.receive(msg("@a", "que duerma"));
   runner.receive(msg("@b", "me encanta ver el mar desde acá"));
+  // Estelita's line (#619) is all code: she goes to sleep as soon as it is read, Claude off or not.
+  assert.equal(sent.filter((m) => m.type === "round").length, 1);
   const report = await runner.runPass();
   assert.equal(report.skipped, "brain-off");
   assert.equal(inputs.length, 0);
   assert.equal(replies.length, 0);
-  assert.equal(sent.filter((m) => m.type === "round").length, 0);
+  assert.equal(sent.filter((m) => m.type === "round").length, 1);
   // The bars still start over each pass.
   assert.deepEqual(runner.tally.counts("scene"), {});
 });
@@ -475,12 +477,15 @@ test("pass: scene votes that arrive while the brain thinks wait for the next pas
   runner.receive(msg("@a", "me encanta ver el mar desde acá"));
   const pass = runner.runPass();
   await new Promise((r) => setImmediate(r));
-  runner.receive(msg("@late", "que duerma")); // while the pass waits
+  runner.receive(msg("@late", "que duerma")); // while the pass waits: Estelita's line starts it at once (#619)
+  runner.receive(msg("@late2", "más olas"));
+  assert.equal(runner.scene.estelita, "sleeping");
   release();
   await pass;
-  assert.deepEqual(runner.tally.counts("scene")["scene.estelita"]!.map((c) => [c.value, c.votes]), [["sleeping", 1]]);
+  assert.equal(runner.scene.estelita, "sleeping", "the pass does not undo it");
+  assert.deepEqual(runner.tally.counts("scene")["scene.waves"]!.map((c) => [c.value, c.votes]), [["up", 1]]);
   await runner.runPass();
-  assert.equal(runner.scene.estelita, "sleeping");
+  assert.equal(runner.scene.waves, 0.8);
   assert.deepEqual(runner.tally.counts("scene"), {});
 });
 

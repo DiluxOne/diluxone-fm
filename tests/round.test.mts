@@ -99,10 +99,12 @@ test("the round is decided by counting, one vote per author", async () => {
   const input = inputs[0];
   assert.equal(input.round, 1);
   assert.equal(input.argentina_time, "17:00");
-  assert.deepEqual(input.current_state.scene, { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" });
+  // Estelita's line (#619) started "que corra" as soon as it was read: the round counts only the rest.
+  assert.deepEqual(input.current_state.scene, { waves: 0.5, estelita: "chasing_foam", time_of_day: "auto" });
   assert.deepEqual(input.current_state.music, { genre: "bossa", vibe: "chill", bpm: 64 });
   assert.deepEqual(report.decision?.scene, { waves: 0.8, estelita: "chasing_foam", time_of_day: "auto" });
-  assert.deepEqual(report.decision?.groups.map((g) => [g.request, g.votes]), [["más olas", 1], ["que corra", 1]]);
+  assert.deepEqual(report.decision?.groups.map((g) => [g.request, g.votes]), [["más olas", 1]]);
+  assert.deepEqual(input.decided.estelita_done, ["chasing_foam"]);
   assert.ok((report.decideMs ?? 99) < 50);
 });
 
@@ -171,7 +173,7 @@ test("when the brain fails or is late, the decision stands with the template rep
   assert.deepEqual(report.errors, ["timeout"]);
   assert.ok(report.fallback);
   assert.deepEqual(runner.scene, { waves: 0.8, estelita: "sleeping", time_of_day: "auto" });
-  assert.deepEqual(replies, ["¡Va más olas y que duerma!"]);
+  assert.deepEqual(replies, ["¡Va más olas! Estelita ya se echó a dormir."]);
 
   const slow = setup(() => new Promise(() => {}), { brainTimeoutMs: 30 });
   slow.runner.receive(msg("@a", "cumbia!!"));
@@ -398,9 +400,11 @@ test("a crowd of 1000 costs one brain call with a short summary", async () => {
   assert.ok(inputs[0].messages.length <= 50);
   assert.deepEqual(inputs[0].audience, { authors: 1000, messages: 1000 });
   assert.ok(inputs[0].messages.some((m: any) => m.text.startsWith("¿qué música hay?")));
-  // counted, not asked: the most voted change and the second one, in a few milliseconds
+  // counted, not asked, in a few milliseconds: the waves change (the genres and the vibes tie, and Estelita is her
+  // line's, #619)
   assert.ok((report.decideMs ?? 999) < 200, "headroom for a busy test machine; ~10 ms alone");
-  assert.equal(inputs[0].decided.changes.length, 2);
+  assert.equal(inputs[0].decided.changes.length, 1);
+  assert.deepEqual(inputs[0].decided.estelita_done, ["sleeping"]);
 });
 
 test("a lone greeting to everyone is a greeting, not a request", async () => {
