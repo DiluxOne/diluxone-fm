@@ -9,9 +9,12 @@ const { openSimulator, settle } = require("./helpers/simulator-page");
 const NOW = Date.UTC(2026, 9, 20, 15, 0);
 const today = () => new Date(NOW - 3 * 3600_000).toISOString().slice(0, 10);
 const catalog = { genres: ["cumbia", "rock"], genreLabels: { cumbia: "Cumbia", rock: "Rock" }, vibeLabels: { chill: "Tranqui" } };
+// The bot's template replies (#528), every key controller/reply-texts.ts has.
+const REPLIES = { whatToAsk: "Pedí música", whatElse: "Y más olas", optionsLine: "Escribí {opciones}.", winCrowd: "Ganó {cambios} con {votos}", winFew: "Va {cambios}", crowdFrom: 31, held: "{actual} sigue; {pedido} después", tie: "Empate {a} {b}", tieCommands: "Empate {a} {b}: {comando_a} o {comando_b}", realTime: "Es la hora de verdad", sheltered: "Llueve", visitCrowd: "Son muchos", visitOne: "Hola {nombres}", visitMany: "Hola {nombres}" };
 const settings = () => ({
   brain: { enabled: true, override: null, schedule: { enabled: true, windows: [{ days: [1, 2], from: "10:00", to: "18:00" }] } },
   rounds: { repliesPerDay: 5 },
+  replies: { ...REPLIES },
   blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   onScreen: { dedications: true, greetings: false, kind: true },
   moderation: { blockedAuthors: ["ana"], blockedWords: ["feo"], strikesToBlock: 3, blockDays: 30 },
@@ -23,7 +26,7 @@ const report = (over = {}) => ({ at: 1000, round: 4, skipped: null, mode: "norma
 const option = (p, id, value) => p.$(id).append(Object.assign(p.document.createElement("option"), { value, textContent: value }));
 
 async function open({ routes = {}, state = {}, stored = {} } = {}) {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
   for (const [key, value] of Object.entries(stored)) p.window.localStorage.setItem(key, value);
   const handlers = {};
   const app = {
@@ -69,16 +72,27 @@ test("Claude: the switch, the exceptions and the schedule each save through /api
   assert.equal(p.$("windows").children.length, 1);
 });
 
-test("Claude: the block, pass and close controls save through the settings route (C6)", async () => {
+test("Claude: the block, pass and close controls save through the settings route with their Guardar (C6, #527)", async () => {
   const p = await open({ routes: { "POST /api/settings": ok() } });
-  const change = (id, value) => { p.$(id).value = value; p.fire(p.$(id), "change"); return lastBody(p, "/api/settings"); };
-  assert.deepEqual(change("block-minutes", "45"), { blocks: { blockMinutes: 45 } });
-  assert.deepEqual(change("pass-minutes", "2"), { blocks: { passMinutes: 2 } });
-  assert.deepEqual(change("close-minutes", "10"), { blocks: { closeMinutes: 10 } });
+  const change = (id, value) => { p.$(id).value = value; p.fire(p.$(id), "change"); };
+  change("block-minutes", "45");
+  change("pass-minutes", "2");
+  change("close-minutes", "10");
+  assert.equal(p.sent("POST", "/api/settings").length, 0, "a change alone saves nothing");
+  p.click(p.$("blocks-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { blocks: { blockMinutes: 45, passMinutes: 2, closeMinutes: 10 }, vote: { mode: "closed" } });
+  // The draft's block decides which passes and closes it allows.
+  change("block-minutes", "10");
+  assert.equal(p.$("pass-minutes").querySelector('option[value="15"]').disabled, true);
+  assert.equal(p.$("close-minutes").querySelector('option[value="10"]').disabled, true);
   // The old round controls are gone.
   for (const id of ["round-seconds", "min-seconds", "rounds-adaptive", "rounds-early", "max-per-hour"]) assert.equal(p.$(id), null, id);
-  option(p, "replies-per-day", "9");
-  assert.deepEqual(change("replies-per-day", "9"), { rounds: { repliesPerDay: 9 } });
+  change("replies-per-day", "9");
+  p.click(p.$("replies-save"));
+  await settle();
+  // The card's one Guardar (#527) saves its whole section: the replies a day and the template replies (#528).
+  assert.deepEqual(lastBody(p, "/api/settings"), { rounds: { repliesPerDay: 9 }, replies: REPLIES });
 });
 
 // Calidad de audio (#428): the setting shows what is saved, saves the whole quality, puts the defaults back, and shows
@@ -86,7 +100,8 @@ test("Claude: the block, pass and close controls save through the settings route
 test("Calidad de audio: shows the saved quality and the kiosk's render load, saves the choices and the defaults", async () => {
   const audio = { sampleRate: 24000, reverb: "short", oversample: "2x", shaperPoints: 1024, plucked: "synth", maxPolyphony: 8 };
   const render = { load: 0.82, clockRatio: 0.74, behind: true, at: NOW };
-  const p = await open({ routes: { "POST /api/settings": ok() }, state: { settings: { ...settings(), audio }, health: { sceneConnected: true, chat: { source: "simulated", connected: true }, music: { state: "playing", render } } } });
+  const factory = { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 };
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { settingsDefaults: { audio: factory }, settings: { ...settings(), audio }, health: { sceneConnected: true, chat: { source: "simulated", connected: true }, music: { state: "playing", render } } } });
   assert.equal(p.$("admin-audio-sampleRate").value, "24000");
   assert.equal(p.$("admin-audio-reverb").value, "short");
   assert.equal(p.$("admin-audio-maxPolyphony").value, "8");
@@ -97,9 +112,14 @@ test("Calidad de audio: shows the saved quality and the kiosk's render load, sav
   await settle();
   assert.deepEqual(lastBody(p, "/api/settings"), { audio: { ...audio, oversample: "none" } });
   assert.match(p.$("toasts").textContent, /Calidad de audio guardada/);
+  // "Valores de fábrica" fills the card; its Guardar saves it.
+  const before = p.sent("POST", "/api/settings").length;
   p.click(p.$("admin-audio-defaults"));
   await settle();
-  assert.deepEqual(lastBody(p, "/api/settings"), { audio: { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 } });
+  assert.equal(p.sent("POST", "/api/settings").length, before, "filled, not saved");
+  p.click(p.$("admin-audio-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { audio: factory });
   // Measuring, and a kiosk that never reported.
   p.app.state.health.music.render = { load: null, clockRatio: 1, behind: false, at: NOW };
   p.handlers.state();
@@ -195,8 +215,9 @@ test("En pantalla and Moderación save what was toggled and typed", async () => 
   const box = p.document.querySelector('[data-screen="greetings"]');
   box.checked = true;
   p.fire(box, "change");
+  p.click(p.$("screen-save"));
   await settle();
-  assert.deepEqual(lastBody(p, "/api/settings"), { onScreen: { greetings: true } });
+  assert.deepEqual(lastBody(p, "/api/settings"), { onScreen: { dedications: true, greetings: true, kind: true } });
   assert.match(p.text("screen-saved"), /Guardado a las/);
   p.$("blocked-words").value = "feo\nmalo";
   p.$("strikes-to-block").value = "2";
@@ -721,7 +742,8 @@ test("C3: Inicio shows the composer model and the average cost per track today, 
 
 test("Claude: the Música card saves the creative controls and the composer model through /api/settings", async () => {
   const music = { creativity: 0.55, repetition: 0.5, complexity: 0.5, model: "haiku" };
-  const p = await open({ state: { settings: { ...settings(), music } }, routes: { "POST /api/settings": ok() } });
+  const settingsDefaults = { music: { ...music, repertoire: { mode: "off", share: 0, minRating: 4, windowHours: 6 } } };
+  const p = await open({ state: { settings: { ...settings(), music }, settingsDefaults }, routes: { "POST /api/settings": ok() } });
   await p.show("claude");
   assert.equal(p.$("admin-music-creativity").value, "0.55");
   assert.equal(p.$("admin-music-model").value, "haiku");
@@ -971,7 +993,7 @@ test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota spli
   const shares = { margin: 1_000, messages: { limit: 3_000, used: 40 }, reading: { limit: 6_000, used: 1_250 } };
   const youtube = { state: "live", transport: "list", reading: { transport: "list", everyMs: 90_000, reason: "cheaper", pace: "quiet" }, quota: { day: "2026-12-18", used: 1_290, perDay: 10_000, resetAt, exhaustedUntil: null, shares }, chatWarning: null, broadcastRecovery: null };
   const yt = { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300 };
-  const p = await open({ routes: { "POST /api/settings": ok() }, state: { youtube, settings: { ...settings(), rounds: { repliesPerDay: 300 }, youtube: yt } } });
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { youtube, settings: { ...settings(), rounds: { repliesPerDay: 300 }, youtube: yt }, settingsDefaults: { youtube: { ...yt, marginUnits: 2_000 } } } });
   await p.show("inicio");
   const quota = card(p, "Cuota de YouTube").textContent;
   assert.ok(quota.includes("Lectura 1.250 / 6.000 · respuestas 40 / 3.000 · margen 1.000 sin tocar."), quota);
@@ -984,6 +1006,9 @@ test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota spli
   assert.equal(p.$("yt-messages").value, "3000");
   assert.equal(p.$("yt-quiet").value, "90");
   assert.match(p.text("yt-note"), /Lectura: 6\.000 unidades por día/);
+  // The one save model (#527): nothing changed, nothing to save; the factory margin shows next to its field.
+  assert.equal(p.$("yt-save").disabled, true);
+  assert.match(p.text("youtube-quota-card"), /de fábrica: 2000/);
   // The messages' share caps the replies too (20 units each): 3,000 units is 150 a day, under the 300 set.
   assert.match(p.text("yt-note"), /alcanza para 150 respuestas por día/);
   assert.match(p.text("replies-note"), /Hoy rigen 150 por día: la parte de las respuestas de la cuota \(3\.000 unidades\) alcanza para 150/);
@@ -1004,9 +1029,18 @@ test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota spli
   assert.match(p.text("yt-note"), /Lectura: 6\.500 unidades por día/);
   assert.match(p.text("replies-note"), /Hoy rigen 100 por día/);
   p.$("yt-active").value = "30";
+  p.fire(p.$("yt-active"), "input");
+  assert.equal(p.$("yt-save").disabled, false, "changed: Guardar is on");
   p.click(p.$("yt-save"));
   await settle();
   assert.deepEqual(lastBody(p, "/api/settings"), { youtube: { marginUnits: 1_500, messagesUnits: 2_000, activeSeconds: 30, quietSeconds: 90, emptySeconds: 300 } });
+  // "Valores de fábrica" fills the controller's defaults, and the split's note follows, without saving.
+  const posts = p.sent("POST", "/api/settings").length;
+  p.click(p.$("yt-defaults"));
+  assert.equal(p.$("yt-margin").value, "2000");
+  assert.match(p.text("yt-note"), /Lectura: 5\.000 unidades por día/);
+  assert.equal(p.sent("POST", "/api/settings").length, posts, "filling never saves");
+  assert.equal(p.$("yt-save").disabled, false);
 });
 
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
@@ -1090,7 +1124,7 @@ test("Monitor: the read-aloud choice is remembered in this browser, off on the f
 });
 
 test("Monitor: the read-aloud toggle still works with storage blocked", async () => {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "admin.js"], now: NOW });
   Object.defineProperty(p.window, "localStorage", { get() { throw new Error("blocked"); } });
   const app = { state: { config: { mode: "production", catalog }, settings: settings(), health: { chat: { source: "youtube" } }, reports: [] }, on: () => {}, sceneUrl: () => null, blockLine: () => "", brainLine: () => "" };
   p.window.FMAdmin.init(app);
@@ -1114,7 +1148,7 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
   const tracks = { items: [{ id: 1, at: NOW, time: "", number: 1, title: "Mate en la orilla", genre: "cumbia", vibe: "chill", bpm: 90, style: null, profile: null, source: "procedural", engine: null, model: null, brief: {}, round: null, block: 1, votes: {}, costUsd: 0, rating: null, ratedAt: null }], total: 1, page: 1, pageSize: 25 };
   const config = { mode: "production", scenePort: 8081, wsPort: 8082, catalog, usage: { today: {}, days: [], top: [] }, settings: settings(), brain: { on: true, reason: "schedule" }, block: { number: 1, passMinutes: 5 }, health: { sceneConnected: false, chat: { source: "youtube", connected: true } }, storage: null, screenMessageDefaults: { items: [] }, visits: null };
   const p = openSimulator({
-    scripts: ["ui.js", "api.js", "screen-messages.js", "listening.js", "admin.js", "live-events.js"],
+    scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "listening.js", "admin.js", "live-events.js"],
     hash: "#/escucha",
     now: NOW,
     routes: { "GET /api/config": config, "GET /api/tracks": tracks, "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} } },
@@ -1309,11 +1343,33 @@ test("C2: without an on-air frame (development) Monitor says where it exists, an
   assert.equal(p.$("monitor-scene").getAttribute("src"), null, "the local scene stops when Monitor is left");
 });
 
-test("Respuestas del bot: «Volver a los textos originales» before the defaults load sends nothing and says so", async () => {
-  const p = await open({ routes: { "POST /api/settings": ok() }, state: { replyDefaults: null } });
+test("Respuestas del bot: Valores de fábrica waits for the defaults, then fills the texts for review; Guardar saves them with the replies a day (#527, #528)", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { settingsDefaults: null } });
+  assert.equal(p.$("replies-defaults").disabled, true, "before the defaults load there is nothing to fill");
   p.click(p.$("replies-defaults"));
   await settle();
   assert.equal(p.sent("POST", "/api/settings").length, 0, "no empty patch saved");
-  assert.match(p.$("toasts").textContent, /Todavía no cargaron los textos originales/);
-  assert.doesNotMatch(p.$("toasts").textContent, /Respuestas originales/);
+  const factory = { ...REPLIES, whatToAsk: "Podés pedir música", crowdFrom: 40 };
+  p.app.state.settingsDefaults = { ...settings(), rounds: { repliesPerDay: 300 }, replies: factory };
+  p.handlers.settings();
+  p.click(p.$("replies-defaults"));
+  assert.equal(p.$("reply-whatToAsk").value, "Podés pedir música");
+  assert.equal(p.$("reply-crowdFrom").value, "40");
+  assert.equal(p.sent("POST", "/api/settings").length, 0, "filled, not saved");
+  p.click(p.$("replies-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { rounds: { repliesPerDay: 300 }, replies: factory });
+  assert.match(p.$("toasts").textContent, /Respuestas guardadas/);
+});
+
+test("Respuestas del bot: a refused text shows its reason next to its field, and the draft stays to fix (#528)", async () => {
+  const p = await open({ routes: { "POST /api/settings": { status: 400, body: { error: "replies.whatElse: contains a link; replies.held: missing {pedido}" } } } });
+  p.$("reply-whatElse").value = "  Mirá radio.example.com  ";
+  p.fire(p.$("reply-whatElse"), "input");
+  p.click(p.$("replies-save"));
+  await settle();
+  assert.equal(lastBody(p, "/api/settings").replies.whatElse, "Mirá radio.example.com", "texts go trimmed");
+  assert.equal(p.text("reply-whatElse-error"), "contains a link");
+  assert.equal(p.text("reply-held-error"), "missing {pedido}");
+  assert.equal(p.$("replies-save").disabled, false, "not saved: still to save");
 });

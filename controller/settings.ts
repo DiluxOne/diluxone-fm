@@ -403,6 +403,20 @@ export function targetDefaults(env: Record<string, string | undefined>): Setting
   return targetFromEnv(env) === "home" ? { infra: { rates: { ...ZERO_RATES } } } : {};
 }
 
+// The defaults an admin can restore in Administración (#527): DEFAULTS, the one source, with the target's own (the
+// home target's infra rates are 0), without what no card edits back to a factory value (the engine chosen in
+// development, the months' real infra figures, moderation's dates). Shown next to each changed setting and filled by
+// "Valores de fábrica"; it carries only the code's defaults, no secret and no YouTube user data.
+export type FactoryDefaults = Omit<Settings, "engine" | "moderation" | "infra"> & {
+  moderation: Omit<Settings["moderation"], "blockedSince" | "blockedChannelsSince">;
+  infra: { rates: Settings["infra"]["rates"] };
+};
+export function factoryDefaults(target: Target = "vm"): FactoryDefaults {
+  const { engine: _engine, moderation, infra, ...rest } = clone(DEFAULTS);
+  const { blockedSince: _since, blockedChannelsSince: _channelsSince, ...lists } = moderation;
+  return { ...rest, moderation: lists, infra: { rates: target === "home" ? { ...ZERO_RATES } : infra.rates } };
+}
+
 const sameRates = (a: Settings["infra"]["rates"], b: Settings["infra"]["rates"]) =>
   (Object.keys(ZERO_RATES) as (keyof Settings["infra"]["rates"])[]).every((k) => a[k] === b[k]);
 
@@ -422,9 +436,12 @@ export class SettingsStore extends EventEmitter {
   #current: Settings;
   #now: () => number;
   #shortened: ShortenedText[] = [];
+  // Where it runs: its factory defaults are the target's (factoryDefaults).
+  readonly target: Target;
 
   constructor(options: SettingsStoreOptions = {}) {
     super();
+    this.target = options.target || "vm";
     this.#file = options.file;
     this.#now = options.now || Date.now;
     const defaults = stampBlocked(mergeSettings(DEFAULTS, options.defaults), this.#now());

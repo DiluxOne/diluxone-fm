@@ -262,6 +262,7 @@ test.describe("the closed vote on air", () => {
     const select = page.locator("#vote-mode");
     await expect(select).toHaveValue("closed");
     await select.selectOption("open");
+    await page.locator("#blocks-save").click();
     await expect(page.locator("#vote-note")).toContainText("cualquier género");
     await expect.poll(() => JSON.parse(fs.readFileSync(path.join(stack.dataDir, "settings.json"), "utf8")).vote).toEqual({ mode: "open" });
     // The vote already open keeps its options until it closes; the next one is today's open vote.
@@ -272,6 +273,7 @@ test.describe("the closed vote on air", () => {
     await expect(scene.locator("#vote")).toContainText("reggae");
     // Closed again: the options come back at the next opening.
     await select.selectOption("closed");
+    await page.locator("#blocks-save").click();
     await expect(page.locator("#vote-note")).toContainText("3 géneros");
     await stack.endBlock();
     await expect.poll(() => optionTexts(scene)).toEqual([expect.stringMatching(/^1 \S+ 0 votos$/), expect.stringMatching(/^2 \S+ 0 votos$/), expect.stringMatching(/^3 \S+ 0 votos$/)]);
