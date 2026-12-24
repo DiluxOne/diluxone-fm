@@ -169,3 +169,49 @@ test("C3: a request that waited more than 3 minutes is dropped and never starts"
   assert.deepEqual(states(), ["chasing_foam", "sitting", "sleeping", "trotting"], "the fifth waited past 3 minutes");
   assert.deepEqual(runner.waiting(), []);
 });
+
+// C5: the pass after the line served a request: not played again, one reply that says what she did, and the waves
+// and the music decided as before.
+test("C5: a request the line served is not played again at the pass; the one reply says what she did", async () => {
+  const { runner, sent, replies, inputs, advance, states, visits } = setup({ policy: { brainOn: true } });
+  runner.receive(msg("@ana", "que corra Estelita"));
+  runner.receive(msg("@leo", "quiero jugar con Estelita"));
+  runner.receive(msg("@caro", "más olas"));
+  runner.receive(msg("@sol", "pongan cumbia"));
+  advance(46_000); // running holds 45 s, then the visit starts
+  assert.deepEqual(states(), ["chasing_foam"]);
+  assert.deepEqual(visits(), ["play"]);
+  const report = await runner.runPass();
+  // Not served again: no other visit planned or sent, no state sent again by the pass.
+  assert.deepEqual(report.visits?.planned, []);
+  advance(60_000);
+  assert.deepEqual(visits(), ["play"]);
+  assert.ok(sent.filter((m) => m.type === "round").every((m) => (m.scene as any).estelita === "chasing_foam"));
+  // One reply, which says what she did; all of it read by code, so no call to Claude.
+  assert.equal(inputs.length, 0);
+  assert.equal(replies.length, 1);
+  assert.match(replies[0], /Estelita ya corrió y jugó con leo/);
+  // The waves at the pass, the music only when the block ends.
+  assert.equal(runner.scene.waves, 0.8);
+  assert.equal(runner.music.genre, "bossa");
+  assert.deepEqual(runner.tally.counts("music")["music.genre"]!.map((c) => [c.value, c.votes]), [["cumbia", 1]]);
+  // The report keeps the visit the line started (for the daily summary), never a channel.
+  assert.deepEqual(report.interactions?.map((i) => [i.kind, i.name]), [["play", "leo"]]);
+  // The next pass has nothing of hers left to tell.
+  runner.receive(msg("@mar", "menos olas"));
+  await runner.runPass();
+  assert.equal(replies.length, 2);
+  assert.doesNotMatch(replies[1], /Estelita ya/);
+});
+
+test("C5: Claude hears what she did and what waits as catalog values only", async () => {
+  const { runner, inputs } = setup({ policy: { brainOn: true } });
+  runner.receive(msg("@ana", "que corra Estelita"));
+  runner.receive(msg("@leo", "sentate"));
+  runner.receive(msg("@caro", "algo para mirar el atardecer con mate"));
+  await runner.runPass();
+  assert.equal(inputs.length, 1);
+  assert.deepEqual(inputs[0].decided.estelita_done, ["chasing_foam"]);
+  assert.deepEqual(inputs[0].decided.estelita_waiting, ["sitting"]);
+  assert.equal(JSON.stringify(inputs[0].decided).includes("@leo"), false);
+});
