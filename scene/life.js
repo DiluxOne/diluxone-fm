@@ -2489,7 +2489,7 @@
         if (crowd) return { kind: "crowd_greet", names: crowd.names, count: crowd.count, state: crowd.state, text: crowdText(crowd) };
         if (group) return { kind: "greet_group", names: group.members.map((p) => p.visit.name), state: group.state, turn: group.turn };
         const e = entities.find((x) => x.visit);
-        return e ? { kind: e.visit.kind, name: e.visit.name, state: e.visit.state, throws: e.visit.throws } : null;
+        return e ? { kind: e.visit.kind, name: e.visit.name, state: e.visit.state, throws: e.visit.throws, hood: e.human.look.hat === "hood" } : null;
       },
       get ball() {
         if (!ball) return null;
@@ -2538,7 +2538,7 @@
     get outingState() {
       return live ? live.outingState : null;
     },
-    // Who is visiting Estelita right now ({ kind, name, state, throws }), for the dev center.
+    // Who is visiting Estelita right now ({ kind, name, state, throws, hood }), for the dev center.
     get visiting() {
       return live ? live.visiting : null;
     },
