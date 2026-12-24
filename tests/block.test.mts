@@ -117,9 +117,9 @@ test("tally: the time of day and unknown values are never counted; music and sce
   assert.ok(!t.add({ author: "@a", text: "de noche", values: { "scene.time_of_day": "night" } }));
   assert.ok(!t.add({ author: "@a", text: "x", values: { "music.genre": "polka" } }));
   t.add(ask("@a", "cumbia"));
-  t.add(ask("@b", "que duerma"));
+  t.add(ask("@b", "más olas"));
   assert.deepEqual(Object.keys(t.counts("music")), ["music.genre"]);
-  assert.deepEqual(Object.keys(t.counts("scene")), ["scene.estelita"]);
+  assert.deepEqual(Object.keys(t.counts("scene")), ["scene.waves"]);
   t.reset("scene");
   assert.deepEqual(Object.keys(t.counts()), ["music.genre"]);
   t.reset("music");
@@ -147,12 +147,37 @@ test("vote message: every parameter but the time of day, next to what is on air,
   assert.deepEqual(genre.onAir.value, "bossa");
   assert.deepEqual(genre.values.map((v) => [v.value, v.votes, v.share]), [["cumbia", 2, 0.67], ["jazz", 1, 0.33]]);
   assert.ok(genre.values.every((v) => v.label.length > 0));
-  assert.equal(m.fields.find((f) => f.field === "scene.estelita")!.onAir.label, "mirando el mar");
+  assert.equal(m.fields.find((f) => f.field === "scene.waves")!.onAir.label, "olas 50 %");
   assert.equal(m.fields.find((f) => f.field === "music.bpm")!.onAir.label, "84 bpm");
   assert.equal(m.endsAt, BLOCK.endsAt);
   assert.equal(m.closesAt, BLOCK.closesAt);
   const json = JSON.stringify(m);
   for (const author of ["ana", "beto", "caro"]) assert.ok(!json.includes(author), `no author in ${json}`);
+});
+
+// #619 C7: Estelita is not voted: her line starts what the chat asks of her, so the vote carries no count of hers.
+test("C7: the vote message carries no count for Estelita, and still the music's and the waves'", async () => {
+  const t = new BlockTally();
+  t.add(ask("@ana", "cumbia"));
+  t.add(ask("@beto", "que duerma"));
+  t.add(ask("@caro", "que corra Estelita"));
+  t.add(ask("@dani", "más olas"));
+  const m = voteMessage(t, ON_AIR, BLOCK);
+  assert.deepEqual(m.fields.map((f) => f.field), ["music.genre", "music.vibe", "music.bpm", "scene.waves"]);
+  assert.ok(!JSON.stringify(m).includes("estelita"), "no field, value or label of hers");
+  assert.deepEqual(m.fields.find((f) => f.field === "music.genre")!.values.map((v) => [v.value, v.votes]), [["cumbia", 1]]);
+  assert.deepEqual(m.fields.find((f) => f.field === "scene.waves")!.values.map((v) => [v.value, v.votes]), [["up", 1]]);
+  assert.deepEqual(t.counts("scene"), { "scene.waves": [{ value: "up", votes: 1, text: "más olas", authors: ["@dani"] }] });
+  // Through the runner: what the scene receives as the live vote.
+  const { runner } = setup();
+  runner.receive(msg("@a", "que duerma"));
+  runner.receive(msg("@b", "sentate"));
+  runner.receive(msg("@c", "más olas"));
+  runner.receive(msg("@d", "pongan cumbia"));
+  const live = runner.vote(BLOCK);
+  assert.ok(!JSON.stringify(live).includes("estelita"));
+  assert.equal(live.fields.find((f) => f.field === "scene.waves")!.values[0].votes, 1);
+  assert.equal(live.fields.find((f) => f.field === "music.genre")!.values[0].votes, 1);
 });
 
 test("throttle: at once, then at most one a second, and nothing after stop", () => {
@@ -444,6 +469,8 @@ test("pass: in the rain she goes out when asked, and the scene is told to take h
   const rain = { type: "weather" as const, temperature: 14, description: "lluvia", code: 63, precipitation: { rain: 3, showers: 0, snow: 0 }, wind: { speed: 10, direction: 90 } };
   const { runner, sent } = setup(undefined, { weather: () => rain });
   for (const a of ["@a", "@b", "@c"]) runner.receive(msg(a, "que corra"));
+  // Her line (#619) takes her out as soon as it is read, once for the three of them.
+  assert.equal(runner.scene.estelita, "chasing_foam");
   await runner.runPass();
   assert.equal(runner.scene.estelita, "chasing_foam");
   assert.deepEqual(sent.filter((m) => m.type === "estelita_outing"), [{ type: "estelita_outing", state: "chasing_foam" }]);

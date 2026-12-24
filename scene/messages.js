@@ -14,7 +14,7 @@
   const INTERACTIONS = ["greet", "play", "treat", "pet"];
   const GROUP_MAX = 4;
   const CROWD_NAMES = 3;
-  const VOTE_FIELDS = ["music.genre", "music.vibe", "music.bpm", "scene.waves", "scene.estelita"];
+  const VOTE_FIELDS = ["music.genre", "music.vibe", "music.bpm", "scene.waves"]; // Estelita is not voted (#619)
   const VOTE_VALUES_MAX = 5;
   const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]; // controller/decide.ts
   const VOTE_LABEL_MAX = 40;

@@ -9,7 +9,7 @@
   const STYLES = { clasica: "clásica", villera: "villera", pop: "pop", santafesina: "santafesina", peruana: "peruana", colombiana: "colombiana" };
   const VIBES = { chill: "tranqui", upbeat: "arriba", night: "de noche" };
   const ESTELITA = { sitting: "sentada", watching_sea: "mirando el mar", trotting: "paseando", chasing_foam: "corriendo la espuma", sleeping: "durmiendo", playing_with_friend: "jugando" };
-  const FIELDS = { "music.genre": "Género", "music.vibe": "Onda", "music.bpm": "Velocidad", "scene.waves": "Olas", "scene.estelita": "Estelita" };
+  const FIELDS = { "music.genre": "Género", "music.vibe": "Onda", "music.bpm": "Velocidad", "scene.waves": "Olas" };
   const KINDS = [["link", "Links"], ["injection", "Intentos de manipular a la IA"], ["impersonation", "Nombres que imitan a la radio"], ["abuse", "Agresiones"]];
   const PERIODS = { dawn: "amanecer", day: "de día", dusk: "atardecer", night: "de noche" };
   const COMPOSED = { claude: "compuesto por Claude", generator: "escrito por el generador", repertoire: "repetido del repertorio", library: "de la biblioteca de temas grabados con IA" };

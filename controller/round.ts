@@ -427,9 +427,11 @@ export class RoundRunner extends EventEmitter {
       request = { kind: "visit", visit };
     } else if (u.scene?.estelita && LINE_STATES.includes(u.scene.estelita)) request = { kind: "state", state: u.scene.estelita };
     if (!request) return false;
-    if (this.#line.offer(voterKey(m), request, now) === "full") return false;
+    const offered = this.#line.offer(voterKey(m), request, now);
+    if (offered === "full") return false;
     this.#served.add(m.id);
-    this.emit("visits", { line: this.visits() });
+    // A new visit in her line counts as queued in the daily summary, as the planner's do.
+    this.emit("visits", { queued: request.kind === "visit" && offered === "added" ? 1 : 0, line: this.visits() });
     return true;
   }
 
@@ -542,7 +544,11 @@ export class RoundRunner extends EventEmitter {
     if (this.#overCap(now)) return this.#report({ ...base, skipped: "hourly-cap" });
 
     // The schedule at the radio's hour (the dev center's clock when it simulates one), as the scene hears it.
-    if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(clock.now(now).getTime(), this.#deps.playable?.()));
+    if (this.mode === "autopilot") {
+      const auto = autopilotState(clock.now(now).getTime(), this.#deps.playable?.());
+      this.scene = { ...auto.scene, estelita: this.scene.estelita }; // her state is her line's (#619)
+      this.music = auto.music;
+    }
     const round = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
 
@@ -837,7 +843,7 @@ export class RoundRunner extends EventEmitter {
     // Claude off (by hand or by schedule): no call at all, and the scene runs on its own (AGENTS.md).
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
 
-    if (this.mode === "autopilot") this.scene = autopilotState(clock.now(now).getTime(), this.#deps.playable?.()).scene;
+    if (this.mode === "autopilot") this.scene = { ...autopilotState(clock.now(now).getTime(), this.#deps.playable?.()).scene, estelita: this.scene.estelita }; // her state is her line's (#619)
     const pass = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
     const started = performance.now();
@@ -1225,7 +1231,9 @@ export class RoundRunner extends EventEmitter {
       const fromBrain = !picks.some((p) => voterKey(p) === voterKey(v));
       if (fromBrain && !this.#visited.has(voterKey(v)) && this.#line.visitsWaiting(now) < LINE_VISITS_MAX) {
         const visit: SceneVisit = v.kind === "play_friend" ? { kind: v.kind, name: v.name, ...(v.friend && { friend: v.friend }) } : { kind: v.kind, name: v.name, ...(v.look && { look: v.look }) };
-        if (this.#line.offer(voterKey(v), { kind: "visit", visit }, now) !== "full") {
+        const offered = this.#line.offer(voterKey(v), { kind: "visit", visit }, now);
+        if (offered !== "full") {
+          if (offered === "added") this.emit("visits", { queued: 1, line: this.visits() });
           this.#askedBy.set(visit, v);
           this.#reported.add(v); // this pass reports it: when it starts it is not reported again
           continue;
