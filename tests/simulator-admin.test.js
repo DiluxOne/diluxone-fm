@@ -14,7 +14,7 @@ const settings = () => ({
   rounds: { repliesPerDay: 5 },
   blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   onScreen: { dedications: true, greetings: false, kind: true },
-  moderation: { blockedAuthors: ["ana"], blockedWords: ["feo"] },
+  moderation: { blockedAuthors: ["ana"], blockedWords: ["feo"], strikesToBlock: 3, blockDays: 30 },
   retention: { roundsDays: 30, securityDays: 30, auditDays: 90 },
   review: { enabled: true, days: 7 },
   screenMessages: { items: [] },
@@ -198,11 +198,12 @@ test("En pantalla and Moderación save what was toggled and typed", async () => 
   await settle();
   assert.deepEqual(lastBody(p, "/api/settings"), { onScreen: { greetings: true } });
   assert.match(p.text("screen-saved"), /Guardado a las/);
-  p.$("blocked-authors").value = " ana \n\n bob ";
   p.$("blocked-words").value = "feo\nmalo";
+  p.$("strikes-to-block").value = "2";
+  p.$("block-days").value = "7";
   p.click(p.$("moderation-save"));
   await settle();
-  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedAuthors: ["ana", "bob"], blockedWords: ["feo", "malo"] } });
+  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedWords: ["feo", "malo"], strikesToBlock: 2, blockDays: 7 } });
   assert.match(p.$("toasts").textContent, /Moderación guardada/);
 });
 
@@ -231,6 +232,30 @@ test("Moderación: each blocked user shows the days left, and \"Renovar 30 días
   assert.deepEqual(Object.keys(body.moderation.blockedSince), ["@ana"]);
   assert.ok(Math.abs(body.moderation.blockedSince["@ana"] - now) < 60_000);
   assert.match(p.$("toasts").textContent, /Bloqueo renovado/);
+});
+
+test("Moderación: the names blocked the older way are only listed, each with \"Quitar\", and no field adds one (#528)", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() } });
+  assert.equal(p.$("blocked-authors"), null); // no field to type a name in
+  assert.match(p.document.querySelector("#blocked-names-title").textContent, /forma anterior, solo se quitan/);
+  const s = settings();
+  s.moderation = { blockedAuthors: ["@Ana", "bob"], blockedSince: {}, blockedWords: [] };
+  p.app.state.settings = s;
+  p.handlers.settings();
+  await p.show("chat");
+  const quitar = () => [...p.$("blocked-expiry").querySelectorAll("button")].filter((b) => b.textContent === "Quitar");
+  assert.equal(quitar().length, 2);
+  let asked = "";
+  p.window.confirm = (q) => ((asked = q), false);
+  p.click(quitar()[0]);
+  await settle();
+  assert.match(asked, /@Ana/);
+  assert.equal(p.sent("POST", "/api/settings").length, 0); // not confirmed: nothing sent
+  p.window.confirm = () => true;
+  p.click(quitar()[0]);
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedAuthors: ["bob"] } });
+  assert.match(p.$("toasts").textContent, /Nombre quitado/);
 });
 
 test("Moderación: today's strikes by author, and a read failure", async () => {
@@ -895,6 +920,95 @@ test("C4: Inicio shows YouTube's quota, with a warning and the reset time above 
   assert.equal(card(none), undefined, "no card without the YouTube chat");
 });
 
+// How the chat is read (#513): the stream, or list polling every N s, and why, in words and counts only.
+test("C3 (#513): Inicio says how the chat is read, by list every N s because of the quota", async () => {
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Lectura del chat"));
+  const resetAt = Date.UTC(2026, 11, 19, 8, 0); // midnight in Los Angeles: 05:00 in Argentina
+  const youtube = (reading) => ({ state: "live", transport: reading.transport, reading, quota: { day: "2026-12-18", used: 3_294, perDay: 10_000, resetAt, exhaustedUntil: null }, chatWarning: null, broadcastRecovery: null });
+
+  const quota = await open({ state: { youtube: youtube({ transport: "list", everyMs: 14_400, reason: "quota" }) } });
+  await quota.show("inicio");
+  assert.ok(card(quota), "no reading card");
+  assert.ok(card(quota).textContent.includes(`Por lista cada 14 s por la cuota: el stream vuelve cuando entre (se renueva a las ${hhmm(resetAt)}).`), card(quota).textContent);
+  assert.ok(card(quota).querySelector(".badge.warn"), "list polling for the quota is a warning");
+
+  const stream = await open({ state: { youtube: youtube({ transport: "stream", everyMs: null, reason: null }) } });
+  await stream.show("inicio");
+  assert.ok(card(stream).textContent.includes("Por stream, casi en tiempo real."), card(stream).textContent);
+  assert.ok(card(stream).querySelector(".badge.ok"));
+
+  const failing = await open({ state: { youtube: youtube({ transport: "list", everyMs: 60_000, reason: "stream-failing" }) } });
+  await failing.show("inicio");
+  assert.match(card(failing).textContent, /Por lista cada 60 s: el stream de YouTube falla/);
+  assert.ok(card(failing).querySelector(".badge.warn"));
+
+  const configured = await open({ state: { youtube: youtube({ transport: "list", everyMs: 5_000, reason: "configured" }) } });
+  await configured.show("inicio");
+  assert.match(card(configured).textContent, /Por lista cada 5 s, como está configurado en el servidor\./);
+  // A non-technical admin reads plain words: the variable only inside the collapsed "Detalles técnicos".
+  const visible = (c) => [...c.childNodes].filter((node) => !(node.matches && node.matches("details.tech"))).map((node) => node.textContent).join(" ");
+  for (const p of [quota, failing, configured]) assert.doesNotMatch(visible(card(p)), /FM_[A-Z_]+/, visible(card(p)));
+  assert.match(card(configured).querySelector("details.tech").textContent, /FM_YOUTUBE_TRANSPORT=list/);
+
+  // Before the first list call there is no interval yet; a value that is not a number is never painted.
+  const first = await open({ state: { youtube: youtube({ transport: "list", everyMs: null, reason: "quota" }) } });
+  await first.show("inicio");
+  assert.match(card(first).textContent, /Por lista por la cuota/);
+  const odd = await open({ state: { youtube: youtube({ transport: "list", everyMs: "<b>x</b>", reason: "quota" }) } });
+  await odd.show("inicio");
+  assert.doesNotMatch(card(odd).textContent, /<b>|NaN/);
+
+  const none = await open({ state: { youtube: null } });
+  await none.show("inicio");
+  assert.equal(card(none), undefined, "no card without the YouTube chat");
+});
+
+// The day's shares (#513): Inicio shows what each one spent, and Chat edits the margin, the messages' share and the paces.
+test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota split and the paces through /api/settings", async () => {
+  const card = (p, title) => [...p.$("home-cards").children].find((c) => c.textContent.includes(title));
+  const resetAt = Date.UTC(2026, 11, 19, 8, 0);
+  const shares = { margin: 1_000, messages: { limit: 3_000, used: 40 }, reading: { limit: 6_000, used: 1_250 } };
+  const youtube = { state: "live", transport: "list", reading: { transport: "list", everyMs: 90_000, reason: "cheaper", pace: "quiet" }, quota: { day: "2026-12-18", used: 1_290, perDay: 10_000, resetAt, exhaustedUntil: null, shares }, chatWarning: null, broadcastRecovery: null };
+  const yt = { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300 };
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { youtube, settings: { ...settings(), rounds: { repliesPerDay: 300 }, youtube: yt } } });
+  await p.show("inicio");
+  const quota = card(p, "Cuota de YouTube").textContent;
+  assert.ok(quota.includes("Lectura 1.250 / 6.000 · respuestas 40 / 3.000 · margen 1.000 sin tocar."), quota);
+  const reading = card(p, "Lectura del chat");
+  assert.ok(reading.textContent.includes("Por lista cada 90 s: con este ritmo del chat cuesta menos que el stream. El chat está tranquilo."), reading.textContent);
+  assert.ok(reading.querySelector(".badge.ok"), "the cheaper list is fine");
+
+  await p.show("chat");
+  assert.equal(p.$("yt-margin").value, "1000");
+  assert.equal(p.$("yt-messages").value, "3000");
+  assert.equal(p.$("yt-quiet").value, "90");
+  assert.match(p.text("yt-note"), /Lectura: 6\.000 unidades por día/);
+  // The messages' share caps the replies too (20 units each): 3,000 units is 150 a day, under the 300 set.
+  assert.match(p.text("yt-note"), /alcanza para 150 respuestas por día/);
+  assert.match(p.text("replies-note"), /Hoy rigen 150 por día: la parte de las respuestas de la cuota \(3\.000 unidades\) alcanza para 150/);
+  p.$("replies-per-day").value = "100";
+  p.fire(p.$("replies-per-day"), "input");
+  assert.doesNotMatch(p.text("replies-note"), /Hoy rigen/);
+  p.$("replies-per-day").value = "300";
+  p.fire(p.$("replies-per-day"), "input");
+  p.$("yt-margin").value = "1500";
+  p.$("yt-messages").value = "2500";
+  p.fire(p.$("yt-messages"), "input");
+  assert.match(p.text("yt-note"), /Lectura: 6\.000 unidades por día/);
+  p.$("yt-messages").value = "9000";
+  p.fire(p.$("yt-messages"), "input");
+  assert.match(p.text("yt-note"), /suman más de 10\.000/);
+  p.$("yt-messages").value = "2000";
+  p.fire(p.$("yt-messages"), "input");
+  assert.match(p.text("yt-note"), /Lectura: 6\.500 unidades por día/);
+  assert.match(p.text("replies-note"), /Hoy rigen 100 por día/);
+  p.$("yt-active").value = "30";
+  p.click(p.$("yt-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { youtube: { marginUnits: 1_500, messagesUnits: 2_000, activeSeconds: 30, quietSeconds: 90, emptySeconds: 300 } });
+});
+
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
   const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
   await p.show("monitor");
@@ -1193,4 +1307,13 @@ test("C2: without an on-air frame (development) Monitor says where it exists, an
   assert.equal(p.$("monitor-scene").getAttribute("src"), "http://localhost:8081/?embed=monitor");
   await p.show("claude");
   assert.equal(p.$("monitor-scene").getAttribute("src"), null, "the local scene stops when Monitor is left");
+});
+
+test("Respuestas del bot: «Volver a los textos originales» before the defaults load sends nothing and says so", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { replyDefaults: null } });
+  p.click(p.$("replies-defaults"));
+  await settle();
+  assert.equal(p.sent("POST", "/api/settings").length, 0, "no empty patch saved");
+  assert.match(p.$("toasts").textContent, /Todavía no cargaron los textos originales/);
+  assert.doesNotMatch(p.$("toasts").textContent, /Respuestas originales/);
 });

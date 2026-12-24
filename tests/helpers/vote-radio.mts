@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
-import { SimulatedChat } from "../../controller/chat.ts";
+import { SimulatedChat, type ChatSink, type ChatSource } from "../../controller/chat.ts";
 import { startController } from "../../controller/controller.ts";
 import { Library } from "../../controller/library.ts";
 import { SettingsStore } from "../../controller/settings.ts";
@@ -45,11 +45,19 @@ function libraryOf(t: { after: (fn: () => void) => void }, genres: string[], vib
   return new Library({ dir });
 }
 
-export async function radioWith(t: { after: (fn: () => void) => void }, genres: string[], settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } }), start = Date.now(), vibes = ["tranqui", "arriba", "de-noche"]) {
+// `source`: where the chat comes from (a YouTube client in #587's tests); the simulated chat by default.
+export async function radioWith(
+  t: { after: (fn: () => void) => void },
+  genres: string[],
+  settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } }),
+  start = Date.now(),
+  vibes = ["tranqui", "arriba", "de-noche"],
+  source?: ChatSource & ChatSink,
+) {
   const chat = new SimulatedChat();
   const clock = fakeClock(start);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres, vibes) });
+  const controller = await startController({ chat: source ?? chat, sink: source ?? chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres, vibes) });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   const messages: any[] = [];
   ws.on("message", (data) => messages.push(JSON.parse(String(data))));

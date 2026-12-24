@@ -30,6 +30,10 @@ test("artists and songs map to a genre we play, with triggers for everyday words
   assert.equal(read("que trueno que hubo anoche").artist, undefined);
   assert.equal(read("qué locura!").artist, undefined);
   assert.equal(read("is this live?").artist, undefined); // not "Is This Love"
+  // "mandale un beso a la perra" sends a kiss to someone (#514 C5): not the song "Un beso"; the song alone still is.
+  assert.deepEqual(read("mandale un beso a la perra"), { intents: ["chatter"] });
+  assert.equal(read("mandale un beso para estelita").artist, undefined);
+  assert.equal(read("mandale un beso").artist, "aventura");
   assert.deepEqual(read("soy rodrigo y quiero saludarla").visit, { kind: "greet", name: "Rodrigo" }); // a name, not the artist
 });
 

@@ -101,7 +101,7 @@
     return {
       target: { ...state.target },
       mode: state.mode,
-      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y },
+      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y },
       friend: FM.life.friend,
       visiting: FM.life.visiting,
       density: FM.life.density,
@@ -250,6 +250,8 @@
       runAutopilot();
     } else if (m.type === "greetings") {
       overlay.greetings(m.items);
+      // A greeting to Estelita (#514) has her react: the controller marks only the bubbles new in this message.
+      if (m.items.some((g) => g.toEstelita)) estelita.greeted();
     } else if (m.type === "track") {
       setTrack(m.number, m.title);
     } else if (m.type === "library_track") {

@@ -6,6 +6,7 @@
 // The scene shows the count as it goes (a throttled `vote` message: counts and labels only, never authors).
 import catalog from "../scene/catalog.js";
 import genres from "../scene/genres.js";
+import { REPLY_DEFAULTS, type ReplyTexts } from "./reply-texts.ts";
 import { genreValue, label, RESOLVED_FIELDS, splitGenre, templateReply, type Ask, type Count, type Field, type Outcome, type Resolution, type Tally } from "./decide.ts";
 import { voterKey } from "./chat.ts";
 import type { Music, Scene } from "./validation.ts";
@@ -90,6 +91,19 @@ export class BlockTally {
     return this.#order;
   }
 
+  // Moves a group's votes into a tally of their own (the closed vote's, #587): this one starts that group over.
+  take(group: FieldGroup): BlockTally {
+    const out = new BlockTally();
+    for (const field of group === "music" ? MUSIC_FIELDS : SCENE_FIELDS) {
+      const votes = this.#votes.get(field);
+      if (!votes) continue;
+      out.#votes.set(field, votes);
+      this.#votes.delete(field);
+    }
+    out.#order = this.#order;
+    return out;
+  }
+
   // Starts a group over; with `upTo`, only the votes up to that mark go (later ones wait for the next pass).
   reset(group: FieldGroup, upTo = Infinity): void {
     for (const field of group === "music" ? MUSIC_FIELDS : SCENE_FIELDS) {
@@ -152,8 +166,9 @@ export function passScreen(t: BlockTally, o: Outcome): string {
 
 // The pass's reply when the brain writes none: today's template, and how the block's music vote goes.
 // `vote` (#486): the closed vote's options and how many asked for a genre outside them.
-export function passReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked: boolean, t: BlockTally, vote: { options: readonly VoteOption[] | null; outside: number } = { options: null, outside: 0 }): string | null {
-  const base = templateReply(o, visits, audience, asked, vote.options, vote.outside);
+// `texts`: the template replies (controller/reply-texts.ts, #528).
+export function passReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked: boolean, t: BlockTally, vote: { options: readonly VoteOption[] | null; outside: number } = { options: null, outside: 0 }, texts: ReplyTexts = REPLY_DEFAULTS): string | null {
+  const base = templateReply(o, visits, audience, asked, vote.options, vote.outside, texts);
   const [genre] = t.counts("music")["music.genre"] || [];
   const lead = genre ? `La música se vota por bloque: va ganando ${valueLabel("music.genre", genre.value)}.` : "";
   if (!lead) return base;

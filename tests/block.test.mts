@@ -596,3 +596,13 @@ test("C3 (#486): the vote message carries the options with their live counts, a 
   // The open vote: no options.
   assert.equal(voteMessage(t, ON_AIR, BLOCK).options, null);
 });
+
+test("a message the brain read as a greeting votes for nothing, whatever else its resolution says (#514)", async () => {
+  const { greetingsVoteNothing, withResolved } = await import("../controller/decide.ts");
+  const resolved = greetingsVoteNothing([{ id: 1, greeting: "estelita", genre: "cumbia", vibe: "arriba" }, { id: 2, genre: "rock" }]);
+  assert.deepEqual(resolved, [{ id: 1, greeting: "estelita" }, { id: 2, genre: "rock" }]);
+  const items = [1, 2].map((id) => ({ id, text: `t${id}`, authors: 1, sample_authors: ["@a"] })) as Parameters<typeof withResolved>[1];
+  const t = withResolved({}, items, resolved);
+  assert.deepEqual(t["music.genre"]?.map((c) => c.value), ["rock"]);
+  assert.equal(t["music.vibe"], undefined);
+});
