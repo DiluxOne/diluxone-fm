@@ -105,7 +105,7 @@
       const items = m.items
         .filter((g) => isObject(g) && isText(g.author, AUTHOR_MAX) && typeof g.text === "string")
         .slice(0, GREETINGS_MAX)
-        .map((g) => ({ author: g.author, text: g.text.slice(0, TEXT_MAX) }));
+        .map((g) => ({ author: g.author, text: g.text.slice(0, TEXT_MAX), ...(g.toEstelita === true && { toEstelita: true }) }));
       return { type: "greetings", items };
     },
     // The strip's rotating messages (controller/screen-messages.ts has the full validation; the scene keeps the limits).

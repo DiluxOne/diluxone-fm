@@ -116,7 +116,7 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 
 ```json
 { "type": "round", "round": 32, "scene": {...}, "music": {...}, "screen": "..." }
-{ "type": "greetings", "items": [{ "author": "@lean", "text": "saludos desde Córdoba" }] }
+{ "type": "greetings", "items": [{ "author": "@lean", "text": "saludos desde Córdoba" }, { "author": "@sol", "text": "hola Estelita!", "toEstelita": true }] }
 { "type": "track", "title": "Estelita persigue la espuma", "number": 12 }
 { "type": "hello", "mode": "development" | "production" }
 { "type": "status", "mode": "normal" | "autopilot" | "off" }
@@ -238,7 +238,7 @@ Node.js 20+ with TypeScript. Modules:
 - `filter.ts`: drops, before anything reaches the model:
   - messages with URLs or domains;
   - messages longer than 200 characters (truncated) or empty;
-  - repeats from the same author in the pass (one counts);
+  - a viewer's second vote in the pass (one vote counts; a vote asks for the music or the scene); their other messages (a greeting, a visit request, a question, a kind word) are kept, 3 at most, the rest dropped as `repeat` (#514);
   - manipulation patterns ("ignore", "instructions", "system", "prompt", "you are now", and their equivalents in Spanish and Portuguese);
   - wanting to hurt Estelita or any animal (`harm`);
   - insults, threats and death wishes against people (`abuse`);
@@ -621,7 +621,7 @@ The repertoire (#333) replays a well-rated stored sheet instead of composing, at
 
 ### 6.0 Blocks and passes are decided by counting (`controller/decide.ts`)
 
-Everything that can be computed is: the pre-classifier (`controller/understand.ts`, with the artist profiles in `presets/artists/artists.json`) reads each accepted message, one per author, into values for `music.genre`, `music.vibe`, `music.bpm` (up/down), `scene.waves` (up/down), `scene.estelita`, `scene.time_of_day` and a visit (kind, name, look). `tally` counts one vote per author per value and `decide` applies the rules of 6.3. The counting part takes a few milliseconds (`decideMs` in the round report). Claude only resolves what the classifier couldn't read clearly (confidence below 0.8: unknown artists or styles, odd phrasings), answers questions and writes `chat_reply`, `screen`, `track_title` and the `on_screen` picks (`schema/brain.schema.json`, `prompts/round.md`). The controller merges the brain's resolutions into the count, recomputes and validates the merged decision against `schema/round.schema.json`.
+Everything that can be computed is: the pre-classifier (`controller/understand.ts`, with the artist profiles in `presets/artists/artists.json`) reads each accepted message (one vote per viewer, their other messages kept) into values for `music.genre`, `music.vibe`, `music.bpm` (up/down), `scene.waves` (up/down), `scene.estelita`, `scene.time_of_day` and a visit (kind, name, look). `tally` counts one vote per author per value and `decide` applies the rules of 6.3. The counting part takes a few milliseconds (`decideMs` in the round report). Claude only resolves what the classifier couldn't read clearly (confidence below 0.8: unknown artists or styles, odd phrasings), answers questions and writes `chat_reply`, `screen`, `track_title` and the `on_screen` picks (`schema/brain.schema.json`, `prompts/round.md`). The controller merges the brain's resolutions into the count, recomputes and validates the merged decision against `schema/round.schema.json`.
 
 - The count is live (4.4): `decide` takes a field group, the scene's at each pass and the music's at the block's close, so each applies only its own fields. A pass's report keeps the round report's shape with `kind: "pass"`, so the records and the daily summary read it as before (a pass with no call counts as a pass, not a brain call).
 - The brain has `BRAIN_TIMEOUT_MS` (20 s). Late, failed or with a text that does not validate (a link, an @ outside the pass, an artist's name), the count stands and a template reply in Rioplatense Spanish goes out (`templateReply`; the report says `fallback: true`). Three failures in a row still hand the scene to the autopilot, as before.
@@ -668,7 +668,7 @@ Scored per field (exact match, plus missing and extra intents), with the worst f
 
 ### 6.2a Brain output (`schema/brain.schema.json`)
 
-`resolved` (items by `id`, each with only the fields it asks for: `genre`, `vibe`, `bpm`, `waves`, `estelita`, `time_of_day`, a `visit` kind and its `name`, and `uncovered` + `asked` for what we don't have), `chat_reply` (or null), `screen`, `track_title` (optional), `on_screen` (optional).
+`resolved` (items by `id`, each with only the fields it asks for: `genre`, `vibe`, `bpm`, `waves`, `estelita`, `time_of_day`, a `visit` kind and its `name`, a `greeting` (`estelita` or `radio`) for a greeting the classifier missed, which goes to the greetings queue and votes for nothing (#514), and `uncovered` + `asked` for what we don't have), `chat_reply` (or null), `screen`, `track_title` (optional), `on_screen` (optional).
 
 ### 6.2 The round decision (`schema/round.schema.json`)
 
@@ -731,6 +731,8 @@ az vm create -g rg-diluxone-fm -n vm-fm \
 `infra/create-vm.sh <dilo-ip>` runs all of this from the laptop, creating only what is missing, and adds the NSG `nsg-fm` (passed to `az vm create` with `--nsg`) with one inbound rule, TCP 22 from Dilo's IP only; run again with a new IP, it moves the rule's source.
 
 Then `infra/provision.sh [ref]` runs on the VM as root (`ssh dilux@<ip> 'sudo bash -s' < infra/provision.sh`): it installs `xvfb pulseaudio ffmpeg jq git unattended-upgrades`, Node.js 26 (26.13.1 or later) from NodeSource (Ubuntu 24.04's `nodejs` package is 18, too old for type stripping) and Playwright's Chromium, creates the `diluxone` service user (no sudo, with linger) and an empty `/etc/diluxone/secrets.env` (mode 600, root, never overwritten), clones the repo into `/opt/diluxone/fm` at the ref and installs the services of 4.3. Not Claude Code: production runs the `api` engine (`docs/security/audit-2026-10.md`, F-16). Both scripts are idempotent (a second run ends with `changed: 0`); `infra/README.md` gives the order and what each needs.
+
+**Deploys (#584).** The radio deploys main by itself: `fm-deploy.timer` runs `fm-deploy.service` 5 minutes after boot and 5 minutes after each run ends (`OnUnitInactiveSec`) on every target, a root oneshot whose one fixed command is `infra/deploy.sh`. It fetches `origin/main` (the same `FM_REPO_TOKEN` helper), and when main moved and no pin holds it (`/etc/diluxone/deploy-hold`, written by a hand `provision.sh <ref>` with a ref other than `main`, removed by one with `main` or none), it takes a backup of the data volume (`npm run data:backup` as `diluxone`, `FM_DATA_DIR/backups/pre-<short sha>.tar.gz`, the newest 5 and none older than 14 days, left out of exports; like the daily copies, the archive keeps only the last 15 days of security events, pruned in its database copy before it is written, and leaves the daily database copies out, whose own events would outlive 30 days inside it, and the controller's daily job expires these archives too (`controller/pre-deploy-backups.ts`), so no event in one is older than 30 days even when no deploy runs), runs the new commit's `provision.sh` with the machine's target flag (kept in `/etc/diluxone/deploy-state`) and gives the radio 10 minutes to prove it is on air, read every 30 s by root itself: the `fm-*` services active, the on-air frame younger than 30 s and 10 s of `fm.monitor` above −60 dBFS, all three for 5 readings in a row. Otherwise it provisions the commit that was on air again and refuses the new one until main moves. It reads nothing the controller wrote; it writes `FM_RUN_DIR/deploy-status.json` (`schema/deploy-status.schema.json`), which Inicio shows and from which the controller records a `high` `deploy_done` or `deploy_rolled_back` event, commits and time only, once per `deployedAt` whatever the run's result (a rollback told by the status's `refused`, the commit it refused, kept until main moves past it). Both scripts take `/run/fm-deploy.lock`. `infra/README.md`, "Deploys".
 
 The services log to journald, and `infra/provision.sh` caps it with the drop-in `/etc/systemd/journald.conf.d/diluxone.conf` (`MaxRetentionSec=30day`, `SystemMaxUse=1G`): 30 days at most, like the security events in SQLite (YouTube API data rules), and never enough to fill the disk. It restarts journald only when the drop-in changed; `journalctl --header` shows the limits. The logs never carry chat text, authors or the bot's reply.
 
