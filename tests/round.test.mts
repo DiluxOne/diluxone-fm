@@ -852,3 +852,18 @@ test("#515 C6: a close with no votes keeps a result that names what continues, a
   assert.equal(runner.startBlock(), null, "the music stays");
   assert.equal(runner.vote(BLOCK).result, null);
 });
+
+// ---- #562: the options line invites, in variants that take turns ----------------------------------------------
+
+test("#562 C2: two passes in a row that list the options write different variants", async () => {
+  const { runner, replies, advance } = setup();
+  runner.openVote(CUMBIA_ROCK_POP);
+  runner.receive(from("UCd", "pongan reggae"));
+  await runner.runPass();
+  advance(5 * 60_000);
+  runner.receive(from("UCe", "jazz por favor"));
+  await runner.runPass();
+  assert.equal(replies.length, 2);
+  for (const r of replies) assert.match(r, /cumbia \(1\), rock \(2\) o pop \(3\)/);
+  assert.notEqual(replies[0], replies[1]);
+});
