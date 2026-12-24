@@ -207,8 +207,9 @@ test("the control server serves only the page's own files, and reports health fo
       assert.equal((await get(route)).status, 404, route);
     }
     const config = JSON.parse((await get("/api/config")).body);
-    // The kiosk's music (#347): no kiosk has reported yet; the public feed (#331) is off without its settings.
-    assert.deepEqual(config.health, { sceneConnected: false, chat: { source: "youtube", connected: false }, music: { state: "unknown", since: null, lastRecovery: null, onAir: null, onAirSilentSince: null, lastRestart: null, lateNotes: null, render: null }, publicFeed: null });
+    // The kiosk's music (#347): no kiosk has reported yet; the public feed (#331) is off without its settings; with no
+    // library the radio composes and says why (#569).
+    assert.deepEqual(config.health, { sceneConnected: false, chat: { source: "youtube", connected: false }, music: { state: "unknown", since: null, lastRecovery: null, onAir: null, onAirSilentSince: null, lastRestart: null, lateNotes: null, render: null }, musicSource: { setting: "library", playing: "composed", title: "Estelita persigue la espuma", reason: "library_error" }, publicFeed: null });
     // Each genre with its Argentine name and its mood, for the music panel.
     assert.equal(config.catalog.genreLabels.rock, "rock");
     assert.match(config.catalog.genreMoods.cuarteto, /tunga/);
