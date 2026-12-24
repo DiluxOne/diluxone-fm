@@ -96,7 +96,7 @@
           </div>
         </div>
         <div class="grid-2">
-          <div class="card">
+          <div class="card" id="blocks-card">
             <h2>Bloques y pasadas</h2>
             <p id="pace-now" class="pace" aria-live="polite"></p>
             <div class="form-row">
@@ -146,6 +146,10 @@
             </div>
             <p id="blocks-note" class="muted"></p>
             <p id="vote-note" class="muted"></p>
+            <div class="btn-row">
+              <button id="blocks-save" class="btn sm primary" type="button" disabled>Guardar</button>
+              <button id="blocks-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
           </div>
           <div class="card" id="admin-music-card">
             <h2>Música</h2>
@@ -193,6 +197,7 @@
             </div>
             <div class="btn-row">
               <button id="admin-music-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-music-defaults" class="btn sm" type="button">Valores de fábrica</button>
             </div>
             <p class="muted">Compará los modelos de oído con las notas de la Sala de escucha. El presupuesto diario y mensual sigue apagando a Claude.</p>
           </div>
@@ -274,13 +279,14 @@
               <button id="override-clear" class="btn sm ghost" type="button">Quitar excepción</button>
             </div>
           </div>
-          <div class="card">
+          <div class="card" id="schedule-card">
             <div class="card-head"><h2>Horario <span class="muted">(hora de Argentina)</span></h2></div>
             <label class="check"><input id="schedule-enabled" type="checkbox"> <span>Usar horario: Claude prendido solo en estas franjas</span></label>
             <ol id="windows" class="windows"></ol>
             <div class="btn-row">
               <button id="window-add" class="btn sm" type="button">Agregar franja</button>
               <button id="schedule-save" class="btn sm primary" type="button">Guardar horario</button>
+              <button id="schedule-defaults" class="btn sm" type="button">Valores de fábrica</button>
             </div>
             <p class="muted">Una franja que termina antes de empezar cruza la medianoche (viernes de 22:00 a 02:00). "24:00" es el fin del día.</p>
           </div>
@@ -297,7 +303,7 @@
               <div class="field"><label for="budget-monthly">Por mes (US$)</label><input id="budget-monthly" class="input" type="number" min="0" step="1"></div>
             </div>
             <label class="check"><input id="budget-stop" type="checkbox"> <span><b>Apagar Claude al llegar al presupuesto</b><br><span class="muted">La radio sigue sola en autopiloto hasta el día (o el mes) siguiente.</span></span></label>
-            <div class="btn-row"><button id="budget-save" class="btn primary" type="button">Guardar presupuesto</button></div>
+            <div class="btn-row"><button id="budget-save" class="btn primary" type="button">Guardar presupuesto</button> <button id="budget-defaults" class="btn" type="button">Valores de fábrica</button></div>
           </div>
         </div>
         <div class="card" id="account">
@@ -346,6 +352,7 @@
           <label class="check"><input type="checkbox" data-screen="greetings"> <span><b>Saludos</b><br><span class="muted">"Saludos desde Córdoba". Se detectan solos, sin gastar Claude.</span></span></label>
           <label class="check"><input type="checkbox" data-screen="kind"> <span><b>Mensajes lindos para Estelita</b><br><span class="muted">"Estelita sos la más linda". Los elige Claude, con las palabras exactas de quien lo escribió.</span></span></label>
           <label class="check"><input type="checkbox" data-screen="dedications"> <span><b>Dedicatorias</b><br><span class="muted">"Feliz cumple, ma". También las elige Claude.</span></span></label>
+          <div class="btn-row"><button id="screen-save" class="btn primary" type="button" disabled>Guardar</button> <button id="screen-defaults" class="btn" type="button">Valores de fábrica</button></div>
           <p id="screen-saved" class="muted" aria-live="polite"></p>
         </div>
         <div class="card" id="beach-settings">
@@ -390,7 +397,7 @@
           <div class="form-row">
             <button id="sm-add" class="btn" type="button">Agregar mensaje</button>
             <button id="sm-save" class="btn primary" type="button">Guardar cambios</button>
-            <button id="sm-reset" class="btn" type="button">Restaurar valores por defecto</button>
+            <button id="sm-reset" class="btn" type="button">Valores de fábrica</button>
           </div>
           <p id="sm-saved" class="muted" aria-live="polite"></p>
         </div>
@@ -498,10 +505,7 @@
             <input id="reply-crowdFrom" class="input" type="number" min="5" max="200" step="1" aria-describedby="reply-crowdFrom-error">
             <p class="field-error" id="reply-crowdFrom-error" role="alert"></p>
           </div>
-          <div class="btn-row">
-            <button id="replies-save" class="btn sm primary" type="button">Guardar</button>
-            <button id="replies-defaults" class="btn sm" type="button">Volver a los textos originales</button>
-          </div>
+          <div class="btn-row"><button id="replies-save" class="btn primary" type="button" disabled>Guardar</button> <button id="replies-defaults" class="btn" type="button">Valores de fábrica</button></div>
         </div>
         <div class="card" id="youtube-quota-card">
           <h2>Cuota de YouTube</h2>
@@ -534,7 +538,8 @@
           </div>
           <p class="muted">Nunca más seguido de lo que pide YouTube. Si la lectura se acerca a su parte, lee más despacio.</p>
           <div class="form-row">
-            <button id="yt-save" class="btn primary" type="button">Guardar</button>
+            <button id="yt-save" class="btn primary" type="button" disabled>Guardar</button>
+            <button id="yt-defaults" class="btn" type="button">Valores de fábrica</button>
           </div>
         </div>
         <div class="card-head" id="moderation">
@@ -542,9 +547,12 @@
             <h2>Moderación</h2>
             <p class="muted">Las palabras se buscan enteras, sin importar mayúsculas ni tildes.</p>
           </div>
-          <button id="moderation-save" class="btn primary" type="button">Guardar</button>
+          <div class="btn-row">
+            <button id="moderation-save" class="btn primary" type="button">Guardar</button>
+            <button id="moderation-defaults" class="btn" type="button">Valores de fábrica</button>
+          </div>
         </div>
-        <div class="grid-2">
+        <div class="grid-2" id="moderation-lists">
           <div class="card">
             <h3 id="blocked-names-title">Usuarios bloqueados por nombre <span class="muted">(forma anterior, solo se quitan)</span></h3>
             <p class="muted">Hoy se bloquea por canal, abajo. Estos nombres siguen bloqueados hasta que se venzan o los quites.</p>
@@ -780,7 +788,7 @@
         </div>
         <div class="grid-2">
           <div class="card"><h2>General</h2><dl id="config-general" class="kv"></dl><details class="tech" id="config-general-tech"><summary>Detalles técnicos</summary><dl id="config-tech" class="kv"></dl></details></div>
-          <div class="card">
+          <div class="card" id="retention-card">
             <h2>Retención de datos</h2>
             <p class="muted">El resumen diario guarda solo cuentas y pedidos resumidos: nunca textos del chat ni nombres. El registro de seguridad tiene nombres y textos del chat de YouTube, así que se guarda 30 días como máximo.</p>
             <div class="form-row">
@@ -788,12 +796,12 @@
               <div class="field"><label for="ret-security">Seguridad (días, hasta 30)</label><input id="ret-security" class="input" type="number" min="1" max="30" step="1"></div>
               <div class="field"><label for="ret-audit">Auditoría del panel (días)</label><input id="ret-audit" class="input" type="number" min="7" max="3650" step="1"></div>
             </div>
-            <div class="btn-row"><button id="retention-save" class="btn primary" type="button">Guardar retención</button></div>
+            <div class="btn-row"><button id="retention-save" class="btn primary" type="button">Guardar retención</button> <button id="retention-defaults" class="btn" type="button">Valores de fábrica</button></div>
             <h3>Base de datos</h3>
             <dl id="config-storage" class="kv"></dl>
           </div>
         </div>
-        <div class="card">
+        <div class="card" id="review-card">
           <h2>Lo entendió mal</h2>
           <p class="muted">En Registros, cada pasada reciente muestra qué entendió la radio de cada mensaje. Con esto prendido, el botón «Lo entendió mal» guarda el texto del mensaje (sin el @usuario), lo que entendió y lo que debía entender, para sumarlo a las pruebas. Guarda texto del chat: se borra solo a los días que elijas, 30 como máximo.</p>
           <label class="check"><input id="review-enabled" type="checkbox"> <span><b>Guardar los casos que marque</b></span></label>
@@ -802,6 +810,7 @@
           </div>
           <div class="btn-row">
             <button id="review-save" class="btn primary" type="button">Guardar</button>
+            <button id="review-defaults" class="btn" type="button">Valores de fábrica</button>
             <button id="review-export" class="btn" type="button">Exportar para las pruebas</button>
           </div>
           <div id="review-table"></div>
@@ -1060,6 +1069,7 @@
   <script src="traffic.js"></script>
   <script src="ui.js"></script>
   <script src="api.js"></script>
+  <script src="settings-form.js"></script>
   <script src="admin.js"></script>
   <script src="strip-preview.js"></script>
   <script src="screen-messages.js"></script>

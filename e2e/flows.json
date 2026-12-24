@@ -2,7 +2,8 @@
   "about": "Every user-facing flow (a route or control of the control center, an on-air overlay element of the scene, a tab, live number, control or live panel of the public site) mapped to the E2E test titles that drive it in a real browser. tests/e2e-flows.test.mts reads the flows from the sources and fails when one is in neither this file nor flows-missing.json, or when a title here is not in e2e/. A template title (`${…}`) matches any expansion. Keys: route:#/<page>; control:<id>, else control:<where>:[data-…], [name=…][value=…], \"<label>\" or <tag>; overlay:#<id> and overlay:canvas:<file>:<function>; site:#<id>.",
   "flows": {
     "control:admin-audio-defaults": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
     ],
     "control:admin-audio-maxPolyphony": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
@@ -32,6 +33,9 @@
     ],
     "control:admin-music-creativity": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+    ],
+    "control:admin-music-defaults": [
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
     ],
     "control:admin-music-model": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -136,6 +140,13 @@
     "control:blocked-words": [
       "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
+    "control:blocks-defaults": [
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
+    ],
+    "control:blocks-save": [
+      "C1: Bloques y pasadas (Música) and Retención (Datos y retención) save with their Guardar, enabled only while changed",
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+    ],
     "control:bpm": [
       "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
     ],
@@ -149,6 +160,9 @@
     "control:budget-daily": [
       "C2: Claude's budget saves the daily and monthly budget and the stop switch, kept after a reload and audited",
       "C3: Claude's budget refuses a negative or too-large budget with a visible message and keeps the stored budget"
+    ],
+    "control:budget-defaults": [
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
     ],
     "control:budget-monthly": [
       "C2: Claude's budget saves the daily and monthly budget and the stop switch, kept after a reload and audited",
@@ -194,13 +208,13 @@
       "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
     ],
     "control:index.html#al-aire:[data-screen=dedications]": [
-      "C2: En pantalla's three categories save at once, keep after a reload and are audited"
+      "C2: En pantalla's three categories save with their Guardar, keep after a reload and are audited"
     ],
     "control:index.html#al-aire:[data-screen=greetings]": [
-      "C2: En pantalla's three categories save at once, keep after a reload and are audited"
+      "C2: En pantalla's three categories save with their Guardar, keep after a reload and are audited"
     ],
     "control:index.html#al-aire:[data-screen=kind]": [
-      "C2: En pantalla's three categories save at once, keep after a reload and are audited"
+      "C2: En pantalla's three categories save with their Guardar, keep after a reload and are audited"
     ],
     "control:index.html#claude:[data-billing=api]": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -370,6 +384,9 @@
       "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
       "C4: a flood counts one vote per viewer, and a tie counts half and half"
     ],
+    "control:moderation-defaults": [
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
+    ],
     "control:moderation-save": [
       "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen",
       "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
@@ -404,6 +421,7 @@
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
     "control:replies-defaults": [
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving",
       "C1: a reply with a link is refused next to its field, and the original texts come back"
     ],
     "control:replies-per-day": [
@@ -411,6 +429,8 @@
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:replies-save": [
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values",
       "C1: the edited what-can-be-asked reply is what the radio answers in the chat",
       "C1: a reply with a link is refused next to its field, and the original texts come back"
     ],
@@ -471,13 +491,20 @@
       "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
       "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
     ],
+    "control:retention-defaults": [
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
+    ],
     "control:retention-save": [
+      "C1: Bloques y pasadas (Música) and Retención (Datos y retención) save with their Guardar, enabled only while changed",
       "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
       "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
     ],
     "control:review-days": [
       "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
       "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
+    ],
+    "control:review-defaults": [
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
     ],
     "control:review-enabled": [
       "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them"
@@ -504,6 +531,9 @@
     "control:round-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
     ],
+    "control:schedule-defaults": [
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
+    ],
     "control:schedule-enabled": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
@@ -512,6 +542,9 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values",
       "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
+    ],
+    "control:screen-defaults": [
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
     ],
     "control:screen-messages.js:card:[data-action=delete]": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
@@ -532,6 +565,9 @@
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
       "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages",
       "C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it"
+    ],
+    "control:screen-save": [
+      "C2: En pantalla's three categories save with their Guardar, keep after a reload and are audited"
     ],
     "control:sec-apply": [
       "C6: Seguridad filters by date, type, severity and text, pages, and exports the filtered rows as CSV"
@@ -566,7 +602,8 @@
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
     ],
     "control:sm-reset": [
-      "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
+      "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
+      "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
     ],
     "control:sm-save": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
@@ -683,6 +720,9 @@
       "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "control:yt-active": [
+      "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-defaults": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
     ],
     "control:yt-empty": [

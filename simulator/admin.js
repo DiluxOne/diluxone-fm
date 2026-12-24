@@ -5,6 +5,7 @@
 (function () {
   const ui = window.FMUI;
   const api = window.FMAPI;
+  const form = window.FMSettingsForm;
   const { $, el, n, usd } = ui;
 
   const DAYS = ["D", "L", "M", "M", "J", "V", "S"];
@@ -393,6 +394,7 @@
         else set.add(d);
         w.days = [...set].sort();
         b.setAttribute("aria-pressed", String(set.has(d)));
+        form.changed("schedule");
       }, { className: "btn sm", title: ui.DAY_NAMES[d] });
       b.setAttribute("aria-pressed", String(w.days.includes(d)));
       b.setAttribute("aria-label", ui.DAY_NAMES[d]);
@@ -410,6 +412,7 @@
     const remove = ui.button("Quitar", () => {
       draftWindows.splice(i, 1);
       renderWindows();
+      form.changed("schedule");
     }, { className: "btn sm ghost" });
     li.append(days, el("span", "muted", "de"), from, el("span", "muted", "a"), to, remove);
     return li;
@@ -419,42 +422,26 @@
     list.replaceChildren(...draftWindows.map(windowRow));
     if (!draftWindows.length) list.append(el("li", "muted", "Sin franjas: con el horario activado, Claude no se prendería nunca."));
   }
-  function selectValue(id, value) {
-    const select = $(id);
-    if (![...select.options].some((o) => Number(o.value) === value)) select.append(el("option", "", String(value)));
-    select.value = String(value);
-  }
+  // The settings cards (#527): each one shows what is saved unless it has changes of its own (simulator/settings-form.js).
+  const SETTINGS_CARDS = ["schedule", "blocks", "replies", "youtube", "screen", "moderation", "music", "audio"];
   function renderSettings() {
     const { settings: s, brain } = app.state;
-    const first = !renderSettings.done;
-    renderSettings.done = true;
     const sw = $("brain-enabled");
     sw.setAttribute("aria-checked", String(s.brain.enabled));
     sw.querySelector(".label").textContent = s.brain.enabled ? "Claude prendido" : "Claude apagado";
     $("brain-now").textContent = `Ahora: ${app.brainLine(brain)}`;
     $("override-clear").disabled = !s.brain.override;
-    if (first || !$("windows").contains(document.activeElement)) {
-      $("schedule-enabled").checked = s.brain.schedule.enabled;
-      draftWindows = s.brain.schedule.windows.map((w) => ({ ...w, days: [...w.days] }));
-      renderWindows();
-    }
     renderBlocks(s.blocks);
     renderVote(s.vote);
-    if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
-    renderYouTubeQuota(s.youtube, first);
-    showRepliesCap();
-    for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
-    if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
-    renderBlockRules(s.moderation, first);
     renderBlocked(s.moderation);
-    renderMusic(s.music, first);
-    renderAudio(s.audio, first);
-    renderReplies(s.replies, first);
+    renderBlockNotes();
+    for (const id of SETTINGS_CARDS) form.refresh(id);
+    showYouTubeSplit();
   }
-  // Chat › Respuestas del bot (#528, settings.json's `replies`): the template replies and the crowd cut-off. A refusal
-  // ("replies.held: missing {pedido}") shows next to its field.
-  const replyFields = () => [...document.querySelectorAll("[data-reply-text]")];
-  const repliesDraft = () => ({ ...Object.fromEntries(replyFields().map((f) => [f.dataset.replyText, f.value.trim()])), crowdFrom: Number($("reply-crowdFrom").value) });
+  // Chat › Respuestas del bot (#528, settings.json's `replies`): the template replies and the crowd cut-off, saved
+  // with the replies a day by the card's one "Guardar" (#527). A refusal ("replies.held: missing {pedido}") shows
+  // next to its field.
+  const replyFields = () => [...document.querySelectorAll("[data-reply-text]")].map((node) => ({ key: node.dataset.replyText, node, trim: true }));
   function showReplyErrors(error) {
     for (const p of document.querySelectorAll("#replies-card .field-error")) p.textContent = "";
     for (const part of String(error || "").split("; ")) {
@@ -463,28 +450,20 @@
       if (box) box.textContent = box.textContent ? `${box.textContent}; ${m[2]}` : m[2];
     }
   }
-  function renderReplies(replies, first) {
-    if (!replies || (!first && $("replies-card").contains(document.activeElement))) return;
-    for (const f of replyFields()) f.value = replies[f.dataset.replyText] ?? "";
-    $("reply-crowdFrom").value = String(replies.crowdFrom);
+  // The card's values, flat: the replies a day, each text and the crowd cut-off.
+  function repliesValues(s) {
+    const replies = s.replies || {};
+    return { repliesPerDay: s.rounds.repliesPerDay, ...Object.fromEntries(replyFields().map((f) => [f.key, replies[f.key] ?? ""])), crowdFrom: replies.crowdFrom ?? null };
   }
-  async function saveReplies(replies, done) {
-    const res = await api.settings({ replies });
+  async function saveReplies(v) {
+    const replies = { ...Object.fromEntries(replyFields().map((f) => [f.key, v[f.key]])), crowdFrom: v.crowdFrom };
+    const res = await api.settings({ rounds: { repliesPerDay: v.repliesPerDay }, replies });
     showReplyErrors(res && res.error);
-    if (res && res.settings) {
-      renderReplies(res.settings.replies, true);
-      ui.toast(done);
-    }
+    return Boolean(res && res.settings);
   }
   // Calidad de audio (#428, settings.json's `audio`): what the music costs the stream browser's audio thread, and the
   // render load the kiosk measured with it (controller/music-health.ts `render`), next to it.
-  const AUDIO_DEFAULTS = { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 };
-  const audioFields = () => [...document.querySelectorAll("[data-audio]")];
-  const audioDraft = () => Object.fromEntries(audioFields().map((f) => [f.dataset.audio, f.dataset.number !== undefined ? Number(f.value) : f.value]));
-  function renderAudio(audio, first) {
-    if (!audio || (!first && $("admin-audio-card").contains(document.activeElement))) return;
-    for (const f of audioFields()) f.value = String(audio[f.dataset.audio]);
-  }
+  const audioFields = () => [...document.querySelectorAll("[data-audio]")].map((node) => ({ key: node.dataset.audio, node, type: node.dataset.number !== undefined ? "number" : undefined }));
   const share = (x) => `${Math.round(x * 100)} %`;
   // The line next to the setting: the load the kiosk measured, and its clock when it falls behind.
   function audioLoadText(m) {
@@ -501,22 +480,21 @@
   const MUSIC_SLIDERS = ["creativity", "repetition", "complexity"];
   const showMusicValue = (key) => ($(`admin-music-${key}-value`).textContent = `${Math.round(Number($(`admin-music-${key}`).value) * 100)}%`);
   // The repertoire (#333): replays of well-rated stored tracks; the share only matters in "share" mode.
-  const REPERTOIRE_DEFAULTS = { mode: "off", share: 0, minRating: 4, windowHours: 6 };
   const REPERTOIRE_FIELDS = [["admin-music-repertoire-share", "share"], ["admin-music-repertoire-min-rating", "minRating"], ["admin-music-repertoire-window", "windowHours"]];
   const showRepertoireShare = () => ($("admin-music-repertoire-share").disabled = $("admin-music-repertoire-mode").value !== "share");
-  const repertoireDraft = () => ({ mode: $("admin-music-repertoire-mode").value, ...Object.fromEntries(REPERTOIRE_FIELDS.map(([id, key]) => [key, Number($(id).value)])) });
-  function renderMusic(music, first) {
-    if (!music || (!first && $("admin-music-card").contains(document.activeElement))) return;
-    for (const key of MUSIC_SLIDERS) {
-      $(`admin-music-${key}`).value = String(music[key]);
-      showMusicValue(key);
-    }
-    $("admin-music-model").value = music.model;
-    const rep = music.repertoire || REPERTOIRE_DEFAULTS;
-    $("admin-music-repertoire-mode").value = rep.mode;
-    for (const [id, key] of REPERTOIRE_FIELDS) $(id).value = String(rep[key]);
-    showRepertoireShare();
+  // The card's values, flat: the creative controls, the model and the repertoire's (`repertoireMode` for its mode).
+  function musicValues(music) {
+    // An older section without the repertoire: its factory values (the controller's defaults, their one source).
+    const rep = music.repertoire || (app.state.settingsDefaults && app.state.settingsDefaults.music.repertoire) || {};
+    return { ...Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, music[key]])), model: music.model, repertoireMode: rep.mode, ...Object.fromEntries(REPERTOIRE_FIELDS.map(([, key]) => [key, rep[key]])) };
   }
+  const musicPatch = (v) => ({ ...Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, v[key]])), model: v.model, repertoire: { mode: v.repertoireMode, ...Object.fromEntries(REPERTOIRE_FIELDS.map(([, key]) => [key, v[key]])) } });
+  const musicFields = () => [
+    ...MUSIC_SLIDERS.map((key) => ({ key, node: $(`admin-music-${key}`), label: (v) => `${Math.round(v * 100)}%` })),
+    { key: "model", node: $("admin-music-model") },
+    { key: "repertoireMode", node: $("admin-music-repertoire-mode") },
+    ...REPERTOIRE_FIELDS.map(([id, key]) => ({ key, node: $(id) })),
+  ];
   // Each block lasts moderation.blockDays (#528; 30 at most, as handles are kept 30 days at most): the days left, and a
   // renewal the admin confirms. A block happens on its own at moderation.strikesToBlock strikes in a day.
   const BLOCK_DAYS = 30;
@@ -528,9 +506,10 @@
   const daysLeft = (at) => Math.max(0, Math.ceil(blockDays() - (Date.now() - (at ?? Date.now())) / 86_400_000));
   const daysText = (d) => `${n(d)} ${d === 1 ? "día" : "días"}`;
   const renewLabel = () => `Renovar ${daysText(blockDays())}`;
-  function renderBlockRules(m, first) {
-    if (first || document.activeElement !== $("strikes-to-block")) $("strikes-to-block").value = String(m.strikesToBlock ?? 3);
-    if (first || document.activeElement !== $("block-days")) $("block-days").value = String(m.blockDays ?? BLOCK_DAYS);
+  // The Moderación card's values (#528's rules included); the names blocked the older way are only listed and removed.
+  const moderationValues = (m) => ({ blockedWords: m.blockedWords, strikesToBlock: m.strikesToBlock ?? 3, blockDays: m.blockDays ?? BLOCK_DAYS });
+  // The notes follow the saved rules; the fields themselves are the Moderación card's (#527).
+  function renderBlockNotes() {
     $("blocked-authors-note").textContent = `Cada bloqueo dura ${daysText(blockDays())} y después se borra solo, salvo que lo renueves.`;
     $("blocked-channels-note").textContent = `Un canal bloqueado sigue afuera aunque cambie de nombre. Se bloquea solo ${atStrike()}, o desde la tabla de advertencias. También dura ${daysText(blockDays())}.`;
   }
@@ -611,12 +590,13 @@
   }
   // Bloques y pasadas: how long a block of music lasts, how often Claude speaks and when the vote closes. A pass
   // never comes less often than a block, and the vote closes before the block ends.
+  // The pass and the close the block on the card allows (its draft, not only what is saved).
+  function syncBlockOptions() {
+    const block = Number($("block-minutes").value);
+    for (const o of $("pass-minutes").options) o.disabled = Number(o.value) > block;
+    for (const o of $("close-minutes").options) o.disabled = Number(o.value) >= block;
+  }
   function renderBlocks(b) {
-    selectValue("block-minutes", b.blockMinutes);
-    selectValue("pass-minutes", b.passMinutes);
-    selectValue("close-minutes", b.closeMinutes);
-    for (const o of $("pass-minutes").options) o.disabled = Number(o.value) > b.blockMinutes;
-    for (const o of $("close-minutes").options) o.disabled = Number(o.value) >= b.blockMinutes;
     $("blocks-note").textContent = `La música cambia cada ${n(b.blockMinutes)} minutos con lo que más votó el chat; la votación cierra ${n(b.closeMinutes)} minutos antes para componer el primer tema. Las olas y Estelita cambian en cada pasada, y Claude lee solo lo que no se entendió. Un bloque nuevo usa estos valores desde el próximo; la pasada, desde la próxima.`;
     renderPace();
   }
@@ -624,26 +604,20 @@
   // than 3 have enough approved tracks); open, any genre. It applies from the next vote that opens.
   function renderVote(v) {
     if (!v) return;
-    $("vote-mode").value = v.mode;
     $("vote-note").textContent =
       v.mode === "closed"
         ? "Cada bloque ofrece 3 géneros numerados de la biblioteca y el chat vota con el número o el nombre; con menos de 3 géneros con temas aprobados, la votación es abierta. Rige desde la próxima votación."
         : "El chat pide cualquier género del catálogo. Rige desde la próxima votación.";
   }
   // Cuota de YouTube (#513, settings.json's `youtube`): the margin nobody spends, the replies' share and reading's paces;
-  // reading gets the rest of the 10,000 units a day. Saved together with "Guardar", applied live, audited.
+  // reading gets the rest of the 10,000 units a day. Saved by the card's one "Guardar" (#527), applied live, audited.
   const YT_FIELDS = [["yt-margin", "marginUnits"], ["yt-messages", "messagesUnits"], ["yt-active", "activeSeconds"], ["yt-quiet", "quietSeconds"], ["yt-empty", "emptySeconds"]];
   const YT_SPLIT_MAX = 10000;
-  function renderYouTubeQuota(yt, first) {
-    if (!yt) return;
-    const editing = YT_FIELDS.some(([id]) => document.activeElement === $(id));
-    if (first || !editing) for (const [id, key] of YT_FIELDS) $(id).value = yt[key];
-    showYouTubeSplit();
-  }
   function youTubeDraft() {
     return Object.fromEntries(YT_FIELDS.map(([id, key]) => [key, Number($(id).value)]));
   }
   function showYouTubeSplit() {
+    if ($("yt-messages").value === "") return void (($("yt-note").textContent = ""), showRepliesCap()); // no quota settings yet
     const d = youTubeDraft();
     const reading = YT_SPLIT_MAX - d.marginUnits - d.messagesUnits;
     $("yt-note").textContent =
@@ -705,50 +679,152 @@
     $("window-add").addEventListener("click", () => {
       draftWindows.push({ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" });
       renderWindows();
+      form.changed("schedule");
     });
-    $("schedule-save").addEventListener("click", async () => {
-      const res = await api.settings({ brain: { schedule: { enabled: $("schedule-enabled").checked, windows: draftWindows } } });
-      if (res && res.settings) ui.toast("Horario guardado");
-    });
-    for (const [id, key] of [["block-minutes", "blockMinutes"], ["pass-minutes", "passMinutes"], ["close-minutes", "closeMinutes"]]) {
-      $(id).addEventListener("change", (e) => api.settings({ blocks: { [key]: Number(e.target.value) } }));
-    }
-    $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
+    $("block-minutes").addEventListener("change", syncBlockOptions);
     $("replies-per-day").addEventListener("input", showRepliesCap);
     for (const [id] of YT_FIELDS) $(id).addEventListener("input", showYouTubeSplit);
-    $("yt-save").addEventListener("click", async () => {
-      const res = await api.settings({ youtube: youTubeDraft() });
-      if (res && res.settings) ui.toast("Cuota de YouTube guardada: rige desde ya");
-    });
-    $("vote-mode").addEventListener("change", async (e) => {
-      const res = await api.settings({ vote: { mode: e.target.value } });
-      if (res && res.settings) ui.toast(e.target.value === "closed" ? "Votación cerrada desde la próxima" : "Votación abierta desde la próxima");
-    });
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
     $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);
-    $("admin-audio-save").addEventListener("click", async () => {
-      const res = await api.settings({ audio: audioDraft() });
-      if (res && res.settings) ui.toast("Calidad de audio guardada: la escena rehace su audio con ella");
-    });
-    $("admin-audio-defaults").addEventListener("click", async () => {
-      const res = await api.settings({ audio: { ...AUDIO_DEFAULTS } });
-      if (res && res.settings) {
-        renderAudio(res.settings.audio, true);
-        ui.toast("Calidad de audio de fábrica: el sonido de siempre");
-      }
-    });
-    $("replies-save").addEventListener("click", () => saveReplies(repliesDraft(), "Respuestas guardadas: se usan desde la próxima pasada"));
-    $("replies-defaults").addEventListener("click", () => {
-      // The defaults come with the page's state; before they load there is nothing to go back to.
-      if (!app.state.replyDefaults) return ui.toast("Todavía no cargaron los textos originales: probá de nuevo en un momento", "bad");
-      saveReplies({ ...app.state.replyDefaults }, "Respuestas originales: las de siempre");
-    });
-    $("admin-music-save").addEventListener("click", async () => {
-      const music = Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, Number($(`admin-music-${key}`).value)]));
-      const res = await api.settings({ music: { ...music, model: $("admin-music-model").value, repertoire: repertoireDraft() } });
-      if (res && res.settings) ui.toast("Música guardada: se aplica desde el próximo tema");
-    });
     setupAccount();
+  }
+  // Saves a settings patch: true when the server took it (an error is already a toast from FMAPI).
+  const saveSettings = async (patch) => {
+    const res = await api.settings(patch);
+    return Boolean(res && res.settings);
+  };
+  const settingsOf = (pick) => () => (app.state.settings ? pick(app.state.settings) : null);
+  // The card's factory values, from the controller's defaults (controller/settings.ts factoryDefaults).
+  const defaultsOf = (section, pick) => () => {
+    const d = app.state.settingsDefaults;
+    return d && d[section] ? pick(d) : null;
+  };
+  // A window as it reads in the hint: "todos los días de 18:00 a 24:00".
+  const windowText = (w) => `${w.days.length === 7 ? "todos los días" : w.days.map((d) => ui.DAY_NAMES[d]).join(", ")} de ${w.from} a ${w.to}`;
+  // Every settings card of Administración joins the one save model (#527). The immediate actions stay immediate:
+  // Claude's switch and its exceptions, the billing account and the blocked channels' table.
+  function setupForms() {
+    form.register({
+      id: "schedule", root: $("schedule-card"), save: $("schedule-save"),
+      fields: [{ key: "enabled", node: $("schedule-enabled") }],
+      read: () => ({ windows: draftWindows }),
+      fill: (v) => {
+        draftWindows = v.windows || [];
+        renderWindows();
+      },
+      saved: settingsOf((s) => ({ enabled: s.brain.schedule.enabled, windows: s.brain.schedule.windows })),
+      defaults: defaultsOf("brain", (d) => ({ enabled: d.brain.schedule.enabled, windows: d.brain.schedule.windows })),
+      factory: $("schedule-defaults"),
+      hints: [{ key: "windows", anchor: $("windows"), label: (list) => (list.length ? list.map(windowText).join(" · ") : "sin franjas") }],
+      post: (v) => saveSettings({ brain: { schedule: { enabled: v.enabled, windows: v.windows } } }),
+      done: "Horario guardado",
+    });
+    form.register({
+      id: "blocks", root: $("blocks-card"), save: $("blocks-save"),
+      fields: [["blockMinutes", "block-minutes"], ["passMinutes", "pass-minutes"], ["closeMinutes", "close-minutes"]].map(([key, id]) => ({ key, node: $(id), type: "number" })).concat({ key: "mode", node: $("vote-mode") }),
+      saved: settingsOf((s) => ({ ...s.blocks, mode: (s.vote || { mode: "closed" }).mode })),
+      defaults: defaultsOf("blocks", (d) => ({ ...d.blocks, mode: (d.vote || { mode: "closed" }).mode })),
+      factory: $("blocks-defaults"),
+      post: (v) => saveSettings({ blocks: { blockMinutes: v.blockMinutes, passMinutes: v.passMinutes, closeMinutes: v.closeMinutes }, vote: { mode: v.mode } }),
+      onFill: syncBlockOptions,
+      done: (v) => `Bloques guardados: rigen desde el próximo bloque. Votación ${v.mode === "closed" ? "cerrada" : "abierta"} desde la próxima.`,
+    });
+    form.register({
+      id: "replies", root: $("replies-card"), save: $("replies-save"),
+      fields: [{ key: "repliesPerDay", node: $("replies-per-day") }, ...replyFields(), { key: "crowdFrom", node: $("reply-crowdFrom") }],
+      saved: settingsOf(repliesValues),
+      defaults: defaultsOf("rounds", repliesValues),
+      factory: $("replies-defaults"),
+      post: saveReplies,
+      // What is filled (saved, or the factory texts) has no refusal of its own.
+      onFill: () => {
+        showReplyErrors(null);
+        showRepliesCap();
+      },
+      done: "Respuestas guardadas: se usan desde la próxima pasada",
+    });
+    form.register({
+      id: "youtube", root: $("youtube-quota-card"), save: $("yt-save"),
+      fields: YT_FIELDS.map(([id, key]) => ({ key, node: $(id) })),
+      saved: settingsOf((s) => (s.youtube ? { ...s.youtube } : null)),
+      defaults: defaultsOf("youtube", (d) => ({ ...d.youtube })),
+      factory: $("yt-defaults"),
+      post: (v) => saveSettings({ youtube: v }),
+      onFill: showYouTubeSplit,
+      done: "Cuota de YouTube guardada: rige desde ya",
+    });
+    form.register({
+      id: "screen", root: $("screen-categories"), save: $("screen-save"), status: $("screen-saved"),
+      fields: [...document.querySelectorAll("[data-screen]")].map((node) => ({ key: node.dataset.screen, node })),
+      saved: settingsOf((s) => ({ ...s.onScreen })),
+      defaults: defaultsOf("onScreen", (d) => ({ ...d.onScreen })),
+      factory: $("screen-defaults"),
+      post: (v) => saveSettings({ onScreen: v }),
+      done: "Qué sale en pantalla: guardado",
+    });
+    form.register({
+      id: "moderation", root: [$("moderation"), $("moderation-lists"), $("block-rules")], save: $("moderation-save"), status: $("moderation-saved"),
+      fields: [{ key: "blockedWords", node: $("blocked-words"), type: "list" }, { key: "strikesToBlock", node: $("strikes-to-block") }, { key: "blockDays", node: $("block-days") }],
+      saved: settingsOf((s) => moderationValues(s.moderation)),
+      defaults: defaultsOf("moderation", (d) => moderationValues(d.moderation)),
+      factory: $("moderation-defaults"),
+      post: (v) => saveSettings({ moderation: v }),
+      done: "Moderación guardada",
+    });
+    form.register({
+      id: "music", root: $("admin-music-card"), save: $("admin-music-save"),
+      fields: musicFields(),
+      saved: settingsOf((s) => (s.music ? musicValues(s.music) : null)),
+      defaults: defaultsOf("music", (d) => musicValues(d.music)),
+      factory: $("admin-music-defaults"),
+      post: (v) => saveSettings({ music: musicPatch(v) }),
+      onFill: () => {
+        for (const key of MUSIC_SLIDERS) showMusicValue(key);
+        showRepertoireShare();
+      },
+      done: "Música guardada: se aplica desde el próximo tema",
+    });
+    form.register({
+      id: "audio", root: $("admin-audio-card"), save: $("admin-audio-save"),
+      fields: audioFields(),
+      saved: settingsOf((s) => s.audio || null),
+      defaults: defaultsOf("audio", (d) => ({ ...d.audio })),
+      factory: $("admin-audio-defaults"),
+      post: (v) => saveSettings({ audio: v }),
+      done: "Calidad de audio guardada: la escena rehace su audio con ella",
+    });
+    form.register({
+      id: "budget", root: $("budget-card"), save: $("budget-save"),
+      fields: [{ key: "daily", node: $("budget-daily") }, { key: "monthly", node: $("budget-monthly") }, { key: "stop", node: $("budget-stop") }],
+      saved: () => budgetSaved,
+      defaults: defaultsOf("budget", (d) => ({ daily: d.budget.dailyUsd, monthly: d.budget.monthlyUsd, stop: d.budget.stopAtMonthly })),
+      factory: $("budget-defaults"),
+      post: async (v) => {
+        const res = await api.setBudgets({ daily_usd: v.daily, monthly_usd: v.monthly, stop_brain_at_budget: v.stop });
+        if (res.error) return false;
+        loadBudgets();
+        return true;
+      },
+      done: "Presupuesto guardado",
+    });
+    form.register({
+      id: "retention", root: $("retention-card"), save: $("retention-save"),
+      fields: [["roundsDays", "ret-rounds"], ["securityDays", "ret-security"], ["auditDays", "ret-audit"]].map(([key, id]) => ({ key, node: $(id) })),
+      saved: settingsOf((s) => ({ ...s.retention })),
+      defaults: defaultsOf("retention", (d) => ({ ...d.retention })),
+      factory: $("retention-defaults"),
+      post: (v) => saveSettings({ retention: v }),
+      done: "Retención guardada: se aplica en la limpieza diaria",
+    });
+    form.register({
+      id: "review", root: $("review-card"), save: $("review-save"),
+      fields: [{ key: "enabled", node: $("review-enabled") }, { key: "days", node: $("review-days") }],
+      saved: settingsOf((s) => ({ ...s.review })),
+      defaults: defaultsOf("review", (d) => ({ ...d.review })),
+      factory: $("review-defaults"),
+      post: (v) => saveSettings({ review: v }),
+      done: (v) => (v.enabled ? "Los casos que marques se guardan" : "No se guardan casos"),
+    });
   }
 
   // ---- Claude › Cuenta ----------------------------------------------------------------------------------
@@ -822,23 +898,6 @@
   }
 
   // ---- En pantalla y Moderación ------------------------------------------------------------------------
-  function setupScreenAndModeration() {
-    for (const box of document.querySelectorAll("[data-screen]")) {
-      box.addEventListener("change", async () => {
-        const res = await api.settings({ onScreen: { [box.dataset.screen]: box.checked } });
-        if (res && res.settings) $("screen-saved").textContent = `Guardado a las ${ui.clockTime(Date.now())}.`;
-      });
-    }
-    const lines = (id) => $(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
-    $("moderation-save").addEventListener("click", async () => {
-      const rules = { strikesToBlock: Number($("strikes-to-block").value), blockDays: Number($("block-days").value) };
-      const res = await api.settings({ moderation: { blockedWords: lines("blocked-words"), ...rules } });
-      if (res && res.settings) {
-        $("moderation-saved").textContent = `Guardado a las ${ui.clockTime(Date.now())}.`;
-        ui.toast("Moderación guardada");
-      }
-    });
-  }
   // Today's strikes (harm, insults or threats, sexual content) by viewer (their channel, or the handle when an event
   // has none); `moderation.strikesToBlock` in a day block the channel. Each row can block the channel by hand.
   async function loadStrikes() {
@@ -1399,6 +1458,7 @@
     ui.table($("costs-table"), { caption: "Costos", columns: COST_COLUMNS, rows: [...rows].sort((a, b2) => (a.date < b2.date ? 1 : -1)), empty: "Sin datos en este período." });
   }
   // Presupuesto, on the Claude page (#526): over the billable Claude cost of today and of this month.
+  let budgetSaved = null; // what the server holds, once read
   async function loadBudgets() {
     let month;
     try {
@@ -1411,20 +1471,12 @@
     const billable = (d) => (d ? d.claude.rounds_usd + d.claude.composer_usd : 0);
     const monthClaude = month.days.reduce((t, d) => t + billable(d), 0);
     $("costs-budgets").replaceChildren(meter("Claude hoy", billable(month.days.find((d) => d.date === ui.today())), b.daily_usd), meter("Claude este mes", monthClaude, b.monthly_usd));
-    if (document.activeElement !== $("budget-daily")) $("budget-daily").value = b.daily_usd ?? "";
-    if (document.activeElement !== $("budget-monthly")) $("budget-monthly").value = b.monthly_usd ?? "";
-    $("budget-stop").checked = Boolean(b.stop_brain_at_budget);
+    budgetSaved = { daily: b.daily_usd ?? null, monthly: b.monthly_usd ?? null, stop: Boolean(b.stop_brain_at_budget) };
+    form.refresh("budget");
   }
   function setupCosts() {
     setupCosts.picker = ui.rangePicker({ presets: $("costs-presets"), from: $("costs-from"), to: $("costs-to"), initial: "month", onChange: loadCosts });
     $("costs-group").addEventListener("change", () => loadCosts());
-    $("budget-save").addEventListener("click", async () => {
-      const num = (id) => ($(id).value === "" ? null : Number($(id).value));
-      const res = await api.setBudgets({ daily_usd: num("budget-daily"), monthly_usd: num("budget-monthly"), stop_brain_at_budget: $("budget-stop").checked });
-      if (res.error) return;
-      ui.toast("Presupuesto guardado");
-      loadBudgets();
-    });
     $("costs-csv").addEventListener("click", () => api.download(api.costsCsv(setupCosts.picker.get())));
   }
 
@@ -1447,11 +1499,8 @@
       ["Puerto de la escena", c.scenePort],
       ["Puerto del WebSocket", c.wsPort],
     ]) tech.append(el("dt", "", k), el("dd", "", String(v ?? "—")));
-    for (const [id, key] of [["ret-rounds", "roundsDays"], ["ret-security", "securityDays"], ["ret-audit", "auditDays"]]) {
-      if (document.activeElement !== $(id)) $(id).value = st.retention[key];
-    }
-    $("review-enabled").checked = st.review.enabled;
-    if (document.activeElement !== $("review-days")) $("review-days").value = st.review.days;
+    form.refresh("retention");
+    form.refresh("review");
     const db = app.state.storage;
     const dl = $("config-storage");
     dl.replaceChildren();
@@ -1465,14 +1514,6 @@
     for (const [k, v] of rows) dl.append(el("dt", "", k), el("dd", "", v));
   }
   function setupConfig() {
-    $("retention-save").addEventListener("click", async () => {
-      const res = await api.settings({ retention: { roundsDays: Number($("ret-rounds").value), securityDays: Number($("ret-security").value), auditDays: Number($("ret-audit").value) } });
-      if (res && res.settings) ui.toast("Retención guardada: se aplica en la limpieza diaria");
-    });
-    $("review-save").addEventListener("click", async () => {
-      const res = await api.settings({ review: { enabled: $("review-enabled").checked, days: Number($("review-days").value) } });
-      if (res && res.settings) ui.toast(res.settings.review.enabled ? "Los casos que marques se guardan" : "No se guardan casos");
-    });
     $("review-export").addEventListener("click", () => api.download(api.reviewsJsonl()));
   }
 
@@ -1621,7 +1662,6 @@
     ui.split($("monitor-split"), "monitor");
     $("monitor-local").addEventListener("toggle", syncLocalScene);
     setupClaude();
-    setupScreenAndModeration();
     window.FMScreenMessages.init(app);
     if (window.FMBeachSettings) window.FMBeachSettings.init(app);
     if (window.FMListening) window.FMListening.init(app);
@@ -1631,6 +1671,7 @@
     setupStats();
     setupCosts();
     setupConfig();
+    setupForms();
     const chatInfo = app.state.health && app.state.health.chat;
     $("monitor-chat-source").textContent = chatInfo && chatInfo.source === "simulated" ? "emulado (laboratorio)" : "solo lectura";
 

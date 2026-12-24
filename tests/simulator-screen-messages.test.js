@@ -10,7 +10,7 @@ const ITEMS = [
 const DEFAULTS = [{ id: "ai", kind: "ai", enabled: true, texts: ["Aviso de fábrica"], everySec: 600, showSec: 8 }];
 
 async function open(post = (body) => ({ settings: { screenMessages: { items: body.screenMessages.items } } })) {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js"], routes: { "POST /api/settings": (u, i, body) => post(body) } });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js"], routes: { "POST /api/settings": (u, i, body) => post(body) } });
   const handlers = {};
   const app = {
     state: { settings: { screenMessages: { items: structuredClone(ITEMS) } }, screenMessageDefaults: { items: DEFAULTS } },
@@ -64,7 +64,8 @@ test("editing marks unsaved changes and Guardar sends the draft with the edited 
     ["custom-1", true, ["Hola"], 45, 5],
   ]);
   assert.match(p.$("sm-saved").textContent, /^Guardado a las \d\d:\d\d\.$/);
-  assert.equal(p.document.querySelector("#toasts .toast").textContent, "Mensajes en pantalla guardados");
+  assert.equal(p.document.querySelector("#toasts .toast").firstChild.textContent, "Mensajes en pantalla guardados");
+  assert.equal(p.document.querySelector("#toasts .toast .toast-action").textContent, "Deshacer");
 });
 
 test("changing the unit shows the same duration in the other unit and keeps it for the next draw", async () => {
@@ -77,7 +78,7 @@ test("changing the unit shows the same duration in the other unit and keeps it f
   assert.equal(field(p, "ai", "everySec-unit").value, "s");
   assert.equal(field(p, "ai", "everySec").value, "301");
   p.type(field(p, "ai", "everySec-unit"), "min", "change");
-  assert.equal(field(p, "ai", "everySec").value, String(301 / 60));
+  assert.equal(field(p, "ai", "everySec").value, "5.016667"); // rounded: no float noise (#527)
 });
 
 test("Agregar adds an empty own message, focuses its text and stops at the limit; Borrar removes it", async () => {
@@ -117,17 +118,32 @@ test("without edits, a settings event from the server redraws the cards", async 
   assert.equal(field(p, "ai", "text").value, "del servidor");
 });
 
-test("Restaurar asks first; confirmed, it saves the factory messages and clears the remembered units", async () => {
+test("Valores de fábrica fills the factory messages without asking or saving, and clears the remembered units (#527)", async () => {
   const p = await open();
-  p.window.confirm = () => false;
-  p.click(p.$("sm-reset"));
-  assert.equal(saved(p).length, 0);
-  p.window.confirm = () => true;
+  p.window.confirm = () => { throw new Error("it never asks"); };
+  p.type(field(p, "ai", "everySec-unit"), "s", "change"); // a unit chosen by hand
   p.click(p.$("sm-reset"));
   await settle();
-  assert.deepEqual(saved(p)[0].body, { screenMessages: { items: DEFAULTS } });
+  assert.equal(saved(p).length, 0, "nothing saved until Guardar");
   assert.equal(p.$("sm-list").children.length, 1);
   assert.equal(field(p, "ai", "text").value, "Aviso de fábrica");
+  assert.equal(field(p, "ai", "everySec-unit").value, "min", "the factory time in the unit that fits it");
+  assert.equal(field(p, "ai", "everySec").value, "10");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  p.click(p.$("sm-save"));
+  await settle();
+  assert.deepEqual(saved(p)[0].body, { screenMessages: { items: DEFAULTS } });
+});
+
+test("#527: a built-in message saved differently from its factory version shows the factory value next to each field that differs", async () => {
+  const p = await open();
+  const hint = (id, f) => p.document.querySelector(`[data-factory-for="sm-${id}-${f}"]`);
+  assert.equal(hint("ai", "everySec").textContent, "de fábrica: 10 minutos");
+  assert.equal(hint("ai", "texts").textContent, "de fábrica: Aviso de fábrica");
+  assert.equal(hint("ai", "showSec"), null, "the same as the factory: no hint");
+  assert.equal(hint("ai", "enabled"), null);
+  assert.equal(hint("custom-1", "everySec"), null, "your own messages have no factory value");
+  assert.equal(hint("tips", "everySec"), null, "a message with no factory version in the list has none");
 });
 
 test("C2: the form limits a text to what the strip shows in two lines, and says so", async () => {
@@ -295,9 +311,41 @@ test("#515 C7: Panel de votación edits a moment's seconds and switch and the ba
 test("#515 C7: without moments from the server (before #515) the group stays hidden and Guardar sends the items only", async () => {
   const p = await open();
   assert.equal(p.$("sm-panel").hidden, true);
+  p.type(field(p, "ai", "text"), "Aviso nuevo"); // Guardar saves only a change (#527)
   p.click(p.$("sm-save"));
   await settle();
   assert.deepEqual(Object.keys(saved(p)[0].body.screenMessages), ["items"]);
+  // "Valores de fábrica" brings no moments the server does not have.
+  p.click(p.$("sm-reset"));
+  assert.equal(p.$("sm-panel").hidden, true);
+});
+
+test("#515 with #527: a panel or order change enables Guardar, and Valores de fábrica fills the panel's moments and order without saving", async () => {
+  const votePanel = require("../scene/vote-panel.js");
+  const stripMessages = require("../scene/strip-messages.js");
+  const p = await open((body) => ({ settings: { screenMessages: body.screenMessages } }));
+  p.app.state.screenMessageDefaults = { items: DEFAULTS, panel: votePanel.defaults(), order: stripMessages.ORDER.slice() };
+  const panel = { ...votePanel.defaults(), moved: { enabled: false, sec: 45 } };
+  p.app.state.settings.screenMessages = { items: structuredClone(ITEMS), panel, order: ["howto", "vote", "playing"] };
+  p.handlers.settings();
+  assert.equal(p.$("sm-save").disabled, true);
+  p.click(p.document.querySelector('#sm-order [data-kind="vote"] [data-action="order-down"]'));
+  assert.equal(p.$("sm-save").disabled, false, "the order's buttons count as a change");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  p.click(p.document.querySelector('#sm-order [data-kind="vote"] [data-action="order-up"]'));
+  assert.equal(p.$("sm-save").disabled, true, "back to what is saved");
+  p.click(p.$("sm-reset"));
+  assert.equal(saved(p).length, 0, "nothing saved until Guardar");
+  const moved = p.document.querySelector('#sm-panel [data-moment="moved"]');
+  assert.equal(moved.querySelector('[data-field="moment-sec"]').value, String(votePanel.defaults().moved.sec));
+  assert.equal(moved.querySelector('[data-field="moment-enabled"]').checked, true);
+  assert.deepEqual([...p.document.querySelectorAll("#sm-order li")].map((li) => li.dataset.kind), stripMessages.ORDER);
+  p.click(p.$("sm-save"));
+  await settle();
+  const body = saved(p)[0].body.screenMessages;
+  assert.deepEqual(body.panel, votePanel.defaults());
+  assert.deepEqual(body.order, stripMessages.ORDER);
+  assert.deepEqual(body.items, DEFAULTS);
 });
 
 // #530 C3: editing a kind's text redraws its card's preview with the edited text before saving, and the page sends
