@@ -993,7 +993,7 @@ test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota spli
   const shares = { margin: 1_000, messages: { limit: 3_000, used: 40 }, reading: { limit: 6_000, used: 1_250 } };
   const youtube = { state: "live", transport: "list", reading: { transport: "list", everyMs: 90_000, reason: "cheaper", pace: "quiet" }, quota: { day: "2026-12-18", used: 1_290, perDay: 10_000, resetAt, exhaustedUntil: null, shares }, chatWarning: null, broadcastRecovery: null };
   const yt = { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300 };
-  const p = await open({ routes: { "POST /api/settings": ok() }, state: { youtube, settings: { ...settings(), rounds: { repliesPerDay: 300 }, youtube: yt } } });
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { youtube, settings: { ...settings(), rounds: { repliesPerDay: 300 }, youtube: yt }, settingsDefaults: { youtube: { ...yt, marginUnits: 2_000 } } } });
   await p.show("inicio");
   const quota = card(p, "Cuota de YouTube").textContent;
   assert.ok(quota.includes("Lectura 1.250 / 6.000 · respuestas 40 / 3.000 · margen 1.000 sin tocar."), quota);
@@ -1006,6 +1006,9 @@ test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota spli
   assert.equal(p.$("yt-messages").value, "3000");
   assert.equal(p.$("yt-quiet").value, "90");
   assert.match(p.text("yt-note"), /Lectura: 6\.000 unidades por día/);
+  // The one save model (#527): nothing changed, nothing to save; the factory margin shows next to its field.
+  assert.equal(p.$("yt-save").disabled, true);
+  assert.match(p.text("youtube-quota-card"), /de fábrica: 2000/);
   // The messages' share caps the replies too (20 units each): 3,000 units is 150 a day, under the 300 set.
   assert.match(p.text("yt-note"), /alcanza para 150 respuestas por día/);
   assert.match(p.text("replies-note"), /Hoy rigen 150 por día: la parte de las respuestas de la cuota \(3\.000 unidades\) alcanza para 150/);
@@ -1026,9 +1029,18 @@ test("C5 (#513): Inicio shows the spend per share, and Chat saves the quota spli
   assert.match(p.text("yt-note"), /Lectura: 6\.500 unidades por día/);
   assert.match(p.text("replies-note"), /Hoy rigen 100 por día/);
   p.$("yt-active").value = "30";
+  p.fire(p.$("yt-active"), "input");
+  assert.equal(p.$("yt-save").disabled, false, "changed: Guardar is on");
   p.click(p.$("yt-save"));
   await settle();
   assert.deepEqual(lastBody(p, "/api/settings"), { youtube: { marginUnits: 1_500, messagesUnits: 2_000, activeSeconds: 30, quietSeconds: 90, emptySeconds: 300 } });
+  // "Valores de fábrica" fills the controller's defaults, and the split's note follows, without saving.
+  const posts = p.sent("POST", "/api/settings").length;
+  p.click(p.$("yt-defaults"));
+  assert.equal(p.$("yt-margin").value, "2000");
+  assert.match(p.text("yt-note"), /Lectura: 5\.000 unidades por día/);
+  assert.equal(p.sent("POST", "/api/settings").length, posts, "filling never saves");
+  assert.equal(p.$("yt-save").disabled, false);
 });
 
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {

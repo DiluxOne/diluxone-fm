@@ -423,7 +423,7 @@
     if (!draftWindows.length) list.append(el("li", "muted", "Sin franjas: con el horario activado, Claude no se prendería nunca."));
   }
   // The settings cards (#527): each one shows what is saved unless it has changes of its own (simulator/settings-form.js).
-  const SETTINGS_CARDS = ["schedule", "blocks", "replies", "screen", "moderation", "music", "audio"];
+  const SETTINGS_CARDS = ["schedule", "blocks", "replies", "youtube", "screen", "moderation", "music", "audio"];
   function renderSettings() {
     const { settings: s, brain } = app.state;
     const sw = $("brain-enabled");
@@ -433,11 +433,10 @@
     $("override-clear").disabled = !s.brain.override;
     renderBlocks(s.blocks);
     renderVote(s.vote);
-    renderYouTubeQuota(s.youtube);
     renderBlocked(s.moderation);
     renderBlockNotes();
     for (const id of SETTINGS_CARDS) form.refresh(id);
-    showRepliesCap();
+    showYouTubeSplit();
   }
   // Chat › Respuestas del bot (#528, settings.json's `replies`): the template replies and the crowd cut-off, saved
   // with the replies a day by the card's one "Guardar" (#527). A refusal ("replies.held: missing {pedido}") shows
@@ -611,19 +610,14 @@
         : "El chat pide cualquier género del catálogo. Rige desde la próxima votación.";
   }
   // Cuota de YouTube (#513, settings.json's `youtube`): the margin nobody spends, the replies' share and reading's paces;
-  // reading gets the rest of the 10,000 units a day. Saved together with "Guardar", applied live, audited.
+  // reading gets the rest of the 10,000 units a day. Saved by the card's one "Guardar" (#527), applied live, audited.
   const YT_FIELDS = [["yt-margin", "marginUnits"], ["yt-messages", "messagesUnits"], ["yt-active", "activeSeconds"], ["yt-quiet", "quietSeconds"], ["yt-empty", "emptySeconds"]];
   const YT_SPLIT_MAX = 10000;
-  function renderYouTubeQuota(yt, first) {
-    if (!yt) return;
-    const editing = YT_FIELDS.some(([id]) => document.activeElement === $(id));
-    if (first || !editing) for (const [id, key] of YT_FIELDS) $(id).value = yt[key];
-    showYouTubeSplit();
-  }
   function youTubeDraft() {
     return Object.fromEntries(YT_FIELDS.map(([id, key]) => [key, Number($(id).value)]));
   }
   function showYouTubeSplit() {
+    if ($("yt-messages").value === "") return void (($("yt-note").textContent = ""), showRepliesCap()); // no quota settings yet
     const d = youTubeDraft();
     const reading = YT_SPLIT_MAX - d.marginUnits - d.messagesUnits;
     $("yt-note").textContent =
@@ -690,10 +684,6 @@
     $("block-minutes").addEventListener("change", syncBlockOptions);
     $("replies-per-day").addEventListener("input", showRepliesCap);
     for (const [id] of YT_FIELDS) $(id).addEventListener("input", showYouTubeSplit);
-    $("yt-save").addEventListener("click", async () => {
-      const res = await api.settings({ youtube: youTubeDraft() });
-      if (res && res.settings) ui.toast("Cuota de YouTube guardada: rige desde ya");
-    });
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
     $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);
     setupAccount();
@@ -747,8 +737,21 @@
       factory: $("replies-defaults"),
       post: saveReplies,
       // What is filled (saved, or the factory texts) has no refusal of its own.
-      onFill: () => showReplyErrors(null),
+      onFill: () => {
+        showReplyErrors(null);
+        showRepliesCap();
+      },
       done: "Respuestas guardadas: se usan desde la próxima pasada",
+    });
+    form.register({
+      id: "youtube", root: $("youtube-quota-card"), save: $("yt-save"),
+      fields: YT_FIELDS.map(([id, key]) => ({ key, node: $(id) })),
+      saved: settingsOf((s) => (s.youtube ? { ...s.youtube } : null)),
+      defaults: defaultsOf("youtube", (d) => ({ ...d.youtube })),
+      factory: $("yt-defaults"),
+      post: (v) => saveSettings({ youtube: v }),
+      onFill: showYouTubeSplit,
+      done: "Cuota de YouTube guardada: rige desde ya",
     });
     form.register({
       id: "screen", root: $("screen-categories"), save: $("screen-save"), status: $("screen-saved"),
