@@ -8,7 +8,9 @@ import type { Db } from "./store/db.ts";
 import { columnsOf, loadRows, type DumpLine } from "./store/dump.ts";
 import { DEFAULT_STATION, RECORD_TABLES } from "./store/migrations.ts";
 
-export async function importSqlite(file: string, db: Db, station = DEFAULT_STATION): Promise<Record<string, number>> {
+// `replace` deletes the station's own rows first, in the same transaction (dump.ts loadRows): for a database the
+// controller already started on, so the move needs no hand SQL (infra/README.md, "Moving the old SQLite records").
+export async function importSqlite(file: string, db: Db, station = DEFAULT_STATION, options: { replace?: boolean } = {}): Promise<Record<string, number>> {
   if (!fs.existsSync(file)) throw new Error(`${file}: no such file`);
   const source = new DatabaseSync(file, { readOnly: true });
   try {
@@ -34,7 +36,7 @@ export async function importSqlite(file: string, db: Db, station = DEFAULT_STATI
         }
       }
     }
-    return await loadRows(db, station, rows());
+    return await loadRows(db, station, rows(), options);
   } finally {
     source.close();
   }

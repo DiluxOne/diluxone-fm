@@ -79,9 +79,12 @@ export async function assertEmpty(db: Db): Promise<void> {
 }
 
 // Loads rows into a database whose record tables are all empty (any station's row refuses it), in one transaction:
-// every row under `station`, its ids kept, then each identity moved past the highest id. Counts per table.
-export async function loadRows(db: Db, station: string, rows: AsyncIterable<DumpLine> | Iterable<DumpLine>): Promise<Record<string, number>> {
+// every row under `station`, its ids kept, then each identity moved past the highest id. Counts per table. With
+// `replace`, the station's own rows are deleted first in the same transaction (what a first start wrote before the
+// old records were moved); another station's rows, or the audit's rows of no station, still refuse it.
+export async function loadRows(db: Db, station: string, rows: AsyncIterable<DumpLine> | Iterable<DumpLine>, options: { replace?: boolean } = {}): Promise<Record<string, number>> {
   return db.tx(async (t) => {
+    if (options.replace) for (const table of [...RECORD_TABLES].reverse()) await t.query(`DELETE FROM ${table} WHERE station_id = $1`, [station]);
     await assertEmpty(t);
     const columns = await columnsOf(t);
     const counts: Record<string, number> = Object.fromEntries(RECORD_TABLES.map((table) => [table, 0]));

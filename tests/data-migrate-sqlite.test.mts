@@ -113,3 +113,34 @@ test("a source that is not the records' SQLite file is refused with its reason",
   new DatabaseSync(other).close();
   await assert.rejects(importSqlite(other, db), /not the records' SQLite file: no table rounds/);
 });
+
+// The first start writes records before the old file can be moved (the settings' audit, a pass, a call): --replace
+// clears the running station's rows in the same transaction and copies the old file, so the move needs no hand SQL.
+test("after the controller's first start, --replace moves the old file over the station's own rows; another station's rows still refuse it", async (t) => {
+  const { file, counts } = oldFile(t);
+  const server = await startTestDatabaseServer();
+  t.after(() => server.close());
+  const first = await Storage.connect(server.env);
+  await first.audit({ actor: "system", action: "settings.load", details: {} } as any);
+  await first.recordCall({ at: AT, kind: "round", model: "m", engine: "api", billing: "api", durationMs: 1, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.5, ok: true, usageLimit: false });
+  await first.close();
+
+  const run = (args: string[]) =>
+    promisify(execFile)("npm", ["run", "--silent", "data:migrate-sqlite", "--", ...args], { cwd: ROOT, env: { ...process.env, ...server.env }, encoding: "utf8", timeout: 120_000 });
+  await assert.rejects(run([file]), (err: any) => /already holds records/.test(err.stderr) && /--replace/.test(err.stderr));
+  const r = await run(["--replace", file]);
+  for (const [table, n] of Object.entries(counts)) assert.match(r.stdout, new RegExp(`^${table}: ${n}$`, "m"));
+
+  const storage = await Storage.connect(server.env);
+  t.after(() => storage.close());
+  for (const [table, n] of Object.entries(counts)) {
+    assert.equal((await storage.db.many(`SELECT 1 FROM ${table}`)).length, n, `${table}: only the old file's rows`);
+  }
+  // Another station's rows are never cleared: the replace refuses and changes nothing.
+  const db = await openMigratedDb();
+  await db.query("INSERT INTO stations (id, name, created_at) VALUES ('otra', 'otra', 1) ON CONFLICT DO NOTHING");
+  await db.query("INSERT INTO admin_audit (station_id, at, day, actor, action) VALUES ('otra', 1, '2026-01-01', 'x', 'y')");
+  await db.query("INSERT INTO admin_audit (station_id, at, day, actor, action) VALUES ('mar-de-ajo', 1, '2026-01-01', 'x', 'y')");
+  await assert.rejects(importSqlite(file, db, "mar-de-ajo", { replace: true }), /already holds records \(admin_audit\)/);
+  assert.equal((await db.one<{ n: number }>("SELECT COUNT(*) AS n FROM admin_audit"))!.n, 2);
+});
