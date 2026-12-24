@@ -31,12 +31,14 @@ test("C5: in the closed vote the options are the two playable genres, and a vote
   const vote = radio.lastVote();
   assert.deepEqual(vote.options.map((o: { n: number; value: string }) => [o.n, o.value]), [[1, "cumbia"], [2, "rock"]]);
   assert.ok(messagesCheck.validate(vote), "the scene accepts a vote of two options");
-  const before = radio.controller.music().genre;
   for (const a of ["@a", "@b", "@c", "@d"]) radio.chat.post(a, "pongan jazz");
   await radio.clock.advance(1_500);
   assert.deepEqual(genreCounts(radio.lastVote()), {}, "jazz counts for nothing");
   await radio.clock.advance(30 * MIN);
-  assert.equal(radio.controller.music().genre, before, "the music stays");
+  // A vote with no counted vote follows the schedule (#605): a playable genre, never jazz.
+  const after = radio.controller.music().genre;
+  assert.notEqual(after, "jazz", "jazz never plays");
+  assert.ok(["cumbia", "rock"].includes(after), `the next block plays ${after}, a playable genre`);
   assert.equal(radio.calls.length, 0);
 });
 
