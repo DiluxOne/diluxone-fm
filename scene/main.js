@@ -294,6 +294,9 @@
       overlay.vote(m);
     } else if (m.type === "block") {
       overlay.block(m.endsAt);
+    } else if (m.type === "estelita_outing") {
+      // The chat took her out in the rain (#618): a state of the catalog only, anything else is ignored.
+      if (FM.life.outing) FM.life.outing(m.state);
     } else if (m.type === "chat_replied") {
       overlay.reply();
     } else if (m.type === "music_rebuild") {
