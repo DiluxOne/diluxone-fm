@@ -1,0 +1,12 @@
+{
+  "kind": "prd-seal",
+  "issue": 613,
+  "prd_sha256": "9aa5d64d782c9193a5765e3eada6a9c26f8c1f02b21e24f3d5d2e11c41476dd4",
+  "prd": "### Problem\n\nThe engine counts an acceptance criterion as met (gate G7) once the check that runs its tests concluded success. A repository names that check with `check:` in the `test-first.tests` entries of `.github/review-policy.yml`. This repository's `tests/**/*.test.*` entry has none, and neither has the `e2e/**/*.spec.*` entry that #602 adds.\n\nAn entry with no `check:` is only covered by \"Test first\", which judges `fix` and `feat` pull requests alone. So an autopilot pull request of any other type (`ci`, `chore`, `refactor`) stops with its tests green. #583, which closes #580, is stopped on this today: \"the `test-first:` entry for `tests/**/*.test.*` names no `check:`\".\n\n### Scope\n\n- Add `check: test` to the `tests/**/*.test.*` entry and to the `e2e/**/*.spec.*` entry of `test-first.tests` in `.github/review-policy.yml`. `test` is the job of `.github/workflows/ci.yml` that fails unless both `unit` and `e2e` succeeded, and the `main` ruleset requires it.\n- Say in the comment above `test-first:` what `check:` names, and that it must stay the exact name of a check `main` requires.\n\n### Out of scope\n\n- `.github/workflows/ci.yml`, the suites and the `main` ruleset stay as they are.\n- The `playwright` way and its entry themselves (#602).\n\n### Acceptance criteria\n\n- C1: Given `.github/review-policy.yml`, when its `test-first.tests` entries are read, then every entry, `tests/**/*.test.*` and `e2e/**/*.spec.*` included, has `check: test`; a unit test checks it, failing before the change.\n- C2: Given the name in `check:`, when `.github/workflows/ci.yml` is read, then a job of that name exists, needs `unit` and `e2e`, and exits with an error unless both results are `success`; a unit test checks it, so renaming or loosening the job fails.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-24T00:51:20Z",
+  "policy": "DiluxOne/.github@7886452094ab",
+  "blocked_by": [
+    "DiluxOne/diluxone-fm#602"
+  ]
+}
