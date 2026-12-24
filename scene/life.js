@@ -2520,6 +2520,8 @@
         group = null;
         crowd = null;
         friend = null;
+        Object.assign(outing, { open: false, restUntil: 0, reason: null, state: null });
+        outingAsk = null;
         if (FM.pier) FM.pier.fisherman.clear();
         forceFisherman = 0;
         report({ kind: "clear" });

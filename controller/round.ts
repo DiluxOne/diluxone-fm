@@ -1108,13 +1108,13 @@ export class RoundRunner extends EventEmitter {
     this.#deps.broadcast({ type: "greetings", items: listed });
   }
 
-  // The decision's scene and music go on air (and a new track when the genre or the vibe changed).
   // The chat asked to take her out while it rains with no storm (#618): the scene opens an outing from under the
   // umbrella, also when the state asked for was already on. A one-shot: never replayed to a scene that reconnects.
   #outing(state: string | undefined, decision: Decision): void {
     if (state && OUTDOOR.includes(state) && decision.scene.estelita === state) this.#deps.broadcast({ type: "estelita_outing", state });
   }
 
+  // The decision's scene and music go on air (and a new track when the genre or the vibe changed).
   #apply(decision: Decision, style?: string): void {
     const previous = this.music;
     this.scene = decision.scene;

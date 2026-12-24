@@ -1440,8 +1440,9 @@
       else if (action === "look_at_camera") dog.cam = { start: t, end: t + 4200, tilt: (rnd() < 0.5 ? -1 : 1) * 0.28, asked: true };
       else if (action === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.32 };
       else if (action === "shake") {
-        dog.shake = 1.1;
+        dog.shake = SHAKE_S;
         dog.shakeWet = dog.wet > 0.3;
+        dog.rainBurst = false;
       } else if (action === "sniff") {
         if (nearSea(t, env)) {
           // Never at the water line (it would look like drinking the sea, #398): a few steps up the beach first,
@@ -1876,14 +1877,14 @@
         };
       }
       for (const d of dog.drops) {
-        if (d.floor !== null && d.floor !== undefined && d.vy > 0 && d.y >= d.floor) {
+        if (d.floor && !d.landed && d.vy > 0 && d.y >= d.floor) {
           // On the sand: it stops there and soaks in.
           d.y = d.floor;
           d.vx = d.vy = 0;
-          d.floor = null;
+          d.landed = true;
           d.life = Math.min(d.life, 0.3);
         }
-        if (d.vx || d.vy || d.floor !== null) {
+        if (!d.landed) {
           d.vy += 380 * dt;
           d.x += d.vx * dt;
           d.y += d.vy * dt;
