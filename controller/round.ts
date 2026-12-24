@@ -1134,6 +1134,11 @@ export class RoundRunner extends EventEmitter {
 
   // The visit line, for the control page and the brain: who is on the beach now, who waits (names only) and how
   // many more can still join.
+  // What waits in Estelita's line (#619), in order: catalog values and checked visitor names only.
+  waiting(): LineRequest[] {
+    return this.#line.waiting(this.#now());
+  }
+
   // The visits waiting in Estelita's line (#619) come after the planner's.
   visits(): VisitLine {
     const now = this.#now();

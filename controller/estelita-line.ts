@@ -32,12 +32,15 @@ export type Offered = "added" | "joined" | "replaced" | "full";
 export class EstelitaLine {
   #places: Place[] = [];
   #stateAt: number | null = null; // when the line last started a state
+  #stateKey: string | null = null; // and which
 
   // A viewer's request. "joined": the same request was already waiting (or it is theirs); "replaced": their place now
   // holds this one; "full": not taken.
   offer(channel: string, request: LineRequest, now: number): Offered {
     this.#expire(now);
     const key = keyOf(request);
+    // The state she is doing now, asked again while it holds: nothing to add.
+    if (key === this.#stateKey && this.#stateAt !== null && now - this.#stateAt < STATE_HOLD_MS) return "joined";
     const same = this.#places.find((p) => p.key === key);
     const mine = this.#places.findIndex((p) => p.channels.includes(channel));
     if (same) {
@@ -67,7 +70,10 @@ export class EstelitaLine {
     const at = this.#places.findIndex((p) => !held(p.request));
     if (at < 0) return null;
     const [place] = this.#places.splice(at, 1);
-    if (place.request.kind === "state") this.#stateAt = now;
+    if (place.request.kind === "state") {
+      this.#stateAt = now;
+      this.#stateKey = place.key;
+    }
     return place.request;
   }
 

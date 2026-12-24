@@ -81,3 +81,51 @@ for (const [text, kind] of VISITS) {
     assert.equal(inputs.length, 0);
   });
 }
+
+// C2: one at a time, in order of arrival; the same request is one place; a viewer has one place.
+test("C2: correr, sentate and correr from 3 viewers: she runs, holds it at least 45 s, then sits; the second correr adds no place", () => {
+  const { runner, advance, states } = setup();
+  runner.receive(msg("@ana", "correr"));
+  runner.receive(msg("@leo", "sentate"));
+  runner.receive(msg("@caro", "correr"));
+  assert.deepEqual(states(), ["chasing_foam"]);
+  assert.deepEqual(runner.waiting(), [{ kind: "state", state: "sitting" }], "one place: sentate");
+  advance(44_000);
+  assert.deepEqual(states(), ["chasing_foam"], "running holds 45 s");
+  advance(2_000);
+  assert.deepEqual(states(), ["chasing_foam", "sitting"]);
+  advance(120_000);
+  assert.deepEqual(states(), ["chasing_foam", "sitting"], "nobody else waits: the last state stays");
+  assert.equal(runner.scene.estelita, "sitting");
+});
+
+test("C2: one viewer who asks twice while waiting keeps one place, with the newest request", () => {
+  const { runner, advance, states } = setup();
+  runner.receive(msg("@ana", "correr"));
+  runner.receive(msg("@leo", "sentate"));
+  runner.receive(msg("@caro", "que duerma Estelita"));
+  runner.receive(msg("@leo", "que pasee Estelita"));
+  assert.deepEqual(runner.waiting(), [{ kind: "state", state: "trotting" }, { kind: "state", state: "sleeping" }], "Leo's place, now trotting, before Caro's");
+  advance(46_000);
+  advance(46_000);
+  assert.deepEqual(states(), ["chasing_foam", "trotting", "sleeping"]);
+});
+
+test("C2: the line on its own: the same request joins the first place, a viewer's new one replaces theirs", async () => {
+  const { EstelitaLine } = await import("../controller/estelita-line.ts");
+  const line = new EstelitaLine();
+  const run = { kind: "state", state: "chasing_foam" } as const;
+  const sit = { kind: "state", state: "sitting" } as const;
+  assert.equal(line.offer("a", run, 0), "added");
+  assert.equal(line.offer("b", sit, 0), "added");
+  assert.equal(line.offer("c", run, 0), "joined");
+  assert.equal(line.waiting(0).length, 2);
+  assert.equal(line.offer("b", { kind: "state", state: "sleeping" }, 1), "replaced");
+  assert.deepEqual(line.waiting(1), [run, { kind: "state", state: "sleeping" }]);
+  // A visit plays to its end: nothing starts while the beach is busy.
+  assert.equal(line.next(2, true), null);
+  assert.deepEqual(line.next(2), run);
+  assert.equal(line.next(40_000), null, "the state holds");
+  assert.deepEqual(line.next(45_002), { kind: "state", state: "sleeping" });
+  assert.equal(line.next(200_000), null);
+});
