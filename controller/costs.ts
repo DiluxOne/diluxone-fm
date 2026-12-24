@@ -166,6 +166,7 @@ export class BudgetWatch {
   #storage: Storage;
   #unwritten: Omit<CallRow, "day">[] = [];
   #retrying: Promise<void> | null = null;
+  #lock: Promise<void> = Promise.resolve();
 
   constructor(storage: Storage) {
     this.#storage = storage;
@@ -184,25 +185,35 @@ export class BudgetWatch {
   // so a call is never written twice.
   retry(): Promise<void> {
     if (!this.#unwritten.length) return Promise.resolve();
-    this.#retrying ??= (async () => {
-      try {
-        while (this.#unwritten.length) {
-          await this.#storage.recordCall(this.#unwritten[0]);
-          this.#unwritten.shift();
-        }
-      } finally {
-        this.#retrying = null;
+    this.#retrying ??= this.#exclusive(async () => {
+      while (this.#unwritten.length) {
+        await this.#storage.recordCall(this.#unwritten[0]);
+        this.#unwritten.shift();
       }
-    })();
+    }).finally(() => {
+      this.#retrying = null;
+    });
     return this.#retrying;
   }
 
+  // The retry and the budget's reads never overlap: a read while a retry writes would find the call both in the
+  // records and still held, and count it twice.
+  #exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.#lock.then(fn);
+    this.#lock = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
   // The billable spend from startMs to now: the records' calls and the held ones.
-  async #billable(startMs: number, now: number): Promise<number> {
-    const held = this.#unwritten.filter((c) => c.at >= startMs && c.at <= now);
-    return [...(await this.#storage.calls({ startMs, endMs: now + 1 })), ...held]
-      .filter((c) => c.billing === "api")
-      .reduce((n, c) => n + callCost(c), 0);
+  #billable(startMs: number, now: number): Promise<number> {
+    return this.#exclusive(async () => {
+      const recorded = await this.#storage.calls({ startMs, endMs: now + 1 });
+      const held = this.#unwritten.filter((c) => c.at >= startMs && c.at <= now);
+      return [...recorded, ...held].filter((c) => c.billing === "api").reduce((n, c) => n + callCost(c), 0);
+    });
   }
 
   async check(settings: Settings, now: number): Promise<{ stopUntil: number | null; tight: boolean; events: string[] }> {

@@ -438,6 +438,31 @@ test("a call whose write failed still counts against the budget from memory, and
   (s as any).recordCall = write;
 });
 
+test("a budget read while a held call's retry is writing it counts the call once", async () => {
+  const { s } = await storageWithCalls();
+  const watch = new BudgetWatch(s);
+  const at = ar("2026-10-10T10:00:00");
+  watch.hold({
+    at, kind: "round", model: "test-model", engine: "api", billing: "api", durationMs: 5,
+    inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 2, ok: true, usageLimit: false,
+  });
+  // The row is in the records but the retry has not yet taken it out of memory.
+  const write = s.recordCall.bind(s);
+  let written!: () => void;
+  let release!: () => void;
+  const inRecords = new Promise<void>((r) => (written = r));
+  const gate = new Promise<void>((r) => (release = r));
+  (s as any).recordCall = async (c: any) => { await write(c); written(); await gate; };
+  const retrying = watch.retry();
+  await inRecords;
+  const spending = watch.spent(at + 1000);
+  release();
+  assert.deepEqual(await spending, { todayUsd: 2, monthUsd: 2 });
+  await retrying;
+  assert.equal(watch.unwritten, 0);
+  (s as any).recordCall = write;
+});
+
 async function failingController(costUsd: number, broken: "write" | "read") {
   const storage = await openTestStorage();
   const chat = new SimulatedChat();
