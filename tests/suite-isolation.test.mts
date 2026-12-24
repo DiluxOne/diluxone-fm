@@ -57,3 +57,25 @@ test("C4: the files that render every preset run after the parallel run, one at 
   assert.deepEqual(rendering, [], "parallel test files that render every preset");
   for (const f of RENDERS) assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
 });
+
+// #568: the chosen tests run through scripts/run-selected.mjs, which keeps npm test's two runs: a chosen render test
+// still runs alone, after the parallel run, and every suite is npm test's own commands.
+import { unitCommands, e2eArgs } from "../scripts/run-selected.mjs";
+
+test("#568: run-selected keeps the render tests alone after the parallel run, and runs npm test's commands for every suite", () => {
+  const all = unitCommands({ all: true, unit: [], e2e: [] }, script(), "");
+  assert.deepEqual(all, [
+    ["--test", "--test-concurrency=4", "tests/**/*.test.{js,mts}"],
+    ["--test", "--test-concurrency=1", ...RENDERS],
+  ]);
+  const some = unitCommands({ all: false, unit: [LOADED, "tests/mode.test.mts", "tests/sheet.test.js"], e2e: [] }, script(), "/tmp/j");
+  assert.equal(some.length, 2);
+  assert.deepEqual(some[0].slice(-2), ["tests/mode.test.mts", "tests/sheet.test.js"]);
+  assert.ok(some[0].includes("--test-reporter=junit") && some[0].includes("--test-reporter-destination=/tmp/j/unit.xml"));
+  assert.deepEqual(some[1].slice(-1), [LOADED]);
+  assert.ok(some[1].includes("--test-concurrency=1"));
+  assert.deepEqual(unitCommands({ all: false, unit: [], e2e: ["e2e/strip.spec.ts"] }, script(), ""), []);
+  assert.deepEqual(e2eArgs({ all: true, unit: [], e2e: [] }), ["test"]);
+  assert.deepEqual(e2eArgs({ all: false, unit: [], e2e: ["e2e/strip.spec.ts"] }), ["test", "e2e/strip.spec.ts"]);
+  assert.equal(e2eArgs({ all: false, unit: ["tests/mode.test.mts"], e2e: [] }), null);
+});

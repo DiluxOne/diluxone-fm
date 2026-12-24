@@ -22,7 +22,7 @@ test("every setup-node step in ci.yml asks for Node 26 (C1)", () => {
   const ci = fs.readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const steps = ci.split(/\n(?=\s*- )/).filter((step) => /uses: actions\/setup-node@/.test(step));
   assert.ok(steps.length >= 2, "the test and coverage jobs set up Node");
-  for (const step of steps) assert.match(step, /\n\s*node-version: ["']?26["']?\s*\n/);
+  for (const step of steps) assert.match(step, /\n\s*node-version: ["']?26["']?\s*(\n|$)/);
 });
 
 test("the floor check reads versions and only ci.yml's jobs are told apart (C1)", () => {

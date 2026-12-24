@@ -24,7 +24,10 @@
     "bench:brain": "node controller/bench.ts",
     "eval:understanding": "node controller/eval-understanding.ts",
     "coverage": "rm -rf coverage && NODE_V8_COVERAGE=coverage/raw/node npm test && COVERAGE=1 NODE_V8_COVERAGE=coverage/raw/node npm run e2e && npm run coverage:report",
-    "coverage:report": "node scripts/coverage-report.mjs"
+    "coverage:report": "node scripts/coverage-report.mjs",
+    "test:map": "node scripts/build-test-map.mjs",
+    "test:selected": "node scripts/run-selected.mjs --suite unit .test-selection/selection.json",
+    "e2e:selected": "node scripts/run-selected.mjs --suite e2e .test-selection/selection.json"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
