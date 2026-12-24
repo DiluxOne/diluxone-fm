@@ -879,3 +879,21 @@ test("#562 C3: a pass whose only message is a greeting gets no options in the te
   const none: any = { decision: {}, changes: [], ties: [], held: [], realTime: [], sheltered: [] };
   assert.equal(passReply(none, { names: [], tier: "none" }, 1, false, new BlockTally(), { options: CUMBIA_ROCK_POP, outside: 0 }), null);
 });
+
+test("#562 C4: \"quiero escuchar pop\" with Pop on offer is told its vote for pop counts, with no options listed", async () => {
+  const { runner, replies, inputs } = setup();
+  runner.openVote(CUMBIA_ROCK_POP);
+  runner.receive(from("UCp", "quiero escuchar pop"));
+  await runner.runPass();
+  assert.equal(inputs.length, 0, "read in code: no call");
+  assert.equal(replies.length, 1);
+  assert.match(replies[0], /voto por pop ya cuenta/);
+  assert.doesNotMatch(replies[0], /cumbia|rock|\(1\)|\(2\)|\(3\)/i);
+  // The number alone votes for its option the same way.
+  const byNumber = setup();
+  byNumber.runner.openVote(CUMBIA_ROCK_POP);
+  byNumber.runner.receive(from("UCn", "2"));
+  await byNumber.runner.runPass();
+  assert.match(byNumber.replies[0], /voto por rock ya cuenta/);
+  assert.doesNotMatch(byNumber.replies[0], /cumbia|\(1\)|\(3\)/i);
+});

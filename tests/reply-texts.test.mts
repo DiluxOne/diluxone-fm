@@ -52,6 +52,7 @@ test("C1: every default fills to the reply the radio wrote before", () => {
   assert.equal(D.whatToAsk, "Podés pedir música (rock, cumbia, reggae, jazz, lofi…) o que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!");
   assert.equal(D.whatElse, "También podés pedir que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!");
   assert.equal(optionsLine([{ n: 1, label: "Cumbia" }, { n: 2, label: "Rock" }, { n: 3, label: "Pop" }]), "¿Qué ponemos después? Puede ser cumbia (1), rock (2) o pop (3): decilo como quieras, con el nombre o el número 🎶");
+  assert.equal(fillReply(D.votedFor, { genero: "pop" }), "¡Anotado! El voto por pop ya cuenta 🎶");
   assert.equal(fillReply(D.winCrowd, { cambios: "cumbia y tranqui", votos: 12 }), "¡Ganó cumbia y tranqui con 12 votos!");
   assert.equal(fillReply(D.winFew, { cambios: "cumbia" }), "¡Va cumbia!");
   assert.equal(D.crowdFrom, 31);

@@ -776,6 +776,11 @@ export class RoundRunner extends EventEmitter {
     const options = this.#options;
     // What the reply lists (#569): the options, or the open vote's allowed genres (numbered 0: named alone).
     const listed: VoteOption[] | null = options ?? (this.#allowed && this.#allowed.map((value) => ({ n: 0 as never, value, label: optionLabel(value) })));
+    // The options voted for this pass by name or by number (#562): the reply tells them their vote counts.
+    const voted = listed ? listed.filter((o) => accepted.some((m, i) => {
+      const value = options && optionNumber(m.text, options) === o.n ? o.value : asks[i].values["music.genre"];
+      return Boolean(value && inOptions(value, [o]));
+    })).map((o) => o.label.toLowerCase()) : [];
     const outside = listed ? new Set(asks.filter((a) => a.values["music.genre"] && !inOptions(a.values["music.genre"], listed)).map(voterKey)).size : 0;
     // The pass's count: the waves' and Estelita's votes since the last pass, and who asked for another hour (it is
     // always the real one: only the reply says so).
@@ -836,7 +841,7 @@ export class RoundRunner extends EventEmitter {
     this.#recordOffensive(pass, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
-    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options: listed, outside, turn: this.#optionsTurn }, policy.replies) };
+    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options: listed, outside, turn: this.#optionsTurn, voted }, policy.replies) };
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
     const passDecision = { ...outcome.decision, music: this.music };
     let check = validateDecision({ ...passDecision, ...(texts || template) }, context);
