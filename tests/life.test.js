@@ -1242,3 +1242,65 @@ test("C2: in the rain every kind of visit starts at once, gets to its end with t
     assert.ok(backAt !== null, `${kind}: back under the umbrella`);
   }
 });
+
+test("C3: asking again starts a new outing; visits in line keep her out 3 minutes at most, then she rests 30 s in the shade", () => {
+  // A second outing for the same state, after the first.
+  const b = rainBeach(660, RAIN, "trotting");
+  b.FM.life.outing("trotting");
+  b.run(1);
+  const first = b.life.outingState;
+  assert.equal(first.open, true);
+  b.run(200);
+  assert.equal(b.life.outingState.open, false, "the first outing ended");
+  assert.ok(b.inShade(), "back under the umbrella");
+  b.FM.life.outing("trotting");
+  let reopened = null;
+  b.run(60, (t) => {
+    if (reopened === null && b.life.outingState.open) reopened = t;
+  });
+  assert.ok(reopened !== null && b.life.outingState.since > first.since, "a new outing started");
+
+  // Three visits in line.
+  const v = rainBeach(661, RAIN);
+  for (const name of ["Ana", "Beto", "Caro"]) v.FM.life.interaction({ kind: "play", name });
+  let since = null;
+  let closed = null;
+  let backAt = null;
+  let lastStart = null;
+  let lastEnd = null;
+  let late = null;
+  let outOfShadeResting = false;
+  let wasActive = false;
+  const starts = [];
+  v.run(600, (t) => {
+    const o = v.life.outingState;
+    if (since === null && o.open) since = o.since;
+    const visit = v.life.visiting;
+    const active = Boolean(visit && visit.state !== "bye" && visit.state !== "leaving");
+    if (active && !wasActive) {
+      starts.push(t);
+      if (closed === null) {
+        lastStart = t;
+        v.FM.life.interaction({ kind: "play", name: `Otro ${starts.length}` }); // the line never empties
+      }
+    }
+    if (!active && wasActive && closed === null) lastEnd = t;
+    wasActive = active;
+    if (since !== null && closed === null && !o.open) {
+      closed = t;
+      v.FM.life.interaction({ kind: "greet", name: "Dani" }); // one more, after the outing
+    }
+    if (closed !== null && backAt === null && v.inShade() && v.dog.info().speed < 5) backAt = t;
+    if (backAt !== null && late === null && active) late = t;
+    if (backAt !== null && late === null && !v.inShade()) outOfShadeResting = true;
+  });
+  assert.ok(since !== null && closed !== null, "the outing opened and closed");
+  assert.ok(starts.length >= 4, `visits followed one another (${starts.length})`);
+  assert.ok(closed - since >= 180000, "the line kept her out up to the cap");
+  assert.ok(lastStart - since <= 180000, `no visit starts past 3 minutes out (${((lastStart - since) / 1000).toFixed(0)} s)`);
+  assert.ok(closed - Math.max(since + 180000, lastEnd) <= 1000 || closed - lastEnd <= 1000, `back once the visit under way ended (${((closed - since) / 1000).toFixed(0)} s out)`);
+  assert.ok(backAt !== null, "back under the umbrella");
+  assert.ok(late !== null, "the next visit came");
+  assert.ok(late - backAt >= 30000, `rested ${((late - backAt) / 1000).toFixed(1)} s first`);
+  assert.equal(outOfShadeResting, false, "rested in the shade");
+});

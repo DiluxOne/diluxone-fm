@@ -131,3 +131,14 @@ test("C1: the scene accepts an outing only for a state that takes her out, and k
   }
   for (const state of ["sleeping", "sitting", "<b>", 3, undefined]) assert.equal(messages.validate({ type: "estelita_outing", state }), null);
 });
+
+test("C3: in the rain a pass that asks again for the state already on starts a new outing, never dropped as already so", () => {
+  for (const value of ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]) {
+    const o = decide(outdoorVote(value), { ...state(rain), scene: { waves: 0.5, estelita: value, time_of_day: "auto" } }, "scene");
+    assert.equal(o.decision.scene.estelita, value);
+    assert.deepEqual(o.changes, [], `${value}: nothing changes`);
+    assert.equal(o.outing, value, `${value}: a new outing all the same`);
+    // Dry, it is just already so.
+    assert.equal(decide(outdoorVote(value), { ...state(sunny), scene: { waves: 0.5, estelita: value, time_of_day: "auto" } }, "scene").outing, undefined);
+  }
+});
