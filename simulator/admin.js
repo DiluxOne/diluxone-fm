@@ -147,6 +147,19 @@
     parts.push(`Revisado ${ui.dateTime(Date.parse(d.checkedAt))}.`);
     return healthCard("Despliegue", label, parts.join(" "), tone, d.result === "rolled_back" ? "#/seguridad" : null, "infra/deploy.sh revisa main 5 minutos después de cada revisión (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");
   }
+  // "Qué música suena" (#569, controller musicSource): what plays now and, when it composes against "Temas ya
+  // creados", why. Every text from these fixed labels or the title on air, through textContent.
+  const SOURCE_NAMES = { library: "Temas ya creados", live: "Compuesta en tiempo real" };
+  const PLAYING_NAMES = { library: "Tema ya creado", composed: "Compuesta en tiempo real" };
+  const SOURCE_REASONS = { no_approved: "No hay temas aprobados", files_missing: "Faltan los archivos de los temas", library_error: "La biblioteca no se pudo leer" };
+  const sourceReason = (m) => (m && m.reason ? `Se compone en tiempo real: ${SOURCE_REASONS[m.reason] || m.reason}.` : "");
+  function renderMusicSource() {
+    const m = app.state.health && app.state.health.musicSource;
+    $("music-source-now").textContent = m ? `Ahora suena: ${PLAYING_NAMES[m.playing] || m.playing} · ${m.title}` : "Ahora suena: sin datos todavía.";
+    const reason = $("music-source-reason");
+    reason.textContent = sourceReason(m);
+    reason.hidden = !reason.textContent;
+  }
   function renderHome() {
     const s = app.state;
     if (!s.settings) return;
@@ -159,6 +172,8 @@
     const h = s.health || { sceneConnected: false, chat: { source: "none", connected: false } };
     cards.push(healthCard("Transmisión", h.sceneConnected ? "Escena conectada" : "Sin escena", h.sceneConnected ? "La escena recibe las decisiones de Claude." : "Ningún navegador con la escena está conectado al controlador.", h.sceneConnected ? "ok" : "danger", "#/monitor"));
     cards.push(musicCard(h.music));
+    // Composing against "Temas ya creados" (#569): the reason, as a line of its own.
+    if (h.musicSource && h.musicSource.reason) cards.push(healthCard("Qué música suena", "Compuesta en tiempo real", sourceReason(h.musicSource), "warn", "#/musica"));
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
     if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
@@ -423,7 +438,7 @@
     if (!draftWindows.length) list.append(el("li", "muted", "Sin franjas: con el horario activado, Claude no se prendería nunca."));
   }
   // The settings cards (#527): each one shows what is saved unless it has changes of its own (simulator/settings-form.js).
-  const SETTINGS_CARDS = ["schedule", "blocks", "replies", "youtube", "screen", "moderation", "music", "audio"];
+  const SETTINGS_CARDS = ["source", "schedule", "blocks", "replies", "youtube", "screen", "moderation", "music", "audio"];
   function renderSettings() {
     const { settings: s, brain } = app.state;
     const sw = $("brain-enabled");
@@ -718,6 +733,15 @@
       hints: [{ key: "windows", anchor: $("windows"), label: (list) => (list.length ? list.map(windowText).join(" · ") : "sin franjas") }],
       post: (v) => saveSettings({ brain: { schedule: { enabled: v.enabled, windows: v.windows } } }),
       done: "Horario guardado",
+    });
+    form.register({
+      id: "source", root: $("music-source-card"), save: $("music-source-save"),
+      fields: [{ key: "source", node: $("music-source"), label: (v) => SOURCE_NAMES[v] || v }],
+      saved: settingsOf((s) => ({ source: (s.library && s.library.source) || "library" })),
+      defaults: defaultsOf("library", (d) => ({ source: d.library.source })),
+      factory: $("music-source-defaults"),
+      post: (v) => saveSettings({ library: { source: v.source } }),
+      done: (v) => `Qué música suena: ${SOURCE_NAMES[v.source] || v.source}. El tema al aire cambia en unos segundos.`,
     });
     form.register({
       id: "blocks", root: $("blocks-card"), save: $("blocks-save"),
@@ -1701,6 +1725,7 @@
     });
     app.on("state", () => {
       renderAudioLoad();
+      renderMusicSource();
       if (current === "inicio") renderHome();
       if (current === "datos") renderConfig();
     });
@@ -1723,6 +1748,7 @@
     setInterval(() => current === "inicio" && loadSecurityToday().then(renderHome), 60_000);
     renderSettings();
     renderAudioLoad();
+    renderMusicSource();
   }
 
   window.FMAdmin = { init, show };

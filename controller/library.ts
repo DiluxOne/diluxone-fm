@@ -521,6 +521,18 @@ export function libraryFloor(library: Library | undefined, minApproved: number):
   return 1;
 }
 
+// Why "Temas ya creados" has to compose (#569), or null when at least one approved track has its file there: no library
+// or a manifest that failed ("library_error", "La biblioteca no se pudo leer"), no approved track ("no_approved", "No
+// hay temas aprobados"), or approved tracks whose files are all gone ("files_missing", "Faltan los archivos de los
+// temas"). A fixed reason only: never a path, a file name or a prompt.
+export type LibraryHealth = "no_approved" | "files_missing" | "library_error" | null;
+export function libraryHealth(library: Library | undefined): LibraryHealth {
+  if (!library || library.error()) return "library_error";
+  const approved = library.tracks().filter((t) => t.status === "approved");
+  if (!approved.length) return "no_approved";
+  return approved.some((t) => library.resolve(t.id) !== null) ? null : "files_missing";
+}
+
 // The genres the closed vote may offer for a vibe (#486, controller/vote-options.ts): those with a bucket (the genre
 // alone or one of its styles) that libraryBucket would play, in catalog order. The same check the player makes.
 export function eligibleGenres(library: Library | undefined, vibe: string, minApproved: number): string[] {
