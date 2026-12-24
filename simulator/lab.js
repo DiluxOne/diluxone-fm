@@ -40,6 +40,7 @@
     wrestle: ["Luchita", "Con el amigo: cara a cara, jugando con la boca."],
     tug: ["Tironeo", "Con el amigo: tiran de un palito."],
     ball: ["Pelota para los dos", "Le tiran la pelota a los dos."],
+    rest: ["Descanso", "Con el amigo: se tiran un rato en la arena, jadeando."],
   };
   const STATES = { sitting: "Sentada", watching_sea: "Mirando el mar", trotting: "Paseando", chasing_foam: "Persiguiendo la espuma", sleeping: "Durmiendo", playing_with_friend: "Jugando con un amigo" };
   const KINDS = {

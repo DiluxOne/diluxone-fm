@@ -229,16 +229,31 @@ function playWatch() {
 
 // #391: six hours of the live beach for one seed: the watchdog resets twice at most. #606: outside `rest`, a
 // friend's game never has both dogs still over 8 s, nor their bodies overlapping over 2 s.
+// Returns the longest stretch (s) with a friend's visit on and the two dogs and the owner all without a visible
+// movement (#611, dogMoved and ownerMoved on FM.life.friend.pose), with where it ended, and how long (s) it watched.
 function liveDayCheck(seed) {
   const spans = [];
   spans.open = null;
   const play = playWatch();
+  const still = { longest: 0, at: null, since: null, her: null, friend: null, owner: null, frames: 0 };
   const out = liveDay({
     seed,
     hours: 6,
     startHour: 14,
     onFrame: (sim) => {
       play.frame(sim);
+      const f = sim.FM.life.friend;
+      const pose = f && f.pose;
+      if (!pose || !pose.owner) {
+        still.since = null;
+        still.her = still.friend = still.owner = null;
+      } else {
+        if (!still.her) Object.assign(still, { her: mover(dogMoved), friend: mover(dogMoved), owner: mover(ownerMoved) });
+        still.frames++;
+        const moved = still.her(pose.her) | still.friend(pose.friend) | still.owner(pose.owner);
+        if (moved || still.since === null) still.since = sim.t;
+        if (sim.t - still.since > still.longest * 1000) Object.assign(still, { longest: (sim.t - still.since) / 1000, at: { t: Math.round(sim.t / 1000), routine: f.routine, phase: f.phase } });
+      }
       const on = Boolean(sim.FM.life.friend);
       if (on && spans.open === null) spans.open = sim.t;
       else if (!on && spans.open !== null) {
@@ -258,6 +273,35 @@ function liveDayCheck(seed) {
   const w = play.worst;
   assert.ok(w.still <= 8, `seed ${seed}: both dogs still ${w.still.toFixed(1)} s at play (${JSON.stringify(w.stillAt)})`);
   assert.ok(w.overlap <= 2, `seed ${seed}: the dogs overlapped ${w.overlap.toFixed(1)} s (${JSON.stringify(w.overlapAt)})`);
+  return { stillest: still.longest, stillAt: still.at, measured: (still.frames * out.sim.step), visits };
 }
 
-module.exports = { simulate, place, meters, busyDay, byThePier, busyDayCheck, liveDayCheck, playWatch };
+// #611: what reads as a visible movement between two samples of a pose signature (FM.life.friend.pose, and
+// FM.debug.state().friend.pose in a page). A dog: its screen position (> 2 px), heading or head (> 0.12 rad), an
+// ear or its tail (> 0.15), a foreleg (> 4 model units), a roll (> 0.12 rad), a new fidget or a new still. The
+// owner: their position (> 4 px), facing (> 0.3 rad), crouch (> 0.2), or a gesture starting or ending.
+const turn = (a, b) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+function dogMoved(a, b) {
+  if (!a || !b) return Boolean(a) !== Boolean(b);
+  return Math.hypot(b.x - a.x, b.y - a.y) > 2 || turn(a.heading, b.heading) > 0.12 || turn(a.head, b.head) > 0.12
+    || Math.abs(b.ears[0] - a.ears[0]) > 0.15 || Math.abs(b.ears[1] - a.ears[1]) > 0.15 || Math.abs(b.tail - a.tail) > 0.15
+    || Math.abs(b.paw - a.paw) > 4 || Math.abs(b.roll - a.roll) > 0.12 || (b.fidget !== null && b.fidget !== a.fidget) || b.still !== a.still;
+}
+function ownerMoved(a, b) {
+  if (!a || !b) return Boolean(a) !== Boolean(b);
+  const face = (o) => (o.face === null || o.face === undefined ? null : o.face);
+  const faced = face(a) === null || face(b) === null ? face(a) !== face(b) : turn(face(a), face(b)) > 0.3;
+  return Math.hypot(b.x - a.x, b.y - a.y) > 4 || faced || Math.abs(b.crouch - a.crouch) > 0.2 || b.gesture !== a.gesture;
+}
+// Follows one body's signature: moved(sig) says whether it made a visible movement since the last one (and takes
+// it as the new reference).
+function mover(moved) {
+  let ref = null;
+  return (sig) => {
+    if (ref && !moved(ref, sig)) return false;
+    ref = sig;
+    return true;
+  };
+}
+
+module.exports = { dogMoved, ownerMoved, mover, simulate, place, meters, busyDay, byThePier, busyDayCheck, liveDayCheck, playWatch };
