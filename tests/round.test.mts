@@ -278,6 +278,26 @@ test("while on autopilot the brain sees what the scene is showing", async () => 
   assert.equal(inputs[1].current_state.scene.time_of_day, "auto");
 });
 
+test("#561: on autopilot the brain sees the schedule at the dev clock's hour, the one the scene hears", async (t) => {
+  const { autopilotState } = await import("../controller/autopilot.ts");
+  const sceneClock = (await import("../scene/clock.js")).default;
+  let fail = true;
+  const { runner, inputs } = setup((input) =>
+    fail ? { ok: false, error: "x", usageLimit: true, durationMs: 1 } : { ok: true, decision: answerFor(input), durationMs: 5 },
+  );
+  const real = Date.parse("2026-10-24T20:00:00Z"); // 17:00 in Argentina
+  sceneClock.setFake({ hour: 3, speed: 1 }, real);
+  t.after(() => sceneClock.setFake(null));
+  runner.receive(msg("@a", "más olas"));
+  await runner.runRound();
+  fail = false;
+  runner.receive(msg("@a", "más olas"));
+  await runner.runRound();
+  const simulated = autopilotState(sceneClock.now(real).getTime()).music;
+  assert.notDeepEqual(simulated, autopilotState(real).music, "3:00 and 17:00 play different music");
+  assert.deepEqual(inputs[1].current_state.music, simulated);
+});
+
 test("caps the rounds per hour", async () => {
   const { runner, inputs, advance } = setup(undefined, { maxPerHour: 2 });
   for (let i = 0; i < 3; i++) {

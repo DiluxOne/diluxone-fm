@@ -93,6 +93,11 @@
   }
 
   const validators = {
+    // The autopilot's music for the hour as the controller decided it (#561): the genre the library really plays.
+    schedule(m) {
+      const mu = music(m.music);
+      return mu ? { type: "schedule", music: mu } : null;
+    },
     round(m) {
       if (!isInt(m.round, 1, Number.MAX_SAFE_INTEGER)) return null;
       const s = scene(m.scene);
@@ -105,7 +110,7 @@
       const items = m.items
         .filter((g) => isObject(g) && isText(g.author, AUTHOR_MAX) && typeof g.text === "string")
         .slice(0, GREETINGS_MAX)
-        .map((g) => ({ author: g.author, text: g.text.slice(0, TEXT_MAX) }));
+        .map((g) => ({ author: g.author, text: g.text.slice(0, TEXT_MAX), ...(g.toEstelita === true && { toEstelita: true }) }));
       return { type: "greetings", items };
     },
     // The strip's rotating messages (controller/screen-messages.ts has the full validation; the scene keeps the limits).

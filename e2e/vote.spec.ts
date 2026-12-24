@@ -55,6 +55,10 @@ test.describe("the closed vote on air", () => {
     scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await scene.goto(stack.sceneUrl);
     await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
+    // With no vote the schedule plays the library (#561), and these tracks are silent frames: muted, the page's watchdog
+    // (scene/director.js) never climbs to its reload mid-test. The mute is held, so the pages opened later get it too.
+    await stack.post("/api/dev", { command: "mute", muted: true });
+    await expect.poll(() => scene.evaluate(() => Boolean((window as any).Tone?.getDestination().mute)), { timeout: 20_000 }).toBe(true);
   });
 
   test.afterAll(async () => {
