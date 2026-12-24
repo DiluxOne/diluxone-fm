@@ -33,6 +33,7 @@ import { createDevOverrides } from "./dev-overrides.ts";
 import { bucketForMusic, eligibleGenres, libraryBucket, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay } from "./library.ts";
 import { genreValue } from "./decide.ts";
 import { chooseOptions } from "./vote-options.ts";
+import { expirePreDeployBackups } from "./pre-deploy-backups.ts";
 
 export type ControllerOptions = {
   chat: ChatSource;
@@ -799,6 +800,13 @@ export async function startController(options: ControllerOptions): Promise<Contr
       await storage.checkSize(current.storage.warnMb);
     })().catch(recordsFailed("prune"));
     if (!options.backupDir) return;
+    // The deploy's archives hold security events too: they expire here as well, so a quiet main never keeps one (#584).
+    try {
+      const expiredArchives = expirePreDeployBackups(options.backupDir);
+      if (expiredArchives) log(JSON.stringify({ preDeployExpired: expiredArchives }));
+    } catch (err) {
+      log(JSON.stringify({ preDeployExpireError: (err as Error)?.name || "Error" }));
+    }
     storage
       .dailyBackup({ dir: options.backupDir, keep: current.storage.backupsKept, upload: options.backupUpload })
       .then((b) => b && log(JSON.stringify({ backup: b })))

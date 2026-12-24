@@ -25,6 +25,9 @@ const DEFAULT_SETTINGS = {
   blocks: { blockMinutes: 120, passMinutes: 30, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedChannels: [], blockedWords: [] },
+  // The default split; reading's paces at 1 s, so the fake's 200 ms interval rules and the stream always costs less
+  // than the list (#513): a long spec's chat is never slowed to the real 20 s or 90 s.
+  youtube: { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 1, quietSeconds: 1, emptySeconds: 1 },
 };
 
 // Free ports from the OS: several CI jobs share one runner machine, and fixed ports made their stacks collide.
@@ -176,6 +179,8 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     mode,
     ports,
     dataDir,
+    // FM_RUN_DIR: the watchdog's trigger files and infra/deploy.sh's status (#584).
+    runDir,
     controlUrl,
     // The scene as the VM's Chromium opens it, pointed at this stack's WebSocket.
     sceneUrl: `http://127.0.0.1:${ports.scene}/?ws=${encodeURIComponent(`ws://127.0.0.1:${ports.ws}`)}`,

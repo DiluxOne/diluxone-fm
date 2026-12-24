@@ -13,6 +13,7 @@
     "vendor": "node scripts/vendor.js",
     "library:import": "node scripts/library-import.mjs",
     "data:export": "node scripts/data-export.mjs",
+    "data:backup": "node scripts/data-backup.mjs",
     "data:import": "node scripts/data-import.mjs",
     "data:migrate-sqlite": "node scripts/data-migrate-sqlite.mjs",
     "library:name": "node scripts/library-name.mjs",

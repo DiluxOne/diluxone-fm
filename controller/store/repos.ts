@@ -135,6 +135,9 @@ export class SecurityRepo extends Repo {
   async existsOn(day: string, type: string): Promise<boolean> {
     return Boolean(await this.db.one("SELECT 1 FROM security_events WHERE station_id = $1 AND day = $2 AND type = $3 LIMIT 1", [this.station, day, type]));
   }
+  latestOf(type: string): Promise<any> {
+    return this.db.one("SELECT * FROM security_events WHERE station_id = $1 AND type = $2 ORDER BY at DESC, id DESC LIMIT 1", [this.station, type]);
+  }
   deleteBefore(ms: number): Promise<number> {
     return this.changes("DELETE FROM security_events WHERE station_id = $1 AND at < $2", [this.station, ms]);
   }

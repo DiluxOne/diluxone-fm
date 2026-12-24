@@ -204,7 +204,8 @@ export async function readArchive(archive: string): Promise<{ name: string; type
 // What never goes in the archive: the live database and its journals (a consistent copy goes instead), the start-up
 // probe's files, the watchdog's trigger files left from before FM_RUN_DIR, the transient files of a write in progress
 // (`*.tmp`, `*.lock`: a restored lock would hold the library's writes), secret files, the dev site's token folder and
-// the filesystem's own `lost+found` at the volume's root.
+// the filesystem's own `lost+found` at the volume's root, and the pre-deploy backups (`backups/pre-*.tar.gz`, #584), so
+// one archive never nests the ones before it.
 export function skipped(rel: string): boolean {
   const base = path.posix.basename(rel);
   const top = rel.split("/")[0];
@@ -215,17 +216,24 @@ export function skipped(rel: string): boolean {
   if (/-restart$/.test(base)) return true;
   if (base === "secrets.env" || base.startsWith(".env") || /\.(pem|key)$/i.test(base) || base === ".credentials.json") return true;
   if (top === "site") return true;
+  if (/^backups\/pre-[^/]*\.tar\.gz$/.test(rel)) return true;
   return false;
 }
 
-function walk(dir: string, rel = ""): { dirs: string[]; files: string[] } {
+// The daily copies of the records (`Storage.backup()`, and the SQLite ones from before #594), which a pre-deploy
+// archive leaves out (#584): each keeps up to 30 − backupsKept days of security events and lives backupsKept days, so
+// inside an archive that lives 14 more days their events would outlive the 30-day cap; the records' pruned dump is
+// the archive's data.
+export const DAILY_COPY = /^backups\/diluxone-\d{4}-\d{2}-\d{2}-\d{6}\.(jsonl\.gz|db)$/;
+
+function walk(dir: string, rel = "", leaveOut?: RegExp): { dirs: string[]; files: string[] } {
   const out = { dirs: [] as string[], files: [] as string[] };
   for (const entry of fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const r = rel ? `${rel}/${entry.name}` : entry.name;
-    if (skipped(r)) continue;
+    if (skipped(r) || leaveOut?.test(r)) continue;
     if (entry.isDirectory()) {
       out.dirs.push(r);
-      const inner = walk(dir, r);
+      const inner = walk(dir, r, leaveOut);
       out.dirs.push(...inner.dirs);
       out.files.push(...inner.files);
     } else if (entry.isFile()) out.files.push(r);
@@ -279,7 +287,10 @@ export class SecretError extends Error {
 }
 
 // Writes one archive of the data volume `dir` to `archive`. Refuses an archive that exists or sits inside the volume.
-export async function exportData(dir: string, archive: string, env: Record<string, string | undefined>, o: { storage?: Storage } = {}): Promise<{ files: number; bytes: number }> {
+// With `securityBefore` (ms), the records' dump keeps no security event from before it, and the daily copies of the
+// records stay out of the archive (the pre-deploy backups, #584: see DAILY_COPY); a move to another host leaves it
+// out and carries the whole log and every daily copy.
+export async function exportData(dir: string, archive: string, env: Record<string, string | undefined>, o: { storage?: Storage; securityBefore?: number } = {}): Promise<{ files: number; bytes: number }> {
   const volume = path.resolve(dir);
   const out = path.resolve(archive);
   if (!fs.existsSync(volume) || !fs.statSync(volume).isDirectory()) throw new Error(`${volume}: not a data folder`);
@@ -288,14 +299,14 @@ export async function exportData(dir: string, archive: string, env: Record<strin
   const secrets = secretValues(env);
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), "fm-export-"));
   try {
-    const { dirs, files } = walk(volume);
+    const { dirs, files } = walk(volume, "", o.securityBefore !== undefined ? DAILY_COPY : undefined);
     const sources: { name: string; file: string; data?: Buffer }[] = [];
     // The records: one JSON-lines file per table, written to the staging folder first.
     if (o.storage) {
       fs.mkdirSync(path.join(staging, DATABASE_DIR));
       const files = new Map<string, number>(RECORD_TABLES.map((table) => [table, fs.openSync(path.join(staging, DATABASE_DIR, `${table}.jsonl`), "wx", 0o600)]));
       try {
-        await dumpRows(o.storage.db, o.storage.station, (line) => void fs.writeSync(files.get(line.table)!, JSON.stringify(line.row) + "\n"));
+        await dumpRows(o.storage.db, o.storage.station, (line) => void fs.writeSync(files.get(line.table)!, JSON.stringify(line.row) + "\n"), { securityFrom: o.securityBefore });
       } finally {
         for (const fd of files.values()) fs.closeSync(fd);
       }
