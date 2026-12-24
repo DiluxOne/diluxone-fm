@@ -42,21 +42,24 @@ test("C5: at a reggae hour with cumbia, rock and pop approved, the library plays
   assert.deepEqual(options.map((o: { value: string }) => o.value).sort(), ["cumbia", "pop", "rock"]);
 });
 
-test("C5: a block that closes with no vote opens the next vote for the music on air and names it as what plays", async (t) => {
-  // Four genres in "arriba" only: the closed vote has options only for that vibe, the one on air left out.
+test("C5: a block that closes with no vote opens the next vote for the music that comes next and names it (#605)", async (t) => {
+  // Four genres in "arriba" only: the closed vote has options only for that vibe, the one that plays left out.
   const { messages, clock, lastVote } = await radioWith(t, ["cumbia", "rock", "pop", "jazz"], undefined, REGGAE_HOUR, ["arriba"]);
   const music = messages.find((m) => m.type === "schedule").music;
   assert.equal(music.vibe, "upbeat");
   const offered = (vote: { options: { value: string }[] | null }) => vote.options?.map((o) => o.value) ?? null;
   assert.equal(offered(lastVote())?.includes(music.genre), false, "the first vote leaves the genre on air out");
-  await clock.advance(25 * 60_000); // the vote closes with no vote: the next one opens
-  const next = offered(lastVote());
-  assert.ok(next, "the next vote has options for the vibe on air");
-  assert.equal(next!.length, 3);
-  assert.equal(next!.includes(music.genre), false, `the next vote offers ${next}, the genre on air among them`);
-  // The close names what keeps playing, never the runner's old default.
+  await clock.advance(25 * 60_000 + 2000); // the vote closes with no vote: the next one opens (its count a second later)
+  // The close hands the next block to the schedule, never the bucket on air (#605), and names it.
   const vote = lastVote();
-  assert.equal(vote.result?.value, music.genre);
+  const result = vote.result!;
+  assert.notEqual(result.value, music.genre, "the next block does not keep the genre on air");
+  assert.ok(["cumbia", "rock", "pop", "jazz"].includes(result.value), `the next block plays ${result.value}, a library genre`);
+  const next = offered(vote);
+  assert.ok(next, "the next vote has options for the vibe that comes next");
+  assert.equal(next!.length, 3);
+  assert.equal(next!.includes(result.value), false, `the next vote offers ${next}, the genre that comes next among them`);
+  // "Now" is still the music on air until the block ends.
   const now = Object.fromEntries(vote.fields.map((f: { field: string; onAir: { value: string } }) => [f.field, f.onAir.value]));
   assert.equal(now["music.genre"], music.genre);
   assert.equal(now["music.vibe"], music.vibe);
