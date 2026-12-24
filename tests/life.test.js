@@ -22,7 +22,7 @@ function fakeDog() {
   };
 }
 
-function simulate(period, minutes, seed, beach) {
+function simulate(period, minutes, seed, beach, everyMinute) {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   const life = FM.life.create({ random: seeded(seed) });
   if (beach) FM.life.setBeach(beach);
@@ -34,6 +34,7 @@ function simulate(period, minutes, seed, beach) {
   const ctx = fakeContext();
   for (let i = 0; i < 30 * 60 * minutes; i++) {
     const t = i * FRAME;
+    if (everyMinute && i > 0 && i % (30 * 60) === 0) everyMinute(FM);
     life.update(1 / 30, t, env, dog.info());
     const it = life.interest(dog.info().x, dog.info().y, t);
     dog.step(it && it.kind === "greet" ? it.spot : null);
@@ -1145,6 +1146,17 @@ test("C2 (#530): setBeach caps the people at once and switches the friends' visi
   // A longer pause: none before it.
   const late = simulate("day", 60, 5, { density: 1, peopleMax: 2, friends: true, friendPauseMin: 40 }).friendAt;
   assert.ok(late === null || late >= 40, `the first friend after the pause: ${late}`);
+});
+
+// A scene that reconnects gets the same "beach" settings again in its hello: that must not push the next friend back.
+test("#530: the same beach settings sent again keep the next friend's time; a new pause or friends switch resets it", () => {
+  const saved = { density: 1, peopleMax: 4, friends: true, friendPauseMin: 6 };
+  const plain = simulate("day", 60, 5, saved).friendAt;
+  assert.notEqual(plain, null, "a friend comes within the hour");
+  const resent = simulate("day", 60, 5, saved, (FM) => FM.life.setBeach({ ...saved })).friendAt;
+  assert.equal(resent, plain, "resending the same settings every minute does not delay the friend");
+  const changed = simulate("day", 60, 5, saved, (FM) => FM.life.setBeach({ ...saved, friendPauseMin: FM.life.beach.friendPauseMin === 6 ? 7 : 6 })).friendAt;
+  assert.notEqual(changed, plain, "a new pause every minute starts the friend's wait over");
 });
 
 test("C2 (#530): setBeach ignores bad values, and Laboratorio's density holds over the saved one until released", () => {

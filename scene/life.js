@@ -2453,12 +2453,14 @@
       // The saved "Estelita y la playa" (#530), each value clamped to its range; a bad one keeps the current value.
       setBeach(b) {
         if (!b || typeof b !== "object") return;
+        const was = { friends: beach.friends, friendPauseMin: beach.friendPauseMin };
         for (const key of ["density", "peopleMax", "friendPauseMin"]) {
           const v = Number(b[key]);
           if (typeof b[key] === "number" && Number.isFinite(v)) beach[key] = clamp(key === "density" ? v : Math.round(v), ...BEACH_RANGES[key]);
         }
         if (typeof b.friends === "boolean") beach.friends = b.friends;
-        delete next.friend; // the next friend comes on the new pause
+        // The next friend comes on the new pause; the same settings again (a reconnect's hello) keep its time.
+        if (beach.friends !== was.friends || beach.friendPauseMin !== was.friendPauseMin) delete next.friend;
         applyDensity();
       },
       clear() {
