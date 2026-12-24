@@ -136,6 +136,33 @@ test("C1: a genre outside the catalog, an artist in the prompt or a file that is
   assert.equal(fs.existsSync(path.join(data, "library", "rock-arriba")), false);
 });
 
+test("C1 (#575): one MP3 of each library-only genre goes in as pending in its own bucket, none refused", async (t) => {
+  const dir = tmp(t);
+  const src = path.join(dir, "handed");
+  const data = path.join(dir, "data");
+  const bin = fakeFfmpeg(path.join(dir, "bin"), -16);
+  fs.mkdirSync(src);
+  const NEW = ["reggaeton", "salsa", "bachata", "disco"];
+  // Each its own bytes: the same file twice is one track.
+  NEW.forEach((g, i) => fs.writeFileSync(path.join(src, `${g}-arriba-01.mp3`), mp3Bytes(60 + i * 10)));
+
+  const r = await importCli(src, data, bin);
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /refused/);
+  for (const g of NEW) assert.match(r.stdout, new RegExp(`${g}-arriba-01\\.mp3: added`));
+  const manifest = JSON.parse(fs.readFileSync(path.join(data, "library", "library.json"), "utf8"));
+  const byId = new Map(manifest.tracks.map((x: { id: string }) => [x.id, x]));
+  for (const g of NEW) {
+    const track = byId.get(`${g}-arriba-01`) as { genre: string; vibe: string; status: string; file: string };
+    assert.ok(track, g);
+    assert.equal(track.genre, g);
+    assert.equal(track.vibe, "arriba");
+    assert.equal(track.status, "pending");
+    assert.equal(track.file, `${g}-arriba/${g}-arriba-01.mp3`);
+    assert.deepEqual(parseTrackName(`${g}-arriba-01.mp3`), { ok: true, id: `${g}-arriba-01`, genre: g, vibe: "arriba", bucket: `${g}-arriba` });
+  }
+});
+
 test("the controller refuses a manifest that fails its schema", (t) => {
   const dir = tmp(t);
   fs.writeFileSync(path.join(dir, "library.json"), JSON.stringify({ version: 1, tracks: [{ id: "../../etc/passwd", status: "approved" }] }));

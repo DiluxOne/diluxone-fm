@@ -695,7 +695,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const allowed = fromLibrary ? [...new Set(Object.values(playableNow()).flat().map((v) => v.split("/")[0]))] : [];
     const open = allowed.length ? genres.ORDER.filter((g: string) => allowed.includes(g)) : null;
     if (current.vote.mode === "open") return runner.openVote(null, open);
-    const eligible = eligibleGenres(options.library, music.vibe, floorNow());
+    // "Compuesta en tiempo real" composes what wins: a library-only genre (#575) is never offered there.
+    const eligible = eligibleGenres(options.library, music.vibe, floorNow()).filter((g) => fromLibrary || genres.composable(g));
     runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered, fromLibrary ? 1 : undefined), open);
   }
 

@@ -167,6 +167,13 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
     history: () => history.slice(),
     async compose(asked, titleHint, options) {
       const settings = deps.settings();
+      // A library-only genre (#575) is never composed: no Claude call, and the generator writes a genre it can
+      // (scene/sheet.js generate). The controller never asks for one; a stale choice must not reach composition.
+      if (!genres.composable(asked.genre)) {
+        const sheet = sheets.generate({ ...asked, style: undefined, minutes: settings.trackMinutes, seed: ++seed, settings, history }) as Sheet;
+        remember(sheet);
+        return { sheet, source: "procedural", durationMs: 0, error: "library-only genre" };
+      }
       const style = options?.style ? styleFor(options.style, asked.genre) : null;
       const bpm = genres.clampBpm(asked.genre, asked.bpm, asked.style, asked.vibe); // reggae never at 94, villera never at 84, cumbia tranqui never at 110
       const context = { ...asked, bpm: style ? Math.max(style.tempo[0], Math.min(style.tempo[1], bpm)) : bpm };

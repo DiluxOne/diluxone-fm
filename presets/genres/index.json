@@ -1,5 +1,5 @@
 {
-  "enabled": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba"],
+  "enabled": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba", "reggaeton", "salsa", "bachata", "disco"],
   "styles": {
     "cumbia": ["clasica", "villera", "pop", "santafesina", "peruana", "colombiana"]
   },
@@ -8,7 +8,6 @@
     "chamame": "cumbia",
     "tango": "jazz",
     "milonga": "jazz",
-    "salsa": "cumbia",
     "son_cubano": "cumbia",
     "festejo": "cumbia",
     "lando": "jazz",
