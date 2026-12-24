@@ -55,6 +55,10 @@ test("C5: a block that closes with no vote opens the next vote for the music tha
   const result = vote.result!;
   assert.notEqual(result.value, music.genre, "the next block does not keep the genre on air");
   assert.ok(["cumbia", "rock", "pop", "jazz"].includes(result.value), `the next block plays ${result.value}, a library genre`);
+  assert.equal(result.kept, false, "the music changes");
+  assert.equal(result.next, strip.playingLabel({ genre: result.value, vibe: "upbeat" }), "the result names what comes next");
+  assert.ok(messagesCheck.validate(vote), "the scene accepts the result");
+  assert.equal(strip.voteText(messagesCheck.validate(vote), clock.now()).startsWith(`Ahora: ${result.next} · empieza en `), true, "the band says what comes next");
   const next = offered(vote);
   assert.ok(next, "the next vote has options for the vibe that comes next");
   assert.equal(next!.length, 3);
