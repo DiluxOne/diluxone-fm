@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RoundRunner, type WeatherMessage } from "../controller/round.ts";
-import { decide, readAsk, tally, templateReply, type State } from "../controller/decide.ts";
+import { decide, readAsk, stormKeepsVisits, tally, templateReply, type State } from "../controller/decide.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 import clock from "../scene/clock.js";
 
@@ -141,4 +141,50 @@ test("C3: in the rain a pass that asks again for the state already on starts a n
     // Dry, it is just already so.
     assert.equal(decide(outdoorVote(value), { ...state(sunny), scene: { waves: 0.5, estelita: value, time_of_day: "auto" } }, "scene").outing, undefined);
   }
+});
+
+// #618: a storm is the exception: a vote that takes her out and a visit both get the storm's answer.
+test("C6: in a storm a vote that takes her out and a visit both stay under the umbrella, and the reply says the storm keeps her in", () => {
+  for (const value of ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]) {
+    const o = decide(outdoorVote(value), { ...state(storm), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } }, "scene");
+    assert.equal(o.decision.scene.estelita, "sitting", `${value}: unchanged`);
+    assert.deepEqual(o.sheltered, [{ asked: value, votes: 3 }]);
+    assert.equal(o.outing, undefined, `${value}: no outing in a storm`);
+    assert.match(templateReply(o, { names: [], tier: "none" }, 3) || "", /tormenta/);
+  }
+  // A visit: the storm's answer instead of the visit's line.
+  const quiet = decide({}, { ...state(storm), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } }, "scene");
+  const visit = stormKeepsVisits(quiet, 1, storm);
+  assert.deepEqual(visit.sheltered, [{ asked: "visit", votes: 1 }]);
+  const reply = templateReply(visit, { names: ["Ana"], tier: "few" }, 1) || "";
+  assert.match(reply, /tormenta/);
+  assert.doesNotMatch(reply, /pasa a saludar/);
+  // In the rain with no storm, or with no visit, nothing is added.
+  assert.deepEqual(stormKeepsVisits(quiet, 1, rain).sheltered, []);
+  assert.deepEqual(stormKeepsVisits(quiet, 0, storm).sheltered, []);
+});
+
+test("C6: a pass in a storm answers a visit with the storm, and with no storm it greets the visitor", async () => {
+  const reply = async (weather: WeatherMessage) => {
+    const replies: string[] = [];
+    const runner = new RoundRunner({
+      brain: async () => ({ ok: false, error: "down", durationMs: 1 }),
+      broadcast: () => {},
+      reply: (text) => {
+        replies.push(text);
+      },
+      now: () => Date.parse("2026-10-24T17:00:00Z"),
+      maxPerHour: 20,
+      weather: () => weather,
+    });
+    runner.receive(msg("@a", "soy Ana y le tiro la pelota a estelita"));
+    await runner.runPass();
+    return replies[0] || "";
+  };
+  const stormy = await reply(storm);
+  assert.match(stormy, /tormenta/);
+  assert.doesNotMatch(stormy, /pasa a saludar/);
+  const rainy = await reply(rain);
+  assert.doesNotMatch(rainy, /tormenta/);
+  assert.match(rainy, /Ana/);
 });

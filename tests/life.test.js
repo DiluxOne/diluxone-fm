@@ -1304,3 +1304,25 @@ test("C3: asking again starts a new outing; visits in line keep her out 3 minute
   assert.ok(late - backAt >= 30000, `rested ${((late - backAt) / 1000).toFixed(1)} s first`);
   assert.equal(outOfShadeResting, false, "rested in the shade");
 });
+
+test("C6: in a storm she stays under the umbrella whatever the chat asks, and the visit waits until the storm passes", () => {
+  const b = rainBeach(680, STORM, "trotting");
+  b.FM.life.outing("trotting");
+  b.FM.life.interaction({ kind: "greet", name: "Ana" });
+  let left = false;
+  let visited = false;
+  b.run(90, () => {
+    if (!b.inShade()) left = true;
+    if (b.life.visiting) visited = true;
+  });
+  assert.equal(left, false, "she never left the shade");
+  assert.equal(visited, false, "the visit waits");
+  assert.equal(b.life.outingState.open, false, "no outing in a storm");
+  assert.ok(b.life.sheltering);
+  // The storm passes, the rain stays: the visit comes.
+  b.env.weather = RAIN;
+  b.run(60, () => {
+    if (b.life.visiting) visited = true;
+  });
+  assert.ok(visited, "the visit came once the storm passed");
+});

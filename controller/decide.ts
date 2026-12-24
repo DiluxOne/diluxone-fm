@@ -130,6 +130,12 @@ export function raining(w: Weather | undefined): boolean {
 export function stormy(w: Weather | undefined): boolean {
   return Boolean(w && weatherModel.visuals(w).storm);
 }
+// In a storm a visit waits under the umbrella too (#618): the pass's visits join `sheltered` (asked "visit"), so
+// the reply says the storm keeps her in instead of announcing a visit that will not come yet.
+export function stormKeepsVisits(o: Outcome, visits: number, w: Weather | undefined): Outcome {
+  if (!visits || !stormy(w) || o.sheltered.some((r) => r.asked === "visit")) return o;
+  return { ...o, sheltered: [...o.sheltered, { asked: "visit", votes: visits }] };
+}
 // The weather reading the waves are clamped to (real, or simulated in the dev center); none: the chat decides.
 export type Weather = { code?: number; wind?: { speed: number } } | null;
 export type State = { round: number; scene: Scene; music: Music; screen: string; lastMusicChangeAt?: number; now: number; holdMinutes?: number; weather?: Weather };
@@ -347,7 +353,7 @@ export function describe(o: Outcome, visits: { tier: string; names: string[] } &
     held: o.held.map((h) => ({ field: h.field, stays: label(h.field, h.current), asked: label(h.field, h.asked), votes: h.votes })),
     ties: o.ties.map((t) => ({ field: t.field, between: t.values.map((v) => label(t.field, v)), ...(t.commands && { commands: t.commands }) })),
     ...(o.realTime.length && { real_time: o.realTime.map((r) => ({ asked: label("scene.time_of_day", r.asked), votes: r.votes })) }),
-    ...(o.sheltered.length && { sheltered: o.sheltered.map((r) => ({ asked: label("scene.estelita", r.asked), votes: r.votes })) }),
+    ...(o.sheltered.length && { sheltered: o.sheltered.map((r) => ({ asked: r.asked === "visit" ? "visita" : label("scene.estelita", r.asked), votes: r.votes })) }),
     visits,
   };
 }
@@ -395,7 +401,10 @@ export function templateReply(o: Outcome, visits: { names: string[]; tier: strin
   }
   if (o.realTime.length) parts.push(texts.realTime);
   if (o.sheltered.length) parts.push(texts.sheltered);
-  if (visits.tier === "crowd") parts.push(texts.visitCrowd);
+  // In a storm the visits wait: the sheltered line answers them (#618).
+  if (o.sheltered.some((r) => r.asked === "visit")) {
+    // nothing more: the visit comes when the storm passes
+  } else if (visits.tier === "crowd") parts.push(texts.visitCrowd);
   else if (visits.names.length) parts.push(fillReply(visits.names.length > 1 ? texts.visitMany : texts.visitOne, { nombres: visits.names.slice(0, 3).join(", ") }));
   let text = "";
   for (const p of parts) if ((text ? `${text} ${p}` : p).length <= 200) text = text ? `${text} ${p}` : p;

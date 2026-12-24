@@ -13,7 +13,7 @@ import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, MUSIC_FIELDS, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
-import { CLEAR_CONFIDENCE, OUTDOOR, decide, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, splitGenre, RESOLVED_FIELDS, type BrainAnswer, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { CLEAR_CONFIDENCE, OUTDOOR, decide, stormKeepsVisits, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, splitGenre, RESOLVED_FIELDS, type BrainAnswer, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand, votesSomething } from "./understand.ts";
 import { inOptions, optionLabel, optionNumber, type VoteOption } from "./vote-options.ts";
 import { filterMessages, greetsEstelita, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
@@ -507,6 +507,7 @@ export class RoundRunner extends EventEmitter {
     // Bringing a dog friend is its own thing: it never makes a group or a crowd.
     const visitors = new Set([...requesters, ...picks].filter((r) => r.kind !== "play_friend").map(voterKey)).size;
     const tier = tierFor(visitors);
+    outcome = stormKeepsVisits(outcome, Math.max(visitors, picks.length), weatherNow); // a storm keeps her in: the visits wait (#618)
     const input = {
       round,
       // The radio's hour (the dev center's clock when it simulates one) and the period the scene shows for it.
@@ -553,6 +554,7 @@ export class RoundRunner extends EventEmitter {
     const visits = validateInteractions([...picks, ...withChannels(resolved, accepted).filter((r) => !picks.some((p) => voterKey(p) === voterKey(r)))], accepted.map((m) => m.author));
     this.#recordOffensive(round, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
+    outcome = stormKeepsVisits(outcome, Math.max(visitors, visits.kept.length), weatherNow);
     if (outcome.style) context.style = outcome.style;
     const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, null, 0, policy.replies) };
     let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
@@ -794,6 +796,7 @@ export class RoundRunner extends EventEmitter {
     const requesters = requestersOf(accepted);
     const visitors = new Set([...requesters, ...picks].filter((r) => r.kind !== "play_friend").map(voterKey)).size;
     const tier = tierFor(visitors);
+    outcome = stormKeepsVisits(outcome, Math.max(visitors, picks.length), weatherNow); // a storm keeps her in: the visits wait (#618)
     const input = {
       pass,
       argentina_time: clock.hhmm(clock.now(now)),
@@ -842,6 +845,7 @@ export class RoundRunner extends EventEmitter {
     const visits = validateInteractions([...picks, ...withChannels(resolved, accepted).filter((r) => !picks.some((p) => voterKey(p) === voterKey(r)))], accepted.map((m) => m.author));
     this.#recordOffensive(pass, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
+    outcome = stormKeepsVisits(outcome, Math.max(visitors, visits.kept.length), weatherNow);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
     const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options: listed, outside, turn: this.#optionsTurn, voted }, policy.replies) };
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
