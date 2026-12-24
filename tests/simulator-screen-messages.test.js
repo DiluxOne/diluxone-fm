@@ -299,3 +299,42 @@ test("#515 C7: without moments from the server (before #515) the group stays hid
   await settle();
   assert.deepEqual(Object.keys(saved(p)[0].body.screenMessages), ["items"]);
 });
+
+// #530 C3: editing a kind's text redraws its card's preview with the edited text before saving, and the page sends
+// nothing for it: no settings request, no request at all, and no socket to the live scene.
+test("C3 (#530): the preview shows an edited text before saving, with no settings request and nothing sent to the scene", async () => {
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "strip-preview.js", "screen-messages.js"], routes: {} });
+  const sockets = [];
+  p.window.WebSocket = class {
+    constructor(url) {
+      sockets.push(url);
+    }
+  };
+  // The scene modules the preview loads in the browser, here from Node; each redraw is recorded with what it shows.
+  const FM = { stripMessages: require("../scene/strip-messages.js"), ticker: require("../scene/ticker.js") };
+  const real = p.window.FMStripPreview;
+  const drawn = [];
+  p.window.FMStripPreview = { ...real, update: (wrap, item) => drawn.push({ wrap, shown: real.previewOf(FM, JSON.parse(JSON.stringify(item)), 0) }) };
+  const items = FM.stripMessages.defaults();
+  const app = { state: { settings: { screenMessages: { items } }, screenMessageDefaults: { items } }, on: () => {} };
+  p.document.querySelector('section.page[data-page="al-aire"]').hidden = false;
+  p.window.FMScreenMessages.init(app);
+  p.window.FMScreenMessages.load();
+  const before = p.calls.length;
+  drawn.length = 0;
+
+  p.type(field(p, "ai", "text"), "Música hecha en vivo por la radio");
+  const aiWrap = card(p, "ai").querySelector(".sm-preview-wrap");
+  const last = drawn.filter((d) => d.wrap === aiWrap).at(-1);
+  assert.ok(last, "the edited card's preview was redrawn");
+  assert.deepEqual({ ...last.shown }, { place: "strip", cls: "tip", text: "Música hecha en vivo por la radio" });
+
+  p.type(field(p, "invite", "text"), "¡Saludá a Estelita!");
+  const invite = drawn.filter((d) => d.wrap === card(p, "invite").querySelector(".sm-preview-wrap")).at(-1);
+  assert.deepEqual({ ...invite.shown }, { place: "bubble", cls: "cta", text: "¡Saludá a Estelita!" });
+
+  await settle();
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.", "nothing was saved");
+  assert.deepEqual(p.calls.slice(before), [], "no request: no settings call");
+  assert.deepEqual(sockets, [], "no socket to the scene");
+});
