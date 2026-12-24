@@ -12,10 +12,10 @@ import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, MUSIC_FIELDS, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
-import { CLEAR_CONFIDENCE, decide, describe, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
-import { asksSomething, understand } from "./understand.ts";
+import { CLEAR_CONFIDENCE, decide, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, RESOLVED_FIELDS, type BrainAnswer, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { asksSomething, understand, votesSomething } from "./understand.ts";
 import { inOptions, optionNumber, type VoteOption } from "./vote-options.ts";
-import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
+import { filterMessages, greetsEstelita, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { recordSecurityEvent as logSecurityEvent } from "./store/events.ts";
 import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
@@ -60,6 +60,9 @@ function withChannels<T extends { author: string; channel?: string }>(list: T[],
   });
 }
 
+// A bubble's author and words, to know it again after the filter's copies.
+const bubbleKey = (m: { author: string; text: string }) => `${m.author}\u0000${m.text.trim()}`;
+
 // What the report keeps of a visit: the channel only keys the planner, and never leaves the round.
 function withoutChannel({ channel: _, ...visit }: Interaction): Interaction {
   return visit;
@@ -80,9 +83,13 @@ function readingsOf(accepted: ChatMessage[], items: (Request & { id: number })[]
 // "autopilot" is Claude failing (the scene shows the siesta note).
 export type SceneStatus = Mode | "off";
 
+// One bubble: the author's display name and words; `toEstelita` (#514), only when true and only on a bubble new in
+// that message, has her react to it.
+export type GreetingItem = { author: string; text: string; toEstelita?: true };
+
 export type SceneMessage =
   | { type: "round"; round: number; scene: Scene; music: Music; screen: string }
-  | { type: "greetings"; items: { author: string; text: string }[] }
+  | { type: "greetings"; items: GreetingItem[] }
   | { type: "messages"; items: ScreenMessage[]; panel?: PanelMoments; order?: BandKind[] }
   | { type: "track"; title: string; number: number }
   | { type: "status"; mode: SceneStatus }
@@ -98,6 +105,38 @@ export type SceneMessage =
   | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
   | { type: "audio"; quality: AudioQuality }; // the Audio quality setting, to every scene (#428)
+
+// The round's asks with the brain's resolutions read into the messages they resolve, every message of the
+// resolved item's group taking them (as `#addResolved` does in a pass); the brain's reading of a field wins
+// over the classifier's unsure one for the same message.
+function withResolvedAsks(asks: Ask[], accepted: ChatMessage[], items: { id: number; text: string }[], resolved: Resolution[]): Ask[] {
+  const out = asks.map((a) => ({ ...a, values: { ...a.values } }));
+  const seen = new Set<number>();
+  for (const r of resolved) {
+    const item = items.find((i) => i.id === r.id);
+    if (!item || seen.has(r.id)) continue;
+    seen.add(r.id);
+    const values: Partial<Record<Field, string>> = {};
+    for (const [key, field] of RESOLVED_FIELDS) {
+      const value = key === "genre" && typeof r.genre === "string" ? genreValue(r.genre, r.style) : r[key];
+      if (typeof value === "string") values[field] = value;
+    }
+    accepted.forEach((m, i) => {
+      if (groupKey(m.text) === groupKey(item.text)) out[i].values = { ...out[i].values, ...values };
+    });
+  }
+  return out;
+}
+
+// One vote per viewer per parameter, the latest winning (#514): the filter keeps a viewer's non-votes, and the
+// brain may read one of them as a vote, so a viewer's earlier value for that field gives way to it.
+function oneVotePerViewer(asks: Ask[]): Ask[] {
+  const last = new Map<string, number>();
+  asks.forEach((a, i) => {
+    for (const field of Object.keys(a.values)) last.set(`${voterKey(a)}\u0000${field}`, i);
+  });
+  return asks.map((a, i) => ({ ...a, values: Object.fromEntries(Object.entries(a.values).filter(([field]) => last.get(`${voterKey(a)}\u0000${field}`) === i)) }));
+}
 
 export type RoundReport = {
   at: number;
@@ -210,7 +249,7 @@ export class RoundRunner extends EventEmitter {
   #round = 0;
   #roundsAt: number[] = [];
   #pending: string[] = [];
-  #greetings: { author: string; text: string }[] = [];
+  #greetings: GreetingItem[] = [];
   // The greetings taken between passes (takeGreetings), reported with the next one; `greeted` holds the viewers
   // (voterKey) already taken since the last pass, so one viewer shows one greeting a pass, as filterMessages gives a
   // batch.
@@ -383,7 +422,7 @@ export class RoundRunner extends EventEmitter {
   async #run(): Promise<RoundReport> {
     const now = this.#now();
     const policy = this.#policy();
-    const { base, accepted, requests } = this.#intake(now, policy);
+    const { base, accepted, requests, greeted } = this.#intake(now, policy);
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
     // Claude off (by hand or by schedule): no call at all; the scene keeps going on its own.
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
@@ -446,7 +485,8 @@ export class RoundRunner extends EventEmitter {
     let rejected = false;
     if (result.ok) {
       const brain = result.decision as BrainAnswer;
-      if (brain.resolved?.length) outcome = decide(withResolved(counted, items, brain.resolved), start);
+      if (brain.resolved) brain.resolved = greetingsVoteNothing(brain.resolved);
+      if (brain.resolved?.length) outcome = decide(tally(oneVotePerViewer(withResolvedAsks(asks, accepted, items, brain.resolved))), start);
       resolved = visitsResolved(items, brain.resolved || []);
       uncovered = uncoveredOf(items, brain.resolved || []);
       brainResolved = brain.resolved || [];
@@ -491,7 +531,10 @@ export class RoundRunner extends EventEmitter {
       this.track = { number: this.track.number + 1, title: decision.track_title };
       this.#deps.broadcast({ type: "track", ...this.track });
     }
+    // What the brain read as a greeting goes to the greetings queue (#514), and not a second time as its pick.
+    const brainGreet = this.#brainGreetings(items, accepted, brainResolved, policy, greeted);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
+    onScreen.kept = onScreen.kept.filter((k) => !brainGreet.greetings.some((g) => g.author === k.author && g.text === k.text));
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
@@ -504,6 +547,7 @@ export class RoundRunner extends EventEmitter {
     return this.#report({
       ...base,
       ...spent,
+      ...(brainGreet.greetings.length && { greetings: [...base.greetings, ...brainGreet.greetings], greetingsShown: (base.greetingsShown ?? 0) + brainGreet.shown }),
       decision,
       decided: { changes: outcome.changes, ties: outcome.ties, held: outcome.held, waited: waits },
       ...(check.withheld && { withheld: check.withheld }),
@@ -532,7 +576,8 @@ export class RoundRunner extends EventEmitter {
     // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
     const greeting = batch.filter((m) => isGreeting(m.text));
     const greet = this.#checkGreetings(greeting, policy, this.#early.greeted);
-    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels);
+    // One vote per viewer: only a second vote is a repeat; their other messages are kept and handled by their kind.
+    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels, (t) => this.#isVote(t));
     const accepted = requests.accepted;
     // A greeting that also asks and was a repeat on screen still counts as a request: it is not a drop.
     const asked = new Set(accepted.map(voterKey));
@@ -553,7 +598,13 @@ export class RoundRunner extends EventEmitter {
       ...(allStruck.length && { struck: allStruck }),
       ...(overflow && { overflow }),
     };
-    return { base, accepted, requests };
+    return { base, accepted, requests, greeted: early.greeted };
+  }
+
+  // A vote: what the classifier reads as music or scene, or an option's number in a closed vote. A visit request is
+  // not a vote: it is kept with the viewer's other messages, and the visits count one per viewer on their own.
+  #isVote(text: string): boolean {
+    return votesSomething(text) || Boolean(this.#options && optionNumber(text));
   }
 
   // The greetings' checks: the filter, then on screen the screen line's (one with a link, an artist or a promotion
@@ -650,7 +701,7 @@ export class RoundRunner extends EventEmitter {
     const now = this.#now();
     const policy = this.#policy();
     const intake = this.#intake(now, policy);
-    const { accepted, requests } = intake;
+    const { accepted, requests, greeted } = intake;
     const base = { kind: "pass" as const, ...intake.base };
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
     // Claude off (by hand or by schedule): no call at all, and the scene runs on its own (AGENTS.md).
@@ -713,7 +764,7 @@ export class RoundRunner extends EventEmitter {
     let rejected = false;
     if (result?.ok) {
       const brain = result.decision as BrainAnswer;
-      brainResolved = brain.resolved || [];
+      brainResolved = greetingsVoteNothing(brain.resolved || []);
       // What the brain read joins the live count: one vote per author of each item, as if the classifier had read it.
       if (brainResolved.length && this.#addResolved(items, accepted, brainResolved, mark)) {
         outcome = decide(counted(), start, "scene");
@@ -753,7 +804,10 @@ export class RoundRunner extends EventEmitter {
       decision.chat_reply = withOptions.length <= CHAT_REPLY_MAX ? withOptions : template.chat_reply;
     }
     this.#apply(decision);
+    // What the brain read as a greeting goes to the greetings queue (#514), and not a second time as its pick.
+    const brainGreet = this.#brainGreetings(items, accepted, brainResolved, policy, greeted);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
+    onScreen.kept = onScreen.kept.filter((k) => !brainGreet.greetings.some((g) => g.author === k.author && g.text === k.text));
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
@@ -766,6 +820,7 @@ export class RoundRunner extends EventEmitter {
     return this.#report({
       ...base,
       ...spent,
+      ...(brainGreet.greetings.length && { greetings: [...base.greetings, ...brainGreet.greetings], greetingsShown: (base.greetingsShown ?? 0) + brainGreet.shown }),
       decision,
       decided: { changes: outcome.changes, ties: outcome.ties, held: outcome.held, waited: Boolean(result) },
       ...(check.withheld && { withheld: check.withheld }),
@@ -938,10 +993,37 @@ export class RoundRunner extends EventEmitter {
     if ((await this.#deps.reply(text)) === true) this.#deps.broadcast({ type: "chat_replied" });
   }
 
+  // #514 C5: the messages the brain read as greetings (`greeting` in its answer) go to the greetings queue through
+  // the same checks as the code's (`#checkGreetings`, one per viewer a pass); they vote for nothing. Those it read
+  // as to Estelita are marked `toEstelita`.
+  #brainGreetings(items: (Request & { id: number })[], accepted: ChatMessage[], resolved: NonNullable<BrainAnswer["resolved"]>, policy: RoundPolicy, greeted: Set<string>): { greetings: ChatMessage[]; shown: number } {
+    const picked: ChatMessage[] = [];
+    const toHer = new Set<string>();
+    for (const r of resolved) {
+      const item = r.greeting && items.find((i) => i.id === r.id);
+      if (!item) continue;
+      for (const m of accepted.filter((m) => groupKey(m.text) === groupKey(item.text) && !picked.includes(m))) {
+        picked.push(m);
+        if (r.greeting === "estelita") toHer.add(bubbleKey(m));
+      }
+    }
+    if (!picked.length) return { greetings: [], shown: 0 };
+    const greet = this.#checkGreetings(picked, policy, greeted);
+    const shown = policy.onScreen.greetings ? greet.accepted.length : 0;
+    if (shown) this.#showOnScreen(greet.accepted, toHer);
+    return { greetings: greet.accepted, shown };
+  }
+
   // Greetings and the brain's picks share the scene's small on-screen queue.
-  #showOnScreen(items: { author: string; text: string }[]): void {
-    this.#greetings = [...this.#greetings, ...items.map((m) => ({ author: m.author, text: m.text }))].slice(-GREETINGS_KEPT);
-    this.#deps.broadcast({ type: "greetings", items: this.#greetings });
+  #showOnScreen(items: { author: string; text: string }[], toHer?: Set<string>): void {
+    // A greeting to Estelita (#514) says so with a boolean computed in code (or from the brain's `greeting`); it
+    // carries no new text.
+    const shown = items.map((m) => ({ author: m.author, text: m.text, ...((greetsEstelita(m.text) || toHer?.has(bubbleKey(m))) && { toEstelita: true as const }) }));
+    // Only the bubbles new in this message carry it, so the scene reacts once to each, a repeat of the same words
+    // later included; the list kept (and resent to a scene that reconnects) never does.
+    const listed = [...this.#greetings, ...shown].slice(-GREETINGS_KEPT);
+    this.#greetings = listed.map(({ author, text }) => ({ author, text }));
+    this.#deps.broadcast({ type: "greetings", items: listed });
   }
 
   // The decision's scene and music go on air (and a new track when the genre or the vibe changed).

@@ -75,9 +75,34 @@
     const q = yt.quota;
     const pct = q.perDay > 0 ? Math.round((q.used / q.perDay) * 100) : 0;
     const used = `${n(q.used)} / ${n(q.perDay)} unidades (${pct} %)`;
-    if (yt.state === "quota-exhausted") return healthCard("Cuota de YouTube", "Sin cuota", `${used} · sin cuota hasta ${ui.clockTime(q.exhaustedUntil || q.resetAt)}; la radio sigue sonando.`, "danger", "#/monitor");
+    // The day's spend by share (#513): reading, the replies and the margin nobody spends.
+    const sh = q.shares;
+    const split = sh && sh.reading && sh.messages ? ` Lectura ${n(sh.reading.used)} / ${n(sh.reading.limit)} · respuestas ${n(sh.messages.used)} / ${n(sh.messages.limit)} · margen ${n(sh.margin)} sin tocar.` : "";
+    if (yt.state === "quota-exhausted" && yt.lastError === "readingShareSpent") return healthCard("Cuota de YouTube", "Lectura sin cuota", `${used} · la lectura del chat gastó su parte hasta las ${ui.clockTime(q.resetAt)}; las respuestas siguen con la suya.${split}`, "warn", "#/monitor");
+    if (yt.state === "quota-exhausted") return healthCard("Cuota de YouTube", "Sin cuota", `${used} · sin cuota hasta ${ui.clockTime(q.exhaustedUntil || q.resetAt)}; la radio sigue sonando.${split}`, "danger", "#/monitor");
     const over = q.used > q.perDay * 0.8;
-    return healthCard("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${ui.clockTime(q.resetAt)}.`, over ? "warn" : "ok", "#/monitor");
+    return healthCard("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${ui.clockTime(q.resetAt)}.${split}`, over ? "warn" : "ok", "#/monitor");
+  }
+  // How the chat is read (controller/youtube.ts status().reading, #513): the stream, near real time, or list polling
+  // every N s and why. Counts and fixed words only; a warning while list polling is not by configuration.
+  const READING_WHY = { quota: "por la cuota", "stream-failing": "el stream de YouTube falla y se vuelve a probar solo", configured: "como está configurado en el servidor", cheaper: "con este ritmo del chat cuesta menos que el stream" };
+  // How the chat is (#513), which sets how often the list looks.
+  const PACE_WORDS = { active: " El chat está votando.", quiet: " El chat está tranquilo.", empty: " No hay nadie mirando." };
+  function readingCard(yt) {
+    const r = yt.reading;
+    const pace = PACE_WORDS[r.pace] || "";
+    if (r.transport === "stream") return healthCard("Lectura del chat", "Por stream", `Por stream, casi en tiempo real.${pace}`, "ok", "#/monitor");
+    const every = typeof r.everyMs === "number" && Number.isFinite(r.everyMs) && r.everyMs > 0 ? ` cada ${n(Math.round(r.everyMs / 1000))} s` : "";
+    let detail = `Por lista${every}.`;
+    if (r.reason === "quota") detail = `Por lista${every} por la cuota: el stream vuelve cuando entre (se renueva a las ${ui.clockTime(yt.quota.resetAt)}).`;
+    else if (r.reason === "stream-failing") detail = `Por lista${every}: ${READING_WHY["stream-failing"]}.`;
+    else if (r.reason === "configured") detail = `Por lista${every}, ${READING_WHY.configured}.`;
+    else if (r.reason === "cheaper") detail = `Por lista${every}: ${READING_WHY.cheaper}.`;
+    detail += pace;
+    // The variable is for whoever runs the server: only inside the collapsed "Detalles técnicos".
+    const tech = r.reason === "configured" ? "FM_YOUTUBE_TRANSPORT=list" : null;
+    const fine = r.reason === "configured" || r.reason === "cheaper";
+    return healthCard("Lectura del chat", "Por lista", detail, fine ? "ok" : "warn", "#/monitor", tech);
   }
   // The public site's feed (#331): counts only. Off without its settings; retrying while the site does not answer.
   function feedCard(f) {
@@ -104,6 +129,23 @@
     if (r.outcome === "refused") return healthCard("Transmisión de YouTube", "No recreada", `YouTube terminó ${r.previousId} (${at}) y ya se había creado una en la última hora: se vuelve a probar pasada la hora. Si no vuelve, creala a mano en YouTube Studio.`, "danger", "#/seguridad");
     return healthCard("Transmisión de YouTube", "Falló", `A las ${at} se intentó reemplazar ${r.previousId}${r.newId ? ` con ${r.newId}` : ""} y no se completó: revisala en YouTube Studio.`, "danger", "#/seguridad");
   }
+  // The deploy (infra/deploy.sh, 5 minutes after each run ends, #584): the commit on air and its title, when it went out, the last
+  // run's result and the pin. Only from a valid status file; every text through healthCard's textContent.
+  const DEPLOY_RESULTS = {
+    deployed: ["Desplegado", "ok"],
+    unchanged: ["Sin cambios", "ok"],
+    rolled_back: ["Revertido", "danger"],
+    held: ["Retenido", "warn"],
+  };
+  function deployCard(d) {
+    const [label, tone] = DEPLOY_RESULTS[d.result] || ["—", ""];
+    const parts = [`Al aire: ${d.commit}${d.title ? ` · ${d.title}` : ""}.`];
+    parts.push(d.deployedAt ? `Desplegado ${ui.dateTime(Date.parse(d.deployedAt))}.` : "Puesto a mano, sin despliegue automático todavía.");
+    if (d.refused) parts.push(`${d.refused} no pasó la prueba al aire: se volvió a ${d.commit} y no se reintenta hasta que main cambie.`);
+    if (d.result === "held") parts.push(d.hold ? `Fijado en ${d.hold}: no se despliega main hasta soltarlo.` : "Fijado a mano: no se despliega main hasta soltarlo.");
+    parts.push(`Revisado ${ui.dateTime(Date.parse(d.checkedAt))}.`);
+    return healthCard("Despliegue", label, parts.join(" "), tone, d.result === "rolled_back" ? "#/seguridad" : null, "infra/deploy.sh revisa main 5 minutos después de cada revisión (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");
+  }
   function renderHome() {
     const s = app.state;
     if (!s.settings) return;
@@ -119,6 +161,7 @@
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
     if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
+    if (s.youtube && s.youtube.reading && s.youtube.quota) cards.push(readingCard(s.youtube));
     if (s.youtube && s.youtube.chatWarning) cards.push(silentChatCard(s.youtube.chatWarning));
     if (s.youtube && s.youtube.broadcastRecovery) cards.push(broadcastRecoveryCard(s.youtube.broadcastRecovery));
     const b = s.brain;
@@ -145,6 +188,7 @@
     if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
     cards.push(healthCard("Próxima pasada", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), [app.blockLine(s.block), s.lastReport && s.lastReport.round ? `Última: pasada ${s.lastReport.round}.` : "Todavía no hubo pasadas."].filter(Boolean).join(" · "), "", "#/registros"));
     if ("publicFeed" in h) cards.push(feedCard(h.publicFeed));
+    if (s.deploy) cards.push(deployCard(s.deploy));
     const db = s.storage;
     if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/datos"));
 
@@ -397,6 +441,8 @@
     renderBlocks(s.blocks);
     renderVote(s.vote);
     if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
+    renderYouTubeQuota(s.youtube, first);
+    showRepliesCap();
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
     if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
     renderBlockRules(s.moderation, first);
@@ -584,6 +630,43 @@
         ? "Cada bloque ofrece 3 géneros numerados de la biblioteca y el chat vota con el número o el nombre; con menos de 3 géneros con temas aprobados, la votación es abierta. Rige desde la próxima votación."
         : "El chat pide cualquier género del catálogo. Rige desde la próxima votación.";
   }
+  // Cuota de YouTube (#513, settings.json's `youtube`): the margin nobody spends, the replies' share and reading's paces;
+  // reading gets the rest of the 10,000 units a day. Saved together with "Guardar", applied live, audited.
+  const YT_FIELDS = [["yt-margin", "marginUnits"], ["yt-messages", "messagesUnits"], ["yt-active", "activeSeconds"], ["yt-quiet", "quietSeconds"], ["yt-empty", "emptySeconds"]];
+  const YT_SPLIT_MAX = 10000;
+  function renderYouTubeQuota(yt, first) {
+    if (!yt) return;
+    const editing = YT_FIELDS.some(([id]) => document.activeElement === $(id));
+    if (first || !editing) for (const [id, key] of YT_FIELDS) $(id).value = yt[key];
+    showYouTubeSplit();
+  }
+  function youTubeDraft() {
+    return Object.fromEntries(YT_FIELDS.map(([id, key]) => [key, Number($(id).value)]));
+  }
+  function showYouTubeSplit() {
+    const d = youTubeDraft();
+    const reading = YT_SPLIT_MAX - d.marginUnits - d.messagesUnits;
+    $("yt-note").textContent =
+      reading < 0
+        ? `El margen y las respuestas suman más de ${n(YT_SPLIT_MAX)} unidades: bajá alguno de los dos.`
+        : `Lectura: ${n(reading)} unidades por día, el resto de las ${n(YT_SPLIT_MAX)}. La parte de las respuestas alcanza para ${n(repliesFitting(d.messagesUnits))} respuestas por día (${REPLY_UNITS} unidades cada una). El margen no lo gasta nadie; la lectura nunca usa la parte de las respuestas ni el margen, y al revés.`;
+    showRepliesCap();
+  }
+  // The replies a day are the lower of "Respuestas del bot por día" and what the messages' share pays for (#513):
+  // `QuotaBudget.canReply` skips a reply once that share has under 20 units left.
+  const REPLY_UNITS = 20;
+  function repliesFitting(messagesUnits) {
+    return Math.max(0, Math.floor((Number(messagesUnits) || 0) / REPLY_UNITS));
+  }
+  function showRepliesCap() {
+    if ($("yt-messages").value === "") return void ($("replies-note").textContent = ""); // no quota settings yet
+    const cap = Number($("replies-per-day").value) || 0;
+    const fit = repliesFitting($("yt-messages").value);
+    $("replies-note").textContent =
+      fit < cap
+        ? `Hoy rigen ${n(fit)} por día: la parte de las respuestas de la cuota (${n(Number($("yt-messages").value) || 0)} unidades) alcanza para ${n(fit)}. Para más, subila en Cuota de YouTube.`
+        : "";
+  }
   function renderPace() {
     $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
   }
@@ -631,6 +714,12 @@
       $(id).addEventListener("change", (e) => api.settings({ blocks: { [key]: Number(e.target.value) } }));
     }
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
+    $("replies-per-day").addEventListener("input", showRepliesCap);
+    for (const [id] of YT_FIELDS) $(id).addEventListener("input", showYouTubeSplit);
+    $("yt-save").addEventListener("click", async () => {
+      const res = await api.settings({ youtube: youTubeDraft() });
+      if (res && res.settings) ui.toast("Cuota de YouTube guardada: rige desde ya");
+    });
     $("vote-mode").addEventListener("change", async (e) => {
       const res = await api.settings({ vote: { mode: e.target.value } });
       if (res && res.settings) ui.toast(e.target.value === "closed" ? "Votación cerrada desde la próxima" : "Votación abierta desde la próxima");
