@@ -867,3 +867,15 @@ test("#562 C2: two passes in a row that list the options write different variant
   for (const r of replies) assert.match(r, /cumbia \(1\), rock \(2\) o pop \(3\)/);
   assert.notEqual(replies[0], replies[1]);
 });
+
+test("#562 C3: a pass whose only message is a greeting gets no options in the template reply", async () => {
+  const { runner, replies } = setup(() => ({ ok: false, error: "down", usageLimit: false, durationMs: 1 }));
+  runner.openVote(CUMBIA_ROCK_POP);
+  runner.receive(from("UCg", "hola estelita!"));
+  await runner.runPass();
+  for (const r of replies) assert.doesNotMatch(r, /\(1\)|\(2\)|\(3\)|nombre o el número/);
+  // The template itself, given the options and a pass with no question and nothing asked outside them.
+  const { BlockTally, passReply } = await import("../controller/block.ts");
+  const none: any = { decision: {}, changes: [], ties: [], held: [], realTime: [], sheltered: [] };
+  assert.equal(passReply(none, { names: [], tier: "none" }, 1, false, new BlockTally(), { options: CUMBIA_ROCK_POP, outside: 0 }), null);
+});
