@@ -347,8 +347,9 @@ export const WHAT_TO_ASK = REPLY_DEFAULTS.whatToAsk;
 
 // The closed vote's options in the chat (#486): "Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop."
 export function optionsLine(options: readonly { n: number; label: string }[], texts: ReplyTexts = REPLY_DEFAULTS): string {
-  const list = options.map((o) => `${o.n} ${o.label}`);
-  return fillReply(texts.optionsLine, { opciones: `${list.slice(0, -1).join(", ")} o ${list.at(-1)}` });
+  // An item numbered 0 is a genre the open vote allows (#569): it is named alone, there is no number to write.
+  const list = options.map((o) => (o.n ? `${o.n} ${o.label}` : o.label));
+  return fillReply(texts.optionsLine, { opciones: list.length > 1 ? `${list.slice(0, -1).join(", ")} o ${list.at(-1)}` : list[0] });
 }
 // Whether a reply names every option (its label), so it need not be added.
 export function listsOptions(text: string, options: readonly { label: string }[]): boolean {

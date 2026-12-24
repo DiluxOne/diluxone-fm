@@ -147,6 +147,19 @@
     parts.push(`Revisado ${ui.dateTime(Date.parse(d.checkedAt))}.`);
     return healthCard("Despliegue", label, parts.join(" "), tone, d.result === "rolled_back" ? "#/seguridad" : null, "infra/deploy.sh revisa main 5 minutos después de cada revisión (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");
   }
+  // "Qué música suena" (#569, controller musicSource): what plays now and, when it composes against "Temas ya
+  // creados", why. Every text from these fixed labels or the title on air, through textContent.
+  const SOURCE_NAMES = { library: "Temas ya creados", live: "Compuesta en tiempo real" };
+  const PLAYING_NAMES = { library: "Tema ya creado", composed: "Compuesta en tiempo real" };
+  const SOURCE_REASONS = { no_approved: "No hay temas aprobados", files_missing: "Faltan los archivos de los temas", library_error: "La biblioteca no se pudo leer" };
+  const sourceReason = (m) => (m && m.reason ? `Se compone en tiempo real: ${SOURCE_REASONS[m.reason] || m.reason}.` : "");
+  function renderMusicSource() {
+    const m = app.state.health && app.state.health.musicSource;
+    $("music-source-now").textContent = m ? `Ahora suena: ${PLAYING_NAMES[m.playing] || m.playing} · ${m.title}` : "Ahora suena: sin datos todavía.";
+    const reason = $("music-source-reason");
+    reason.textContent = sourceReason(m);
+    reason.hidden = !reason.textContent;
+  }
   function renderHome() {
     const s = app.state;
     if (!s.settings) return;
@@ -159,6 +172,8 @@
     const h = s.health || { sceneConnected: false, chat: { source: "none", connected: false } };
     cards.push(healthCard("Transmisión", h.sceneConnected ? "Escena conectada" : "Sin escena", h.sceneConnected ? "La escena recibe las decisiones de Claude." : "Ningún navegador con la escena está conectado al controlador.", h.sceneConnected ? "ok" : "danger", "#/monitor"));
     cards.push(musicCard(h.music));
+    // Composing against "Temas ya creados" (#569): the reason, as a line of its own.
+    if (h.musicSource && h.musicSource.reason) cards.push(healthCard("Qué música suena", "Compuesta en tiempo real", sourceReason(h.musicSource), "warn", "#/musica"));
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
     if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
@@ -423,7 +438,7 @@
     if (!draftWindows.length) list.append(el("li", "muted", "Sin franjas: con el horario activado, Claude no se prendería nunca."));
   }
   // The settings cards (#527): each one shows what is saved unless it has changes of its own (simulator/settings-form.js).
-  const SETTINGS_CARDS = ["schedule", "blocks", "replies", "youtube", "screen", "moderation", "music", "audio"];
+  const SETTINGS_CARDS = ["source", "schedule", "blocks", "replies", "youtube", "screen", "moderation", "music", "audio"];
   function renderSettings() {
     const { settings: s, brain } = app.state;
     const sw = $("brain-enabled");
@@ -432,7 +447,7 @@
     $("brain-now").textContent = `Ahora: ${app.brainLine(brain)}`;
     $("override-clear").disabled = !s.brain.override;
     renderBlocks(s.blocks);
-    renderVote(s.vote);
+    renderVote(s.vote, s.library);
     renderBlocked(s.moderation);
     renderBlockNotes();
     for (const id of SETTINGS_CARDS) form.refresh(id);
@@ -602,12 +617,18 @@
   }
   // Votación de la música (#486): closed, three numbered options among the genres the library plays (open while fewer
   // than 3 have enough approved tracks); open, any genre. It applies from the next vote that opens.
-  function renderVote(v) {
+  // With "Temas ya creados" (#569) the vote offers or counts only the genres the library can play.
+  function renderVote(v, library) {
     if (!v) return;
+    const fromLibrary = !library || library.source !== "live";
     $("vote-note").textContent =
       v.mode === "closed"
-        ? "Cada bloque ofrece 3 géneros numerados de la biblioteca y el chat vota con el número o el nombre; con menos de 3 géneros con temas aprobados, la votación es abierta. Rige desde la próxima votación."
-        : "El chat pide cualquier género del catálogo. Rige desde la próxima votación.";
+        ? fromLibrary
+          ? "Cada bloque ofrece hasta 3 géneros numerados que la biblioteca puede tocar y el chat vota con el número o el nombre; con uno solo no hay nada que elegir y la votación no sale en pantalla. Rige desde la próxima votación."
+          : "Cada bloque ofrece 3 géneros numerados de la biblioteca y el chat vota con el número o el nombre; con menos de 3 géneros con temas aprobados, la votación es abierta. Rige desde la próxima votación."
+        : fromLibrary
+          ? "El chat pide cualquier género que la biblioteca pueda tocar; otro no cuenta. Rige desde la próxima votación."
+          : "El chat pide cualquier género del catálogo. Rige desde la próxima votación.";
   }
   // Cuota de YouTube (#513, settings.json's `youtube`): the margin nobody spends, the replies' share and reading's paces;
   // reading gets the rest of the 10,000 units a day. Saved by the card's one "Guardar" (#527), applied live, audited.
@@ -718,6 +739,15 @@
       hints: [{ key: "windows", anchor: $("windows"), label: (list) => (list.length ? list.map(windowText).join(" · ") : "sin franjas") }],
       post: (v) => saveSettings({ brain: { schedule: { enabled: v.enabled, windows: v.windows } } }),
       done: "Horario guardado",
+    });
+    form.register({
+      id: "source", root: $("music-source-card"), save: $("music-source-save"),
+      fields: [{ key: "source", node: $("music-source"), label: (v) => SOURCE_NAMES[v] || v }],
+      saved: settingsOf((s) => ({ source: (s.library && s.library.source) || "library" })),
+      defaults: defaultsOf("library", (d) => ({ source: d.library.source })),
+      factory: $("music-source-defaults"),
+      post: (v) => saveSettings({ library: { source: v.source } }),
+      done: (v) => `Qué música suena: ${SOURCE_NAMES[v.source] || v.source}. El tema al aire cambia en unos segundos.`,
     });
     form.register({
       id: "blocks", root: $("blocks-card"), save: $("blocks-save"),
@@ -1701,6 +1731,7 @@
     });
     app.on("state", () => {
       renderAudioLoad();
+      renderMusicSource();
       if (current === "inicio") renderHome();
       if (current === "datos") renderConfig();
     });
@@ -1723,6 +1754,7 @@
     setInterval(() => current === "inicio" && loadSecurityToday().then(renderHome), 60_000);
     renderSettings();
     renderAudioLoad();
+    renderMusicSource();
   }
 
   window.FMAdmin = { init, show };

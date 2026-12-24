@@ -28,7 +28,7 @@
   // With no vote, the schedule plays what the library has (#561): `playable` is the controller's map of the genre
   // values the library plays per vibe (controller/library.ts libraryPlayable). Without it, or with every list empty,
   // the table's own genre is composed. The slot's vibe when it has a playable genre, else the closest that has one
-  // ("de noche" goes to "tranqui"); the scheduled genre when the library has it, else a substitute that rotates by
+  // ("de noche" goes to "tranqui", the order controller/library.ts fitToLibrary reads, #569); the scheduled genre when the library has it, else a substitute that rotates by
   // the hour among the playable genres the slot does not already play, so the same genre never plays all day.
   const CLOSEST_VIBES = { night: ["night", "chill", "upbeat"], chill: ["chill", "night", "upbeat"], upbeat: ["upbeat", "chill", "night"] };
   const genreOf = (value) => value.split("/")[0];
@@ -98,5 +98,5 @@
     return Math.floor((date || new Date()).getTime() / 1000 / BLOCK_SECONDS);
   }
 
-  return { musicAt, estelitaAt, proposal, currentBlock };
+  return { musicAt, estelitaAt, proposal, currentBlock, CLOSEST_VIBES };
 });

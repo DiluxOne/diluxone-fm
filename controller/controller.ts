@@ -30,7 +30,7 @@ import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealt
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
 import { createDevOverrides } from "./dev-overrides.ts";
-import { bucketForMusic, eligibleGenres, libraryBucket, libraryPlayable, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay, type Playable } from "./library.ts";
+import { bucketForMusic, eligibleGenres, fitToLibrary, libraryBucket, libraryFloor, libraryHealth, type LibraryHealth, libraryPlayable, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay, type Playable } from "./library.ts";
 import { genreValue } from "./decide.ts";
 import { chooseOptions } from "./vote-options.ts";
 import { expirePreDeployBackups } from "./pre-deploy-backups.ts";
@@ -73,6 +73,8 @@ export type ControllerOptions = {
   library?: Library;
 };
 
+export type MusicSource = { setting: "library" | "live"; playing: "library" | "composed"; title: string; reason: LibraryHealth };
+
 export type Clock = { now(): number; setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
 const REAL_CLOCK: Clock = {
   now: () => Date.now(),
@@ -96,6 +98,9 @@ export type Controller = EventEmitter & {
   wsPort(): number;
   // The kiosk's music for Inicio: playing or silent since when, and the last recovery.
   musicHealth(): MusicHealthStatus;
+  // "Qué música suena" (#569) for Música and Inicio: the setting, what plays now (a library track or a composed one),
+  // the title on air and, when it composes against "Temas ya creados", why (a fixed reason, never a path or a prompt).
+  musicSource(): MusicSource;
   // The public feed's counters for Inicio (counts only), or null when the feed is off.
   publicFeed(): ReturnType<PublicFeed["counters"]> | null;
   mode: Mode;
@@ -217,18 +222,31 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // Argentina hour, the block or minApproved changes, so an approval counts from the next hour or block without a
   // manifest scan on every call. The hour is the scene's (the dev center's clock when forced, the real one on air).
   const scheduleNow = () => sceneClock.now(clock.now()).getTime();
+  // "Qué música suena" (#569): with "live" nothing plays from the library and the schedule's table is composed; with
+  // "library" the floor is minApproved while any bucket reaches it, else 1 (libraryFloor), kept with the same key.
   let playableKey = "";
   let playable: Playable = { chill: [], upbeat: [], night: [] };
+  let floor = 1;
   function playableNow(): Playable {
-    const minApproved = current.library.minApproved;
-    const key = `${Math.floor(sceneClock.argentinaHour(new Date(scheduleNow())))}|${block.number}|${minApproved}`;
+    const { minApproved, source } = current.library;
+    const key = `${Math.floor(sceneClock.argentinaHour(new Date(scheduleNow())))}|${block.number}|${minApproved}|${source}`;
     if (key !== playableKey) {
       playableKey = key;
-      playable = libraryPlayable(options.library, minApproved);
+      floor = source === "live" ? minApproved : libraryFloor(options.library, minApproved);
+      playable = source === "live" ? { chill: [], upbeat: [], night: [] } : libraryPlayable(options.library, floor);
     }
     return playable;
   }
+  // How many approved tracks a bucket needs to play now.
+  const floorNow = () => (playableNow(), floor);
   const scheduleMusic = () => autopilotState(scheduleNow(), playableNow()).music;
+  // "Temas ya creados" (#569): a decided music the library cannot play becomes the one it can (fitToLibrary), the
+  // substitute rotating by the hour as the schedule's does; "Compuesta en tiempo real" keeps it as decided.
+  function fitMusic<M extends { genre: string; style?: string; vibe: string; bpm: number }>(music: M): M {
+    if (current.library.source === "live") return music;
+    const plays = (m: { genre: string; style?: string; vibe: string }) => Boolean(libraryBucket(options.library, bucketForMusic(m), floorNow()));
+    return fitToLibrary(music, playableNow(), plays, Math.floor(sceneClock.argentinaHour(new Date(scheduleNow())))) as M;
+  }
   function blockFrom(at: number, number: number) {
     const b = current.blocks;
     return { number, startedAt: at, endsAt: at + b.blockMinutes * MINUTE_MS, closesAt: at + (b.blockMinutes - b.closeMinutes) * MINUTE_MS, closed: false };
@@ -346,6 +364,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
       playable: playableNow,
+      fitMusic,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
       recordSecurityEvent: (event) => {
         if (fresh !== runner) return;
@@ -433,7 +452,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let composing = false;
   // Closed: a composition still in flight neither plays nor schedules the next one.
   let closed = false;
-  let again: { hint?: string; asked?: boolean } | null = null;
+  let again: { hint?: string; asked?: boolean; generator?: boolean } | null = null;
   const musicSettings = options.musicSettings || (() => MUSIC_DEFAULTS);
 
   // What produced the next track, for the Listening room: the round that changed the music, or the block's vote
@@ -474,8 +493,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
 
   // `asked`: the control center asked for it (someone is watching, so the cost guard lets Claude compose).
-  async function newTrack(titleHint?: string, asked = false) {
+  // `generator`: the procedural generator writes it, never Claude (a change of the music's source, #569).
+  async function newTrack(titleHint?: string, asked = false, generator = false) {
     if (closed) return;
+    // A decided music the library cannot play turns into the one it can before the track starts (#569).
+    if (!manualMusic) runner.refit();
     // A bucket with enough approved tracks plays the library (#485): no composition. Asked from the control center
     // while it plays, the next library track comes now.
     if (libraryFor(currentMusic())) {
@@ -489,7 +511,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }
     if (!options.composer) return;
     if (composing) {
-      again = { hint: titleHint ?? again?.hint, asked: asked || Boolean(again?.asked) };
+      again = { hint: titleHint ?? again?.hint, asked: asked || Boolean(again?.asked), generator: generator || Boolean(again?.generator) };
       return;
     }
     composing = true;
@@ -498,7 +520,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     // Cost guard: Claude composes while someone is there (a chat message in the last chatWindowMinutes, or a
     // compose asked from the control center); otherwise the generator writes the track.
     const audience = asked || !s.claudeOnlyWithChat || Date.now() - lastChatAt < s.chatWindowMinutes * 60_000;
-    const claude = brain.on && audience;
+    const claude = !generator && brain.on && audience;
     events.emit("composing", { music, claude: claude && s.composer === "claude", at: Date.now() });
     let composition: Composition | null = null;
     try {
@@ -520,7 +542,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (again) {
       const next = again;
       again = null;
-      void newTrack(next.hint, next.asked);
+      void newTrack(next.hint, next.asked, next.generator);
     }
   }
   // A sheet goes on air: the track's number and title, then the sheet, and the call into the costs.
@@ -541,6 +563,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (options.usage) events.emit("usage", options.usage.today());
     events.emit("composition", { ...composition, number: track.number, at: Date.now() });
     feed?.block({ number: block.number, music, composedBy: composition.source === "claude" ? "claude" : composition.source === "repertoire" ? "repertoire" : "generator", track: track.number });
+    noteSource();
   }
 
   // Into the Listening room's records. A failure here never stops the track: it is logged by kind only.
@@ -576,10 +599,14 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const LIBRARY_MAX_EARLY_ENDS = 3;
   let libraryEarlyEnds = 0;
   let libraryOffInBlock: number | null = null; // the block the library is off in, after the early ends
+  // A change of the music's source (#569): its first library track crossfades at most this long.
+  const SWITCH_FADE_SECONDS = 8;
+  let switching = false;
   // The approved tracks of the music's bucket when it has library.minApproved of them; the music "a mano" in the
   // dev center keeps priority. `nextBlock`: asked for the next block, which an off library does not reach.
+  // With "Compuesta en tiempo real" (#569) the library never plays.
   const libraryFor = (music: { genre: string; style?: string; vibe: string }, nextBlock = false) =>
-    manualMusic || (!nextBlock && libraryOffInBlock === block.number) ? null : libraryBucket(options.library, bucketForMusic(music), current.library.minApproved);
+    current.library.source === "live" || manualMusic || (!nextBlock && libraryOffInBlock === block.number) ? null : libraryBucket(options.library, bucketForMusic(music), floorNow());
   function stopLibrary() {
     if (!libraryOnAir) return;
     clock.clearTimeout(libraryOnAir.timer);
@@ -606,7 +633,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
     // Its own name after the template when it has one (#501): "Pop tranqui · Brisa en la rambla".
     const title = pick.name ? `${libraryTitle(pick.genre, pick.vibe)} · ${pick.name}` : libraryTitle(pick.genre, pick.vibe);
     const track = runner.setTrack(title);
-    const message = { type: "library_track", number: track.number, id: pick.id, title, ...(pick.name && { name: pick.name }), gainDb: pick.gainDb, crossfadeSeconds: settings.crossfadeSeconds } as SceneMessage;
+    // A change of the music's source (#569) crossfades at most SWITCH_FADE_SECONDS, so the switch ends within 10 s.
+    const crossfadeSeconds = switching ? Math.min(settings.crossfadeSeconds, SWITCH_FADE_SECONDS) : settings.crossfadeSeconds;
+    const message = { type: "library_track", number: track.number, id: pick.id, title, ...(pick.name && { name: pick.name }), gainDb: pick.gainDb, crossfadeSeconds } as SceneMessage;
     sheetMessage = null;
     socket.broadcast({ type: "track", ...track });
     socket.broadcast(message);
@@ -625,6 +654,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     // The next one comes crossfadeSeconds before this one ends (or when the scene says it ended).
     const ms = Math.max(5, pick.durationSeconds - settings.crossfadeSeconds) * 1000;
     libraryOnAir = { bucket, id: pick.id, number: track.number, startedAt: now, message, timer: clock.setTimeout(() => ((libraryEarlyEnds = 0), nextLibrary()), ms) };
+    noteSource();
     return true;
   }
   // The scene says the library track on air ended: the next one, unless the bucket keeps failing to play.
@@ -658,10 +688,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // the vibe the radio will be playing (`music`: the one just decided for the next block, or the one on air), the
   // genre that plays then left out with 4 or more of them. Null: the open vote, always so with vote.mode "open" (read
   // when a vote opens, so a change applies from the next one).
+  // "Temas ya creados" (#569): the closed vote offers as many options as playable genres, 1 to 3, and the open vote
+  // counts only the genres the library plays (in any vibe: the vibe is fitted). With nothing playable, today's vote.
   function openVote(music: { genre: string; style?: string; vibe: string }) {
-    if (current.vote.mode === "open") return runner.openVote(null);
-    const eligible = eligibleGenres(options.library, music.vibe, current.library.minApproved);
-    runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered));
+    const fromLibrary = current.library.source === "library";
+    const allowed = fromLibrary ? [...new Set(Object.values(playableNow()).flat().map((v) => v.split("/")[0]))] : [];
+    const open = allowed.length ? genres.ORDER.filter((g: string) => allowed.includes(g)) : null;
+    if (current.vote.mode === "open") return runner.openVote(null, open);
+    const eligible = eligibleGenres(options.library, music.vibe, floorNow());
+    runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered, fromLibrary ? 1 : undefined), open);
   }
 
   function scheduleBlock() {
@@ -855,6 +890,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const music = decidedMusic();
     options.usage?.minute({ at: now, genre: music.genre, vibe: music.vibe, brainOn: brain.on, status });
     checkSchedule();
+    noteSource(); // an approval or a file that went missing changes the reason
   }, MINUTE_MS);
 
   store.on("change", (next: Settings) => {
@@ -868,8 +904,45 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items, panel: next.screenMessages.panel, order: next.screenMessages.order });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
+    if (next.library.source !== before.library.source) switchSource();
     events.emit("settings", next);
   });
+
+  // "Qué música suena" changed (#569): the music on air is fitted again (or kept, for "live"), the schedule follows,
+  // and the track on air is replaced at once: the library's next track, or a composed one.
+  function switchSource() {
+    playableKey = "";
+    runner.refit();
+    checkSchedule(false);
+    const live = current.library.source === "live";
+    if (live) stopLibrary();
+    // The library's first track is chosen synchronously inside newTrack, so the flag covers only it.
+    switching = true;
+    try {
+      void newTrack(undefined, false, live);
+    } finally {
+      switching = false;
+    }
+    noteSource();
+  }
+
+  // What Música and Inicio show (#569), sent to the control center when it changes.
+  function musicSource(): MusicSource {
+    const setting = current.library.source;
+    const playing = libraryOnAir ? "library" : "composed";
+    const composingAgainst = setting === "library" && !libraryOnAir && !manualMusic;
+    // A library turned off for the block by early ends could not play its files.
+    const reason = composingAgainst ? libraryHealth(options.library) ?? (libraryOffInBlock === block.number ? "files_missing" : null) : null;
+    return { setting, playing, title: runner.track.title, reason };
+  }
+  let sourceSeen = "";
+  function noteSource() {
+    const now = musicSource();
+    const key = JSON.stringify(now);
+    if (key === sourceSeen) return;
+    sourceSeen = key;
+    events.emit("music_source", now);
+  }
 
   // The next pass, passMinutes after this one.
   function schedulePass(at = clock.now() + current.blocks.passMinutes * MINUTE_MS) {
@@ -930,6 +1003,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     sceneClients: () => socket.clients(),
     wsPort: () => socket.port(),
     musicHealth: () => musicHealth.status(),
+    musicSource,
     publicFeed: () => feed?.counters() ?? null,
     visits: () => runner.visits(),
     addVisit(kind, name) {

@@ -234,18 +234,22 @@ test("C3: a block whose bucket has minApproved approved tracks plays them, cross
   assert.ok(controller.music());
 });
 
-test("C3: a bucket below minApproved plays composed music as today", async (t) => {
+// #569: the floor is minApproved only while some bucket reaches it; here none does, so the short buckets play.
+test("C3: a bucket below minApproved plays the library when no bucket reaches minApproved (#569's floor)", async (t) => {
   const { scene, calls } = await voteJazz(t, 5);
-  assert.equal(scene.messages.filter((m) => m.type === "library_track").length, 0);
-  assert.ok(calls.some((c) => c.genre === "jazz"), "the composer wrote the jazz block");
-  assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.genre, "jazz");
+  assert.match(scene.messages.filter((m) => m.type === "library_track").at(-1)?.id ?? "", /^jazz-/);
+  assert.equal(calls.filter((c) => c.genre === "jazz").length, 0, "the composer never wrote the jazz block");
 });
 
+// #569: with "Temas ya creados" a vote for a genre the library lacks plays the library's; the music leaves the library
+// when an admin turns to "Compuesta en tiempo real".
 test("C3: a block that leaves the library composes, and no library track follows the old bucket", async (t) => {
-  const { scene, clock, calls, chat } = await voteJazz(t, 6);
+  const { scene, clock, calls, chat, controller } = await voteJazz(t, 6);
   assert.ok(scene.messages.some((m) => m.type === "library_track"));
+  controller.store.update({ library: { source: "live" } });
+  await clock.advance(30 * MIN); // block 3 opens today's vote: the library's one genre is not enough for options
   for (const a of ["@d", "@e", "@f", "@g"]) chat.post(a, "pongan cumbia");
-  await clock.advance(30 * MIN); // the vote closes and the boundary: block 3 is cumbia, which has no library
+  await clock.advance(30 * MIN); // the vote closes and the boundary: block 4 is cumbia, composed
   const boundary = scene.messages.length;
   assert.ok(calls.some((c) => c.genre === "cumbia"), "the composer wrote the cumbia block");
   assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.genre, "cumbia");

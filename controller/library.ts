@@ -11,6 +11,7 @@ import type http from "node:http";
 import path from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import schema from "../schema/library.schema.json" with { type: "json" };
+import autopilot from "../scene/autopilot.js";
 import genres from "../scene/genres.js";
 import { artistNamedIn, namesSong } from "./artists.ts";
 import { dataDir } from "./paths.ts";
@@ -462,7 +463,9 @@ export class Library {
 export type LibraryPlay = { id: string; at: number; block: number | null };
 
 // Pure. From the bucket's approved tracks, every one not played in this block nor within repeatHours, weighted by
-// its rating (unrated counts as 3). When every one is excluded, the one played longest ago, never one played in this
+// its rating (unrated counts as 3) and, between tracks of the same rating, by how recently it was imported (#569): the
+// latest imported adds up to half a point (0.5 × how many of its rating were imported before it / how many there
+// are), so it never reaches the next rating. When every one is excluded, the one played longest ago, never one played in this
 // block while another is left. Null when the bucket has no approved track.
 export function pickLibraryTrack(bucket: LibraryTrack[], history: LibraryPlay[], now: number, settings: { repeatHours: number; block: number | null }, rng: () => number = Math.random): LibraryTrack | null {
   const approved = bucket.filter((t) => t.status === "approved");
@@ -472,7 +475,14 @@ export function pickLibraryTrack(bucket: LibraryTrack[], history: LibraryPlay[],
   const recent = new Set(history.filter((h) => h.at >= since).map((h) => h.id));
   const free = approved.filter((t) => !inBlock.has(t.id) && !recent.has(t.id));
   if (free.length) {
-    const weight = (t: LibraryTrack) => t.rating ?? 3;
+    const rating = (t: LibraryTrack) => t.rating ?? 3;
+    const imported = (t: LibraryTrack) => Date.parse(t.importedAt) || 0;
+    const recency = (t: LibraryTrack) => {
+      const peers = free.filter((x) => rating(x) === rating(t));
+      return (0.5 * peers.filter((x) => imported(x) < imported(t)).length) / peers.length;
+    };
+    const weights = new Map(free.map((t) => [t, rating(t) + recency(t)]));
+    const weight = (t: LibraryTrack) => weights.get(t) as number;
     const total = free.reduce((sum, t) => sum + weight(t), 0);
     let r = rng() * total;
     for (const t of free) {
@@ -493,6 +503,34 @@ export function libraryBucket(library: Library | undefined, bucket: string | nul
   if (!library || !bucket || library.error()) return null;
   const tracks = library.tracks().filter((t) => t.status === "approved" && bucketOf(t.genre, t.vibe) === bucket && library.resolve(t.id) !== null);
   return tracks.length >= minApproved ? tracks : null;
+}
+
+// The floor of "Temas ya creados" (#569): minApproved while any bucket of the library has that many approved tracks
+// with their file there, so a short bucket does not repeat the same few; when none reaches it, 1, so any bucket with a
+// playable track plays.
+export function libraryFloor(library: Library | undefined, minApproved: number): number {
+  if (!library || library.error()) return 1;
+  const counts = new Map<string, number>();
+  for (const t of library.tracks()) {
+    if (t.status !== "approved" || library.resolve(t.id) === null) continue;
+    const bucket = bucketOf(t.genre, t.vibe);
+    const n = (counts.get(bucket) ?? 0) + 1;
+    if (n >= minApproved) return minApproved;
+    counts.set(bucket, n);
+  }
+  return 1;
+}
+
+// Why "Temas ya creados" has to compose (#569), or null when at least one approved track has its file there: no library
+// or a manifest that failed ("library_error", "La biblioteca no se pudo leer"), no approved track ("no_approved", "No
+// hay temas aprobados"), or approved tracks whose files are all gone ("files_missing", "Faltan los archivos de los
+// temas"). A fixed reason only: never a path, a file name or a prompt.
+export type LibraryHealth = "no_approved" | "files_missing" | "library_error" | null;
+export function libraryHealth(library: Library | undefined): LibraryHealth {
+  if (!library || library.error()) return "library_error";
+  const approved = library.tracks().filter((t) => t.status === "approved");
+  if (!approved.length) return "no_approved";
+  return approved.some((t) => library.resolve(t.id) !== null) ? null : "files_missing";
 }
 
 // The genres the closed vote may offer for a vibe (#486, controller/vote-options.ts): those with a bucket (the genre
@@ -518,6 +556,36 @@ export function libraryPlayable(library: Library | undefined, minApproved: numbe
     }
   }
   return playable;
+}
+
+// "Temas ya creados" (#569): the music that really plays for a decided one (a vote, the schedule). `plays` says whether
+// the library plays a music's bucket now (libraryBucket at the floor); `playable` is libraryPlayable's map. The same
+// music when its bucket plays; else the same genre (its style, or the genre's playable one) in the closest vibe (#561's
+// order, scene/autopilot.js CLOSEST_VIBES); else another playable genre in the first vibe that has one, rotating by
+// `rotate` (the Argentina hour, as the schedule's substitute does). A new vibe or genre takes its preset's bpm. The
+// input untouched when nothing is playable (it composes, never silence).
+type FitMusic = { genre: string; style?: string; vibe: string; bpm: number };
+const CLOSEST_VIBES: Record<string, string[]> = autopilot.CLOSEST_VIBES;
+function musicOfValue(value: string, vibe: string): FitMusic {
+  const [genre, style] = value.split("/");
+  const music: FitMusic = { genre, vibe, bpm: genres.get(genre, style).vibes[vibe].bpm };
+  if (style) music.style = style;
+  return music;
+}
+export function fitToLibrary<M extends FitMusic>(music: M, playable: Playable, plays: (m: FitMusic) => boolean, rotate = 0): M | FitMusic {
+  if (plays(music)) return music;
+  const lists = playable as Record<string, string[]>;
+  const vibes = CLOSEST_VIBES[music.vibe] || [music.vibe];
+  for (const vibe of vibes) {
+    const same = { genre: music.genre, ...(music.style && { style: music.style }), vibe };
+    if (vibe !== music.vibe && plays({ ...same, bpm: music.bpm })) return musicOfValue(music.style && music.style !== genres.STYLES[music.genre]?.[0] ? `${music.genre}/${music.style}` : music.genre, vibe);
+    const style = (lists[vibe] || []).find((v) => v.split("/")[0] === music.genre);
+    if (style) return musicOfValue(style, vibe);
+  }
+  const vibe = vibes.find((v) => (lists[v] || []).length);
+  if (!vibe) return music;
+  const values = lists[vibe];
+  return musicOfValue(values[Math.abs(Math.floor(rotate)) % values.length], vibe);
 }
 
 // ---- serving a track's file ------------------------------------------------------------------------------

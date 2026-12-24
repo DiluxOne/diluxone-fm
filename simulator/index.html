@@ -96,6 +96,24 @@
           </div>
         </div>
         <div class="grid-2">
+          <!-- "Qué música suena" (#569): settings.json library.source, applied live (the track on air is replaced) -->
+          <div class="card" id="music-source-card">
+            <h2>Qué música suena</h2>
+            <p class="muted">De dónde sale la música al aire, la elija el horario o el chat. Se aplica al instante: el tema que suena cambia en unos segundos.</p>
+            <div class="field">
+              <label for="music-source">Música al aire</label>
+              <select id="music-source" class="select">
+                <option value="library">Temas ya creados: solo los temas aprobados de la biblioteca</option>
+                <option value="live">Compuesta en tiempo real: cada tema se compone al momento</option>
+              </select>
+            </div>
+            <p id="music-source-now" class="pace" aria-live="polite"></p>
+            <p id="music-source-reason" class="field-error" role="status" hidden></p>
+            <div class="btn-row">
+              <button id="music-source-save" class="btn sm primary" type="button" disabled>Guardar</button>
+              <button id="music-source-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
           <div class="card" id="blocks-card">
             <h2>Bloques y pasadas</h2>
             <p id="pace-now" class="pace" aria-live="polite"></p>

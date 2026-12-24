@@ -376,6 +376,15 @@
     "control:monitor-chat-speak": [
       "Monitor: axe finds nothing new with the chat read aloud"
     ],
+    "control:music-source": [
+      "C6: an admin turns Qué música suena to Compuesta en tiempo real and back; the scene follows within 10 s and the page names the source and title"
+    ],
+    "control:music-source-defaults": [
+      "C6: an admin turns Qué música suena to Compuesta en tiempo real and back; the scene follows within 10 s and the page names the source and title"
+    ],
+    "control:music-source-save": [
+      "C6: an admin turns Qué música suena to Compuesta en tiempo real and back; the scene follows within 10 s and the page names the source and title"
+    ],
     "control:mute": [
       "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
     ],
