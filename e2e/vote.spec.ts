@@ -257,6 +257,43 @@ test.describe("the closed vote on air", () => {
     await scene.evaluate(() => document.getElementById("vote-quiet")!.remove());
   });
 
+  // #605 C4: a close nobody voted that hands the music to the schedule says what comes next, never "Seguimos con".
+  test("a close nobody voted that changes the music says Ahora with what comes next in the panel and the band (#605 C4)", async () => {
+    const changes = await scene.evaluate(() => {
+      const FM = (window as any).FM;
+      const now = Date.now();
+      const m = FM.messages.validate({
+        type: "vote",
+        endsAt: now + 4 * 60_000,
+        closesAt: now - 1000,
+        fields: [{ field: "music.genre", onAir: { value: "cumbia", label: "Cumbia" }, values: [] }],
+        options: [{ n: 1, value: "cumbia", label: "Cumbia", votes: 0 }, { n: 2, value: "jazz", label: "Jazz", votes: 0 }, { n: 3, value: "rock", label: "Rock", votes: 0 }],
+        result: {
+          value: "pop", label: "Pop", n: null,
+          options: [{ n: 1, value: "cumbia", label: "Cumbia", votes: 0 }, { n: 2, value: "rock", label: "Rock", votes: 0 }, { n: 3, value: "reggae", label: "Reggae", votes: 0 }],
+          fields: [],
+          kept: false,
+          next: "Pop tranqui",
+        },
+        decidedAt: now - 1000,
+      });
+      const node = document.createElement("div");
+      node.id = "vote-changes";
+      node.className = "vote";
+      node.style.bottom = "140px";
+      document.getElementById("overlay")!.append(node);
+      const panel = FM.vote.create(document, node);
+      panel.render(m, now);
+      panel.show(true);
+      return { band: FM.stripMessages.voteText(m, now) };
+    });
+    await expect(scene.locator("#vote-changes .vote-when")).toHaveText(/^Ahora: Pop tranqui · empieza en [34]:\d\d$/);
+    await expect(scene.locator("#vote-changes")).toBeVisible();
+    expect(changes.band).toMatch(/^Ahora: Pop tranqui · empieza en [34]:\d\d$/);
+    expect(await scene.locator("#vote-changes").innerText()).not.toMatch(/Seguimos/);
+    await scene.evaluate(() => document.getElementById("vote-changes")!.remove());
+  });
+
   test("Votación de la música in Administración switches the next vote to the open one, and back (C5)", async ({ page }) => {
     await page.goto(`${stack.controlUrl}/#/musica`);
     const select = page.locator("#vote-mode");

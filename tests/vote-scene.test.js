@@ -271,6 +271,49 @@ test("C5: a closed vote with votes keeps today's texts, Ganó with the counts; o
   assert.equal(stripMessages.voteText(quiet, at), "Seguimos con Pop · cambia en 4:00");
 });
 
+// #605: a close with no votes hands the next block to the schedule; when its music is another, the panel and the band
+// say what comes next, never "Seguimos con".
+test("#605 C4: a close with no votes that changes the music says Ahora with what comes next, in the panel and the band", () => {
+  const stripMessages = require("../scene/strip-messages.js");
+  const at = now + 16 * 60_000;
+  // The panel at `when`; on screen at its result moment (scene/vote-panel.js: 15 s from the decision by default).
+  const panel = (m, when = at) => {
+    const { overlay, doc } = world();
+    overlay.vote(m, now + 15 * 60_000);
+    overlay.update(when, []);
+    return { when: one(doc.nodes.vote, "vote-when").textContent, on: doc.nodes.vote.classList.contains("on") };
+  };
+  const zero = RESULT.options.map((o) => ({ ...o, votes: 0 }));
+  // The closed vote's options, none voted; Pop arriba on air, Rock tranqui next.
+  const changes = messages.validate(onAirPop({ ...DECIDED, result: { ...RESULT, value: "rock", label: "Rock", n: 2, options: zero, kept: false, next: "Rock tranqui" } }));
+  assert.ok(changes, "the vote message with kept and next validates");
+  assert.equal(changes.result.kept, false);
+  assert.equal(changes.result.next, "Rock tranqui");
+  assert.deepEqual(panel(changes, now + 15 * 60_000 + 5000), { when: "Ahora: Rock tranqui · empieza en 4:55", on: true }, "the result moment shows what comes next");
+  assert.equal(panel(changes).when, "Ahora: Rock tranqui · empieza en 4:00");
+  assert.equal(stripMessages.voteText(changes, at), "Ahora: Rock tranqui · empieza en 4:00");
+  // The open vote, nobody voted the genre.
+  const open = messages.validate(onAirPop({ ...DECIDED, options: null, result: { ...RESULT, value: "rock", label: "rock", n: null, options: null, fields: [], kept: false, next: "Rock tranqui" } }));
+  assert.equal(panel(open).when, "Ahora: Rock tranqui · empieza en 4:00");
+  assert.equal(stripMessages.voteText(open, at), "Ahora: Rock tranqui · empieza en 4:00");
+  for (const t of [panel(changes).when, stripMessages.voteText(changes, at), panel(open).when, stripMessages.voteText(open, at)]) assert.ok(!/Seguimos/.test(t), t);
+  // The music really stays (one eligible bucket, or no library): Seguimos con, as today; and so does a result with no
+  // `kept` (an older controller).
+  const kept = messages.validate(onAirPop({ ...DECIDED, result: { ...RESULT, options: zero, kept: true, next: "Pop arriba" } }));
+  assert.equal(panel(kept).when, "Seguimos con Pop · cambia en 4:00");
+  assert.equal(stripMessages.voteText(kept, at), "Seguimos con Pop · cambia en 4:00");
+  const older = messages.validate(onAirPop({ ...DECIDED, result: { ...RESULT, options: zero } }));
+  assert.equal(panel(older).when, "Seguimos con Pop · cambia en 4:00");
+  // A vote that decided keeps Ganó, whatever kept says.
+  const voted = messages.validate(onAirPop({ ...DECIDED, result: { ...RESULT, kept: false, next: "Pop tranqui" } }));
+  assert.equal(panel(voted).when, "Ganó: Pop · empieza en 4:00");
+  assert.match(stripMessages.voteText(voted, at), /^Votación cerrada: /);
+  // `kept` only as a boolean and `next` only as a label: anything else drops the message whole.
+  assert.equal(messages.validate({ ...DECIDED, result: { ...RESULT, kept: "no" } }), null);
+  assert.equal(messages.validate({ ...DECIDED, result: { ...RESULT, next: "" } }), null);
+  assert.equal(messages.validate({ ...DECIDED, result: { ...RESULT, next: 3 } }), null);
+});
+
 test("C6: the vote message keeps a result only as labels and counts; a bad one drops the message whole", () => {
   const kept = messages.validate({ ...DECIDED, result: { ...RESULT, author: "@a", options: RESULT.options.map((o) => ({ ...o, author: "@a" })) } });
   assert.deepEqual(kept.result, RESULT);

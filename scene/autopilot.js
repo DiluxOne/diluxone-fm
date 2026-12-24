@@ -39,23 +39,46 @@
     return music;
   }
 
-  function musicAt(h, playable) {
+  // A music's value as the library's lists name it: the genre alone for its first style, "genre/style" otherwise.
+  function valueOf(music) {
+    const style = genres.styleOf(music.genre, music.style);
+    return style && style !== (genres.STYLES[music.genre] || [])[0] ? `${music.genre}/${style}` : music.genre;
+  }
+
+  // The value the slot plays in one vibe's list: the scheduled genre when the list has it, else the rotating stand-in.
+  function pick(h, slot, genre, values) {
+    const scheduled = values.find((v) => genreOf(v) === genre);
+    if (scheduled) return scheduled;
+    const own = values.filter((v) => slot.genres.includes(genreOf(v)));
+    const pool = values.length > own.length ? values.filter((v) => !own.includes(v)) : values;
+    return pool[Math.floor(h) % pool.length];
+  }
+
+  // `avoid` (#605): the music on air at a block's close with no votes. When the value the hour picks is that bucket,
+  // the next value in the vibe's list (catalog order, wrapping) plays instead; with that value alone in the list, the
+  // next closest vibe that has another one; the bucket on air again only when the library has no other.
+  function musicAt(h, playable, avoid) {
     const wrapped = h < 6 ? h + 24 : h;
     const slot = MUSIC.find((s) => wrapped >= s.from && wrapped < s.to);
     const genre = slot.genres[Math.floor(h) % slot.genres.length];
     const lists = playable && typeof playable === "object" ? playable : {};
-    const vibe = (CLOSEST_VIBES[slot.vibe] || [slot.vibe]).find((v) => Array.isArray(lists[v]) && lists[v].length);
-    if (!vibe) return musicOf(genre, null, slot.vibe);
-    const values = lists[vibe];
-    const scheduled = values.find((v) => genreOf(v) === genre);
-    let value = scheduled;
-    if (!value) {
-      const own = values.filter((v) => slot.genres.includes(genreOf(v)));
-      const pool = values.length > own.length ? values.filter((v) => !own.includes(v)) : values;
-      value = pool[Math.floor(h) % pool.length];
+    const order = CLOSEST_VIBES[slot.vibe] || [slot.vibe];
+    const vibes = order.filter((v) => Array.isArray(lists[v]) && lists[v].length);
+    if (!vibes.length) return musicOf(genre, null, slot.vibe);
+    const toMusic = (value, vibe) => {
+      const [g, style] = value.split("/");
+      return musicOf(g, style || null, vibe);
+    };
+    const first = pick(h, slot, genre, lists[vibes[0]]);
+    if (!avoid) return toMusic(first, vibes[0]);
+    const avoided = (value, vibe) => vibe === avoid.vibe && value === valueOf(avoid);
+    for (const vibe of vibes) {
+      const values = lists[vibe];
+      const value = pick(h, slot, genre, values);
+      if (!avoided(value, vibe)) return toMusic(value, vibe);
+      if (values.length > 1) return toMusic(values[(values.indexOf(value) + 1) % values.length], vibe);
     }
-    const [g, style] = value.split("/");
-    return musicOf(g, style || null, vibe);
+    return toMusic(first, vibes[0]);
   }
 
   function estelitaAt(h, block) {
@@ -64,10 +87,10 @@
     return routine[block % routine.length];
   }
 
-  function proposal(h, block, playable) {
+  function proposal(h, block, playable, avoid) {
     return {
       scene: { waves: WAVES[clock.periodAt(h)], estelita: estelitaAt(h, block), time_of_day: "auto" },
-      music: musicAt(h, playable),
+      music: musicAt(h, playable, avoid),
     };
   }
 

@@ -282,7 +282,7 @@ export class RoundRunner extends EventEmitter {
   // close that are read after it.
   #closingAt: number | null = null;
   #held: { message: ChatMessage; written: number }[] = [];
-  #closedVote: { tally: BlockTally; options: VoteOption[] | null; allowed: string[] | null; at: number; start: State } | null = null;
+  #closedVote: { tally: BlockTally; options: VoteOption[] | null; allowed: string[] | null; at: number; start: State; schedule?: Music } | null = null;
   // The open vote's genres with "Temas ya creados" (#569): only these count; null, any genre of the catalog.
   #allowed: string[] | null = null;
 
@@ -899,14 +899,16 @@ export class RoundRunner extends EventEmitter {
   // The music's bars start over: votes from now on are for the block after. The music on air does not change
   // until startBlock(), so the composer can write the next block's first track meanwhile. The closed vote keeps its
   // own tally until then (#587): a vote written before the close and read after it still counts (#revote).
-  closeBlock(): { music: Music; previous: Music; style?: string; changes: Change[]; votes: Record<string, Record<string, number>> } {
+  // `schedule` (#605): the schedule's music for when the next block starts, the bucket on air avoided; with no music
+  // vote it is the next block's music, so a radio nobody votes on never repeats one style forever.
+  closeBlock(schedule?: Music): { music: Music; previous: Music; style?: string; changes: Change[]; votes: Record<string, Record<string, number>> } {
     const now = this.#now();
     const at = this.#closingAt ?? now;
     this.#closingAt = null;
     const weather = this.#deps.weather ? this.#deps.weather() : null;
     const round = Math.max(1, this.#round); // a block can close before its first pass
     const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
-    this.#closedVote = { tally: this.tally.take("music"), options: this.#options, allowed: this.#allowed, at, start };
+    this.#closedVote = { tally: this.tally.take("music"), options: this.#options, allowed: this.#allowed, at, start, ...(schedule && { schedule: { ...schedule } }) };
     const { result, ...decided } = this.#decideClosed();
     this.#next = { music: decided.music, ...(decided.style && { style: decided.style }) };
     // The scene keeps the final counts and the winner until the next block (#515).
@@ -915,10 +917,19 @@ export class RoundRunner extends EventEmitter {
     return decided;
   }
 
-  // The closed vote's decision, from its own tally and the state at the close, with the close's rules.
+  // The closed vote's decision, from its own tally and the state at the close, with the close's rules. With no vote
+  // for the genre or the vibe and a schedule given (#605), the schedule's music, validated like any decision (the
+  // music on air when it fails), with no style profile, no changes and no hold: the hold guards a voted change.
   #decideClosed() {
-    const { tally, start, options } = this.#closedVote!;
-    const outcome = decide(tally.counts("music"), start, "music");
+    const { tally, start, options, schedule } = this.#closedVote!;
+    const counts = tally.counts("music");
+    if (schedule && !counts["music.genre"]?.length && !counts["music.vibe"]?.length) {
+      const check = validateDecision({ round: start.round, groups: [], scene: start.scene, music: { ...schedule }, screen: blockScreen(schedule), chat_reply: null }, { round: start.round, scene: start.scene, music: start.music, authors: [] });
+      const music = check.ok ? { ...check.decision.music } : { ...start.music };
+      const result = voteResult(tally, music, { music: this.music, scene: this.scene }, options);
+      return { music, previous: start.music, changes: [] as Change[], votes: musicVotes(tally), result };
+    }
+    const outcome = decide(counts, start, "music");
     const context: ValidationContext = { round: start.round, scene: start.scene, music: start.music, authors: [], ...(outcome.style && { style: outcome.style }) };
     const check = validateDecision({ ...outcome.decision, screen: blockScreen(outcome.decision.music), chat_reply: null }, context);
     const decided = check.ok ? { ...check.decision.music } : { ...start.music };

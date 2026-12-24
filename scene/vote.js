@@ -4,7 +4,8 @@
 // count apart ("[1] Cumbia 4 votos"), with "Escribí 1, 2 o 3 en el chat" while the vote is open; in the open vote a
 // line per parameter with what is on air and its values with their counts. After the close it keeps the final counts
 // and says the winner ("Ganó: Pop · empieza en 4:12"), or what stays when nobody voted ("Seguimos con Pop · cambia en
-// 3:04", #587). Counts and labels only,
+// 3:04", #587), or what comes next when nobody voted and the music changes all the same ("Ahora: Pop tranqui · empieza
+// en 3:04", #605). Counts and labels only,
 // never a handle; every text goes in with textContent. The overlay fades it out while it would cover Estelita.
 (function (root) {
   const FM = (root.FM = root.FM || {});
@@ -37,7 +38,7 @@
     // One countdown (#515): to the vote's close while it is open; after it, to the music's change with the winner.
     function headline(now) {
       if (now < closesAt) return `Votación · cierra en ${clock(closesAt - now)}`;
-      if (result) return decided(result) ? `Ganó: ${result.label} · empieza en ${clock(endsAt - now)}` : FM.stripMessages.keepsText(result, endsAt - now);
+      if (result) return decided(result) ? `Ganó: ${result.label} · empieza en ${clock(endsAt - now)}` : FM.stripMessages.quietText(result, endsAt - now);
       return `Votación cerrada · cambia en ${clock(endsAt - now)}`;
     }
     // The options, each a badge with its number, its genre and its count apart; the winner stands out after the close.

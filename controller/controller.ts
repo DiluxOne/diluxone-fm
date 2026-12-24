@@ -731,7 +731,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
   function finishClose() {
     closing = 0;
     block.closed = true;
-    const next = runner.closeBlock();
+    // The schedule's music when the next block starts (#605), the bucket on air avoided: with no music vote it plays.
+    const next = runner.closeBlock(autopilotState(sceneClock.now(block.endsAt).getTime(), playableNow(), runner.music).music);
     openVote(next.music);
     voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
     events.emit("block", { ...blockInfo(), next: next.music });
