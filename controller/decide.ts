@@ -271,7 +271,7 @@ export function unclear(items: Request[]): Request[] {
 
 export type Item = Request & { id: number };
 // `style`: of the genre, one of its styles ("villera"); it counts under the genre (genreValue).
-export type Resolution = { id: number; genre?: string; style?: string; vibe?: string; bpm?: string; waves?: string; estelita?: string; time_of_day?: string; visit?: Interaction["kind"]; name?: string; uncovered?: string; asked?: string };
+export type Resolution = { id: number; genre?: string; style?: string; vibe?: string; bpm?: string; waves?: string; estelita?: string; time_of_day?: string; visit?: Interaction["kind"]; name?: string; greeting?: "estelita" | "radio"; uncovered?: string; asked?: string };
 export type BrainAnswer = { resolved?: Resolution[]; screen: string; chat_reply: string | null; track_title?: string; on_screen?: Decision["on_screen"] };
 export type Uncovered = { kind: string; name: string; mapped_to: string | null; votes: number; example: string };
 
@@ -279,6 +279,11 @@ export const RESOLVED_FIELDS: [keyof Resolution, Field][] = [["genre", "music.ge
 
 // The count with the brain's resolutions added: each resolved item brings the votes of everyone who sent it.
 // Only items that were sent to it count, and only once.
+// A message the brain read as a greeting votes for nothing (#514): its resolution keeps only the id and the greeting.
+export function greetingsVoteNothing(resolved: Resolution[]): Resolution[] {
+  return resolved.map((r) => (r.greeting ? { id: r.id, greeting: r.greeting } : r));
+}
+
 export function withResolved(t: Tally, items: Item[], resolved: Resolution[]): Tally {
   const out: Tally = Object.fromEntries(Object.entries(t).map(([f, list]) => [f, list!.map((c) => ({ ...c, authors: [...c.authors] }))]));
   const seen = new Set<number>();
