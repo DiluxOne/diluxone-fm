@@ -1,5 +1,6 @@
 // Fixtures for the library's tests (#485): a tiny valid MP3 (silent MPEG-1 Layer III frames) and a fake ffmpeg
 // that prints an ebur128 summary, so the import's loudness runs without ffmpeg installed.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -34,13 +35,21 @@ exit 0
   return dir;
 }
 
-// A manifest entry for tests that need a library without importing: `status` and `rating` as given.
-export function libraryTrack(id, { status = "approved", rating = null, durationSeconds = 180, gainDb = 0 } = {}) {
+// A track's file: a small MP3 followed by its id, so every track's bytes (and sha256) are its own.
+export function trackBytes(id) {
+  return Buffer.concat([mp3Bytes(20), Buffer.from(`TAG${id}`)]);
+}
+export const sha256Of = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
+
+// A track for tests that need a library without importing: `status` and `rating` as given; its sha256 is the real
+// hash of trackBytes(id). `file` is where the old manifest (before #596) kept it, for the migration's tests.
+export function libraryTrack(id, { status = "approved", rating = null, durationSeconds = 180, gainDb = 0, name } = {}) {
   const m = /^(.+)-(tranqui|arriba|de-noche)-(\d+)$/.exec(id);
   const bucket = `${m[1]}-${m[2]}`;
   const [genre, style] = m[1].split("-");
   return {
     id,
+    ...(name !== undefined && { name }),
     genre: style ? `${genre}/${style}` : genre,
     vibe: m[2] === "de-noche" ? "de noche" : m[2],
     file: `${bucket}/${id}.mp3`,
@@ -49,7 +58,7 @@ export function libraryTrack(id, { status = "approved", rating = null, durationS
     key: null,
     loudnessLufs: -16 - gainDb,
     gainDb,
-    sha256: id.split("").map((c) => c.charCodeAt(0).toString(16)).join("").padEnd(64, "0").slice(0, 64),
+    sha256: sha256Of(trackBytes(id)),
     status,
     rating,
     importedAt: "2026-12-16T12:00:00.000Z",
@@ -57,16 +66,17 @@ export function libraryTrack(id, { status = "approved", rating = null, durationS
   };
 }
 
-// Writes a library folder with these entries and a small MP3 for each.
-export function writeLibrary(dir, tracks) {
+// Writes a library folder as it was before #596: bucket folders and library.json (what library:migrate reads).
+export function writeOldLibrary(dir, tracks) {
   fs.mkdirSync(dir, { recursive: true });
   for (const t of tracks) {
     fs.mkdirSync(path.join(dir, path.dirname(t.file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, t.file), mp3Bytes(20));
+    fs.writeFileSync(path.join(dir, t.file), trackBytes(t.id));
   }
   fs.writeFileSync(path.join(dir, "library.json"), `${JSON.stringify({ version: 1, tracks }, null, 2)}\n`);
   return dir;
 }
+export const writeLibrary = writeOldLibrary;
 
 // `count` manifest entries spread over `buckets` in turn (ids "<bucket>-01", "<bucket>-02", …), all with `status`.
 export function libraryTracks(count, { buckets = ["cumbia-tranqui", "rock-arriba", "reggae-de-noche"], status = "pending" } = {}) {

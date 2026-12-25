@@ -61,7 +61,8 @@ function oldFile(t: { after: (fn: () => void) => void }): { file: string; counts
   run("INSERT INTO tracks (id, played_at, day, number, title, genre, vibe, bpm, source, sheet, library_id) VALUES (6, ?, ?, 2, 'Pop tranqui', 'pop', 'chill', 100, 'library', '{}', 'pop-chill-1')", AT, DAY);
   run("INSERT INTO track_plays (track_id, played_at, day, number) VALUES (5, ?, ?, 3)", AT + 10, DAY);
   run("INSERT INTO demo_ratings (genre, style, samples, rating, rated_at) VALUES ('cuarteto', '', 'abc123', 5, ?)", AT);
-  const counts = Object.fromEntries(RECORD_TABLES.map((table) => [table, Number((db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n)]));
+  // The SQLite file never held the library (#596: it moved from library.json).
+  const counts = Object.fromEntries(RECORD_TABLES.filter((table) => !table.startsWith("library_")).map((table) => [table, Number((db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n)]));
   db.close();
   return { file, counts };
 }
