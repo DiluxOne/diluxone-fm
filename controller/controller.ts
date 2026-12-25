@@ -449,7 +449,6 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
         blockedAuthors: current.moderation.blockedAuthors,
         blockedChannels: current.moderation.blockedChannels,
         blockedWords: current.moderation.blockedWords,
-        estelitaEverySec: current.beach.estelitaEverySec,
         replies: current.replies,
         strikesToBlock: current.moderation.strikesToBlock,
       }),

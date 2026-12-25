@@ -863,36 +863,6 @@ test("#515 C6: a close with no votes keeps a result that names what continues, a
   assert.equal(runner.vote(BLOCK).result, null);
 });
 
-test("#530: on autopilot the brain sees Estelita at the step 'Estelita y la playa' saves", async () => {
-  const { autopilotState } = await import("../controller/autopilot.ts");
-  const sent: Sent[] = [];
-  const inputs: any[] = [];
-  let fail = true;
-  let clock = Date.parse("2026-10-24T20:00:00Z");
-  // A moment where the saved step (15 minutes) and the scene's own (150 s) put Estelita in different activities.
-  // Bounded: a day of 150 s steps; without the saved step the two never differ, and that must fail, not hang.
-  const differs = (t: number) => JSON.stringify(autopilotState(t, undefined, undefined, 900).scene) !== JSON.stringify(autopilotState(t).scene);
-  for (let i = 0; i < 576 && !differs(clock); i++) clock += 150_000;
-  assert.ok(differs(clock), "autopilotState takes Estelita's step from the saved setting");
-  const runner = new RoundRunner({
-    brain: async (input) => {
-      inputs.push(input);
-      return fail ? { ok: false, error: "x", usageLimit: true, durationMs: 1 } : { ok: true, decision: answerFor(input), durationMs: 5 };
-    },
-    broadcast: (m) => sent.push(m as Sent),
-    reply: () => {},
-    now: () => clock,
-    maxPerHour: 20,
-    policy: () => ({ brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedChannels: [], blockedWords: [], estelitaEverySec: 900 }),
-  });
-  runner.receive(msg("@a", "más olas"));
-  await runner.runRound();
-  fail = false;
-  runner.receive(msg("@a", "más olas"));
-  await runner.runRound();
-  assert.equal(inputs[1].current_state.scene.estelita, autopilotState(clock, undefined, undefined, 900).scene.estelita);
-});
-
 // ---- #562: the options line invites, in variants that take turns ----------------------------------------------
 
 test("#562 C2: two passes in a row that list the options write different variants", async () => {

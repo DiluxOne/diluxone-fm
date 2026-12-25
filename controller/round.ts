@@ -196,7 +196,6 @@ export type RoundPolicy = {
   blockedAuthors: string[]; // by display name: the older entries, kept until removed
   blockedChannels?: string[]; // by the viewer's stable id, whatever name they write with
   blockedWords: string[];
-  estelitaEverySec?: number; // how often Estelita changes activity on autopilot ("Estelita y la playa", #530)
   replies?: ReplyTexts; // the template replies (controller/reply-texts.ts, #528); the defaults without
   strikesToBlock?: number; // harmful messages in an Argentina day that block the viewer; STRIKES_TO_BLOCK without
 };
