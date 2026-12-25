@@ -154,3 +154,26 @@ test("C1: a scene that tries from the first moment of a slow start gets the same
     releaseUncaught();
   }
 });
+
+test("C2: a failing library history is recorded as today, the controller starts and the waiting scene gets its first messages", async () => {
+  const { port, early, controller, logs } = await raceStart(() => async () => {
+    await sleep(100);
+    throw new Error("database down");
+  });
+  try {
+    await early.opened;
+    await sleep(300);
+    assert.deepEqual(uncaught, [], "the start threw where nobody caught it");
+    assert.ok(logs.some((line) => line.includes('"records_failed":"library_plays"')), "the failure is recorded");
+    const late = scene(port);
+    await late.opened;
+    await sleep(300);
+    assert.equal(early.messages[0]?.type, "hello");
+    assert.equal(early.messages.at(-1)?.type, "vote");
+    assert.deepEqual(shape(early.messages), shape(late.messages));
+  } finally {
+    early.stop();
+    controller.close();
+    releaseUncaught();
+  }
+});
