@@ -374,6 +374,48 @@ test("C5 (#486): with vote.mode open the next vote that opens is today's open vo
   assert.equal(lastVote().options.length, 3);
 });
 
+// #530 C4: "Estelita y la playa" — defaults are today's beach, and each out-of-range value is refused with its reason.
+test("C4 (#530): the beach settings default to today's beach and refuse out-of-range values with a reason", async () => {
+  assert.deepEqual(DEFAULTS.beach, { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 });
+  const reasons = (beach: unknown) => {
+    const r = validateSettings(mergeSettings(DEFAULTS, { beach } as any));
+    assert.equal(r.ok, false, JSON.stringify(beach));
+    return (r as { errors: string[] }).errors.join("; ");
+  };
+  assert.match(reasons({ peopleMax: 5 }), /beach\.peopleMax: an integer from 1 to 4/);
+  assert.match(reasons({ peopleMax: 0 }), /beach\.peopleMax/);
+  assert.match(reasons({ peopleMax: 2.5 }), /beach\.peopleMax/);
+  assert.match(reasons({ lifeDensity: 2.5 }), /beach\.lifeDensity: from 0 to 2, in steps of 0\.25/);
+  assert.match(reasons({ lifeDensity: -0.25 }), /beach\.lifeDensity/);
+  assert.match(reasons({ lifeDensity: 0.3 }), /beach\.lifeDensity/);
+  assert.match(reasons({ estelitaEverySec: 59 }), /beach\.estelitaEverySec: whole seconds from 60 to 900/);
+  assert.match(reasons({ estelitaEverySec: 901 }), /beach\.estelitaEverySec/);
+  assert.match(reasons({ friendPauseMin: 2 }), /beach\.friendPauseMin: whole minutes from 3 to 60/);
+  assert.match(reasons({ friendPauseMin: 61 }), /beach\.friendPauseMin/);
+  assert.match(reasons({ friends: "yes" }), /beach\.friends: true or false/);
+  // In range, every value is taken.
+  const ok = validateSettings(mergeSettings(DEFAULTS, { beach: { estelitaEverySec: 900, lifeDensity: 0.5, peopleMax: 3, friends: false, friendPauseMin: 60 } }));
+  assert.equal(ok.ok, true);
+  // A file from before the section loads with the defaults; a patch merges only the known keys.
+  const old = JSON.parse(JSON.stringify(DEFAULTS));
+  delete old.beach;
+  assert.deepEqual(mergeSettings(DEFAULTS, old).beach, DEFAULTS.beach);
+  assert.deepEqual(mergeSettings(DEFAULTS, { beach: { peopleMax: 3, extra: 1 } } as any).beach, { ...DEFAULTS.beach, peopleMax: 3 });
+
+  // The store refuses the whole patch with the reason and keeps what it had.
+  const store = new SettingsStore({});
+  assert.throws(() => store.update({ beach: { peopleMax: 9 } }), /beach\.peopleMax/);
+  assert.deepEqual(store.get().beach, DEFAULTS.beach);
+  store.update({ beach: { peopleMax: 3, lifeDensity: 0.5 } });
+  assert.deepEqual(store.get().beach, { ...DEFAULTS.beach, peopleMax: 3, lifeDensity: 0.5 });
+
+  // The scene re-checks what reaches it: the same ranges, a bad message dropped whole.
+  const { default: messages } = await import("../scene/messages.js");
+  const good = { type: "beach", ...DEFAULTS.beach };
+  assert.deepEqual(messages.validate(good), good);
+  for (const bad of [{ peopleMax: 5 }, { lifeDensity: 3 }, { estelitaEverySec: 30 }, { friendPauseMin: 61 }, { friends: 1 }]) assert.equal(messages.validate({ ...good, ...bad }), null, JSON.stringify(bad));
+});
+
 // #527 C3: the defaults Administración shows next to a changed setting and fills with "Valores de fábrica" come from
 // DEFAULTS, the one source, with the home target's zero infra rates; never the engine, the months entered or
 // moderation's dates.

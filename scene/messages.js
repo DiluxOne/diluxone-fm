@@ -127,7 +127,9 @@
         const show = stripMessages.showRange(i.kind);
         if (!isInt(i.everySec, L.everySec[0], L.everySec[1]) || !isInt(i.showSec, show[0], show[1])) return null;
         if (!Array.isArray(i.texts) || i.texts.length > max || !i.texts.every((t) => isText(t, L.textMax) && t.length)) return null;
-        items.push({ id: i.id, kind: i.kind, enabled: i.enabled, texts: i.texts.slice(), everySec: i.everySec, showSec: i.showSec });
+        // The invitations to greet carry their own timing (#530).
+        if (i.kind === "invite" && (!isInt(i.firstSec, L.firstSec[0], L.firstSec[1]) || !isInt(i.quietSec, L.quietSec[0], L.quietSec[1]))) return null;
+        items.push({ id: i.id, kind: i.kind, enabled: i.enabled, texts: i.texts.slice(), everySec: i.everySec, showSec: i.showSec, ...(i.kind === "invite" && { firstSec: i.firstSec, quietSec: i.quietSec }) });
       }
       // The vote panel's moments and the band's order (#515): whole and valid, or the message is dropped; absent from
       // an older controller, the scene keeps its defaults.
@@ -267,6 +269,13 @@
     // The controller's music watchdog asks the kiosk to rebuild its music on a new audio context (#428): no field.
     music_rebuild() {
       return { type: "music_rebuild" };
+    },
+    // "Estelita y la playa" (#530, controller/settings.ts BEACH_RANGES): every value in its range, or nothing.
+    beach(m) {
+      const d = m.lifeDensity;
+      if (!isInt(m.estelitaEverySec, 60, 900) || !isInt(m.peopleMax, 1, 4) || !isInt(m.friendPauseMin, 3, 60) || typeof m.friends !== "boolean") return null;
+      if (typeof d !== "number" || !Number.isFinite(d) || d < 0 || d > 2) return null;
+      return { type: "beach", estelitaEverySec: m.estelitaEverySec, lifeDensity: d, peopleMax: m.peopleMax, friends: m.friends, friendPauseMin: m.friendPauseMin };
     },
     // The Audio quality setting (#428, scene/music-timing.js): a whole valid quality, or nothing.
     audio(m) {

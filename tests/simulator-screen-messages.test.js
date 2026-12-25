@@ -94,8 +94,8 @@ test("Agregar adds an empty own message, focuses its text and stops at the limit
   assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
   p.click(added.querySelector('[data-action="delete"]'));
   assert.equal(p.$("sm-list").children.length, 3);
-  for (let i = 0; i < 36; i++) p.$("sm-add").click(); // the native click skips a disabled button
-  assert.equal(p.$("sm-list").children.length, 36);
+  for (let i = 0; i < 37; i++) p.$("sm-add").click(); // the native click skips a disabled button
+  assert.equal(p.$("sm-list").children.length, 37);
   assert.equal(p.$("sm-add").disabled, true);
 });
 
@@ -228,6 +228,55 @@ test("C7 (#443): the page's limits agree with the scene's, the greeting bubble's
   assert.equal(field(p, "ai", "showSec").min, "3");
 });
 
+// #530 (A13): the Consejos sentence of Al aire comes from the saved tips item.
+test("the Consejos sentence follows the saved tips item: minutes, seconds below two minutes, or off", async () => {
+  const p = await open();
+  const sentence = () => p.$("tips-sentence").textContent;
+  assert.match(sentence(), /^Cada unos 90 segundos la franja de abajo muestra un consejo corto/);
+  const tips = p.app.state.settings.screenMessages.items.find((m) => m.id === "tips");
+  tips.everySec = 200;
+  p.handlers.settings();
+  assert.match(sentence(), /^Cada unos 3 minutos /);
+  tips.enabled = false;
+  p.handlers.settings();
+  assert.equal(sentence(), "Los consejos están apagados: la franja de abajo no muestra ninguno.");
+  assert.equal(p.window.FMScreenMessages.tipsSentence([]), "Los consejos están apagados: la franja de abajo no muestra ninguno.");
+});
+
+// #530: each card gets a preview block when the preview script is on the page, and the invite card its own timing.
+test("the invitations' card has its texts and its first-time and quiet fields; each card has a preview block", async () => {
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "strip-preview.js", "screen-messages.js"], routes: {} });
+  const items = require("../scene/strip-messages.js").defaults();
+  const app = { state: { settings: { screenMessages: { items } }, screenMessageDefaults: { items } }, on: () => {} };
+  p.window.FMScreenMessages.init(app);
+  const invite = p.document.querySelector('[data-msg-id="invite"]');
+  assert.match(invite.textContent, /Invitaciones a saludar/);
+  assert.equal(invite.querySelector('[data-field="text"]').tagName, "TEXTAREA");
+  assert.equal(invite.querySelector('[data-field="firstSec"]').value, "90");
+  assert.equal(invite.querySelector('[data-field="quietSec"]').value, "150");
+  assert.equal(p.document.querySelectorAll("#sm-list .sm-preview-wrap").length, items.length);
+  // While Al aire is hidden no preview frame loads; opening it draws every card's.
+  assert.equal(p.document.querySelectorAll("#sm-list .sm-preview").length, 0);
+  p.document.querySelector('section.page[data-page="al-aire"]').hidden = false;
+  p.window.FMScreenMessages.load();
+  assert.equal(p.document.querySelectorAll("#sm-list .sm-preview").length, items.length);
+  // The preview's text for each kind, from the scene's own modules (here in Node).
+  const FM = { stripMessages: require("../scene/strip-messages.js"), ticker: require("../scene/ticker.js") };
+  const of = (kind, over = {}) => p.window.FMStripPreview.previewOf(FM, { ...items.find((m) => m.kind === kind), ...over }, 0);
+  assert.deepEqual({ ...of("invite") }, { place: "bubble", cls: "cta", text: items.find((m) => m.kind === "invite").texts[0] });
+  assert.equal(of("ai").place, "strip");
+  assert.match(of("playing").text, /^Suena: /);
+  assert.match(of("vote").text, /^Votación: \[1\] Cumbia 4 votos/);
+  // No line but the vote's carries a countdown (#515): the preview adds none, as the scene's strip has no place for it.
+  for (const kind of ["ai", "tips", "nap", "playing", "howto", "visits", "reply"]) assert.equal(of(kind).extra, undefined, kind);
+  assert.equal(of("reply").text, "La radio le respondió al chat");
+  assert.equal(of("greetings").place, "bubble");
+  assert.equal(of("visits").cls, "visit");
+  assert.equal(of("nap").cls, "nap");
+  assert.equal(of("howto").cls, "howto");
+  assert.equal(of("ai", { texts: [""] }), null, "an empty text shows nothing");
+});
+
 // #515 C7: "Panel de votación": each moment's switch and seconds, and the band's order, saved with the items.
 test("#515 C7: Panel de votación edits a moment's seconds and switch and the band's order, and Guardar sends them with the items", async () => {
   const votePanel = require("../scene/vote-panel.js");
@@ -297,4 +346,68 @@ test("#515 with #527: a panel or order change enables Guardar, and Valores de f�
   assert.deepEqual(body.panel, votePanel.defaults());
   assert.deepEqual(body.order, stripMessages.ORDER);
   assert.deepEqual(body.items, DEFAULTS);
+});
+
+// #530 C3: editing a kind's text redraws its card's preview with the edited text before saving, and the page sends
+// nothing for it: no settings request, no request at all, and no socket to the live scene.
+test("C3 (#530): the preview shows an edited text before saving, with no settings request and nothing sent to the scene", async () => {
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "strip-preview.js", "screen-messages.js"], routes: {} });
+  const sockets = [];
+  p.window.WebSocket = class {
+    constructor(url) {
+      sockets.push(url);
+    }
+  };
+  // The scene modules the preview loads in the browser, here from Node; each redraw is recorded with what it shows.
+  const FM = { stripMessages: require("../scene/strip-messages.js"), ticker: require("../scene/ticker.js") };
+  const real = p.window.FMStripPreview;
+  const drawn = [];
+  p.window.FMStripPreview = { ...real, update: (wrap, item) => drawn.push({ wrap, shown: real.previewOf(FM, JSON.parse(JSON.stringify(item)), 0) }) };
+  const items = FM.stripMessages.defaults();
+  const app = { state: { settings: { screenMessages: { items } }, screenMessageDefaults: { items } }, on: () => {} };
+  p.document.querySelector('section.page[data-page="al-aire"]').hidden = false;
+  p.window.FMScreenMessages.init(app);
+  p.window.FMScreenMessages.load();
+  const before = p.calls.length;
+  drawn.length = 0;
+
+  p.type(field(p, "ai", "text"), "Música hecha en vivo por la radio");
+  const aiWrap = card(p, "ai").querySelector(".sm-preview-wrap");
+  const last = drawn.filter((d) => d.wrap === aiWrap).at(-1);
+  assert.ok(last, "the edited card's preview was redrawn");
+  assert.deepEqual({ ...last.shown }, { place: "strip", cls: "tip", text: "Música hecha en vivo por la radio" });
+
+  p.type(field(p, "invite", "text"), "¡Saludá a Estelita!");
+  const invite = drawn.filter((d) => d.wrap === card(p, "invite").querySelector(".sm-preview-wrap")).at(-1);
+  assert.deepEqual({ ...invite.shown }, { place: "bubble", cls: "cta", text: "¡Saludá a Estelita!" });
+
+  await settle();
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.", "nothing was saved");
+  assert.deepEqual(p.calls.slice(before), [], "no request: no settings call");
+  assert.deepEqual(sockets, [], "no socket to the scene");
+});
+
+// #527 with #530: the invitations' own times show their factory value too when saved differently.
+test("#530: the invitations' first-time and quiet fields show their factory value when saved differently", async () => {
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js"], routes: {} });
+  const defaults = require("../scene/strip-messages.js").defaults();
+  const items = defaults.map((m) => (m.kind === "invite" ? { ...m, firstSec: 600, quietSec: 0 } : m));
+  const app = { state: { settings: { screenMessages: { items } }, screenMessageDefaults: { items: defaults } }, on: () => {} };
+  p.window.FMScreenMessages.init(app);
+  const hint = (f) => p.document.querySelector(`[data-factory-for="sm-invite-${f}"]`);
+  assert.equal(hint("firstSec").textContent, "de fábrica: 90 segundos");
+  assert.equal(hint("quietSec").textContent, "de fábrica: 150 segundos");
+  assert.equal(hint("everySec"), null);
+});
+
+// The cards stay as they are when a settings event brings what they already show, and come back from an edit when
+// the save model drops it.
+test("#530: an unchanged settings event keeps the cards; leaving an edit redraws them from what is saved", async () => {
+  const p = await open();
+  const before = card(p, "ai");
+  p.handlers.settings();
+  assert.equal(card(p, "ai"), before, "the same cards, no preview rebuilt");
+  p.type(field(p, "ai", "text"), "Aviso nuevo");
+  p.window.FMSettingsForm.discard();
+  assert.equal(field(p, "ai", "text").value, "Música creada por una IA");
 });
