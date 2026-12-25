@@ -185,6 +185,32 @@ test("C2 (#630): an order to move without her name is a clear run or trot", asyn
   for (const t of ["que se mueva esto 💃", "que se mueva la cumbia", "pongan algo que se mueva", "movete con la cumbia"]) assert.equal(understand(t).scene?.estelita, undefined, t);
 });
 
+// #630 C3: what tells about someone else or the viewer is still no order, and no case of the corpus reads a visit
+// or a state of hers it does not expect.
+test("C3 (#630): a sentence about someone else or the viewer is no order, and no case gains a visit or a state", () => {
+  const dir = path.join(import.meta.dirname, "understanding");
+  const cases = loadCases(path.join(dir, "cases.jsonl"));
+  const mentions = cases.filter((c) => c.tags?.includes("mention-630"));
+  assert.ok(mentions.length >= 6, `${mentions.length} mentions`);
+  for (const c of mentions) {
+    const u = understand(c.text!);
+    assert.equal(u.visit, undefined, c.text);
+    assert.equal(u.scene, undefined, c.text);
+    assert.deepEqual(u.intents, ["chatter"], c.text);
+  }
+  for (const c of [...cases, ...loadCases(path.join(dir, "holdout.jsonl"))]) {
+    if (!c.text) continue;
+    const allowed = [c.expect, ...(c.accept ?? [])] as any[];
+    const u = understand(c.text);
+    if (u.visit) assert.ok(allowed.some((e) => e.visit), `${c.id} ${c.text}: visit ${u.visit.kind}`);
+    if (u.scene?.estelita) assert.ok(allowed.some((e) => e.scene?.estelita), `${c.id} ${c.text}: ${u.scene.estelita}`);
+  }
+  // Her name, or "ella", keeps it a visit.
+  assert.equal(understand("me voy a jugar con estelita").visit?.kind, "play");
+  assert.equal(understand("me voy a saludar a estelita").visit?.kind, "greet");
+  assert.equal(understand("jugá conmigo estelita").visit?.kind, "play");
+});
+
 test("C4 (#575): reggaetón, bachata, salsa and disco ask for their genre; salsa and disco as food or a record ask for none", () => {
   const genre = (t: string) => understand(t).music?.genre;
   for (const t of ["reggaeton", "reguetón", "reggaetón", "regueton", "pongan reggaeton"]) assert.equal(genre(t), "reggaeton", t);

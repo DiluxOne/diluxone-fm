@@ -1238,3 +1238,12 @@
 {"id":"v630-12","text":"salí a correr","expect":{"intents":["scene"],"scene":{"estelita":"chasing_foam"}},"tags":["move-630"]}
 {"id":"v630-13","text":"sali a correr","expect":{"intents":["scene"],"scene":{"estelita":"chasing_foam"}},"tags":["move-630"]}
 {"id":"v630-14","text":"andá a correr un rato","expect":{"intents":["scene"],"scene":{"estelita":"chasing_foam"}},"tags":["move-630"]}
+{"id":"m630-01","text":"mi hijo juega a la pelota","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-02","text":"ayer jugué a la pelota","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-03","text":"ayer jugue a la pelota","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-04","text":"juega Boca","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-05","text":"jugá al fútbol conmigo","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-06","text":"juga al futbol conmigo","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-07","text":"me voy a jugar","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-08","text":"me voy a jugar un rato","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-09","text":"jugá conmigo","expect":{"intents":["chatter"]},"tags":["mention-630"]}

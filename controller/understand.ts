@@ -616,7 +616,9 @@ function read(text: string): Understanding {
   // A visit: a kind, and a wish or a name ("quiero jugar con Estelita", "soy Rogelio, le traigo un premio").
   const kind = first(words, VISITS);
   const name = nameIn(raw);
-  const wish = WISH.test(t);
+  // #630: "me voy a jugar" tells what the viewer does; "me voy a" is a wish only with her or a name in it.
+  const goingAway = /\bme voy a\b/.test(t) && !HER.test(t) && !name && !WISH.test(t.replace(/\bme voy a\b/g, " "));
+  const wish = WISH.test(t) && !goingAway;
   if (kind && (wish || name) && (her || name || kind.value !== "greet" || wish)) {
     const look = lookIn(words);
     out.visit = { kind: kind.value, ...(name ? { name } : {}), ...(look ? { look } : {}) };
