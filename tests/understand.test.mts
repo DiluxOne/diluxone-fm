@@ -166,6 +166,25 @@ test("C1 (#630): an order to play without her name is a clear play visit", async
   for (const [a, b] of [["jugá con la pelotita", "juga con la pelotita"], ["andá a jugar", "anda a jugar"], ["salí a jugar", "sali a jugar"], ["qué salga a jugar", "que salga a jugar"]]) assert.deepEqual(understand(a).visit, understand(b).visit, a);
 });
 
+// #630 C2: an order to move said without her name takes her for a run or a trot; "que se mueva" next to the music
+// stays music only.
+test("C2 (#630): an order to move without her name is a clear run or trot", async () => {
+  const { CLEAR_CONFIDENCE } = await import("../controller/decide.ts");
+  const cases = loadCases(path.join(import.meta.dirname, "understanding", "cases.jsonl"));
+  const moves = cases.filter((c) => c.tags?.includes("move-630"));
+  assert.ok(moves.length >= 10, `${moves.length} moves`);
+  for (const c of moves) {
+    const u = understand(c.text!);
+    assert.ok(["chasing_foam", "trotting"].includes(u.scene?.estelita ?? ""), `${c.text}: ${u.scene?.estelita}`);
+    assert.ok(u.confidence >= CLEAR_CONFIDENCE, `${c.text}: ${u.confidence}`);
+    assert.equal(judge(c, classify(c), "classifier").pass, true, c.text);
+  }
+  for (const t of ["movete", "que se mueva", "andá a correr", "salí a correr"]) assert.ok(understand(t).scene?.estelita, t);
+  // A bare "que se mueva" keeps the vibe it always read; next to the music it is the music alone.
+  assert.equal(understand("que se mueva").music?.vibe, "upbeat");
+  for (const t of ["que se mueva esto 💃", "que se mueva la cumbia", "pongan algo que se mueva", "movete con la cumbia"]) assert.equal(understand(t).scene?.estelita, undefined, t);
+});
+
 test("C4 (#575): reggaetón, bachata, salsa and disco ask for their genre; salsa and disco as food or a record ask for none", () => {
   const genre = (t: string) => understand(t).music?.genre;
   for (const t of ["reggaeton", "reguetón", "reggaetón", "regueton", "pongan reggaeton"]) assert.equal(genre(t), "reggaeton", t);

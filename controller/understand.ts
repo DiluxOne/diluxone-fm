@@ -263,6 +263,19 @@ function asksToPlay(t: string): boolean {
   return PLAY_SPOKEN.test(t) || (PLAY_ORDER.test(t) && !NOT_AN_ORDER.test(t)) || (PLAY_NAMED.test(t) && HER_NAME.test(t)) || (PLAY_BALL.test(t) && BALL.test(t));
 }
 
+// #630: an order to move said to her takes her for a trot: "movete", or "que se mueva" alone or with filler words
+// only ("dale", "un rato", "porfa", her name); next to the music ("que se mueva esto", a genre, "pongan algo que se
+// mueva") it is the music's vibe alone.
+const MOVE_FILLER = new Set(["dale", "porfa", "plis", "please", "pls", "por", "favor", "un", "rato", "ya", "che", "vamos", "bueno", "estelita", "estela", "estelia", "perri", "perrita"]);
+function ordersToMove(t: string, hasGenre: boolean, musicContext: boolean): boolean {
+  if (hasGenre || musicContext || /\besto\b/.test(t)) return false;
+  if (/\bmovete\b/.test(t)) return true;
+  const m = /\bque se mueva\b/.exec(t);
+  if (!m) return false;
+  const around = `${t.slice(0, m.index)} ${t.slice(m.index + m[0].length)}`.split(" ").filter((w) => /\p{L}/u.test(w));
+  return around.every((w) => MOVE_FILLER.has(w));
+}
+
 const LOOK_WORDS: [keyof Look, string | boolean, string[]][] = [
   ["hair", "black", ["morocho", "morocha", "morochito", "pelo negro", "black hair", "moreno", "morena", "cabelo preto", "pelinegro", "pelinegra"]],
   ["hair", "blond", ["rubio", "rubia", "rubiecito", "blond", "blonde", "loiro", "loira", "pelo rubio"]],
@@ -585,6 +598,8 @@ function read(text: string): Understanding {
     // "que corra" alone is Estelita; "corre la música" is not a thing in this chat.
     scene.estelita = state.value;
     weakest(her || state.hit.score === 1 ? state.hit.score : 0.7);
+  } else if (ordersToMove(t, Boolean(music.genre), musicContext)) {
+    scene.estelita = "trotting";
   }
   const time = first(rest, TIMES);
   // The time of day is asked for ("que sea de noche", "atardecer!"), not just mentioned ("de noche no se ve nada").
