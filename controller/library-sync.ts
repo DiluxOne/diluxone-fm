@@ -4,7 +4,8 @@
 // name, checks it and only then renames it into place. Only a verified file is ever played (Library.resolve asks
 // isVerified). A file that is not its sha256 is deleted and recorded as a `warn` event (library_sync_mismatch, the
 // friendly id only); storage unreachable leaves the local files as they are, says so in status() and never throws
-// into the block. With no storage it only verifies what is local. Downloads go one at a time; a storage error ends the
+// into the block. With no storage it only verifies what is local. Sala de escucha's player brings any one track's
+// file the same way on demand (fetch), so a pending track imported elsewhere can be listened to before approval. Downloads go one at a time; a storage error ends the
 // run and the next one (60 s, or a kick after an approval) tries again.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -13,6 +14,8 @@ import { LIBRARY_CONTAINER, type BlobStore } from "./blob-store.ts";
 import { recordSecurityEvent } from "./store/events.ts";
 
 export const SYNC_EVERY_MS = 60_000;
+// How long Sala de escucha waits for a track's file from storage before it answers 404 (the download goes on).
+export const FETCH_TIMEOUT_MS = 30_000;
 const SHA = /^[0-9a-f]{64}$/;
 
 export type SyncTrack = { id: string; sha256: string };
@@ -45,6 +48,7 @@ export class LibrarySync {
   #again = false;
   #tracks: () => SyncTrack[] = () => [];
   #timer: NodeJS.Timeout | null = null;
+  #downloads = new Map<string, Promise<"ok" | "mismatch" | "unreachable">>();
 
   constructor(o: SyncOptions) {
     this.dir = path.resolve(o.dir);
@@ -108,28 +112,60 @@ export class LibrarySync {
       if (!SHA.test(t.sha256)) continue;
       if (await this.verify(t)) continue;
       if (!this.#blobs || storage === "unreachable") continue;
-      const file = this.fileOf(t.sha256);
-      const tmp = `${file}.${process.pid}.download`;
-      try {
-        await this.#blobs.download(LIBRARY_CONTAINER, `${t.sha256}.mp3`, tmp);
-      } catch {
-        fs.rmSync(tmp, { force: true });
+      const got = await this.#download(t);
+      if (got === "unreachable") {
         storage = "unreachable";
         this.#log(JSON.stringify({ library: "sync", storage: "unreachable" }));
-        continue;
-      }
-      if ((await hashFile(tmp)) !== t.sha256) {
-        this.#mismatch(t, tmp);
-        continue;
-      }
-      fs.renameSync(tmp, file);
-      const s = fs.lstatSync(file);
-      this.#verified.set(t.sha256, { size: s.size, mtimeMs: s.mtimeMs });
-      this.#status.downloaded++;
+      } else if (got === "ok") this.#status.downloaded++;
     }
     const verified = tracks.filter((t) => SHA.test(t.sha256) && this.isVerified(t.sha256)).length;
     this.#status = { ...this.#status, at: this.#now(), storage, verified, missing: tracks.length - verified };
     return this.status();
+  }
+
+  // One track's file brought from storage to a temporary name, checked, and only then renamed into place. One
+  // download per sha256 at a time: a second caller waits for the one running.
+  #download(t: SyncTrack): Promise<"ok" | "mismatch" | "unreachable"> {
+    const running = this.#downloads.get(t.sha256);
+    if (running) return running;
+    const blobs = this.#blobs;
+    if (!blobs) return Promise.resolve("unreachable");
+    const job = (async () => {
+      const file = this.fileOf(t.sha256);
+      const tmp = `${file}.${process.pid}.download`;
+      try {
+        await blobs.download(LIBRARY_CONTAINER, `${t.sha256}.mp3`, tmp);
+      } catch {
+        fs.rmSync(tmp, { force: true });
+        return "unreachable" as const;
+      }
+      if ((await hashFile(tmp)) !== t.sha256) {
+        this.#mismatch(t, tmp);
+        return "mismatch" as const;
+      }
+      fs.renameSync(tmp, file);
+      const s = fs.lstatSync(file);
+      this.#verified.set(t.sha256, { size: s.size, mtimeMs: s.mtimeMs });
+      return "ok" as const;
+    })().finally(() => this.#downloads.delete(t.sha256));
+    this.#downloads.set(t.sha256, job);
+    return job;
+  }
+
+  // Whatever the track's status: its local file checked, or brought from storage and checked, waiting at most
+  // timeoutMs for the download (Sala de escucha plays a pending track before anyone approves it, and the sync brings
+  // only approved ones). True only for a verified local file; a late download still finishes and is kept.
+  async fetch(track: SyncTrack, timeoutMs = FETCH_TIMEOUT_MS): Promise<boolean> {
+    if (!SHA.test(track.sha256)) return false;
+    if (await this.verify(track)) return true;
+    if (!this.#blobs) return false;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), timeoutMs);
+      timer.unref();
+    });
+    const got = await Promise.race([this.#download(track), late]).finally(() => clearTimeout(timer));
+    return got === "ok";
   }
 
   status(): SyncStatus {

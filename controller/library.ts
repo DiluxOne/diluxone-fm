@@ -429,11 +429,12 @@ export class Library {
   }
 
   // The same for the admin's page-only player, which also plays a pending track: its local file checked now when the
-  // sync has not (a file that is not its sha256 is deleted and reported, never played).
-  async resolveChecked(id: unknown): Promise<{ track: LibraryTrack; file: string } | null> {
+  // sync has not, or brought from storage and checked when it is not here (the sync brings only approved tracks, and a
+  // track must be heard before it is approved); a file that is not its sha256 is deleted and reported, never played.
+  async resolveChecked(id: unknown, o: { timeoutMs?: number } = {}): Promise<{ track: LibraryTrack; file: string } | null> {
     if (typeof id !== "string" || id.length > 80 || !ID.test(id)) return null;
     const track = this.#tracks.find((x) => x.id === id);
-    if (!track || !(await this.sync.verify(track))) return null;
+    if (!track || !(await this.sync.fetch(track, o.timeoutMs))) return null;
     return { track: structuredClone(track), file: this.sync.fileOf(track.sha256) };
   }
 }

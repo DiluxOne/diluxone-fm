@@ -108,3 +108,55 @@ test("C3: with storage unreachable a block still picks a local approved file; th
   await library.syncNow();
   assert.ok(library.resolve(local.id));
 });
+
+// Sala de escucha must play a pending track before anyone approves it, and the sync brings only approved ones: the
+// admin's player (resolveChecked, GET /api/library/<id>/audio) downloads a file that is only in storage, checks it and
+// puts it in place, within a bounded time. It never makes the track playable on air: that still asks for approval.
+test("a pending track whose file is only in storage plays through the admin route, downloaded and checked", async (t) => {
+  const dir = tmp(t);
+  const track = libraryTrack("cumbia-arriba-01", { status: "pending" });
+  const blobs = memoryBlobStore();
+  await blobs.upload("library", `${track.sha256}.mp3`, trackBytes(track.id));
+  const library = await openTestLibrary(dir, [track], { blobs, files: false });
+  t.after(() => library.stop());
+  assert.equal(library.resolve(track.id), null, "not local yet");
+  const { handleLibrary } = await import("../controller/library-api.ts");
+  const http = await import("node:http");
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url || "/", "http://127.0.0.1");
+    void handleLibrary(`${req.method} ${url.pathname}`, url, req, res, { library, settings: () => ({ library: { minApproved: 1 } }) as never, who: {} as never, readBody: async () => ({}) });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  t.after(() => server.close());
+  const port = (server.address() as { port: number }).port;
+  const res = await fetch(`http://127.0.0.1:${port}/api/library/${track.id}/audio`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()), trackBytes(track.id));
+  assert.deepEqual(fs.readdirSync(dir), [`${track.sha256}.mp3`], "in place, no temporary file left");
+  assert.equal(libraryBucket(library, "cumbia-arriba", 1), null, "still pending: not on air");
+});
+
+test("the admin's download of a file that is not its sha256 is deleted and reported, never served", async (t) => {
+  const dir = tmp(t);
+  const track = libraryTrack("rock-tranqui-01", { status: "pending" });
+  const blobs = memoryBlobStore();
+  await blobs.upload("library", `${track.sha256}.mp3`, Buffer.from("not the track"));
+  const reports: string[] = [];
+  const library = await openTestLibrary(dir, [track], { blobs, files: false, report: (_type, d) => reports.push(d.id) });
+  t.after(() => library.stop());
+  assert.equal(await library.resolveChecked(track.id), null);
+  assert.deepEqual(reports, [track.id]);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test("the admin's download gives up within its time limit when storage hangs, and leaves nothing behind", async (t) => {
+  const dir = tmp(t);
+  const track = libraryTrack("jazz-tranqui-01", { status: "pending" });
+  const blobs = { ...memoryBlobStore(), download: () => new Promise<void>(() => {}) };
+  const library = await openTestLibrary(dir, [track], { blobs, files: false });
+  t.after(() => library.stop());
+  const started = Date.now();
+  assert.equal(await library.resolveChecked(track.id, { timeoutMs: 100 }), null);
+  assert.ok(Date.now() - started < 2_000);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
