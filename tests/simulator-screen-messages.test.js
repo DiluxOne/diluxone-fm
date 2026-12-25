@@ -434,3 +434,11 @@ test("#564 C4: Tamaño de la franja picks the band's size and Guardar sends it w
   assert.equal(saved(p)[0].body.screenMessages.size, "xlarge");
   assert.equal(p.document.querySelector('#sm-size [data-field="size"]').value, "xlarge", "the saved size stays shown");
 });
+
+// #564 C4: the "Tamaño de la franja" card sits in the page's HTML with Mensajes en pantalla's other cards, right
+// before the vote panel's, hidden until the server sends a size; the script fills it, never builds it.
+test("#564 C4: the band's size card is in the page with the other cards, before the vote panel's", () => {
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "simulator", "index.html"), "utf8");
+  const section = html.slice(html.indexOf('id="screen-messages"'));
+  assert.match(section, /<div id="sm-list"><\/div>\s*<div id="sm-size" class="card" hidden><\/div>\s*<div id="sm-panel" class="card"><\/div>/);
+});
