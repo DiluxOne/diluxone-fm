@@ -28,22 +28,22 @@
     "coverage:report": "node scripts/coverage-report.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0",
+    "@anthropic-ai/sdk": "^1.24.0",
     "@azure/identity": "^4.14.1",
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
     "ajv": "^8.20.0",
     "pg": "^8.23.1",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@electric-sql/pglite": "0.6.3",
+    "@electric-sql/pglite": "0.6.4",
     "@electric-sql/pglite-socket": "0.3.4",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@types/pg": "^8.23.1",
     "jsdom": "^31.3.0",
-    "monocart-coverage-reports": "3.3.1",
+    "monocart-coverage-reports": "3.3.2",
     "node-web-audio-api": "2.3.0",
     "tone": "15.1.22"
   }
