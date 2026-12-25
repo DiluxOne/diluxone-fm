@@ -1,8 +1,8 @@
 // The off-site backup (#596, C5): after the day's local copy of the records, the `backups` container receives that copy
 // as db/<argentina-day>.jsonl.gz and settings.json as settings/<argentina-day>.json; a failure is a `warn` event
 // (offsite_backup_failed, the reason only) and never stops the radio. The copy holds every table but security_events,
-// the shared library included: the container keeps a blob 30 days after its upload, so an event in it would outlive its
-// 30-day limit.
+// the shared library included, and the settings copy holds no blocked handle or channel id: the container keeps a blob
+// 30 days after its upload, so an event or an id in it would outlive its 30-day limit.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -38,7 +38,7 @@ test("C5: a day passing, the backups container receives one database backup and 
   assert.ok(backup);
   const container = blobs.containers.get("backups")!;
   assert.deepEqual([...container.keys()].sort(), ["db/2026-12-24.jsonl.gz", "settings/2026-12-24.json"]);
-  assert.deepEqual(container.get("settings/2026-12-24.json"), fs.readFileSync(settingsFile));
+  assert.deepEqual(JSON.parse(container.get("settings/2026-12-24.json")!.toString("utf8")), JSON.parse(fs.readFileSync(settingsFile, "utf8")));
   // Every table but security_events, the library included; the rows are the local copy's otherwise.
   const lines = (buf: Buffer) => zlib.gunzipSync(buf).toString("utf8").split("\n").filter(Boolean);
   const remote = lines(container.get("db/2026-12-24.jsonl.gz")!);
@@ -91,5 +91,36 @@ test("an uploaded copy holds no security event, so none outlives 30 days while i
   assert.ok(!remote.includes("@troll") && !remote.includes("@viejo"));
   assert.ok(zlib.gunzipSync(fs.readFileSync(backup.file)).toString("utf8").includes("@troll"), "the local copy keeps today's");
   // No temporary file is left beside the backups.
+  assert.deepEqual(fs.readdirSync(path.join(dir, "backups")).filter((f) => !f.endsWith(".jsonl.gz")), []);
+});
+
+test("the uploaded settings copy holds no blocked channel or author, so none outlives its 30-day block in a blob kept 30 more", async (t) => {
+  const dir = tmp(t);
+  const settingsFile = path.join(dir, "settings.json");
+  const settings = {
+    version: 1,
+    library: { minApproved: 6 },
+    moderation: {
+      blockedAuthors: ["@troll"],
+      blockedSince: { "@troll": NOON },
+      blockedChannels: ["UCabcdefghijklmnopqrstuv"],
+      blockedChannelsSince: { UCabcdefghijklmnopqrstuv: NOON },
+      blockedWords: ["spam"],
+      strikesToBlock: 3,
+    },
+  };
+  fs.writeFileSync(settingsFile, JSON.stringify(settings));
+  const storage = await openTestStorage();
+  const blobs = memoryBlobStore();
+  const reports: unknown[] = [];
+  const upload = offsiteUpload({ blobs, settingsFile, now: () => NOON, report: (e) => reports.push(e) });
+  await storage.backup({ dir: path.join(dir, "backups"), keep: 7, at: NOON, upload });
+  const remote = blobs.containers.get("backups")!.get("settings/2026-12-24.json")!.toString("utf8");
+  assert.ok(!remote.includes("UCabcdefghijklmnopqrstuv") && !remote.includes("@troll"), "no channel id or handle off the machine");
+  const parsed = JSON.parse(remote);
+  assert.deepEqual(parsed.moderation, { blockedAuthors: [], blockedSince: {}, blockedChannels: [], blockedChannelsSince: {}, blockedWords: ["spam"], strikesToBlock: 3 });
+  assert.deepEqual(parsed.library, settings.library, "the rest of the settings as they are");
+  assert.equal(fs.readFileSync(settingsFile, "utf8"), JSON.stringify(settings), "the local file untouched");
+  assert.deepEqual(reports, []);
   assert.deepEqual(fs.readdirSync(path.join(dir, "backups")).filter((f) => !f.endsWith(".jsonl.gz")), []);
 });
