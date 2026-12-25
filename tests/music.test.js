@@ -217,7 +217,7 @@ test("every preset and groove: bar 1 plays the preset's grid per role, and the b
   const saved = FM.instruments.create;
   FM.instruments.create = laneBank;
   try {
-    for (const id of FM.genres.ORDER) {
+    for (const id of FM.genres.ORDER.filter(FM.genres.composable)) {
       const real = FM.genres.get(id);
       for (let gi = 0; gi < real.grooves.length; gi++) {
         const groove = real.grooves[gi];

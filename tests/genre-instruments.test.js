@@ -46,8 +46,8 @@ const one = (genre, groove, patch = {}) =>
   sheetFor(genre, "upbeat", { sections: [{ name: "A", bars: 4, chords: ["C", "Am", "F", "G"], groove, energy: 0.9, melody: "motif", fill: true }, { name: "B", bars: 2, chords: ["F"], groove, energy: 0.9, melody: "solo", fill: false }, { name: "outro", bars: 2, chords: ["C"], groove, energy: 0.6, melody: "rest", fill: false }], surprises: [], ...patch });
 const freq = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
-test("every genre plays its generated sheets in every vibe", async () => {
-  for (const genre of genres.ORDER) {
+test("every genre that can be composed plays its generated sheets in every vibe", async () => {
+  for (const genre of genres.ORDER.filter(genres.composable)) {
     for (const vibe of catalog.VIBES) {
       const { played } = await play(sheetFor(genre, vibe));
       assert.ok(played.length > 50, `${genre} ${vibe} played ${played.length} notes`);

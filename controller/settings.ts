@@ -49,7 +49,7 @@ export type Settings = {
   // "Lo entendió mal": cases an admin marks in Registros, with the chat text (no author). Opt-in, kept `days` at
   // most 30 (YouTube API data rules), exported to the golden dataset (tests/understanding/).
   review: { enabled: boolean; days: number };
-  // The SQLite file: a warning (event + shown on the home tab) over warnMb, and how many daily backups to keep.
+  // The records' database: a warning (event + shown on the home tab) over warnMb, and how many daily backups to keep.
   storage: { warnMb: number; backupsKept: number };
   // Claude's budget in USD (0 = none): alerts at 80% and 100%, and Claude off at either one (`stopAtMonthly`, the one stop flag, on by default).
   budget: { dailyUsd: number; monthlyUsd: number; stopAtMonthly: boolean };

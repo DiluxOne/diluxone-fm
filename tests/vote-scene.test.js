@@ -19,7 +19,6 @@ const VOTE = {
     { field: "music.vibe", onAir: { value: "chill", label: "tranqui" }, values: [] },
     { field: "music.bpm", onAir: { value: "84", label: "84 bpm" }, values: [] },
     { field: "scene.waves", onAir: { value: "0.5", label: "olas 50 %" }, values: [{ value: "up", label: "más olas", votes: 2, share: 1 }] },
-    { field: "scene.estelita", onAir: { value: "watching_sea", label: "mirando el mar" }, values: [] },
   ],
 };
 
@@ -74,8 +73,10 @@ test("vote panel: it fades out while it would cover Estelita", () => {
 });
 
 test("vote message: only known parameters, labels and counts get through; anything else is dropped whole", () => {
-  assert.equal(messages.validate(VOTE).fields.length, 5);
+  assert.equal(messages.validate(VOTE).fields.length, 4);
   const bad = (change) => messages.validate({ ...VOTE, ...change });
+  // Estelita is not voted (#619): a count of hers is no known parameter.
+  assert.equal(bad({ fields: [{ ...VOTE.fields[0], field: "scene.estelita" }] }), null);
   assert.equal(bad({ fields: [{ ...VOTE.fields[0], field: "scene.time_of_day" }] }), null);
   assert.equal(bad({ fields: [{ ...VOTE.fields[0], field: "scene.wind" }] }), null);
   assert.equal(bad({ fields: [{ ...VOTE.fields[0], values: [{ value: "x", label: "x".repeat(41), votes: 1, share: 1 }] }] }), null);

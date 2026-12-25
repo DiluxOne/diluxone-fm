@@ -298,6 +298,10 @@
       overlay.vote(m);
     } else if (m.type === "block") {
       overlay.block(m.endsAt);
+    } else if (m.type === "estelita") {
+      // A state her line started (#619): her state alone, so the scene's autopilot and the music on air go on.
+      const t = state.target;
+      applyExternal({ scene: { ...(state.external.scene || { waves: t.waves, time_of_day: t.time_of_day }), estelita: m.state } });
     } else if (m.type === "estelita_outing") {
       // The chat took her out in the rain (#618): a state of the catalog only, anything else is ignored.
       if (FM.life.outing) FM.life.outing(m.state);

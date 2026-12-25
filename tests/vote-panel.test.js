@@ -19,7 +19,6 @@ const FIELDS = [
   { field: "music.vibe", onAir: { value: "chill", label: "tranqui" }, values: [] },
   { field: "music.bpm", onAir: { value: "84", label: "84 bpm" }, values: [] },
   { field: "scene.waves", onAir: { value: "0.5", label: "olas 50 %" }, values: [] },
-  { field: "scene.estelita", onAir: { value: "watching_sea", label: "mirando el mar" }, values: [] },
 ];
 // A vote that opens at T0, closes 25 minutes later and the block ends 5 minutes after that.
 const OPEN = { type: "vote", endsAt: T0 + 30 * 60_000, closesAt: T0 + 25 * 60_000, fields: FIELDS, options: OPTIONS };

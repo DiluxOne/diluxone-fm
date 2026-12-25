@@ -117,9 +117,9 @@ test("tally: the time of day and unknown values are never counted; music and sce
   assert.ok(!t.add({ author: "@a", text: "de noche", values: { "scene.time_of_day": "night" } }));
   assert.ok(!t.add({ author: "@a", text: "x", values: { "music.genre": "polka" } }));
   t.add(ask("@a", "cumbia"));
-  t.add(ask("@b", "que duerma"));
+  t.add(ask("@b", "más olas"));
   assert.deepEqual(Object.keys(t.counts("music")), ["music.genre"]);
-  assert.deepEqual(Object.keys(t.counts("scene")), ["scene.estelita"]);
+  assert.deepEqual(Object.keys(t.counts("scene")), ["scene.waves"]);
   t.reset("scene");
   assert.deepEqual(Object.keys(t.counts()), ["music.genre"]);
   t.reset("music");
@@ -147,12 +147,37 @@ test("vote message: every parameter but the time of day, next to what is on air,
   assert.deepEqual(genre.onAir.value, "bossa");
   assert.deepEqual(genre.values.map((v) => [v.value, v.votes, v.share]), [["cumbia", 2, 0.67], ["jazz", 1, 0.33]]);
   assert.ok(genre.values.every((v) => v.label.length > 0));
-  assert.equal(m.fields.find((f) => f.field === "scene.estelita")!.onAir.label, "mirando el mar");
+  assert.equal(m.fields.find((f) => f.field === "scene.waves")!.onAir.label, "olas 50 %");
   assert.equal(m.fields.find((f) => f.field === "music.bpm")!.onAir.label, "84 bpm");
   assert.equal(m.endsAt, BLOCK.endsAt);
   assert.equal(m.closesAt, BLOCK.closesAt);
   const json = JSON.stringify(m);
   for (const author of ["ana", "beto", "caro"]) assert.ok(!json.includes(author), `no author in ${json}`);
+});
+
+// #619 C7: Estelita is not voted: her line starts what the chat asks of her, so the vote carries no count of hers.
+test("C7: the vote message carries no count for Estelita, and still the music's and the waves'", async () => {
+  const t = new BlockTally();
+  t.add(ask("@ana", "cumbia"));
+  t.add(ask("@beto", "que duerma"));
+  t.add(ask("@caro", "que corra Estelita"));
+  t.add(ask("@dani", "más olas"));
+  const m = voteMessage(t, ON_AIR, BLOCK);
+  assert.deepEqual(m.fields.map((f) => f.field), ["music.genre", "music.vibe", "music.bpm", "scene.waves"]);
+  assert.ok(!JSON.stringify(m).includes("estelita"), "no field, value or label of hers");
+  assert.deepEqual(m.fields.find((f) => f.field === "music.genre")!.values.map((v) => [v.value, v.votes]), [["cumbia", 1]]);
+  assert.deepEqual(m.fields.find((f) => f.field === "scene.waves")!.values.map((v) => [v.value, v.votes]), [["up", 1]]);
+  assert.deepEqual(t.counts("scene"), { "scene.waves": [{ value: "up", votes: 1, text: "más olas", authors: ["@dani"] }] });
+  // Through the runner: what the scene receives as the live vote.
+  const { runner } = setup();
+  runner.receive(msg("@a", "que duerma"));
+  runner.receive(msg("@b", "sentate"));
+  runner.receive(msg("@c", "más olas"));
+  runner.receive(msg("@d", "pongan cumbia"));
+  const live = runner.vote(BLOCK);
+  assert.ok(!JSON.stringify(live).includes("estelita"));
+  assert.equal(live.fields.find((f) => f.field === "scene.waves")!.values[0].votes, 1);
+  assert.equal(live.fields.find((f) => f.field === "music.genre")!.values[0].votes, 1);
 });
 
 test("throttle: at once, then at most one a second, and nothing after stop", () => {
@@ -294,7 +319,7 @@ test("pass: the brain's resolutions join the live count, one vote per author", a
   assert.equal(inputs.length, 1);
   const genre = runner.tally.counts("music")["music.genre"]!;
   assert.deepEqual(genre.map((c) => [c.value, c.votes]), [["jazz", 2], ["cumbia", 1]]);
-  // Estelita's votes applied at the pass (and the scene's bars start over).
+  // What the brain read as a state of hers joins her line at the pass and starts (#619); the scene's bars start over.
   assert.equal(runner.scene.estelita, "sleeping");
   assert.deepEqual(runner.tally.counts("scene"), {});
 });
@@ -387,6 +412,9 @@ test("pass: with Claude off there is no call and no reply, and the scene runs on
   const { runner, inputs, replies, sent } = setup(undefined, { policy: () => ({ brainOn: false, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }) });
   runner.receive(msg("@a", "que duerma"));
   runner.receive(msg("@b", "me encanta ver el mar desde acá"));
+  // Estelita's line (#619) is all code: she goes to sleep as soon as it is read, Claude off or not, as her state
+  // alone (no round, so the scene's own autopilot keeps going).
+  assert.deepEqual(sent.filter((m) => m.type === "estelita"), [{ type: "estelita", state: "sleeping" }]);
   const report = await runner.runPass();
   assert.equal(report.skipped, "brain-off");
   assert.equal(inputs.length, 0);
@@ -442,6 +470,8 @@ test("pass: in the rain she goes out when asked, and the scene is told to take h
   const rain = { type: "weather" as const, temperature: 14, description: "lluvia", code: 63, precipitation: { rain: 3, showers: 0, snow: 0 }, wind: { speed: 10, direction: 90 } };
   const { runner, sent } = setup(undefined, { weather: () => rain });
   for (const a of ["@a", "@b", "@c"]) runner.receive(msg(a, "que corra"));
+  // Her line (#619) takes her out as soon as it is read, once for the three of them.
+  assert.equal(runner.scene.estelita, "chasing_foam");
   await runner.runPass();
   assert.equal(runner.scene.estelita, "chasing_foam");
   assert.deepEqual(sent.filter((m) => m.type === "estelita_outing"), [{ type: "estelita_outing", state: "chasing_foam" }]);
@@ -475,12 +505,15 @@ test("pass: scene votes that arrive while the brain thinks wait for the next pas
   runner.receive(msg("@a", "me encanta ver el mar desde acá"));
   const pass = runner.runPass();
   await new Promise((r) => setImmediate(r));
-  runner.receive(msg("@late", "que duerma")); // while the pass waits
+  runner.receive(msg("@late", "que duerma")); // while the pass waits: Estelita's line starts it at once (#619)
+  runner.receive(msg("@late2", "más olas"));
+  assert.equal(runner.scene.estelita, "sleeping");
   release();
   await pass;
-  assert.deepEqual(runner.tally.counts("scene")["scene.estelita"]!.map((c) => [c.value, c.votes]), [["sleeping", 1]]);
+  assert.equal(runner.scene.estelita, "sleeping", "the pass does not undo it");
+  assert.deepEqual(runner.tally.counts("scene")["scene.waves"]!.map((c) => [c.value, c.votes]), [["up", 1]]);
   await runner.runPass();
-  assert.equal(runner.scene.estelita, "sleeping");
+  assert.equal(runner.scene.waves, 0.8);
   assert.deepEqual(runner.tally.counts("scene"), {});
 });
 

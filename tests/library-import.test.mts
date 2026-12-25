@@ -2,7 +2,7 @@
 // its optional sidecar) into FM_DATA_DIR/library as pending, with its duration, sha256, loudness and provenance;
 // a second import of the same folder changes nothing, and a file whose genre or vibe is not in the catalog, whose
 // prompt names an artist, or that is not an MP3 is refused with the reason. It never deletes anything.
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
@@ -12,6 +12,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { Library, mp3Info, parseTrackName } from "../controller/library.ts";
 import { fakeFfmpeg, mp3Bytes } from "./helpers/library-fixtures.mjs";
+import { startTestDatabaseServer, type TestDatabaseServer } from "./helpers/pg-server.mts";
 
 const run = promisify(execFile);
 const ROOT = path.join(import.meta.dirname, "..");
@@ -22,11 +23,19 @@ function tmp(t: { after: (fn: () => void) => void }) {
   return dir;
 }
 
+// The records the CLI opens (#594): one throwaway PostgreSQL for the file, served from this process.
+let dbServer: Promise<TestDatabaseServer> | null = null;
+after(async () => {
+  if (dbServer) await (await dbServer).close();
+});
+
 // Runs the CLI as `npm run library:import -- <folder>` does, with a fake ffmpeg first on the PATH.
 async function importCli(folder: string, dataDir: string, bin: string) {
+  dbServer ??= startTestDatabaseServer();
+  const database = (await dbServer).env;
   try {
     const r = await run(process.execPath, [path.join(ROOT, "scripts/library-import.mjs"), folder], {
-      env: { ...process.env, FM_DATA_DIR: dataDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+      env: { ...process.env, ...database, FM_DATA_DIR: dataDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
     });
     return { code: 0, stdout: r.stdout, stderr: r.stderr };
   } catch (err) {
@@ -134,6 +143,33 @@ test("C1: a genre outside the catalog, an artist in the prompt or a file that is
   assert.equal(manifest.tracks[0].loudnessLufs, -14);
   assert.equal(manifest.tracks[0].gainDb, -2);
   assert.equal(fs.existsSync(path.join(data, "library", "rock-arriba")), false);
+});
+
+test("C1 (#575): one MP3 of each library-only genre goes in as pending in its own bucket, none refused", async (t) => {
+  const dir = tmp(t);
+  const src = path.join(dir, "handed");
+  const data = path.join(dir, "data");
+  const bin = fakeFfmpeg(path.join(dir, "bin"), -16);
+  fs.mkdirSync(src);
+  const NEW = ["reggaeton", "salsa", "bachata", "disco"];
+  // Each its own bytes: the same file twice is one track.
+  NEW.forEach((g, i) => fs.writeFileSync(path.join(src, `${g}-arriba-01.mp3`), mp3Bytes(60 + i * 10)));
+
+  const r = await importCli(src, data, bin);
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /refused/);
+  for (const g of NEW) assert.match(r.stdout, new RegExp(`${g}-arriba-01\\.mp3: added`));
+  const manifest = JSON.parse(fs.readFileSync(path.join(data, "library", "library.json"), "utf8"));
+  const byId = new Map(manifest.tracks.map((x: { id: string }) => [x.id, x]));
+  for (const g of NEW) {
+    const track = byId.get(`${g}-arriba-01`) as { genre: string; vibe: string; status: string; file: string };
+    assert.ok(track, g);
+    assert.equal(track.genre, g);
+    assert.equal(track.vibe, "arriba");
+    assert.equal(track.status, "pending");
+    assert.equal(track.file, `${g}-arriba/${g}-arriba-01.mp3`);
+    assert.deepEqual(parseTrackName(`${g}-arriba-01.mp3`), { ok: true, id: `${g}-arriba-01`, genre: g, vibe: "arriba", bucket: `${g}-arriba` });
+  }
 });
 
 test("the controller refuses a manifest that fails its schema", (t) => {

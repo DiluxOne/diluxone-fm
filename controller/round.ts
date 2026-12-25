@@ -14,13 +14,14 @@ import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, MUSIC_FIELDS, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
-import { CLEAR_CONFIDENCE, OUTDOOR, decide, stormKeepsVisits, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, splitGenre, RESOLVED_FIELDS, type BrainAnswer, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { EstelitaLine, LINE_STATES, LINE_VISITS_MAX, type LineRequest } from "./estelita-line.ts";
+import { CLEAR_CONFIDENCE, OUTDOOR, decide, raining, stormy, stormKeepsVisits, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, splitGenre, RESOLVED_FIELDS, type BrainAnswer, type LineItem, type Outcome, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand, votesSomething } from "./understand.ts";
 import { inOptions, optionLabel, optionNumber, type VoteOption } from "./vote-options.ts";
 import { filterMessages, greetsEstelita, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { recordSecurityEvent as logSecurityEvent } from "./store/events.ts";
-import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
+import { lineEntry, requestersOf, tierFor, VisitPlanner, WAITING_SHOWN, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
 import {
   INTERACTION_KINDS,
   sanitizeName,
@@ -60,6 +61,13 @@ function withChannels<T extends { author: string; channel?: string }>(list: T[],
     const channel = x.channel || accepted.find((m) => foldName(m.author) === foldName(x.author))?.channel;
     return channel ? { ...x, channel } : x;
   });
+}
+
+// A request of Estelita's line as the reply tells it (#619): a state, or a visit's kind and visitor.
+function lineItem(r: LineRequest): LineItem {
+  if (r.kind === "state") return { state: r.state };
+  const v = r.visit;
+  return { visit: v.kind, name: "name" in v ? v.name : "" };
 }
 
 // A bubble's author and words, to know it again after the filter's copies.
@@ -106,6 +114,9 @@ export type SceneMessage =
   | { type: "hello"; mode: "development" | "production" }
   | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
   | { type: "estelita_outing"; state: string } // the chat took her out in the rain (#618): a catalog state, one-shot
+  // A state Estelita's line starts (#619): her state alone, never a round (a round would end the scene's autopilot and
+  // freeze the schedule's music and waves before any round or block decided).
+  | { type: "estelita"; state: string }
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
   | { type: "audio"; quality: AudioQuality } // the Audio quality setting, to every scene (#428)
   | { type: "schedule"; music: Music } // the autopilot's music for the hour as the controller decided it (#561)
@@ -223,6 +234,8 @@ export type RoundDeps = {
   // applied wherever the music on air is set, so the vote's result, the block and the title name it. Without it, or
   // with "Compuesta en tiempo real", the music is kept as decided.
   fitMusic?: (music: Music) => Music;
+  // #619: Estelita's state pinned by hand (the Laboratorio): the line starts no state while it holds.
+  pinned?: () => boolean;
 };
 
 // The weather the controller sends the scene (controller/weather.ts, validated by scene/weather-model.js).
@@ -269,6 +282,19 @@ export class RoundRunner extends EventEmitter {
   // batch.
   #early: Early = emptyEarly();
   #visits = new VisitPlanner();
+  // Estelita's line (#619): what the chat clearly asks of her, started as soon as it is read; `served` holds the ids of
+  // the messages it took (the pass does not serve them again), `did` what it started since the last pass.
+  #line = new EstelitaLine();
+  #served = new Set<string>();
+  #did: LineRequest[] = [];
+  // The last state the line started, for a scene that reconnects with no round to carry it (#621).
+  #lineSent: string | null = null;
+  // The line's visits: who asked each (for the report's interactions, never the scene), and the viewers whose visit
+  // started since the last pass (one visit each a pass, as the pass's planner gives).
+  #askedBy = new WeakMap<SceneVisit, Interaction>();
+  #didVisits: Interaction[] = [];
+  #reported = new WeakSet<Interaction>();
+  #visited = new Set<string>();
   #strikes = new Map<string, { day: string; count: number; blocked: boolean }>();
   #last: Extract<SceneMessage, { type: "round" }> | null = null;
   #running = false;
@@ -375,6 +401,43 @@ export class RoundRunner extends EventEmitter {
       this.#overflow++;
     }
     this.#liveVote(message, written);
+    if (this.#toLine(message)) this.playInteraction();
+  }
+
+  // #619: a message the filter keeps and the classifier reads clearly as a state of hers or a visit goes to her line
+  // at once, with no call to Claude. A visit joins only while fewer than LINE_VISITS_MAX wait unstarted; the
+  // rest wait for the pass's planner (a group, or a greeting to everyone). True when the line took it.
+  #toLine(message: ChatMessage): boolean {
+    if (isGreeting(message.text) && !asksSomething(message.text)) return false;
+    const policy = this.#policy();
+    const { accepted } = filterMessages([message], new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]), policy.blockedWords, new Set(policy.blockedChannels));
+    if (!accepted.length) return false;
+    const m = accepted[0];
+    const { ask, u } = readAsk(m);
+    if (u.confidence < CLEAR_CONFIDENCE || u.intents.includes("question")) return false;
+    const now = this.#now();
+    let request: LineRequest | null = null;
+    if (u.visit && this.#visited.has(voterKey(m))) {
+      // Their visit already started since the last pass: this one is the same visit (served, no new place).
+      this.#served.add(m.id);
+      return false;
+    }
+    if (u.visit) {
+      if (this.#line.visitsWaiting(now) >= LINE_VISITS_MAX && !this.#line.has(voterKey(m))) return false;
+      const kind = requestersOf([m])[0]?.kind ?? u.visit.kind;
+      const [kept] = validateInteractions(visitsOf([ask]).map((v) => ({ ...v, kind })), [m.author]).kept;
+      if (!kept) return false;
+      const visit: SceneVisit = kind === "play_friend" ? { kind, name: kept.name } : { kind, name: kept.name, ...(kept.look && { look: kept.look }) };
+      this.#askedBy.set(visit, { ...kept, kind });
+      request = { kind: "visit", visit };
+    } else if (u.scene?.estelita && LINE_STATES.includes(u.scene.estelita)) request = { kind: "state", state: u.scene.estelita };
+    if (!request) return false;
+    const offered = this.#line.offer(voterKey(m), request, now);
+    if (offered === "full") return false;
+    this.#served.add(m.id);
+    // A new visit in her line counts as queued in the daily summary, as the planner's do.
+    this.emit("visits", { queued: request.kind === "visit" && offered === "added" ? 1 : 0, line: this.visits() });
+    return true;
   }
 
   // The closed vote (#486): the options of the vote that opens now (null: the open vote). The controller chooses
@@ -401,11 +464,13 @@ export class RoundRunner extends EventEmitter {
 
   // In the closed vote a genre counts only for an option, and an option's number alone votes for it; the vibe and the
   // speed count as ever.
-  // In the open vote with allowed genres (#569) a genre outside them counts for nothing either.
+  // In the open vote with allowed genres (#569) a genre outside them counts for nothing either. A library-only genre
+  // (#575) counts only when the vote lists it (an option, or an allowed genre): never in an open vote that lists none.
   #restrict(values: Ask["values"], text?: string, options = this.#options, allowed = this.#allowed): Ask["values"] {
     if (!options) {
       const genre = values["music.genre"];
-      if (!allowed || genre === undefined || allowed.includes(splitGenre(genre).genre)) return values;
+      const g = genre === undefined ? undefined : splitGenre(genre).genre;
+      if (g === undefined || (allowed ? allowed.includes(g) : genres.composable(g))) return values;
       const { "music.genre": _, ...rest } = values;
       return rest;
     }
@@ -461,6 +526,7 @@ export class RoundRunner extends EventEmitter {
       { type: "track", title: this.track.title, number: this.track.number },
     ];
     if (this.#last && this.status === "normal") out.push(this.#last);
+    else if (this.#lineSent) out.push({ type: "estelita", state: this.scene.estelita }); // the line works with Claude off too
     if (this.#greetings.length) out.push({ type: "greetings", items: this.#greetings });
     return out;
   }
@@ -479,14 +545,18 @@ export class RoundRunner extends EventEmitter {
   async #run(): Promise<RoundReport> {
     const now = this.#now();
     const policy = this.#policy();
-    const { base, accepted, requests, greeted } = this.#intake(now, policy);
+    const { base, accepted, requests, greeted, served, line } = this.#intake(now, policy);
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
     // Claude off (by hand or by schedule): no call at all; the scene keeps going on its own.
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
     if (this.#overCap(now)) return this.#report({ ...base, skipped: "hourly-cap" });
 
     // The schedule at the radio's hour (the dev center's clock when it simulates one), as the scene hears it.
-    if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(clock.now(now).getTime(), this.#deps.playable?.(), undefined, policy.estelitaEverySec));
+    if (this.mode === "autopilot") {
+      const auto = autopilotState(clock.now(now).getTime(), this.#deps.playable?.());
+      this.scene = { ...auto.scene, estelita: this.scene.estelita }; // her state is her line's (#619)
+      this.music = auto.music;
+    }
     const round = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
 
@@ -502,15 +572,18 @@ export class RoundRunner extends EventEmitter {
     const context: ValidationContext = { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
     const counted = tally(asks);
     let outcome = decide(counted, start);
-    const picks = visitsOf(asks);
+    // What Estelita's line already served (#619) is not planned again.
+    const picks = visitsOf(asks.filter((_, i) => !served.has(accepted[i].id)));
     const decideMs = Math.round((performance.now() - started) * 10) / 10;
 
     // How many different people asked to visit her decides what happens on the beach.
-    const requesters = requestersOf(accepted);
+    const requesters = requestersOf(accepted.filter((m) => !served.has(m.id)));
     // Bringing a dog friend is its own thing: it never makes a group or a crowd.
     const visitors = new Set([...requesters, ...picks].filter((r) => r.kind !== "play_friend").map(voterKey)).size;
     const tier = tierFor(visitors);
     outcome = stormKeepsVisits(outcome, Math.max(visitors, picks.length), weatherNow); // a storm keeps her in: the visits wait (#618)
+    const lineVisits = line.visits; // the visits Estelita's line started since the last pass (#619)
+    outcome = this.#withLine(outcome, line.done, now, weatherNow);
     const input = {
       round,
       // The radio's hour (the dev center's clock when it simulates one) and the period the scene shows for it.
@@ -569,6 +642,8 @@ export class RoundRunner extends EventEmitter {
     }
     if (!check.ok) return this.#fail({ ...base, ...spent, rejected: true }, [...errors, ...check.errors], false);
     const decision = check.decision;
+    // Estelita's state is her line's (#619): what it started while the brain thought stays.
+    decision.scene = { ...decision.scene, estelita: this.scene.estelita };
     // Validation starts a new genre at its typical bpm: one asked as an artist's style keeps that style's tempo.
     decision.music.bpm = inStyle(decision.music.bpm, outcome.style, decision.music.genre);
     // A reply that named an artist or was offensive goes out as the template instead.
@@ -583,7 +658,6 @@ export class RoundRunner extends EventEmitter {
     // Waiting, or the brain read something that changes what already went on air ("bossita para la tarde").
     const changed = JSON.stringify([decision.scene, decision.music]) !== JSON.stringify([this.scene, this.music]);
     if (waits || changed) this.#apply(decision, outcome.style);
-    this.#outing(outcome.outing, decision);
     if (!(waits || changed) && decision.screen !== this.#last?.screen && this.#last) {
       this.#last = { ...this.#last, screen: decision.screen };
       this.#deps.broadcast(this.#last);
@@ -597,7 +671,8 @@ export class RoundRunner extends EventEmitter {
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     onScreen.kept = onScreen.kept.filter((k) => !brainGreet.greetings.some((g) => g.author === k.author && g.text === k.text));
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
-    const planned = this.#visits.plan(requesters, tier, visits.kept);
+    const forPlanner = this.#brainToLine(brainResolved || [], items, accepted, served, visits.kept, picks);
+    const planned = this.#visits.plan(requesters, tier, forPlanner);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
     if (decision.chat_reply) await this.#replyInChat(decision.chat_reply);
@@ -620,7 +695,7 @@ export class RoundRunner extends EventEmitter {
       ...(uncovered.length && { uncovered }),
       readings: readingsOf(accepted, items, brainResolved),
       shown: onScreen.kept,
-      interactions: visits.kept.map(withoutChannel),
+      interactions: [...lineVisits, ...visits.kept].map(withoutChannel),
       visits: { tier, requesters: visitors, planned },
     });
   }
@@ -628,6 +703,14 @@ export class RoundRunner extends EventEmitter {
   // What came in since the last round or pass: greetings to the screen, the filter, strikes and security events.
   #intake(now: number, policy: RoundPolicy) {
     const batch = this.#queue.splice(0);
+    // What Estelita's line already took (#619): the pass does not serve it again. Every queued message is taken now.
+    const served = this.#served;
+    this.#served = new Set();
+    // What Estelita's line started since the last pass, taken by every pass, skipped ones too (#619).
+    const line = { done: this.#did.map(lineItem), visits: this.#didVisits };
+    this.#did = [];
+    this.#didVisits = [];
+    this.#visited.clear();
     const overflow = this.#overflow;
     this.#overflow = 0;
     const blocked = new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]);
@@ -659,7 +742,7 @@ export class RoundRunner extends EventEmitter {
       ...(allStruck.length && { struck: allStruck }),
       ...(overflow && { overflow }),
     };
-    return { base, accepted, requests, greeted: early.greeted };
+    return { base, accepted, requests, greeted: early.greeted, served, line };
   }
 
   // A vote: what the classifier reads as music or scene, or an option's number in a closed vote. A visit request is
@@ -762,13 +845,13 @@ export class RoundRunner extends EventEmitter {
     const now = this.#now();
     const policy = this.#policy();
     const intake = this.#intake(now, policy);
-    const { accepted, requests, greeted } = intake;
+    const { accepted, requests, greeted, served, line } = intake;
     const base = { kind: "pass" as const, ...intake.base };
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
     // Claude off (by hand or by schedule): no call at all, and the scene runs on its own (AGENTS.md).
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
 
-    if (this.mode === "autopilot") this.scene = autopilotState(clock.now(now).getTime(), this.#deps.playable?.(), undefined, policy.estelitaEverySec).scene;
+    if (this.mode === "autopilot") this.scene = { ...autopilotState(clock.now(now).getTime(), this.#deps.playable?.()).scene, estelita: this.scene.estelita }; // her state is her line's (#619)
     const pass = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
     const started = performance.now();
@@ -788,18 +871,23 @@ export class RoundRunner extends EventEmitter {
       const value = options && optionNumber(m.text, options) === o.n ? o.value : asks[i].values["music.genre"];
       return Boolean(value && inOptions(value, [o]));
     })).map((o) => o.label.toLowerCase()) : [];
-    const outside = listed ? new Set(asks.filter((a) => a.values["music.genre"] && !inOptions(a.values["music.genre"], listed)).map(voterKey)).size : 0;
+    // With nothing listed, a library-only genre (#575) is the one asked outside what the vote counts.
+    const asksOutside = (genre: string | undefined) => Boolean(genre) && (listed ? !inOptions(genre!, listed) : !genres.composable(splitGenre(genre!).genre));
+    const outside = new Set(asks.filter((a) => asksOutside(a.values["music.genre"])).map(voterKey)).size;
     // The pass's count: the waves' and Estelita's votes since the last pass, and who asked for another hour (it is
     // always the real one: only the reply says so).
     const realTime = tally(asks)["scene.time_of_day"];
     const counted = () => ({ ...this.tally.counts("scene"), ...(realTime && { "scene.time_of_day": realTime }) });
     let outcome = decide(counted(), start, "scene");
-    const picks = visitsOf(asks);
+    // What Estelita's line already served (#619) is not planned again.
+    const picks = visitsOf(asks.filter((_, i) => !served.has(accepted[i].id)));
     const decideMs = Math.round((performance.now() - started) * 10) / 10;
-    const requesters = requestersOf(accepted);
+    const requesters = requestersOf(accepted.filter((m) => !served.has(m.id)));
     const visitors = new Set([...requesters, ...picks].filter((r) => r.kind !== "play_friend").map(voterKey)).size;
     const tier = tierFor(visitors);
     outcome = stormKeepsVisits(outcome, Math.max(visitors, picks.length), weatherNow); // a storm keeps her in: the visits wait (#618)
+    const lineVisits = line.visits; // the visits Estelita's line started since the last pass (#619)
+    outcome = this.#withLine(outcome, line.done, now, weatherNow);
     const input = {
       pass,
       argentina_time: clock.hhmm(clock.now(now)),
@@ -862,6 +950,8 @@ export class RoundRunner extends EventEmitter {
     }
     if (!check.ok) return this.#fail({ ...base, ...spent, rejected: true }, [...errors, ...check.errors], false);
     const decision = check.decision;
+    // Estelita's state is her line's (#619): what it started while the brain thought stays.
+    decision.scene = { ...decision.scene, estelita: this.scene.estelita };
     const withheldReply = Boolean(check.withheld?.includes("chat_reply"));
     if (withheldReply) decision.chat_reply = template.chat_reply;
     const replyDropped = texts && !withheldReply && decision.chat_reply ? replyProblem(decision.chat_reply, accepted.map((m) => m.text)) : null;
@@ -876,13 +966,13 @@ export class RoundRunner extends EventEmitter {
     // A reply that said this turn's options line moves the turn on, so the next one says another variant.
     if (listed && decision.chat_reply?.includes(optionsLine(listed, policy.replies, this.#optionsTurn))) this.#optionsTurn++;
     this.#apply(decision);
-    this.#outing(outcome.outing, decision);
     // What the brain read as a greeting goes to the greetings queue (#514), and not a second time as its pick.
     const brainGreet = this.#brainGreetings(items, accepted, brainResolved, policy, greeted);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     onScreen.kept = onScreen.kept.filter((k) => !brainGreet.greetings.some((g) => g.author === k.author && g.text === k.text));
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
-    const planned = this.#visits.plan(requesters, tier, visits.kept);
+    const forPlanner = this.#brainToLine(brainResolved || [], items, accepted, served, visits.kept, picks);
+    const planned = this.#visits.plan(requesters, tier, forPlanner);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
     if (decision.chat_reply) await this.#replyInChat(decision.chat_reply);
@@ -906,7 +996,7 @@ export class RoundRunner extends EventEmitter {
       ...(uncovered.length && { uncovered }),
       readings: readingsOf(accepted, items, brainResolved),
       shown: onScreen.kept,
-      interactions: visits.kept.map(withoutChannel),
+      interactions: [...lineVisits, ...visits.kept].map(withoutChannel),
       visits: { tier, requesters: visitors, planned },
     });
   }
@@ -1023,8 +1113,24 @@ export class RoundRunner extends EventEmitter {
   }
 
   // Sends the next waiting visit to the scene when the beach is free (the controller calls it every few seconds).
+  // The same call is Estelita's line's tick (#619): its head starts when she is free.
   playInteraction(): void {
-    const next = this.#visits.next(this.#now());
+    const now = this.#now();
+    const weather = this.#deps.weather ? this.#deps.weather() : null;
+    const storm = stormy(weather);
+    // A storm keeps her in (#618): what takes her out, and the visits, wait their turn (and expire as any).
+    const held = (r: LineRequest) => (r.kind === "state" ? Boolean(this.#deps.pinned?.()) || (storm && OUTDOOR.includes(r.state)) : storm);
+    const head = this.#line.next(now, this.#visits.busy(now), held);
+    if (head?.kind === "state") this.#lineState(head.state, raining(weather) && !storm);
+    else if (head && this.#visits.enqueue(head.visit)) {
+      this.#did.push(head);
+      const asked = this.#askedBy.get(head.visit);
+      if (asked) {
+        if (!this.#reported.has(asked)) this.#didVisits.push(asked);
+        this.#visited.add(voterKey(asked));
+      }
+    }
+    const next = this.#visits.next(now);
     if (!next) return;
     this.#deps.broadcast({ type: "interaction", ...next });
     this.emit("visits", { done: 1, line: this.visits() });
@@ -1042,10 +1148,18 @@ export class RoundRunner extends EventEmitter {
     return queued ? visit : null;
   }
 
-  // The visit line, for the control page and the brain: who is on the beach now, who waits (names only) and how
-  // many more can still join.
+  // What waits in Estelita's line (#619), in order: catalog values and checked visitor names only.
+  waiting(): LineRequest[] {
+    return this.#line.waiting(this.#now());
+  }
+
+  // The visit line, for the control page and the brain: who is on the beach now, who waits (names only; the visits
+  // waiting in Estelita's line, #619, after the planner's) and how many more can still join.
   visits(): VisitLine {
-    return this.#visits.snapshot(this.#now());
+    const now = this.#now();
+    const snap = this.#visits.snapshot(now);
+    const inLine = this.#line.waiting(now).flatMap((r) => (r.kind === "visit" ? [lineEntry(r.visit)] : []));
+    return { ...snap, waiting: [...snap.waiting, ...inLine].slice(0, WAITING_SHOWN) };
   }
 
   // One strike per message that wants to hurt Estelita, insults or threatens people, or is sexual; reaching the
@@ -1111,10 +1225,54 @@ export class RoundRunner extends EventEmitter {
     this.#deps.broadcast({ type: "greetings", items: listed });
   }
 
-  // The chat asked to take her out while it rains with no storm (#618): the scene opens an outing from under the
-  // umbrella, also when the state asked for was already on. A one-shot: never replayed to a scene that reconnects.
-  #outing(state: string | undefined, decision: Decision): void {
-    if (state && OUTDOOR.includes(state) && decision.scene.estelita === state) this.#deps.broadcast({ type: "estelita_outing", state });
+  // #619: what the brain read as a state of hers joins her line, for every author of the item the line did not serve
+  // yet; a visit it read joins too while the line has room for one (the rest, and the code's own picks, go to the
+  // planner, which is returned).
+  #brainToLine(resolved: Resolution[], items: (Request & { id: number })[], accepted: ChatMessage[], served: Set<string>, kept: Interaction[], picks: Interaction[]): Interaction[] {
+    const now = this.#now();
+    for (const r of resolved) {
+      const item = r.estelita && LINE_STATES.includes(r.estelita) && items.find((i) => i.id === r.id);
+      if (!item) continue;
+      for (const m of accepted) if (!served.has(m.id) && groupKey(m.text) === groupKey(item.text)) this.#line.offer(voterKey(m), { kind: "state", state: r.estelita! }, now);
+    }
+    const rest: Interaction[] = [];
+    for (const v of kept) {
+      const fromBrain = !picks.some((p) => voterKey(p) === voterKey(v));
+      if (fromBrain && !this.#visited.has(voterKey(v)) && this.#line.visitsWaiting(now) < LINE_VISITS_MAX) {
+        const visit: SceneVisit = v.kind === "play_friend" ? { kind: v.kind, name: v.name, ...(v.friend && { friend: v.friend }) } : { kind: v.kind, name: v.name, ...(v.look && { look: v.look }) };
+        const offered = this.#line.offer(voterKey(v), { kind: "visit", visit }, now);
+        if (offered !== "full") {
+          if (offered === "added") this.emit("visits", { queued: 1, line: this.visits() });
+          this.#askedBy.set(visit, v);
+          this.#reported.add(v); // this pass reports it: when it starts it is not reported again
+          continue;
+        }
+      }
+      rest.push(v);
+    }
+    return rest;
+  }
+
+  // What Estelita's line did since the last pass and what still waits (#619), for the reply and the brain; in a
+  // storm a waiting state that would take her out is `sheltered`, so the reply says why it waits (#618).
+  #withLine(o: Outcome, done: LineItem[], now: number, weather: WeatherMessage | null): Outcome {
+    const waiting = this.#line.waiting(now);
+    const kept = stormy(weather) ? [...new Set(waiting.flatMap((r) => (r.kind === "visit" ? ["visit"] : OUTDOOR.includes(r.state) ? [r.state] : [])))].filter((s) => !o.sheltered.some((x) => x.asked === s)) : [];
+    if (!done.length && !waiting.length) return o;
+    return { ...o, sheltered: [...o.sheltered, ...kept.map((asked) => ({ asked, votes: 1 }))], line: { done, waiting: waiting.map(lineItem) } };
+  }
+
+  // A state from the line (#619): her state alone, as its own scene message. It never writes the round the runner
+  // keeps (#last), so before any round the runner stays undecided, the schedule keeps the music and the waves, and the
+  // scene keeps its autopilot; after one, the kept round carries her state for a scene that reconnects. In the rain
+  // (no storm) one that takes her out opens an outing too (#618).
+  #lineState(state: string, outdoorRain: boolean): void {
+    this.scene = { ...this.scene, estelita: state };
+    if (this.#last) this.#last = { ...this.#last, scene: this.scene };
+    this.#lineSent = state;
+    this.#deps.broadcast({ type: "estelita", state });
+    if (outdoorRain && OUTDOOR.includes(state)) this.#deps.broadcast({ type: "estelita_outing", state });
+    this.#did.push({ kind: "state", state });
   }
 
   // The decision's scene and music go on air (and a new track when the genre or the vibe changed).

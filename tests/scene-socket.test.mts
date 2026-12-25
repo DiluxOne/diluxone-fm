@@ -132,3 +132,56 @@ for (const mode of ["production", "development"] as const) {
     }
   });
 }
+
+// #623: a held socket keeps a scene that connects during the controller's start out of every message and report
+// until open(), which greets the held scenes still connected in the order they came; later ones are greeted at once.
+test("#623: a held socket greets nobody until open(), then the held scenes in order, and skips one that left", async () => {
+  const greeted: number[] = [];
+  const reports: unknown[] = [];
+  let next = 0;
+  const socket = await startSceneSocket(
+    0,
+    (send) => {
+      const n = next++;
+      greeted.push(n);
+      send({ type: "hello", mode: "production" } as any);
+    },
+    (report) => reports.push(report),
+    [],
+    { held: true },
+  );
+  const open = (): Promise<{ ws: WebSocket; messages: any[] }> =>
+    new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${socket.port()}`);
+      const messages: any[] = [];
+      ws.on("message", (data) => messages.push(JSON.parse(String(data))));
+      ws.on("open", () => resolve({ ws, messages }));
+    });
+  const settle = () => new Promise((r) => setTimeout(r, 80));
+  try {
+    const first = await open();
+    const gone = await open();
+    const second = await open();
+    await settle();
+    socket.broadcast({ type: "next_pass", seconds: 3 } as any);
+    first.ws.send(JSON.stringify({ type: "beach_log", line: "x" }));
+    gone.ws.terminate();
+    await settle();
+    assert.deepEqual(greeted, [], "nobody greeted while held");
+    assert.equal(socket.clients(), 0);
+    assert.deepEqual(first.messages, [], "no broadcast reaches a held scene");
+    assert.deepEqual(reports, [], "a held scene's reports are ignored");
+    socket.open();
+    await settle();
+    assert.deepEqual(greeted, [0, 1], "the two held scenes still open, in order");
+    assert.deepEqual(first.messages, [{ type: "hello", mode: "production" }]);
+    assert.deepEqual(second.messages, [{ type: "hello", mode: "production" }]);
+    const later = await open();
+    await settle();
+    assert.deepEqual(later.messages, [{ type: "hello", mode: "production" }], "a later scene is greeted at once");
+    assert.equal(socket.clients(), 3);
+    for (const s of [first, second, later]) s.ws.terminate();
+  } finally {
+    socket.close();
+  }
+});

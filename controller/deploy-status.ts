@@ -32,18 +32,26 @@ export function readDeployStatus(file: string): DeployStatus | null {
 
 const MAX_AGE_MS = 30 * 86_400_000; // the security log's retention (SECURITY_MAX_DAYS in controller/storage.ts)
 
-type Log = { latest(type: string): SecurityEvent | null; record(e: SecurityInput): unknown };
+type Log = { latest(type: string): Promise<SecurityEvent | null>; record(e: SecurityInput): Promise<unknown> };
 
-// A check to run every 30 s: records the status's deploy or rollback once; returns the event type it recorded, or null.
-export function deployEvents(o: { file: string; security: Log; now?: () => number }): () => string | null {
+// A check to run every 30 s: records the status's deploy or rollback once; resolves to the event type it recorded, or
+// null. One check at a time: a call while one is still reading or writing the records waits for it, so two overlapping
+// ticks never record the same deploy twice.
+export function deployEvents(o: { file: string; security: Log; now?: () => number }): () => Promise<string | null> {
   const now = o.now ?? Date.now;
-  return () => {
+  let running: Promise<unknown> = Promise.resolve();
+  const once = async (): Promise<string | null> => {
     const status = readDeployStatus(o.file);
     if (!status?.deployedAt) return null;
     if (now() - Date.parse(status.deployedAt) > MAX_AGE_MS) return null;
     const type = status.refused ? "deploy_rolled_back" : "deploy_done";
-    if (o.security.latest(type)?.details?.deployedAt === status.deployedAt) return null;
-    o.security.record({ type, severity: "high", details: { commit: status.commit, previous: status.previous, deployedAt: status.deployedAt } });
+    if ((await o.security.latest(type))?.details?.deployedAt === status.deployedAt) return null;
+    await o.security.record({ type, severity: "high", details: { commit: status.commit, previous: status.previous, deployedAt: status.deployedAt } });
     return type;
+  };
+  return () => {
+    const next = running.then(once, once);
+    running = next.catch(() => {});
+    return next;
   };
 }

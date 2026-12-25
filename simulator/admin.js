@@ -612,7 +612,7 @@
     for (const o of $("close-minutes").options) o.disabled = Number(o.value) >= block;
   }
   function renderBlocks(b) {
-    $("blocks-note").textContent = `La música cambia cada ${n(b.blockMinutes)} minutos con lo que más votó el chat; la votación cierra ${n(b.closeMinutes)} minutos antes para componer el primer tema. Las olas y Estelita cambian en cada pasada, y Claude lee solo lo que no se entendió. Un bloque nuevo usa estos valores desde el próximo; la pasada, desde la próxima.`;
+    $("blocks-note").textContent = `La música cambia cada ${n(b.blockMinutes)} minutos con lo que más votó el chat; la votación cierra ${n(b.closeMinutes)} minutos antes para componer el primer tema. Las olas cambian en cada pasada, Estelita hace lo que le piden apenas se lee el mensaje, y Claude lee solo lo que no se entendió. Un bloque nuevo usa estos valores desde el próximo; la pasada, desde la próxima.`;
     renderPace();
   }
   // Votación de la música (#486): closed, three numbered options among the genres the library plays (open while fewer

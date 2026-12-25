@@ -142,9 +142,11 @@ export function emptyDay(date: string): DayStats {
   };
 }
 
-// Where the days are kept: SQLite in the radio (Storage.dailyStore(), controller/storage.ts), or one JSON file per
-// day in a folder (tests and older data folders).
-export type DayStore = { load(date: string): DayStats | null; save(day: DayStats): void };
+// Where the days are kept: the records' database in the radio (Storage.dailyStore(), controller/storage.ts), or one
+// JSON file per day in a folder (tests and older data folders). The database's store is async: the log keeps the
+// days in memory, reads the recent ones once (preload) and writes each change in order, never waiting on it.
+export type DayStore = { load(date: string): DayStats | null | Promise<DayStats | null>; save(day: DayStats): void | Promise<void> };
+export const PRELOAD_DAYS = 35;
 
 export class UsageLog {
   #dir: string | undefined;
@@ -152,6 +154,7 @@ export class UsageLog {
   #now: () => number;
   #days = new Map<string, DayStats>();
   #seen = new Map<string, Set<string>>(); // distinct authors per day, in memory only
+  #writes: Promise<void> = Promise.resolve(); // the store's saves, one after the other
 
   constructor(options: { dir?: string; store?: DayStore; now?: () => number } = {}) {
     this.#dir = options.dir;
@@ -260,13 +263,33 @@ export class UsageLog {
       .slice(0, n);
   }
 
-  // The live record for a date (read from its file the first time; older files lack the newer fields).
+  // The last `days` days (today included) from an async store, read once at start so day() finds them in memory.
+  async preload(days = PRELOAD_DAYS): Promise<void> {
+    if (!this.#store) return;
+    for (let i = 0; i < days; i++) {
+      const date = argentinaDate(this.#now() - i * 86_400_000);
+      if (this.#days.has(date)) continue;
+      const saved = await this.#store.load(date);
+      if (!this.#days.has(date)) this.#days.set(date, this.#merge(date, saved));
+    }
+  }
+
+  // What the store's saves have left to do (the tests wait on it).
+  flush(): Promise<void> {
+    return this.#writes;
+  }
+
+  #merge(date: string, saved: DayStats | null): DayStats {
+    const day = emptyDay(date);
+    return saved ? { ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy }, date } : day;
+  }
+
+  // The live record for a date (read from its file the first time; older files lack the newer fields). With an async
+  // store, a day that was not preloaded starts empty.
   day(date: string): DayStats {
     let day = this.#days.get(date);
     if (!day) {
-      day = emptyDay(date);
-      const saved = this.#load(date);
-      if (saved) day = { ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy }, date };
+      day = this.#merge(date, this.#load(date));
       this.#days.set(date, day);
     }
     return day;
@@ -294,7 +317,10 @@ export class UsageLog {
   }
 
   #load(date: string): DayStats | null {
-    if (this.#store) return this.#store.load(date);
+    if (this.#store) {
+      const saved = this.#store.load(date);
+      return saved instanceof Promise ? null : saved;
+    }
     const file = this.#file(date);
     if (!file || !fs.existsSync(file)) return null;
     try {
@@ -310,7 +336,11 @@ export class UsageLog {
 
   #save(day: DayStats): void {
     if (this.#store) {
-      this.#store.save(day);
+      const store = this.#store;
+      const copy = structuredClone(day);
+      this.#writes = this.#writes
+        .then(() => store.save(copy))
+        .catch((err) => console.error(JSON.stringify({ records_failed: "daily", error: (err as Error)?.name || "Error" })));
       return;
     }
     const file = this.#file(day.date);

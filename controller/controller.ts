@@ -13,7 +13,7 @@ import { MUSIC_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
-import { SettingsStore, brainStatus, expireBlocked, type BrainStatus, type Settings } from "./settings.ts";
+import { LIBRARY_RANGES, SettingsStore, brainStatus, expireBlocked, type BrainStatus, type Settings } from "./settings.ts";
 import { BudgetWatch } from "./costs.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
 import { Throttle } from "./block.ts";
@@ -22,7 +22,7 @@ import { recordSecurityEvent } from "./store/events.ts";
 import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
-import { startSceneSocket } from "./ws.ts";
+import { startSceneSocket, type SceneSocket } from "./ws.ts";
 import { createStuckLog } from "./scene-report.ts";
 import { createPublicFeed, type PublicFeed, type PublicFeedOptions } from "./public-feed.ts";
 import { ON_AIR_CHECK_MS, createOnAirReader } from "./on-air-level.ts";
@@ -45,6 +45,7 @@ export type ControllerOptions = {
   settings?: SettingsStore;
   usage?: UsageLog;
   storage?: Storage; // rounds, security events, pruning and backups (controller/storage.ts)
+  backupDir?: string; // where the daily backup of the records goes (FM_DATA_DIR/backups); none without it
   backupUpload?: (file: string) => Promise<void>; // the off-site copy of each daily backup (Azure Blob, iteration 2)
   mode?: Mode; // FM_MODE (controller/mode.ts); production when left out
   weather?: boolean; // fetch Mar de Ajó weather for the overlay (default on)
@@ -135,6 +136,7 @@ const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may star
 const PRUNE_CHECK_MS = 3_600_000; // the records are pruned once per Argentina day, checked hourly
 const MINUTE_MS = 60_000; // the daily summary's time sample
 const FEED_STATE_MS = 60_000; // the public feed's state snapshot, day totals and spend
+const UNREADABLE_STOP_MS = 5 * 60_000; // Claude off this long when the spend cannot be read, then the budget is checked again
 // The close's fresh read of the chat (#587): the close waits for it at most this long, then goes on with what it has.
 export const CLOSE_READ_MS = 10_000;
 
@@ -165,6 +167,18 @@ export function logLine(report: RoundReport): string {
 }
 
 export async function startController(options: ControllerOptions): Promise<Controller> {
+  // The scene's socket listens from the top of the start; a start that throws after it closes it, so no held scene
+  // stays connected to a controller that never started (#623).
+  let socket: SceneSocket | null = null;
+  try {
+    return await start(options, (listening) => (socket = listening));
+  } catch (err) {
+    (socket as SceneSocket | null)?.close();
+    throw err;
+  }
+}
+
+async function start(options: ControllerOptions, listening: (socket: SceneSocket) => void): Promise<Controller> {
   const events = new EventEmitter() as Controller;
   const log = options.log || ((line: string) => console.log(line));
   const mode: Mode = options.mode ?? "production";
@@ -188,22 +202,62 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const u = c.usage;
     const e = engine();
     const callEngine = u?.engine || e.engine;
-    options.storage.recordCall({
+    const row = {
       at: c.at, kind, model: u?.model || "unknown", engine: callEngine, billing: callEngine === "api" ? "api" : e.billing, durationMs: c.durationMs,
       inputTokens: u?.inputTokens ?? 0, outputTokens: u?.outputTokens ?? 0, cacheReadTokens: u?.cacheReadTokens ?? 0, cacheCreationTokens: u?.cacheCreationTokens ?? 0,
       costUsd: u?.costUsd ?? 0, ok: c.ok, usageLimit: c.usageLimit,
-    });
-    checkBudget();
-    feedSpend();
+    } as const;
+    // The records never stop the radio: a failed write is logged by kind only and the call is held in memory, where
+    // the budget still counts it until a retry writes it; the budget is checked after it either way (#594).
+    options.storage
+      .recordCall(row)
+      .catch((err) => {
+        budget!.hold(row);
+        recordsFailed("call")(err);
+      })
+      .then(() => checkBudget())
+      .then(() => feedSpend())
+      .catch(recordsFailed("budget"));
   }
-  function feedSpend() {
+  function recordsFailed(what: string) {
+    return (err: unknown) => log(JSON.stringify({ at: new Date().toISOString(), records_failed: what, error: (err as Error)?.name || "Error" }));
+  }
+  async function feedSpend() {
     if (!feed || !budget) return;
-    feed.spend({ ...budget.spent(Date.now()), dailyCapUsd: current.budget.dailyUsd, monthlyCapUsd: current.budget.monthlyUsd });
+    feed.spend({ ...(await budget.spent(Date.now())), dailyCapUsd: current.budget.dailyUsd, monthlyCapUsd: current.budget.monthlyUsd });
   }
-  function checkBudget() {
-    const r = budget!.check(current, Date.now());
+  // The held calls are written first (one that still fails stays counted from memory). A spend that cannot be read
+  // is "cannot tell": Claude off for UNREADABLE_STOP_MS and the budget checked again then, so the caps fail closed.
+  let unreadableStop = false;
+  let unreadableTimer: ReturnType<typeof setTimeout> | null = null;
+  async function checkBudget() {
+    await budget!.retry().catch(recordsFailed("call"));
+    let r: Awaited<ReturnType<BudgetWatch["check"]>>;
+    try {
+      r = await budget!.check(current, Date.now());
+    } catch (err) {
+      if (closed) throw err;
+      const until = Date.now() + UNREADABLE_STOP_MS;
+      if (until > budgetStopUntil) {
+        budgetStopUntil = until;
+        unreadableStop = true;
+      }
+      if (unreadableTimer) clearTimeout(unreadableTimer);
+      unreadableTimer = setTimeout(() => {
+        unreadableTimer = null;
+        checkBudget().catch(recordsFailed("budget"));
+      }, UNREADABLE_STOP_MS);
+      unreadableTimer.unref?.();
+      checkBrain();
+      throw err;
+    }
     if (r.stopUntil && r.stopUntil !== budgetStopUntil) {
       budgetStopUntil = r.stopUntil;
+      unreadableStop = false;
+      checkBrain();
+    } else if (!r.stopUntil && unreadableStop) {
+      budgetStopUntil = 0; // the spend reads again and is under the caps
+      unreadableStop = false;
       checkBrain();
     }
   }
@@ -353,19 +407,24 @@ export async function startController(options: ControllerOptions): Promise<Contr
       }
     },
     options.sceneOrigins,
-    { library: options.library },
+    // Held (#623): a scene that connects before the start is done waits for `socket.open()` at its end, so its first
+    // messages never read a value not declared yet (the weather, the runner, the block) while the start awaits.
+    { library: options.library, held: true },
   );
+  listening(socket);
   function createRunner(): RoundRunner {
     const fresh = new RoundRunner({
       brain: options.brain,
       broadcast: socket.broadcast,
       reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
-        options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
+        void options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }).catch(recordsFailed("security")),
       ),
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
       playable: playableNow,
       fitMusic,
+      // Estelita's line (#619): none of its states starts while the Laboratorio pins her state.
+      pinned: () => overrides.holds("estelita_state"),
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
       recordSecurityEvent: (event) => {
         if (fresh !== runner) return;
@@ -412,9 +471,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       log(logLine(report));
       options.usage?.record(report);
       if (options.storage) {
-        options.storage.recordRound(report);
-        options.storage.recordUncovered(report);
-        options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors, blockedChannels: current.moderation.blockedChannels });
+        options.storage.recordRound(report).catch(recordsFailed("round"));
+        options.storage.recordUncovered(report).catch(recordsFailed("uncovered"));
+        options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors, blockedChannels: current.moderation.blockedChannels }).catch(recordsFailed("security"));
         if (report.brainMs !== undefined) {
           recordCall("round", { at: report.at, durationMs: report.brainMs, usage: report.usage, ok: !report.errors?.length, usageLimit: Boolean(report.usageLimit) });
         }
@@ -551,7 +610,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   function publish(composition: Composition, music: { genre: string; vibe: string; bpm: number }, origin: Origin = {}) {
     stopLibrary();
     const track = runner.setTrack(composition.sheet.title);
-    keepTrack(composition, music, track.number, origin);
+    void keepTrack(composition, music, track.number, origin);
     const replay = composition.source === "repertoire";
     sheetMessage = { type: "track_sheet", number: track.number, sheet: composition.sheet, source: composition.source, ...(replay && { repertoireOf: composition.repertoireOf }) };
     socket.broadcast({ type: "track", ...track });
@@ -569,16 +628,16 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
 
   // Into the Listening room's records. A failure here never stops the track: it is logged by kind only.
-  function keepTrack(composition: Composition, music: { bpm: number }, number: number, origin: Origin) {
+  async function keepTrack(composition: Composition, music: { bpm: number }, number: number, origin: Origin) {
     if (!options.storage) return;
     try {
       // A replay is kept as a play of the original track: never a new (procedural) track row.
       if (composition.source === "repertoire") {
-        options.storage.recordReplay(composition.repertoireOf ?? 0, { at: Date.now(), number, block: origin.block ?? block.number });
+        await options.storage.recordReplay(composition.repertoireOf ?? 0, { at: Date.now(), number, block: origin.block ?? block.number });
         return;
       }
       const claude = composition.source === "claude";
-      options.storage.recordTrack({
+      await options.storage.recordTrack({
         at: Date.now(), number, sheet: composition.sheet, bpm: typeof composition.brief?.bpm === "number" ? composition.brief.bpm : music.bpm,
         source: composition.source, profile: origin.profile ?? null, engine: composition.usage?.engine || engine().engine, model: claude ? composition.model ?? null : null,
         brief: composition.brief ?? null, round: origin.round ?? null, block: origin.block ?? block.number, votes: origin.votes ?? {}, costUsd: composition.usage?.costUsd ?? 0,
@@ -592,8 +651,18 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // The library track on air: its bucket, its id, its scene message (sent again to a scene that says hello) and the
   // timer that sends the next one crossfadeSeconds before it ends.
   let libraryOnAir: { bucket: string; id: string; number: number; startedAt: number; message: SceneMessage; timer: unknown } | null = null;
-  const libraryHistory: LibraryPlay[] = []; // the plays, when there are no records to read them from
+  // The library's plays of the last LIBRARY_RANGES.repeatHours' top (72 h), read once from the records at start and
+  // kept here as they happen, so picking the next track never waits on the database.
   const HOUR_MS = 3_600_000;
+  const HISTORY_MS = LIBRARY_RANGES.repeatHours[1] * HOUR_MS;
+  const libraryHistory: LibraryPlay[] = [];
+  if (options.storage) {
+    try {
+      libraryHistory.push(...(await options.storage.libraryPlays(Date.now() - HISTORY_MS)));
+    } catch (err) {
+      recordsFailed("library_plays")(err);
+    }
+  }
   // A library track the scene reports ended within LIBRARY_EARLY_END_MS of going on air could not play (a missing
   // file, a blocked or undecodable one). LIBRARY_MAX_EARLY_ENDS of them in a row turn the library off until the next
   // block, which composes meanwhile: an unplayable bucket never loops on the scene's reports.
@@ -622,12 +691,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const now = clock.now();
     const settings = current.library;
     const since = Math.min(now - settings.repeatHours * HOUR_MS, block.startedAt);
-    let history: LibraryPlay[] = libraryHistory;
-    try {
-      if (options.storage) history = options.storage.libraryPlays(since);
-    } catch {
-      history = libraryHistory;
-    }
+    const history = libraryHistory.filter((p) => p.at >= since);
     const pick = pickLibraryTrack(tracks, history, now, { repeatHours: settings.repeatHours, block: blockNumber });
     if (!pick) return false;
     stopLibrary();
@@ -642,14 +706,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
     socket.broadcast({ type: "track", ...track });
     socket.broadcast(message);
     libraryHistory.push({ id: pick.id, at: now, block: blockNumber });
-    if (libraryHistory.length > 500) libraryHistory.shift();
-    if (options.storage) {
-      try {
-        options.storage.recordLibraryTrack({ at: now, number: track.number, libraryId: pick.id, genre: music.genre, vibe: music.vibe, bpm: music.bpm, title, block: blockNumber, round: origin.round ?? null, votes: origin.votes ?? {} });
-      } catch (err) {
-        log(JSON.stringify({ at: new Date().toISOString(), track_not_kept: (err as Error).name }));
-      }
-    }
+    while (libraryHistory.length && libraryHistory[0].at < now - HISTORY_MS) libraryHistory.shift();
+    options.storage
+      ?.recordLibraryTrack({ at: now, number: track.number, libraryId: pick.id, genre: music.genre, vibe: music.vibe, bpm: music.bpm, title, block: blockNumber, round: origin.round ?? null, votes: origin.votes ?? {} })
+      .catch((err) => log(JSON.stringify({ at: new Date().toISOString(), track_not_kept: (err as Error).name })));
     log(JSON.stringify({ at: new Date().toISOString(), library: { number: track.number, id: pick.id, genre: music.genre, vibe: music.vibe } }));
     feed?.block({ number: blockNumber, music, composedBy: "library", track: track.number });
     events.emit("library_track", { number: track.number, id: pick.id, title, at: Date.now() });
@@ -697,7 +757,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const allowed = fromLibrary ? [...new Set(Object.values(playableNow()).flat().map((v) => v.split("/")[0]))] : [];
     const open = allowed.length ? genres.ORDER.filter((g: string) => allowed.includes(g)) : null;
     if (current.vote.mode === "open") return runner.openVote(null, open);
-    const eligible = eligibleGenres(options.library, music.vibe, floorNow());
+    // "Compuesta en tiempo real" composes what wins: a library-only genre (#575) is never offered there.
+    const eligible = eligibleGenres(options.library, music.vibe, floorNow()).filter((g) => fromLibrary || genres.composable(g));
     runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered, fromLibrary ? 1 : undefined), open);
   }
 
@@ -863,21 +924,23 @@ export async function startController(options: ControllerOptions): Promise<Contr
       log(JSON.stringify({ blockedExpired: gone }));
     }
     if (!storage) return;
-    const removed = storage.prune({ ...current.retention, reviewDays: current.review.days });
-    if (removed.rounds + removed.security + removed.audit + removed.daily + removed.labels) log(JSON.stringify({ pruned: removed }));
-    storage.checkSize(current.storage.warnMb);
-    if (storage.file === ":memory:") return;
+    (async () => {
+      const removed = await storage.prune({ ...current.retention, reviewDays: current.review.days });
+      if (removed.rounds + removed.security + removed.audit + removed.daily + removed.labels) log(JSON.stringify({ pruned: removed }));
+      await storage.checkSize(current.storage.warnMb);
+    })().catch(recordsFailed("prune"));
+    if (!options.backupDir) return;
     // The deploy's archives hold security events too: they expire here as well, so a quiet main never keeps one (#584).
     try {
-      const expiredArchives = expirePreDeployBackups(path.join(path.dirname(storage.file), "backups"));
+      const expiredArchives = expirePreDeployBackups(options.backupDir);
       if (expiredArchives) log(JSON.stringify({ preDeployExpired: expiredArchives }));
     } catch (err) {
-      log(JSON.stringify({ preDeployExpireError: String(err) }));
+      log(JSON.stringify({ preDeployExpireError: (err as Error)?.name || "Error" }));
     }
     storage
-      .dailyBackup({ dir: path.join(path.dirname(storage.file), "backups"), keep: current.storage.backupsKept, upload: options.backupUpload })
+      .dailyBackup({ dir: options.backupDir, keep: current.storage.backupsKept, upload: options.backupUpload })
       .then((b) => b && log(JSON.stringify({ backup: b })))
-      .catch((err) => log(JSON.stringify({ backupError: String(err) })));
+      .catch((err) => log(JSON.stringify({ backupError: (err as Error)?.name || "Error" })));
   }
   daily();
   const pruneTimer = setInterval(daily, PRUNE_CHECK_MS);
@@ -977,12 +1040,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const feedTick = () => {
     if (closed || !feed) return;
     if (options.usage) feed.daily(options.usage.today());
-    feedSpend();
+    feedSpend().catch(recordsFailed("spend"));
     feed.state();
     feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
   };
-  if (budget) checkBudget();
-  feedSpend();
+  if (budget) await checkBudget().catch(recordsFailed("budget"));
+  feedSpend().catch(recordsFailed("spend"));
   if (feed) feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
   openVote(currentMusic());
   schedulePass();
@@ -1119,6 +1182,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       votes.stop();
       clearTimeout(trackTimer);
       clearInterval(brainTimer);
+      if (unreadableTimer) clearTimeout(unreadableTimer);
       clearInterval(pruneTimer);
       clearInterval(visitsTimer);
       clearInterval(minuteTimer);
@@ -1127,6 +1191,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       socket.close();
     },
   });
+  // Everything a scene's first messages read exists now: the scenes that connected meanwhile get them, in order.
+  socket.open();
   // The runner changes on reset, so it is read through a getter.
   return Object.defineProperty(controller, "runner", { get: () => runner, enumerable: true }) as Controller;
 }

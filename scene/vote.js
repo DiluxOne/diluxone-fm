@@ -9,7 +9,7 @@
 // never a handle; every text goes in with textContent. The overlay fades it out while it would cover Estelita.
 (function (root) {
   const FM = (root.FM = root.FM || {});
-  const FIELD_LABELS = { "music.genre": "Música", "music.vibe": "Onda", "music.bpm": "Ritmo", "scene.waves": "Olas", "scene.estelita": "Estelita" };
+  const FIELD_LABELS = { "music.genre": "Música", "music.vibe": "Onda", "music.bpm": "Ritmo", "scene.waves": "Olas" };
   // An invitation, never an order (#562): the number or the name works, whatever the options (#569: two say the same).
   const HINT = "Votá en el chat: el número o el nombre";
 

@@ -1,5 +1,5 @@
 // The one place that reads where the radio keeps its files (#504), as mode.ts is for FM_MODE.
-// FM_DATA_DIR is the data volume: everything the radio must keep across hosts (settings.json, diluxone.db, stats/,
+// FM_DATA_DIR is the data volume: everything the radio must keep across hosts (settings.json, stats/,
 // library/, youtube-chat.json, backups/, bench/, eval/) is joined from it, and nothing else. FM_RUN_DIR holds the
 // files of the running machine (the watchdog's trigger files), never on the data volume. Secrets are on neither:
 // they come from the environment.
