@@ -20,9 +20,8 @@ import { loadEnvLocal } from "./env-local.ts";
 import { sceneEnv } from "./scene-env.ts";
 import { MUSIC_RANGES, musicFromSettings, rebaseMusic, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
-import { startDataDir } from "./data-dir.ts";
+import { startDataDir, startDatabase } from "./data-dir.ts";
 import { SettingsStore } from "./settings.ts";
-import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 import { WEATHER_DESCRIPTIONS } from "./weather.ts";
@@ -77,10 +76,17 @@ const realBrain = createConfiguredBrain({
 let brainDown = false;
 const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulated failure", usageLimit: false, durationMs: 0 } : realBrain(input));
 
-// Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
-const storage = Storage.open(path.join(dataDir, "diluxone.db"));
-storage.importStatsDir(path.join(dataDir, "stats"));
+// Records in PostgreSQL (controller/storage.ts, FM_DATABASE_URL's database, the station FM_STATION_ID): checked and
+// migrated before anything else uses them (#594); the daily summary's older JSON files are imported once.
+const records = await startDatabase(env);
+if (records.line) {
+  console.log(records.line);
+  process.exit(1);
+}
+const storage = records.storage!;
+await storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
+await usage.preload();
 // The library of recorded tracks (#485): FM_DATA_DIR/library, outside the repository; a bad manifest is refused.
 const library = openLibrary(path.join(dataDir, "library"));
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
@@ -110,7 +116,7 @@ try {
   process.exit(1);
 }
 console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or the feed's token missing)");
-const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: ownOrigins(scenePort, simPort), settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine, library });
+const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: ownOrigins(scenePort, simPort), settings, usage, storage, backupDir: path.join(dataDir, "backups"), mode, composer, musicSettings: () => musicSettings, engine: () => engine, library });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 // A simulated weather from "Hora y clima" (a preset or the fields), or null for the real one.
 let weatherOverride: Record<string, unknown> | null = null;

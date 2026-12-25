@@ -165,7 +165,8 @@ export function styleFor(id: string, genre: string): Style | null {
   const p = rawProfile(id);
   const preset = genres.get(genre);
   const o = p?.overlay;
-  if (!preset || !o || typeof o !== "object") return null;
+  // A library-only genre (#575) is never composed: there is no style to compose with.
+  if (!preset || !genres.composable(genre) || !o || typeof o !== "object") return null;
   const lo = Number(o.tempo?.[0]);
   const hi = Number(o.tempo?.[1]);
   if (!Array.isArray(o.tempo) || !Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi) return null;

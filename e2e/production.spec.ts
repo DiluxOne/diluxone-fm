@@ -181,10 +181,11 @@ test("Mensajes en pantalla: an admin edits a message and the scene shows it, the
       .toContain("Música hecha con IA, en vivo");
     await expect(scene.locator("#strip")).toHaveClass(/\bon\b/);
 
-    // "Restaurar valores por defecto" brings the factory text and timing back.
-    admin.on("dialog", (dialog) => dialog.accept());
+    // "Valores de fábrica" brings the factory text and timing back to the card, and its Guardar saves them (#527).
     await admin.locator("#sm-reset").click();
     await expect(ai.locator('[data-field="text"]')).toHaveValue(/inteligencia artificial en tiempo real/);
+    await admin.locator("#sm-save").click();
+    await expect(admin.locator("#sm-saved")).toContainText("Guardado", { timeout: 15_000 });
     const saved = await stack.hello();
     expect(saved.settings.screenMessages.items[0]).toMatchObject({ id: "ai", enabled: true, everySec: 300, showSec: 8 });
   } finally {
@@ -195,10 +196,12 @@ test("Mensajes en pantalla: an admin edits a message and the scene shows it, the
 test("a viewer asks to visit Estelita: the visit queues and plays on the beach", async () => {
   test.skip(REAL_BRAIN, "visits are the brain's call");
   await stack.chat([{ author: "@ana_cba", text: "quiero jugar con Estelita, soy Ana" }]);
+  // Estelita's line (#619) starts it as soon as it is read, once a state she started has held its 45 s.
+  await expect(stage()).toHaveAttribute("data-visit", "play:Ana", { timeout: 60_000 });
   const report = await stack.round();
-  // The visitor's age is drawn at random (controller/names.ts ageOf); the name decides the gender.
+  // The pass reports the visit the line started. The visitor's age is drawn at random (controller/names.ts ageOf);
+  // the name decides the gender.
   expect(report.interactions).toEqual([{ kind: "play", author: "@ana_cba", name: "Ana", look: { age: expect.stringMatching(/^(young|adult|older)$/), gender: "female" } }]);
-  await expect(stage()).toHaveAttribute("data-visit", "play:Ana");
   const usage = (await stack.get("/api/usage")).data;
   expect(usage.today.visits?.queued ?? usage.today.visitsQueued ?? 1).toBeGreaterThanOrEqual(1);
 });
@@ -242,7 +245,8 @@ test("three brain failures hand over to the autopilot, a good round takes it bac
   const back = await stack.round();
   expect(back.errors ?? []).toEqual([]);
   await expect(stage()).toHaveAttribute("data-mode", "normal");
-  await expect(stage()).toHaveAttribute("data-estelita", "sleeping");
+  // Her line (#619) starts it once a state she started has held its 45 s.
+  await expect(stage()).toHaveAttribute("data-estelita", "sleeping", { timeout: 60_000 });
 });
 
 test("a usage limit hands over to the autopilot at once", async () => {

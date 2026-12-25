@@ -24,7 +24,7 @@ async function youTubeRadio(t: { after: (fn: () => void | Promise<void>) => void
   const fake = await startFakeYouTube({ pollingIntervalMillis: 3_600_000 });
   t.after(() => fake.close());
   const youtube = new YouTubeChat({ ...fake.credentials, transport: "list", apiBase: fake.apiBase, tokenUrl: fake.tokenUrl, quotaPerDay: 1_000_000, log: () => {} });
-  const radio = await radioWith(t, GENRES, undefined, youtube);
+  const radio = await radioWith(t, GENRES, undefined, undefined, undefined, youtube);
   await until(() => youtube.status().state === "live");
   return { fake, youtube, ...radio };
 }
@@ -149,12 +149,14 @@ test("the close's read: a drain with the stream open, nothing without a chat or 
   await list.readNow();
   assert.equal(fake.stats().calls.list - calls, 1);
   assert.ok(lines.some((l) => l.startsWith("youtube: the close's read failed")));
-  // No quota left after the replies still to come: no call.
-  const poor = new YouTubeChat({ ...base, transport: "list", quotaPerDay: 30 });
+  // Reading's share spent (#513): the margin and the replies' units are left, and the read makes no call.
+  let shares = { marginUnits: 0, messagesUnits: 0 };
+  const poor = new YouTubeChat({ ...base, transport: "list", quotaPerDay: 30, quotaShares: () => shares });
   poor.start(() => {});
   t.after(() => poor.stop());
   await until(() => poor.status().state === "live");
+  shares = { marginUnits: 10, messagesUnits: 20 };
   const before = fake.stats().calls.list;
   await poor.readNow();
-  assert.equal(fake.stats().calls.list, before, "the reply reserve keeps the read out");
+  assert.equal(fake.stats().calls.list, before, "the margin and the replies' units keep the read out");
 });

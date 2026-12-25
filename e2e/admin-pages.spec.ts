@@ -2,7 +2,7 @@
 // preview of what goes on air shows and hides, and Sala de escucha rates a track that played (kept after a reload,
 // audited with who did it). The radio starts over seeded records, so every table has rows. The demos are #457's.
 import { test, expect, type Page } from "./fixtures";
-import { startStack, type Stack } from "./stack";
+import { startStack, until, type Stack } from "./stack";
 import { ADMIN, audited, consoleErrors, records } from "./helpers/admin";
 
 let stack: Stack;
@@ -112,5 +112,76 @@ test("C1: Sala de escucha rates a track 1 to 5, keeps it after a reload and audi
   await page.reload();
   await expect(page.locator("#listening-table tbody tr", { hasText: "Cumbia de prueba" }).first().locator("[aria-pressed=true]")).toHaveCount(0);
   expect((await audited(stack, "track.rate"))[0].details).toMatchObject({ old: 4, rating: null });
+  expect(errors).toEqual([]);
+});
+
+// How the chat is read (#513): a day's quota so low that, after the reply reserve, the stream cannot fit. The chat
+// falls back to list polling paced by the budget, and Inicio says so in words, with the interval in seconds.
+test("C3 (#513): Inicio says the chat is read by list every N s because of the quota", async ({ page }) => {
+  test.setTimeout(120_000);
+  // 30 units a day: no margin and one reply's 20 for the messages (#513) leave reading 10, so 8 after the broadcast
+  // lookups, under a stream's 10.
+  const low = await startStack("production", { rounds: { repliesPerDay: 1 }, youtube: { marginUnits: 0, messagesUnits: 20, activeSeconds: 1, quietSeconds: 1, emptySeconds: 1 } }, undefined, () => ({ YT_QUOTA_PER_DAY: "30" }));
+  try {
+    await until(async () => {
+      const yt = (await low.config()).youtube;
+      return yt?.state === "live" && yt.reading?.reason === "quota" && typeof yt.reading.everyMs === "number";
+    }, 30_000);
+    const errors = consoleErrors(page);
+    await page.goto(`${low.controlUrl}/#/inicio`);
+    const card = page.locator("#home-cards .card", { hasText: "Lectura del chat" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("Por lista");
+    await expect(card).toContainText(/Por lista cada [\d.]+ s por la cuota: el stream vuelve cuando entre \(se renueva a las \d{2}:\d{2}\)\./);
+    await expect(card.locator(".badge.warn")).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await low.stop();
+  }
+});
+
+// The day's shares (#513): Chat sets the margin and the messages' share, the change is audited with who made it, and
+// Inicio's quota card shows the new limits at once, with what each share spent.
+test("C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits", async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = consoleErrors(page);
+  await until(async () => Boolean((await stack.config()).youtube?.quota?.shares), 30_000);
+  const section = await open(page, "chat");
+  await expect(section.locator("#yt-margin")).toHaveValue("1000");
+  // The one save model (#527): Guardar only with a change; "Valores de fábrica" fills the defaults, never saves.
+  await expect(section.locator("#yt-save")).toBeDisabled();
+  await section.locator("#yt-margin").fill("1500");
+  await expect(section.locator("#yt-save")).toBeEnabled();
+  // The stack reads with 1 s paces: the factory fills its 20, 90 and 300 s, a change Guardar would save.
+  await section.locator("#yt-defaults").click();
+  await expect(section.locator("#yt-margin")).toHaveValue("1000");
+  await expect(section.locator("#yt-active")).toHaveValue("20");
+  await expect(section.locator("#yt-empty")).toHaveValue("300");
+  await expect(section.locator("#yt-save")).toBeEnabled();
+  await section.locator("#yt-margin").fill("1500");
+  await section.locator("#yt-messages").fill("2500");
+  // Reading's paces: the stack's 1 s, kept short so this stack's chat stays quick for the specs after this one.
+  await section.locator("#yt-active").fill("1");
+  await section.locator("#yt-quiet").fill("2");
+  await section.locator("#yt-empty").fill("3");
+  await expect(section.locator("#yt-note")).toContainText("Lectura: 6.000 unidades por día");
+  // The messages' share caps the replies too: 2,500 units at 20 a reply is 125 a day.
+  await expect(section.locator("#yt-note")).toContainText("alcanza para 125 respuestas por día");
+  await section.locator("#yt-save").click();
+  await expect(page.locator(".toast", { hasText: "Cuota de YouTube guardada" })).toBeVisible();
+  await until(async () => (await audited(stack, "settings.update")).some((a) => a.details?.changed?.youtube?.messagesUnits === 2500), 10_000);
+  const entry = (await audited(stack, "settings.update")).find((a) => a.details?.changed?.youtube?.messagesUnits === 2500)!;
+  expect(entry.actor).toBe(ADMIN);
+  expect(entry.details.changed.youtube).toEqual({ marginUnits: 1500, messagesUnits: 2500, activeSeconds: 1, quietSeconds: 2, emptySeconds: 3 });
+  // The radio applies it live: the next state carries the new split.
+  await until(async () => (await stack.config()).youtube?.quota?.shares?.margin === 1500, 10_000);
+  await open(page, "inicio");
+  const card = page.locator("#home-cards .card", { hasText: "Cuota de YouTube" });
+  // At once: the save pushes the state, Inicio never waits for the minute's refresh.
+  await expect(card).toContainText(/respuestas \d+ \/ 2\.500 · margen 1\.500 sin tocar\./, { timeout: 15_000 });
+  // A split over 10,000 is refused with the reason, and nothing changes.
+  const refused = await stack.post("/api/settings", { youtube: { marginUnits: 5000, messagesUnits: 5001 } });
+  expect(refused.status).toBe(400);
+  expect((await stack.config()).settings.youtube).toMatchObject({ marginUnits: 1500, messagesUnits: 2500 });
   expect(errors).toEqual([]);
 });

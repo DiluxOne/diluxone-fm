@@ -2,7 +2,7 @@
 // Actividad line) and its effect reaches the scene, read from what the scene says (#stage, FM.debug), never pixels.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { activityLines, expectActivity, openLab, openTool, resetStream, sceneState, sceneStep, stage } from "./helpers/lab";
+import { activityLines, expectActivity, openLab, openTool, resetStream, sceneEval, sceneState, sceneStep, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -244,4 +244,71 @@ test("C6: three visits from the visit buttons: one walks in, the other two wait 
     await expect(line).toContainText("Ahora en la playa: Caro la acaricia");
     await expect(line).toContainText("Esperando: nadie");
   });
+});
+
+// #606: a friend's game looked frozen on air. Started from the Laboratorio (Luchita's button, and bows through the
+// command its routine buttons send, which has no button of its own), the dogs are at different places in two frames
+// taken during a lunge or a shift.
+test("C5: wrestle and bows started from the Laboratorio show the dogs at different places in two frames of the game", async () => {
+  test.setTimeout(150_000); // the friend walks in and says hello before the first game
+  await openTool(page, "Estelita y visitas");
+  await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    for (const routine of ["wrestle", "bows"]) {
+      if (routine === "wrestle") {
+        const button = page.locator("#actions button", { hasText: "Luchita" });
+        await button.click();
+        await expect(button).toHaveClass(/busy/);
+      } else {
+        const res = await stack.post("/api/dev", { command: "friend_routine", routine });
+        expect(res.status).toBeLessThan(300);
+      }
+      await expect.poll(async () => { const f = (await sceneState(page)).friend; return f && f.phase === "play" ? f.routine : null; }, { timeout: 60_000 }).toBe(routine);
+      // Frames every half second for up to 7 s (two lunge cycles of bows, more than a shift of wrestle), while the game
+      // lasts, until two of them show a dog at places more than 6 px apart.
+      const shots: { her: [number, number]; friend: [number, number] }[] = [];
+      const apart = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      let moved = 0;
+      await expect.poll(async () => {
+        const s = await sceneState(page);
+        if (s.friend && s.friend.routine === routine && Number.isFinite(s.friend.x)) shots.push({ her: [s.estelita.x, s.estelita.y], friend: [s.friend.x, s.friend.y] });
+        for (const a of shots) for (const b of shots) moved = Math.max(moved, apart(a.her, b.her), apart(a.friend, b.friend));
+        return moved;
+      }, { timeout: 7_000, intervals: [500] }).toBeGreaterThan(6);
+      expect(shots.length, `${routine}: frames of the game`).toBeGreaterThan(1);
+    }
+  });
+});
+
+// #618: in the simulated rain a visit takes her out from under the umbrella, its visitor in a hood; a storm sends her
+// back and the next visit waits. Read from what the scene says (FM.life), never pixels.
+test("#618: in the simulated rain a visit takes Estelita out with the visitor in a hood, and a storm keeps her under the umbrella", async () => {
+  test.setTimeout(120_000);
+  const beach = () => sceneEval(page, () => {
+    const life = (window as any).FM?.life;
+    return life ? { outing: life.outingState, visiting: life.visiting } : null;
+  });
+  await openTool(page, "Hora y clima");
+  const who = page.locator('[data-who="weather"]');
+  try {
+    await sceneStep(page, async () => {
+      await resetStream(page, stack);
+      await page.locator("#w-rain").fill("2");
+      await expect(stage(page)).toHaveAttribute("data-weather", "lluvia", { timeout: 5_000 });
+      await openTool(page, "Estelita y visitas");
+      await page.locator("#visit-name").fill("Ana");
+      await page.locator("#visit-kinds button").nth(VISITS.findIndex(([kind]) => kind === "greet")).click();
+      // She goes out at once for the visit, and the visitor comes in a hood.
+      await expect.poll(async () => (await beach())?.outing?.open, { timeout: 10_000 }).toBe(true);
+      await expect.poll(async () => (await beach())?.visiting?.hood, { timeout: 10_000 }).toBe(true);
+      // A storm: the outing closes at once and she runs back under the umbrella.
+      await openTool(page, "Hora y clima");
+      await page.locator("#w-storm").check();
+      await expect(stage(page)).toHaveAttribute("data-weather", "tormenta", { timeout: 5_000 });
+      await expect.poll(async () => (await beach())?.outing?.open, { timeout: 10_000 }).toBe(false);
+    });
+  } finally {
+    await openTool(page, "Hora y clima");
+    await who.locator('[data-mode="auto"]').click();
+  }
 });

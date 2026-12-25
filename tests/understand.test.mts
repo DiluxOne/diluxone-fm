@@ -30,6 +30,10 @@ test("artists and songs map to a genre we play, with triggers for everyday words
   assert.equal(read("que trueno que hubo anoche").artist, undefined);
   assert.equal(read("qué locura!").artist, undefined);
   assert.equal(read("is this live?").artist, undefined); // not "Is This Love"
+  // "mandale un beso a la perra" sends a kiss to someone (#514 C5): not the song "Un beso"; the song alone still is.
+  assert.deepEqual(read("mandale un beso a la perra"), { intents: ["chatter"] });
+  assert.equal(read("mandale un beso para estelita").artist, undefined);
+  assert.equal(read("mandale un beso").artist, "aventura");
   assert.deepEqual(read("soy rodrigo y quiero saludarla").visit, { kind: "greet", name: "Rodrigo" }); // a name, not the artist
 });
 
@@ -109,4 +113,53 @@ test("the golden dataset is big, valid and mostly clear", () => {
     if (c.ambiguous) assert.ok(c.accept?.length, `${c.id} is ambiguous and lists what else is fine`);
   }
   assert.equal(new Set(cases.map((c) => c.id)).size, cases.length);
+});
+
+// #619 C4: how people ask to play, with no "quiero", is a play visit read clearly; "Estela" is her name; a sentence
+// that only mentions playing or a match asks for nothing.
+test("C4: the ways to ask her to play are a clear play visit, Estela is her name, and a mention of a game is no request", async () => {
+  const { CLEAR_CONFIDENCE } = await import("../controller/decide.ts");
+  const { greetsEstelita } = await import("../controller/filter.ts");
+  const cases = loadCases(path.join(import.meta.dirname, "understanding", "cases.jsonl"));
+  const plays = cases.filter((c) => c.tags?.includes("play-619"));
+  const mentions = cases.filter((c) => c.tags?.includes("play-mention-619"));
+  assert.ok(plays.length >= 15 && mentions.length >= 6, `${plays.length} plays, ${mentions.length} mentions`);
+  for (const c of plays) {
+    const u = understand(c.text!);
+    assert.equal(u.visit?.kind, "play", c.text);
+    assert.ok(u.confidence >= CLEAR_CONFIDENCE, `${c.text}: ${u.confidence}`);
+    assert.equal(judge(c, classify(c), "classifier").pass, true, c.text);
+  }
+  // With and without accents alike.
+  for (const [a, b] of [["jugá Estelita", "juga Estelita"], ["tírale la pelota", "tirale la pelota"], ["buscá la pelota", "busca la pelota"]]) assert.deepEqual(understand(a).visit, understand(b).visit);
+  for (const c of mentions) {
+    const u = understand(c.text!);
+    assert.equal(u.visit, undefined, c.text);
+    assert.deepEqual(u.intents, ["chatter"], c.text);
+  }
+  for (const c of cases.filter((c) => c.tags?.includes("estela-619"))) {
+    assert.deepEqual(understand(c.text!).intents, ["greeting"], c.text);
+    assert.equal(greetsEstelita(c.text!), true, c.text);
+  }
+  // "Estela" names her for a state and a visit too; chasing the foam stays a state.
+  assert.equal(understand("Estela sentate").scene?.estelita, "sitting");
+  assert.equal(understand("quiero jugar con Estela").visit?.kind, "play");
+  assert.equal(understand("que juegue con la espuma").scene?.estelita, "chasing_foam");
+  assert.equal(understand("que juegue con la espuma").visit, undefined);
+});
+
+test("C4 (#575): reggaetón, bachata, salsa and disco ask for their genre; salsa and disco as food or a record ask for none", () => {
+  const genre = (t: string) => understand(t).music?.genre;
+  for (const t of ["reggaeton", "reguetón", "reggaetón", "regueton", "pongan reggaeton"]) assert.equal(genre(t), "reggaeton", t);
+  assert.equal(genre("bachata"), "bachata");
+  assert.equal(genre("una bachata para bailar"), "bachata");
+  for (const t of ["salsa", "poné salsa", "salsa arriba", "quiero salsa"]) assert.equal(genre(t), "salsa", t);
+  for (const t of ["disco", "música disco", "disco de los 80", "pongan disco"]) assert.equal(genre(t), "disco", t);
+  // Never reggae for reggaetón, nor reggaetón for reggae.
+  assert.equal(genre("reggae"), "reggae");
+  assert.equal(genre("reggae roots"), "reggae");
+  // Food and a record ask for no genre.
+  assert.equal(genre("fideos con salsa"), undefined);
+  assert.equal(genre("qué buen disco sacaron"), undefined);
+  assert.equal(genre("me compré un disco"), undefined);
 });

@@ -17,15 +17,15 @@ import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat, youTubeOptionsFromEnv } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
 import { openLibrary } from "./library.ts";
-import { restartFiles, streamRestarter } from "./paths.ts";
-import { startDataDir } from "./data-dir.ts";
+import { deployStatusFile, restartFiles, streamRestarter } from "./paths.ts";
+import { deployEvents, readDeployStatus } from "./deploy-status.ts";
+import { startDataDir, startDatabase } from "./data-dir.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
 import { musicFromSettings } from "./music-settings.ts";
 import { publicFeedConfig } from "./public-feed.ts";
 import { SettingsStore, targetDefaults, targetFromEnv, type Target } from "./settings.ts";
-import { Storage } from "./storage.ts";
 import { recordSecurityEvent, useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 
@@ -69,7 +69,7 @@ const scenePort = Number(env.FM_SCENE_PORT || 8080);
 const wsPort = Number(env.FM_WS_PORT || 8081);
 const controlPort = Number(env.FM_CONTROL_PORT || 8083);
 // The data volume (controller/paths.ts): FM_DATA_DIR on the VM, and the scene runs as its own service (FM_SPAWN_SCENE=0).
-// It is checked before anything opens it (#504): a folder that is missing, read-only or where SQLite cannot lock stops
+// It is checked before anything opens it (#504): a folder that is missing, read-only or where a file cannot be written and read back stops
 // the start with its reason.
 const data = startDataDir(env, path.join(ROOT, "data"));
 if (data.line) {
@@ -92,14 +92,21 @@ const brain = createConfiguredBrain({
   config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
 });
 const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log });
-// Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
-const storage = Storage.open(path.join(dataDir, "diluxone.db"));
-storage.importStatsDir(path.join(dataDir, "stats"));
+// Records in PostgreSQL (controller/storage.ts, FM_DATABASE_URL's database, the station FM_STATION_ID): checked and
+// migrated before anything else uses them (#594); the daily summary's older JSON files are imported once.
+const records = await startDatabase(env);
+if (records.line) {
+  console.log(records.line);
+  process.exit(1);
+}
+const storage = records.storage!;
+await storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
+await usage.preload();
 // The library of recorded tracks (#485): FM_DATA_DIR/library, outside the repository; a bad manifest is refused.
 const library = openLibrary(path.join(dataDir, "library"));
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
-for (const entry of settings.loadAudit()) storage.audit(entry); // what loading the settings changed on its own (#373)
+for (const entry of settings.loadAudit()) await storage.audit(entry); // what loading the settings changed on its own (#373)
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
 const youTubeOptions = youTubeOptionsFromEnv(env);
 const chat = youTubeOptions
@@ -107,6 +114,17 @@ const chat = youTubeOptions
       ...youTubeOptions,
       cacheFile: path.join(dataDir, "youtube-chat.json"),
       replyReserve: () => settings.get().rounds.repliesPerDay,
+      // At most one reply a pass: the reserve counts the passes left until Google's reset (issue #513).
+      passMs: () => settings.get().blocks.passMinutes * 60_000,
+      // The day's shares and reading's paces from Administración > Chat, read live (issue #513).
+      quotaShares: () => {
+        const yt = settings.get().youtube;
+        return { marginUnits: yt.marginUnits, messagesUnits: yt.messagesUnits };
+      },
+      paces: () => {
+        const yt = settings.get().youtube;
+        return { activeMs: yt.activeSeconds * 1000, quietMs: yt.quietSeconds * 1000, emptyMs: yt.emptySeconds * 1000 };
+      },
       // The broadcast recovery (issue #412): an ended broadcast with the stream still pushing is recreated, and when
       // auto-start does not fire the stream reconnects through the music watchdog's trigger file
       // (fm-browser-restart.path); the controller never signals fm-stream. Its events are `high`, ids only.
@@ -133,7 +151,7 @@ try {
   process.exit(1);
 }
 console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or FM_PUBLIC_FEED_TOKEN missing)");
-const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
+const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, backupDir: path.join(dataDir, "backups"), mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
@@ -155,6 +173,9 @@ const guard = createAdminGuard({
   frameOrigins: env.FM_SCENE_PUBLIC_ORIGIN ? [env.FM_SCENE_PUBLIC_ORIGIN] : [],
 });
 
+// The deploy's status (infra/deploy.sh, #584): FM_RUN_DIR/deploy-status.json, read for Inicio.
+const deployFile = deployStatusFile(env);
+
 const control = startControlServer({
   // Production's engine settings come from the environment (FM_BRAIN_ENGINE; always billing api) and stay fixed.
   engine: { get: () => engine },
@@ -172,8 +193,8 @@ const control = startControlServer({
   // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.
   // On the home target, also the scene's public wss:// socket, which the framed scene is told to use (`?ws=`).
   extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null, sceneWs }),
-  // The chat connection's state and the day's quota, for the status tab; the emergency door, for Inicio.
-  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null }),
+  // The chat connection's state and the day's quota, for the status tab; the emergency door and the deploy, for Inicio.
+  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null, deploy: readDeployStatus(deployFile) }),
   guard,
   // Monitor's on-air picture (#392): the JPEG fm-stream writes of what it encodes (fm-stream.service and
   // fm-round.service set the same path). Unset in development, where Monitor says it exists only on air.
@@ -183,6 +204,22 @@ const control = startControlServer({
 chat.on("status", () => control.push("state", control.state()));
 // The day's YouTube quota moves with every call: Inicio gets it fresh every minute.
 if (chat instanceof YouTubeChat) setInterval(() => control.push("state", control.state()), 60_000).unref();
+// A new split of the day's quota (Administración > Chat, #513) shows on Inicio at once, not at the next minute.
+if (chat instanceof YouTubeChat) settings.on("change", () => control.push("state", control.state()));
+
+// Every 30 s: a deploy or a rollback deploy.sh reported becomes one `high` event, and a new status reaches Inicio.
+const recordDeploy = deployEvents({ file: deployFile, security: storage.security });
+let deploySeen = JSON.stringify(readDeployStatus(deployFile));
+const deployFailed = (err: unknown) => console.error(JSON.stringify({ deployEventError: (err as Error)?.name || "Error" }));
+recordDeploy().catch(deployFailed);
+setInterval(() => {
+  recordDeploy().catch(deployFailed);
+  const now = JSON.stringify(readDeployStatus(deployFile));
+  if (now !== deploySeen) {
+    deploySeen = now;
+    control.push("state", control.state());
+  }
+}, 30_000).unref();
 
 console.log(`control center (production) on http://${HOST}:${controlPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
 

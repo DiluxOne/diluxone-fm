@@ -79,6 +79,7 @@ Licencias: [Loyola IPBytes](https://blogs.luc.edu/ipbytes/is-a-rhythm-copyrighta
 | [Wikipedia — Argentine cumbia](https://en.wikipedia.org/wiki/Argentine_cumbia) | consultada | `cumbia_argentina`, `cumbia_santafesina`, `cumbia_villera`, `cumbia_pop` |
 | [Wikipedia — Argentine rock](https://en.wikipedia.org/wiki/Argentine_rock) | contexto | `rock_nacional`, `rock_barrial` |
 | [Wikipedia — Bachata (music)](https://en.wikipedia.org/wiki/Bachata_(music)) | consultada | `bachata` |
+| [Wikipedia — Disco](https://en.wikipedia.org/wiki/Disco) | contexto | `disco` (#575: sólo temas grabados, sin preset de composición) |
 | [Wikipedia — Bolero](https://en.wikipedia.org/wiki/Bolero) | contexto | `bolero` |
 | [Wikipedia — Bombo legüero](https://en.wikipedia.org/wiki/Bombo_leg%C3%BCero) | consultada | `chacarera` |
 | [Wikipedia — Boom bap](https://en.wikipedia.org/wiki/Boom_bap) | consultada | `hip_hop_argentino` |

@@ -55,6 +55,10 @@ test.describe("the closed vote on air", () => {
     scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await scene.goto(stack.sceneUrl);
     await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
+    // With no vote the schedule plays the library (#561), and these tracks are silent frames: muted, the page's watchdog
+    // (scene/director.js) never climbs to its reload mid-test. The mute is held, so the pages opened later get it too.
+    await stack.post("/api/dev", { command: "mute", muted: true });
+    await expect.poll(() => scene.evaluate(() => Boolean((window as any).Tone?.getDestination().mute)), { timeout: 20_000 }).toBe(true);
   });
 
   test.afterAll(async () => {
@@ -153,7 +157,19 @@ test.describe("the closed vote on air", () => {
     await expect(scene.locator("#vote .vote-option")).toHaveCount(3, { timeout: 15_000 });
     await expect(scene.locator("#vote .vote-badge")).toHaveText(["1", "2", "3"]);
     await expect(scene.locator("#vote .vote-count").first()).toHaveText(/^\d+ votos?$/);
-    await expect(scene.locator("#vote .vote-hint")).toHaveText("Escribí 1, 2 o 3 en el chat");
+    await expect(scene.locator("#vote .vote-hint")).toHaveText("Votá en el chat: el número o el nombre");
+    // #562 C5: the invitation says the number or the name works, on one line inside the panel at 1280×720.
+    const line = await scene.evaluate(() => {
+      const hint = document.querySelector("#vote .vote-hint")!;
+      const panel = document.querySelector("#vote")!.getBoundingClientRect();
+      const box = hint.getBoundingClientRect();
+      return { height: box.height, lineHeight: parseFloat(getComputedStyle(hint).lineHeight), left: box.left, right: box.right, panelLeft: panel.left, panelRight: panel.right, scrollWidth: (hint as HTMLElement).scrollWidth, clientWidth: (hint as HTMLElement).clientWidth };
+    });
+    expect(line.height).toBe(line.lineHeight);
+    expect(line.left).toBeGreaterThanOrEqual(line.panelLeft);
+    expect(line.right).toBeLessThanOrEqual(line.panelRight);
+    expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
+    await test.info().attach("vote-panel-hint.png", { body: await scene.screenshot(), contentType: "image/png" });
     // A vibe and a speed vote with the options: their rows come after the hint, so the panel's height cap (97 px)
     // takes a row, never how to vote, which sits right under the options (the panel's 4 px gap).
     await stack.chat([
@@ -355,21 +371,63 @@ test.describe("the closed vote on air", () => {
     await scene.evaluate(() => document.getElementById("vote-quiet")!.remove());
   });
 
+  // #605 C4: a close nobody voted that hands the music to the schedule says what comes next, never "Seguimos con".
+  test("a close nobody voted that changes the music says Ahora with what comes next in the panel and the band (#605 C4)", async () => {
+    const changes = await scene.evaluate(() => {
+      const FM = (window as any).FM;
+      const now = Date.now();
+      const m = FM.messages.validate({
+        type: "vote",
+        endsAt: now + 4 * 60_000,
+        closesAt: now - 1000,
+        fields: [{ field: "music.genre", onAir: { value: "cumbia", label: "Cumbia" }, values: [] }],
+        options: [{ n: 1, value: "cumbia", label: "Cumbia", votes: 0 }, { n: 2, value: "jazz", label: "Jazz", votes: 0 }, { n: 3, value: "rock", label: "Rock", votes: 0 }],
+        result: {
+          value: "pop", label: "Pop", n: null,
+          options: [{ n: 1, value: "cumbia", label: "Cumbia", votes: 0 }, { n: 2, value: "rock", label: "Rock", votes: 0 }, { n: 3, value: "reggae", label: "Reggae", votes: 0 }],
+          fields: [],
+          kept: false,
+          next: "Pop tranqui",
+        },
+        decidedAt: now - 1000,
+      });
+      const node = document.createElement("div");
+      node.id = "vote-changes";
+      node.className = "vote";
+      node.style.bottom = "140px";
+      document.getElementById("overlay")!.append(node);
+      const panel = FM.vote.create(document, node);
+      panel.render(m, now);
+      panel.show(true);
+      return { band: FM.stripMessages.voteText(m, now) };
+    });
+    await expect(scene.locator("#vote-changes .vote-when")).toHaveText(/^Ahora: Pop tranqui · empieza en [34]:\d\d$/);
+    await expect(scene.locator("#vote-changes")).toBeVisible();
+    expect(changes.band).toMatch(/^Ahora: Pop tranqui · empieza en [34]:\d\d$/);
+    expect(await scene.locator("#vote-changes").innerText()).not.toMatch(/Seguimos/);
+    await scene.evaluate(() => document.getElementById("vote-changes")!.remove());
+  });
+
   test("Votación de la música in Administración switches the next vote to the open one, and back (C5)", async ({ page }) => {
     await page.goto(`${stack.controlUrl}/#/musica`);
     const select = page.locator("#vote-mode");
     await expect(select).toHaveValue("closed");
     await select.selectOption("open");
+    await page.locator("#blocks-save").click();
     await expect(page.locator("#vote-note")).toContainText("cualquier género");
     await expect.poll(() => JSON.parse(fs.readFileSync(path.join(stack.dataDir, "settings.json"), "utf8")).vote).toEqual({ mode: "open" });
     // The vote already open keeps its options until it closes; the next one is today's open vote.
     await expect(scene.locator("#vote .vote-options")).toHaveCount(1);
     await stack.endBlock();
     await expect(scene.locator("#vote .vote-options")).toHaveCount(0);
+    // With "Temas ya creados" (#569) the open vote counts only what the library plays: reggae counts for nothing, rock does.
     await stack.chat([{ author: "@abierta", text: "reggae" }]);
-    await expect(scene.locator("#vote")).toContainText("reggae");
+    await stack.chat([{ author: "@abierta2", text: "rock" }]);
+    await expect(scene.locator("#vote")).toContainText("rock");
+    await expect(scene.locator("#vote")).not.toContainText("reggae");
     // Closed again: the options come back at the next opening.
     await select.selectOption("closed");
+    await page.locator("#blocks-save").click();
     await expect(page.locator("#vote-note")).toContainText("3 géneros");
     await stack.endBlock();
     await expect.poll(() => optionTexts(scene)).toEqual([expect.stringMatching(/^1 \S+ 0 votos$/), expect.stringMatching(/^2 \S+ 0 votos$/), expect.stringMatching(/^3 \S+ 0 votos$/)]);

@@ -14,8 +14,9 @@
   const INTERACTIONS = ["greet", "play", "treat", "pet"];
   const GROUP_MAX = 4;
   const CROWD_NAMES = 3;
-  const VOTE_FIELDS = ["music.genre", "music.vibe", "music.bpm", "scene.waves", "scene.estelita"];
+  const VOTE_FIELDS = ["music.genre", "music.vibe", "music.bpm", "scene.waves"]; // Estelita is not voted (#619)
   const VOTE_VALUES_MAX = 5;
+  const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]; // controller/decide.ts
   const VOTE_LABEL_MAX = 40;
   const FRIEND_BREEDS = ["lab", "chocolate", "golden", "shepherd", "street", "white", "terrier", "dachshund"];
   const FRIEND_COLORS = ["black", "brown", "chocolate", "golden", "cream", "white", "grey"];
@@ -83,7 +84,7 @@
     return fields;
   }
   function voteOptions(list) {
-    if (!Array.isArray(list) || list.length !== 3) return false;
+    if (!Array.isArray(list) || list.length < 1 || list.length > 3) return false;
     const options = [];
     for (const [i, o] of list.entries()) {
       if (!isObject(o) || o.n !== i + 1 || typeof o.value !== "string" || !voteLabel(o.label) || !isInt(o.votes, 0, 1_000_000)) return false;
@@ -93,6 +94,11 @@
   }
 
   const validators = {
+    // The autopilot's music for the hour as the controller decided it (#561): the genre the library really plays.
+    schedule(m) {
+      const mu = music(m.music);
+      return mu ? { type: "schedule", music: mu } : null;
+    },
     round(m) {
       if (!isInt(m.round, 1, Number.MAX_SAFE_INTEGER)) return null;
       const s = scene(m.scene);
@@ -105,7 +111,7 @@
       const items = m.items
         .filter((g) => isObject(g) && isText(g.author, AUTHOR_MAX) && typeof g.text === "string")
         .slice(0, GREETINGS_MAX)
-        .map((g) => ({ author: g.author, text: g.text.slice(0, TEXT_MAX) }));
+        .map((g) => ({ author: g.author, text: g.text.slice(0, TEXT_MAX), ...(g.toEstelita === true && { toEstelita: true }) }));
       return { type: "greetings", items };
     },
     // The strip's rotating messages (controller/screen-messages.ts has the full validation; the scene keeps the limits).
@@ -121,7 +127,9 @@
         const show = stripMessages.showRange(i.kind);
         if (!isInt(i.everySec, L.everySec[0], L.everySec[1]) || !isInt(i.showSec, show[0], show[1])) return null;
         if (!Array.isArray(i.texts) || i.texts.length > max || !i.texts.every((t) => isText(t, L.textMax) && t.length)) return null;
-        items.push({ id: i.id, kind: i.kind, enabled: i.enabled, texts: i.texts.slice(), everySec: i.everySec, showSec: i.showSec });
+        // The invitations to greet carry their own timing (#530).
+        if (i.kind === "invite" && (!isInt(i.firstSec, L.firstSec[0], L.firstSec[1]) || !isInt(i.quietSec, L.quietSec[0], L.quietSec[1]))) return null;
+        items.push({ id: i.id, kind: i.kind, enabled: i.enabled, texts: i.texts.slice(), everySec: i.everySec, showSec: i.showSec, ...(i.kind === "invite" && { firstSec: i.firstSec, quietSec: i.quietSec }) });
       }
       // The vote panel's moments and the band's order (#515): whole and valid, or the message is dropped; absent from
       // an older controller, the scene keeps its defaults.
@@ -208,12 +216,14 @@
       return null;
     },
     // The chat's live count (controller/block.ts): counts and labels only. After the close it also carries the
-    // result (#515): the decided genre and the final counts, kept until the next block, and when it was decided.
+    // result (#515): the decided genre and the final counts, kept until the next block, and when it was decided; and
+    // (#605) whether the music stays and what comes next, a catalog label.
     vote(m) {
       if (!Number.isFinite(m.endsAt) || !Number.isFinite(m.closesAt)) return null;
       const fields = voteFields(m.fields);
       if (!fields) return null;
-      // The closed vote's options (#486): exactly three, numbered 1 to 3, a label and a count each; null: the open vote.
+      // The closed vote's options (#486): one to three (#569: as many as the library's playable genres), numbered from 1,
+      // a label and a count each; null: the open vote.
       const options = m.options === undefined || m.options === null ? null : voteOptions(m.options);
       if (options === false) return null;
       let result = null;
@@ -223,7 +233,10 @@
         const rFields = voteFields(r.fields);
         const rOptions = r.options === null ? null : voteOptions(r.options);
         if (!rFields || rOptions === false) return null;
-        result = { value: r.value, label: r.label, n: r.n, options: rOptions, fields: rFields };
+        // #605: whether the music stays at the next block (`kept`) and the music that comes next in words (`next`).
+        if (r.kept !== undefined && typeof r.kept !== "boolean") return null;
+        if (r.next !== undefined && !voteLabel(r.next)) return null;
+        result = { value: r.value, label: r.label, n: r.n, options: rOptions, fields: rFields, ...(r.kept !== undefined && { kept: r.kept }), ...(r.next !== undefined && { next: r.next }) };
       }
       let decidedAt = null;
       if (m.decidedAt !== undefined && m.decidedAt !== null) {
@@ -245,9 +258,26 @@
     chat_replied() {
       return { type: "chat_replied" };
     },
+    // The chat took her out in the rain (#618): only a state that takes her out from under the umbrella.
+    estelita_outing(m) {
+      if (!OUTDOOR.includes(m.state)) return null;
+      return { type: "estelita_outing", state: m.state };
+    },
+    // A state Estelita's line started (#619): a catalog state alone, never a round.
+    estelita(m) {
+      if (!catalog.ESTELITA.includes(m.state)) return null;
+      return { type: "estelita", state: m.state };
+    },
     // The controller's music watchdog asks the kiosk to rebuild its music on a new audio context (#428): no field.
     music_rebuild() {
       return { type: "music_rebuild" };
+    },
+    // "Estelita y la playa" (#530, controller/settings.ts BEACH_RANGES): every value in its range, or nothing.
+    beach(m) {
+      const d = m.lifeDensity;
+      if (!isInt(m.estelitaEverySec, 60, 900) || !isInt(m.peopleMax, 1, 4) || !isInt(m.friendPauseMin, 3, 60) || typeof m.friends !== "boolean") return null;
+      if (typeof d !== "number" || !Number.isFinite(d) || d < 0 || d > 2) return null;
+      return { type: "beach", estelitaEverySec: m.estelitaEverySec, lifeDensity: d, peopleMax: m.peopleMax, friends: m.friends, friendPauseMin: m.friendPauseMin };
     },
     // The Audio quality setting (#428, scene/music-timing.js): a whole valid quality, or nothing.
     audio(m) {

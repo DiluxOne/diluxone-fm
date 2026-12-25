@@ -176,7 +176,7 @@ test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
   assert.ok(calls.some((c) => c.startsWith("git -c credential.helper= clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
   assert.ok(calls.some((c) => / fetch --quiet origin main$/.test(c)));
   assert.ok(calls.includes("npm ci --omit=dev --ignore-scripts --no-audit --no-fund"));
-  assert.ok(calls.includes("npm rebuild better-sqlite3"));
+  assert.ok(!calls.some((c) => c.includes("npm rebuild")), "no native module to rebuild");
   const pinned = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).devDependencies["@playwright/test"];
   assert.ok(calls.includes(`npx --yes playwright@${pinned} install --with-deps chromium`));
   assert.equal(fs.readlinkSync(path.join(s.root, "opt/diluxone/bin/chromium")), "/opt/diluxone/browsers/chromium-1200/chrome-linux/chrome");
@@ -345,10 +345,11 @@ const DEPENDS: Record<string, string[]> = {
   "fm-round": ["fm-scene.service"],
 };
 const WATCH_UNITS = ["browser", "audio", "stack"].flatMap((step) => [`fm-${step}-restart.path`, `fm-${step}-restart.service`]); // one pair per step (#414)
+const DEPLOY_UNITS = ["fm-deploy.service", "fm-deploy.timer"]; // the deploy (#584, tests/deploy-units.test.mts)
 
 test("the six fm-* units restart always after 5 s, run as diluxone and follow SPEC 4.3's dependencies (C3)", () => {
   const files = fs.readdirSync(new URL("../infra/systemd/", import.meta.url)).sort();
-  assert.deepEqual(files, [...UNITS.map((u) => `${u}.service`), ...WATCH_UNITS].sort());
+  assert.deepEqual(files, [...UNITS.map((u) => `${u}.service`), ...WATCH_UNITS, ...DEPLOY_UNITS].sort());
   for (const unit of UNITS) {
     const { keys, deps } = unitFile(unit);
     assert.deepEqual(keys.Restart, ["always"], unit);
@@ -416,8 +417,8 @@ test("the browser restart for the music watchdog: a path unit, a rate-limited ro
   assert.equal(bad.stdout.split("\n").filter((l) => l.startsWith("FAIL: music: ")).length, 3, bad.stdout);
   // The default run includes it, on the VM and on the home target.
   const verify = read("infra/verify.sh");
-  assert.match(verify, /checks=\(restart display pointer ports secrets music\)/);
-  assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music\)/);
+  assert.match(verify, /checks=\(restart display pointer ports secrets music deploy\)/);
+  assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music deploy\)/);
 });
 
 // The on-air ladder's next steps (#414): one path unit and root oneshot per step, each running one fixed restart
@@ -517,7 +518,7 @@ test("fm-browser starts without PULSE_LATENCY_MSEC and verify.sh music does not 
   assert.equal(ok.status, 0, ok.stdout);
   assert.doesNotMatch(ok.stdout, /PULSE_LATENCY_MSEC/);
   // The home target's run includes the music check.
-  assert.match(read("infra/verify.sh"), /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music\)/);
+  assert.match(read("infra/verify.sh"), /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music deploy\)/);
 });
 
 test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", () => {
@@ -743,8 +744,8 @@ test("verify.sh pointer fails unless fm-stream's x11grab has -draw_mouse 0, and 
 
   // The default run and the home run include it, right after display; the usage line lists it.
   const text = read("infra/verify.sh");
-  assert.match(text, /checks=\(restart display pointer ports secrets music\)/);
-  assert.match(text, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music\)/);
+  assert.match(text, /checks=\(restart display pointer ports secrets music deploy\)/);
+  assert.match(text, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music deploy\)/);
   const unknown = s.run("verify.sh", ["nope"]);
   assert.equal(unknown.status, 2);
   assert.match(unknown.stderr, /\(restart, display, pointer, ports, /);
@@ -799,7 +800,7 @@ test("provision.sh writes secrets.env mode 600, root:root, with every key empty 
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(s.state().owners[file], "root:root");
   const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
-  assert.deepEqual(lines, ["FM_REPO_TOKEN=", "ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD=", "FM_SITE_INGEST_URL=", "FM_PUBLIC_FEED_TOKEN="]);
+  assert.deepEqual(lines, ["FM_REPO_TOKEN=", "ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD=", "FM_SITE_INGEST_URL=", "FM_PUBLIC_FEED_TOKEN=", "FM_DATABASE_URL=", "FM_DATABASE_AUTH=", "FM_DATABASE_HOST=", "FM_DATABASE_NAME=", "FM_DATABASE_USER=", "FM_STATION_ID="]);
   assert.equal(fs.statSync(path.join(s.root, "etc/diluxone")).mode & 0o777, 0o755);
   // Written at 600 from the start: never readable by others before its mode is set.
   assert.equal(s.stats().find((l) => l.startsWith(`${file} `)), `${file} 600`);
@@ -1021,7 +1022,7 @@ test("verify.sh onair-frame: ok for a fresh frame, FAIL when it is missing or ol
   const stale = s.run("verify.sh", ["onair-frame"]);
   assert.equal(stale.status, 1);
   assert.match(stale.stdout, /^FAIL: onair-frame: the on-air frame is 4[0-9] s old \(more than 10 s\)/m);
-  assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "infra", "verify.sh"), "utf8"), /checks=\(restart display pointer ports secrets music\)/);
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "infra", "verify.sh"), "utf8"), /checks=\(restart display pointer ports secrets music deploy\)/);
 });
 
 test("AGENTS.md keeps #414's permanent rules in its Video rules: no kiosk latency (#428) and the on-air restart ladder", () => {

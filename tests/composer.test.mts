@@ -193,6 +193,11 @@ test("styleFor gives every profile's traits for its genre, and never its name, a
   assert.ok(artists.length > 150);
   for (const a of artists) {
     const p = profiles.find((x: any) => x.id === a.id);
+    // A profile of a library-only genre (#575) has no style to compose with: that genre is never composed.
+    if (!genres.composable(a.genre)) {
+      assert.equal(styleFor(a.id, a.genre), null, a.id);
+      continue;
+    }
     const style = styleFor(a.id, a.genre)!;
     assert.ok(style, a.id);
     assert.deepEqual(namesOwn(p, values(style).join(" | ")), [], a.id);
@@ -291,26 +296,26 @@ test("a sheet title with a word of the style's artist is never played: the gener
 
 // ---- the ratings (the Listening room): references and avoid (C4) -----------------------------------------------
 
-import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 
 test("C4: the composer's input carries the best-rated sheets as references and the worst-rated traits as avoid, for that genre and vibe only", async () => {
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const at = Date.parse("2026-10-25T10:00:00-03:00");
-  const keep = (genre: string, vibe: string, seed: number, rating: number | null, bpm = 94) => {
-    const id = storage.recordTrack({ at: at + seed * 1000, number: seed, sheet: sheet.generate({ genre, vibe, bpm, minutes: 3, seed }), bpm, source: "claude" });
-    if (rating !== null) storage.rateTrack(id, rating, at);
+  const keep = async (genre: string, vibe: string, seed: number, rating: number | null, bpm = 94) => {
+    const id = await storage.recordTrack({ at: at + seed * 1000, number: seed, sheet: sheet.generate({ genre, vibe, bpm, minutes: 3, seed }), bpm, source: "claude" });
+    if (rating !== null) await storage.rateTrack(id, rating, at);
     return sheet.generate({ genre, vibe, bpm, minutes: 3, seed });
   };
-  const five = keep("cumbia", "upbeat", 1, 5, 96);
-  const four = keep("cumbia", "upbeat", 2, 4);
-  keep("cumbia", "upbeat", 3, 3); // in between: neither
-  const fourToo = keep("cumbia", "upbeat", 4, 4);
-  keep("cumbia", "upbeat", 5, 4); // a fourth good one: only 3 go
-  const one = keep("cumbia", "upbeat", 6, 1);
-  const two = keep("cumbia", "upbeat", 7, 2);
-  keep("cumbia", "upbeat", 8, null);
-  keep("cumbia", "chill", 9, 5); // another vibe
-  keep("rock", "upbeat", 10, 1); // another genre
+  const five = await keep("cumbia", "upbeat", 1, 5, 96);
+  const four = await keep("cumbia", "upbeat", 2, 4);
+  await keep("cumbia", "upbeat", 3, 3); // in between: neither
+  const fourToo = await keep("cumbia", "upbeat", 4, 4);
+  const fourNewest = await keep("cumbia", "upbeat", 5, 4); // a fourth good one: only 3 go
+  const one = await keep("cumbia", "upbeat", 6, 1);
+  const two = await keep("cumbia", "upbeat", 7, 2);
+  await keep("cumbia", "upbeat", 8, null);
+  await keep("cumbia", "chill", 9, 5); // another vibe
+  await keep("rock", "upbeat", 10, 1); // another genre
 
   const inputs: any[] = [];
   const composer = createComposer({
@@ -321,7 +326,7 @@ test("C4: the composer's input carries the best-rated sheets as references and t
   await composer.compose(context);
   const input = inputs[0];
   // Best first (5, then the newest 4s), at most 3, each its summary plus bpm.
-  assert.deepEqual(input.references, [{ ...sheet.summary(five), bpm: 96 }, { ...sheet.summary(keep("cumbia", "upbeat", 5, null)), bpm: 94 }, { ...sheet.summary(fourToo), bpm: 94 }]);
+  assert.deepEqual(input.references, [{ ...sheet.summary(five), bpm: 96 }, { ...sheet.summary(fourNewest), bpm: 94 }, { ...sheet.summary(fourToo), bpm: 94 }]);
   assert.ok(!input.references.some((r: any) => r.title === sheet.summary(four).title), "only 3 references");
   // Worst first: their key and mode, progression, grooves and instruments.
   const traits = (s: any) => {
@@ -343,16 +348,16 @@ test("C4: the composer's input carries the best-rated sheets as references and t
 });
 
 test("C4: a style learns only from its own rated tracks: a villera 5 is no reference for clásica, a clásica 1 no avoid for villera", async () => {
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const at = Date.parse("2026-10-25T10:00:00-03:00");
-  const keep = (style: string | undefined, seed: number, rating: number) => {
+  const keep = async (style: string | undefined, seed: number, rating: number) => {
     const s = sheet.generate({ genre: "cumbia", ...(style && { style }), vibe: "upbeat", bpm: 96, minutes: 3, seed });
-    storage.rateTrack(storage.recordTrack({ at: at + seed * 1000, number: seed, sheet: s, bpm: 96, source: "claude" }), rating, at);
+    await storage.rateTrack(await storage.recordTrack({ at: at + seed * 1000, number: seed, sheet: s, bpm: 96, source: "claude" }), rating, at);
     return s;
   };
-  const villera = keep("villera", 1, 5);
-  const clasica = keep(undefined, 2, 1);
-  const clasicaToo = keep("clasica", 3, 4); // the genre's first style, named or not, is the same
+  const villera = await keep("villera", 1, 5);
+  const clasica = await keep(undefined, 2, 1);
+  const clasicaToo = await keep("clasica", 3, 4); // the genre's first style, named or not, is the same
   const inputs: any[] = [];
   const composer = createComposer({
     settings: () => MUSIC_DEFAULTS,
@@ -366,7 +371,7 @@ test("C4: a style learns only from its own rated tracks: a villera 5 is no refer
   assert.equal(inputs[1].avoid.length, 1);
   assert.deepEqual(inputs[1].avoid[0].progression, sheet.summary(clasica).progression);
   // Another style learns nothing from them.
-  assert.equal(storage.ratedSheets("cumbia", "upbeat", "pop").best.length, 0);
+  assert.equal((await storage.ratedSheets("cumbia", "upbeat", "pop")).best.length, 0);
 });
 
 test("C4: the generator gets the same lists when it writes the sheet, and a failing record changes nothing", async () => {

@@ -476,7 +476,8 @@ test("the tail goes up and down smoothly when play starts and ends, for her and 
   }
 });
 
-// Rain extras: sheltering under the umbrella the ears go down, and she stays dry (no wet fur, no shaking).
+// Rain extras: sheltering under the umbrella the ears go down; sheltered from the start of the rain she stays dry
+// (no wet fur, no shaking). Out in it she gets wet (#618, C4 below).
 test("sheltering from the rain: ears down, never wet, no shaking", () => {
   const FM = load(["estelita.js"]);
   const dog = FM.estelita.create({ random: seeded(5) });
@@ -490,6 +491,7 @@ test("sheltering from the rain: ears down, never wet, no shaking", () => {
   const upEars = dog.sample().ears;
   assert.ok(dog.info().sheltered < 0.05);
   interest = { kind: "visit", id: "shelter", shelter: true, spot: [dog.info().x, dog.info().y], gait: "trot", still: "down", wake: true };
+  env.weather = { precipitation: 0.4, drizzle: false, storm: false, temperature: 16 };
   let shook = false;
   for (let i = 30 * 5; i < 30 * 25; i++) {
     dog.update(1 / 30, i * FRAME, env);
@@ -521,4 +523,157 @@ test("her bark asks for a yip at play, a soft take at night and a plain one othe
   assert.deepEqual([...moods("chasing_foam", "day")], ["play"]);
   assert.deepEqual([...moods("watching_sea", "night")], ["night"]);
   assert.deepEqual([...moods("watching_sea", "day")], [undefined]);
+});
+
+test("a greeting to her from the chat: awake she wags and looks toward the bubbles, asleep nothing (#514 C4)", () => {
+  const FM = load(["estelita.js"]);
+  const run = (state, greet = true) => {
+    const dog = FM.estelita.create({ random: seeded(11) });
+    const env = { estelita: state, waves: 0.5, bpm: 84, light: 1, life: { interest: () => null } };
+    let i = 0;
+    const step = (n, each) => { for (const end = i + n; i < end; i++) { dog.update(1 / 30, i * FRAME, env); if (each) each(); } };
+    step(30 * 40); // settle into the state (asleep on the dune for "sleeping")
+    assert.equal(typeof dog.greeted, "function", "greeted is exported");
+    const before = { ...dog.sample(), asleep: dog.info().asleep };
+    if (greet) dog.greeted();
+    const during = [];
+    step(30 * 2, () => during.push({ ...dog.sample(), greeted: dog.info().greeted }));
+    step(30 * 4);
+    return { before, during, after: dog.info() };
+  };
+
+  const awake = run("watching_sea");
+  assert.equal(awake.before.asleep, false);
+  assert.ok(awake.during.every((d) => d.greeted), "info says she is greeted while it lasts");
+  const late = awake.during.at(-1);
+  tailRaised(FM, late.tailNow, "greeted");
+  // The same moment ungreeted: her head stays where it was. Greeted, it turns (to the neck's limit, 1.2 rad) toward
+  // the bottom-right corner, at least 1 rad closer to it than without the greeting.
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const corner = (d) => Math.abs(wrap(d.head - CORNER(d)));
+  const control = run("watching_sea", false).during.at(-1);
+  assert.ok(corner(control) - corner(late) > 1, `her head turns toward the bottom right (${corner(late).toFixed(2)} vs ${corner(control).toFixed(2)} ungreeted)`);
+  const turn = wrap(late.head - late.heading);
+  assert.ok(Math.abs(turn) > 1 && Math.sign(turn) === Math.sign(wrap(CORNER(late) - late.heading)), `she turns her head to the corner's side (${turn.toFixed(2)})`);
+  assert.equal(awake.after.greeted, false, "the reaction is short");
+
+  const asleep = run("sleeping");
+  assert.equal(asleep.before.asleep, true);
+  assert.ok(asleep.during.every((d) => !d.greeted), "asleep, a greeting does nothing");
+  assert.equal(asleep.after.asleep, true, "a greeting never wakes her");
+  assert.ok(asleep.during.at(-1).tailNow.hz < 3, "asleep, no wagging");
+});
+
+// The heading from her toward the frame's bottom-right corner, where the bubbles show (pixels to rig angle).
+function CORNER(d) {
+  return Math.atan2((720 - d.y) / 0.32, 1280 - d.x);
+}
+
+// #618: out in the rain her coat gets wet; back under the umbrella she shakes 2 or 3 bursts, head to tail, the
+// drops flying off in arcs onto the sand, then lies down and dries. Never out, never wet and never a shake.
+const RAIN = { precipitation: 0.4, drizzle: false, storm: false, temperature: 16 };
+
+test("C4: back wet from the rain she shakes 2 or 3 times before lying down, 30 drops or more, and dries within 5 minutes", () => {
+  for (const seed of [11, 12, 13, 14]) {
+    const FM = load(["estelita.js"]);
+    const dog = FM.estelita.create({ random: seeded(seed) });
+    let interest = null;
+    const env = { estelita: "trotting", waves: 0.5, bpm: 84, light: 1, weather: RAIN, life: { interest: () => interest } };
+    const ctx = fakeContext();
+    let i = 0;
+    const step = () => {
+      dog.update(1 / 30, i * FRAME, env);
+      if (i % 2 === 0) dog.draw(ctx, i * FRAME, env);
+      i++;
+    };
+    for (; i < 30 * 70; ) step();
+    assert.ok(dog.info().wet > 0.8, `${seed}: wet after 70 s out in the rain (${dog.info().wet.toFixed(2)})`);
+    const shade = [Math.min(1000, dog.info().x + 120), Math.min(640, dog.info().y + 20)];
+    interest = { kind: "visit", id: "shelter", shelter: true, x: shade[0], y: shade[1] + 60, spot: shade, gait: "trot", still: "down", face: Math.PI - 0.5, wake: true };
+    const back = i * FRAME;
+    let lay = null;
+    let shakes = 0;
+    let emitted = 0;
+    let minSize = Infinity;
+    const seen = new Set();
+    let dryAt = null;
+    for (; i < 30 * (70 + 330); ) {
+      step();
+      const info = dog.info();
+      if (lay === null && info.still === "down") {
+        lay = i * FRAME;
+        shakes = info.shakes;
+        emitted = info.dropsEmitted;
+      }
+      for (const d of dog.dropsNow()) {
+        if (!seen.has(d)) {
+          seen.add(d);
+          if (!d.foam) minSize = Math.min(minSize, d.size);
+        }
+      }
+      if (dryAt === null && info.wet === 0) dryAt = i * FRAME;
+    }
+    assert.ok(lay !== null, `${seed}: she lay down`);
+    assert.ok(shakes >= 2 && shakes <= 3, `${seed}: ${shakes} bursts before lying down`);
+    assert.ok(emitted >= 30, `${seed}: ${emitted} drops shaken off before lying down`);
+    assert.equal(dog.info().dropsEmitted, emitted, `${seed}: lying there she shakes no more`);
+    assert.equal(dog.info().still, "down", `${seed}: lying under the umbrella`);
+    assert.ok(minSize * 2 >= 2, `${seed}: every drop at least 2 px wide (${(minSize * 2).toFixed(2)})`);
+    assert.ok(dryAt !== null && dryAt - back <= 300000, `${seed}: dry again within 5 minutes`);
+  }
+});
+
+test("C4: under the umbrella from the start of the rain she stays dry and never shakes water off", () => {
+  const FM = load(["estelita.js"]);
+  const dog = FM.estelita.create({ random: seeded(21) });
+  const spot = [dog.info().x, dog.info().y];
+  const interest = { kind: "visit", id: "shelter", shelter: true, x: spot[0], y: spot[1] + 60, spot, gait: "trot", still: "down", face: Math.PI - 0.5, wake: true };
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, weather: RAIN, life: { interest: () => interest } };
+  for (let i = 0; i < 30 * 180; i++) {
+    dog.update(1 / 30, i * FRAME, env);
+    assert.equal(dog.info().wet, 0, "dry");
+  }
+  assert.equal(dog.info().dropsEmitted, 0, "no water shaken off");
+  assert.equal(dog.info().shakes, 0, "no shake");
+});
+
+// #618: awake under the umbrella in the rain she is no statue: a small moment every 20 to 60 s, never the same
+// twice in a row, never leaving the shade; asleep there, none.
+test("C5: ten minutes awake under the umbrella: 10 moments or more, 4 kinds or more, none twice in a row, always in the shade; asleep, none", () => {
+  for (const seed of [31, 32, 33]) {
+    const FM = load(["estelita.js"]);
+    const dog = FM.estelita.create({ random: seeded(seed) });
+    const spot = [dog.info().x, dog.info().y];
+    const interest = { kind: "visit", id: "shelter", shelter: true, x: spot[0], y: spot[1] + 60, spot, gait: "trot", still: "down", face: Math.PI - 0.5, wake: true };
+    const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", weather: RAIN, life: { interest: () => interest } };
+    const home = FM.space.toGround(spot[0], spot[1]);
+    const ctx = fakeContext();
+    const kinds = [];
+    let count = 0;
+    let farthest = 0;
+    for (let i = 0; i < 30 * 600; i++) {
+      dog.update(1 / 30, i * FRAME, env);
+      if (i % 3 === 0) dog.draw(ctx, i * FRAME, env);
+      const info = dog.info();
+      if (info.moments > count) {
+        count = info.moments;
+        kinds.push(info.moment);
+      }
+      const me = FM.space.toGround(info.x, info.y);
+      farthest = Math.max(farthest, Math.hypot(me.X - home.X, me.Z - home.Z));
+    }
+    assert.ok(count >= 10, `${seed}: ${count} moments in 10 minutes`);
+    assert.ok(new Set(kinds).size >= 4, `${seed}: kinds ${[...new Set(kinds)]}`);
+    for (let k = 1; k < kinds.length; k++) assert.notEqual(kinds[k], kinds[k - 1], `${seed}: ${kinds[k]} twice in a row`);
+    assert.ok(farthest < 0.5, `${seed}: she stays in the shade (${farthest.toFixed(2)} m from her spot)`);
+  }
+  // Asleep under the umbrella at night: none.
+  const FM = load(["estelita.js"]);
+  const dog = FM.estelita.create({ random: seeded(34) });
+  const spot = [dog.info().x, dog.info().y];
+  const interest = { kind: "visit", id: "shelter", shelter: true, x: spot[0], y: spot[1] + 60, spot, gait: "trot", still: "rest", face: Math.PI - 0.5, wake: true };
+  const env = { estelita: "sleeping", waves: 0.5, bpm: 84, light: 0.3, period: "night", weather: RAIN, life: { interest: () => interest } };
+  for (let i = 0; i < 30 * 600; i++) dog.update(1 / 30, i * FRAME, env);
+  assert.ok(dog.info().asleep, "asleep");
+  assert.equal(dog.info().moments, 0, "no moments while she sleeps");
 });

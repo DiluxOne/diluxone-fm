@@ -17,18 +17,25 @@
     // load (controller/settings.ts).
     textMax: 90,
     textsMax: 60, // lines of the tips item
-    itemsMax: 36, // the 9 built-in items and the 27 custom ones the old limit of 30 left room for (#443)
+    itemsMax: 37, // the 10 built-in items (#530's invite included) and the 27 custom ones the old limit of 30 left room for (#443)
     everySec: [10, 86_400],
     showSec: [3, 120],
     // A greeting bubble stays at least 8 seconds at any setting (#443 C3).
     showSecOf: { greetings: [8, 120] },
+    // The invitations to greet (#530, the invite kind): when the first one comes after the scene starts, and how long
+    // the bubbles stay quiet before one shows. Only this kind carries them.
+    firstSec: [10, 3600],
+    quietSec: [0, 3600],
   };
-  const KINDS = ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply", "custom"];
-  const BUILT_IN = ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"];
+  const KINDS = ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply", "custom"];
+  const BUILT_IN = ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"];
   // The kinds whose text the scene builds (playing, vote) or that have no line of their own: none is stored.
   const NO_TEXT = ["playing", "vote", "greetings", "visits", "reply"];
   // The kinds with several texts that rotate.
-  const MANY_TEXTS = ["tips", "howto"];
+  const MANY_TEXTS = ["tips", "howto", "invite"];
+  // The invitations to greet (#530): a greeting bubble at the bottom right when the greetings have been quiet a while
+  // (scene/ticker.js createGreetings), not a strip line.
+  const INVITE = ["Mandá tus saludos y salen en pantalla", "Decinos algo lindo en el chat y lo publicamos", "¿Desde dónde nos mirás? Contanos en el chat"];
   const REPLY_TEXT = "La radio le respondió al chat";
   // The closed vote (#486): the music is chosen by number. LEGACY_HOWTO: the first line before it, which a saved list
   // still holding it gets replaced (controller/screen-messages.ts withHowto).
@@ -59,6 +66,7 @@
       { id: "vote", kind: "vote", enabled: true, texts: [], everySec: 30, showSec: 8 },
       { id: "howto", kind: "howto", enabled: true, texts: HOWTO.slice(), everySec: 45, showSec: 8 },
       { id: "greetings", kind: "greetings", enabled: true, texts: [], everySec: 60, showSec: 10 },
+      { id: "invite", kind: "invite", enabled: true, texts: INVITE.slice(), everySec: 300, showSec: 8, firstSec: 90, quietSec: 150 },
       { id: "visits", kind: "visits", enabled: true, texts: [], everySec: 60, showSec: 8 },
       { id: "reply", kind: "reply", enabled: true, texts: [], everySec: 60, showSec: 8 },
     ];
@@ -115,25 +123,37 @@
   function keepsText(result, left) {
     return `Seguimos con ${result.label} · cambia en ${clock(left)}`;
   }
+  // A closed vote nobody voted whose next block plays other music (#605: the schedule takes over): what comes next and
+  // when, "Ahora: Pop tranqui · empieza en 3:04". A result without `kept` (an older controller) reads as kept.
+  function changesText(result, left) {
+    return `Ahora: ${result.next || result.label} · empieza en ${clock(left)}`;
+  }
+  // What a closed vote nobody voted says: what stays (keepsText), or what comes next when the music changes.
+  function quietText(result, left) {
+    return result.kept === false ? changesText(result, left) : keepsText(result, left);
+  }
 
   // The band's vote line from the latest vote message (controller/block.ts), labels and counts only, with the one
   // countdown on air (#515): "Votación: [1] Cumbia 4 votos · [2] Rock 2 votos · [3] Pop 0 votos · cierra en 3:12" in the
   // closed vote (the "votos" words go first when it does not fit), "Votación: cumbia 4 · reggae 2 · cierra en 3:12" in
   // the open one. After the close, the final counts of the result, "cambia en m:ss" and what comes next ("· sigue
-  // Pop"); when nobody voted, what stays (#587: keepsText, "Seguimos con Pop · cambia en 3:04"). Null with no votes and
-  // no result.
+  // Pop"); when nobody voted, what stays (#587: keepsText, "Seguimos con Pop · cambia en 3:04"), or what comes next
+  // when the music changes all the same (#605: changesText, "Ahora: Pop tranqui · empieza en 3:04"). Null with no
+  // votes and no result.
   function voteText(vote, now) {
     if (!vote || !Array.isArray(vote.fields)) return null;
+    // One option (#569): nothing to choose, no vote line (the panel stays hidden too, scene/vote-panel.js).
+    if (Array.isArray(vote.options) && vote.options.length === 1) return null;
     const result = now >= vote.closesAt && vote.result ? vote.result : null;
     if (result) {
       const tail = ` · cambia en ${clock(vote.endsAt - now)} · sigue ${result.label}`;
       const head = "Votación cerrada: ";
       if (result.options) {
-        if (!result.options.some((o) => o.votes > 0)) return fit([keepsText(result, vote.endsAt - now)]);
+        if (!result.options.some((o) => o.votes > 0)) return fit([quietText(result, vote.endsAt - now)]);
         return fit([`${head}${optionsText(result.options)}${tail}`, `${head}${optionsText(result.options, true)}${tail}`, `Votación cerrada${tail}`]);
       }
       const top = mostVoted(result.fields || []);
-      if (!top) return fit([keepsText(result, vote.endsAt - now)]);
+      if (!top) return fit([quietText(result, vote.endsAt - now)]);
       return fit([`${head}${topValues(top, head, tail)}${tail}`, `Votación cerrada${tail}`]);
     }
     const left = now < vote.closesAt ? `cierra en ${clock(vote.closesAt - now)}` : `cambia en ${clock(vote.endsAt - now)}`;
@@ -146,5 +166,5 @@
     return fit([`Votación: ${topValues(top, "Votación: ", ` · ${left}`)} · ${left}`]);
   }
 
-  return { LIMITS, KINDS, BUILT_IN, ORDER, SIZES, SIZE_DEFAULT, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, keepsText, voteText };
+  return { LIMITS, KINDS, BUILT_IN, ORDER, SIZES, SIZE_DEFAULT, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, INVITE, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, keepsText, changesText, quietText, voteText };
 });

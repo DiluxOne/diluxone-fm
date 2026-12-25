@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULTS, SettingsStore, brainStatus, expireBlocked, mergeSettings, validateSettings } from "../controller/settings.ts";
+import { DEFAULTS, SettingsStore, brainStatus, expireBlocked, factoryDefaults, mergeSettings, validateSettings } from "../controller/settings.ts";
 import { ENGINE_DEFAULTS } from "../controller/engine-settings.ts";
 
 // Argentina is UTC−3: 2026-10-24 is a Saturday (day 6).
@@ -372,6 +372,118 @@ test("C5 (#486): with vote.mode open the next vote that opens is today's open vo
   settings.update({ vote: { mode: "closed" } });
   await clock.advance(30 * 60_000 + 2_000); // the next close
   assert.equal(lastVote().options.length, 3);
+});
+
+// #530 C4: "Estelita y la playa" — defaults are today's beach, and each out-of-range value is refused with its reason.
+test("C4 (#530): the beach settings default to today's beach and refuse out-of-range values with a reason", async () => {
+  assert.deepEqual(DEFAULTS.beach, { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 });
+  const reasons = (beach: unknown) => {
+    const r = validateSettings(mergeSettings(DEFAULTS, { beach } as any));
+    assert.equal(r.ok, false, JSON.stringify(beach));
+    return (r as { errors: string[] }).errors.join("; ");
+  };
+  assert.match(reasons({ peopleMax: 5 }), /beach\.peopleMax: an integer from 1 to 4/);
+  assert.match(reasons({ peopleMax: 0 }), /beach\.peopleMax/);
+  assert.match(reasons({ peopleMax: 2.5 }), /beach\.peopleMax/);
+  assert.match(reasons({ lifeDensity: 2.5 }), /beach\.lifeDensity: from 0 to 2, in steps of 0\.25/);
+  assert.match(reasons({ lifeDensity: -0.25 }), /beach\.lifeDensity/);
+  assert.match(reasons({ lifeDensity: 0.3 }), /beach\.lifeDensity/);
+  assert.match(reasons({ estelitaEverySec: 59 }), /beach\.estelitaEverySec: whole seconds from 60 to 900/);
+  assert.match(reasons({ estelitaEverySec: 901 }), /beach\.estelitaEverySec/);
+  assert.match(reasons({ friendPauseMin: 2 }), /beach\.friendPauseMin: whole minutes from 3 to 60/);
+  assert.match(reasons({ friendPauseMin: 61 }), /beach\.friendPauseMin/);
+  assert.match(reasons({ friends: "yes" }), /beach\.friends: true or false/);
+  // In range, every value is taken.
+  const ok = validateSettings(mergeSettings(DEFAULTS, { beach: { estelitaEverySec: 900, lifeDensity: 0.5, peopleMax: 3, friends: false, friendPauseMin: 60 } }));
+  assert.equal(ok.ok, true);
+  // A file from before the section loads with the defaults; a patch merges only the known keys.
+  const old = JSON.parse(JSON.stringify(DEFAULTS));
+  delete old.beach;
+  assert.deepEqual(mergeSettings(DEFAULTS, old).beach, DEFAULTS.beach);
+  assert.deepEqual(mergeSettings(DEFAULTS, { beach: { peopleMax: 3, extra: 1 } } as any).beach, { ...DEFAULTS.beach, peopleMax: 3 });
+
+  // The store refuses the whole patch with the reason and keeps what it had.
+  const store = new SettingsStore({});
+  assert.throws(() => store.update({ beach: { peopleMax: 9 } }), /beach\.peopleMax/);
+  assert.deepEqual(store.get().beach, DEFAULTS.beach);
+  store.update({ beach: { peopleMax: 3, lifeDensity: 0.5 } });
+  assert.deepEqual(store.get().beach, { ...DEFAULTS.beach, peopleMax: 3, lifeDensity: 0.5 });
+
+  // The scene re-checks what reaches it: the same ranges, a bad message dropped whole.
+  const { default: messages } = await import("../scene/messages.js");
+  const good = { type: "beach", ...DEFAULTS.beach };
+  assert.deepEqual(messages.validate(good), good);
+  for (const bad of [{ peopleMax: 5 }, { lifeDensity: 3 }, { estelitaEverySec: 30 }, { friendPauseMin: 61 }, { friends: 1 }]) assert.equal(messages.validate({ ...good, ...bad }), null, JSON.stringify(bad));
+});
+
+// #527 C3: the defaults Administración shows next to a changed setting and fills with "Valores de fábrica" come from
+// DEFAULTS, the one source, with the home target's zero infra rates; never the engine, the months entered or
+// moderation's dates.
+test("C3 (#527): factoryDefaults are DEFAULTS an admin can restore, with the home target's zero rates", () => {
+  const vm = factoryDefaults("vm");
+  const { engine, ...rest } = structuredClone(DEFAULTS) as any;
+  assert.equal(engine, null);
+  delete rest.moderation.blockedSince;
+  delete rest.moderation.blockedChannelsSince;
+  delete rest.infra.monthly;
+  assert.deepEqual(vm, rest);
+  assert.equal("engine" in vm, false);
+  assert.deepEqual(factoryDefaults(), vm, "the VM is the default target");
+  const home = factoryDefaults("home") as any;
+  assert.deepEqual(home.infra.rates, { vmPerHour: 0, egressGbPerHour: 0, egressPerGb: 0, diskIpPerMonth: 0 });
+  assert.deepEqual({ ...home, infra: null }, { ...vm, infra: null }, "only the rates differ");
+  // A copy: changing it never changes DEFAULTS.
+  (vm as any).blocks.blockMinutes = 99;
+  assert.equal(DEFAULTS.blocks.blockMinutes, 30);
+  // The store knows its target, so the control center sends the defaults that count there.
+  assert.equal(new SettingsStore({ target: "home" }).target, "home");
+  assert.equal(new SettingsStore().target, "vm");
+});
+
+// The YouTube quota's split and reading's paces (#513), in Administración > Chat.
+test("C5 (#513): the quota split is validated: over 10,000 or a negative share is refused, a valid one applies live", () => {
+  assert.deepEqual(DEFAULTS.youtube, { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300 });
+  const check = (youtube: Record<string, unknown>) => validateSettings(mergeSettings(DEFAULTS, { youtube } as any));
+  const refused = (youtube: Record<string, unknown>, reason: RegExp) => {
+    const r = check(youtube);
+    assert.equal(r.ok, false, JSON.stringify(youtube));
+    if (!r.ok) assert.match(r.errors.join("; "), reason);
+  };
+  refused({ marginUnits: 5_000, messagesUnits: 5_001 }, /youtube: the margin and the messages' share add up to 10,000 units at most/);
+  refused({ marginUnits: -1 }, /youtube\.marginUnits/);
+  refused({ messagesUnits: -20 }, /youtube\.messagesUnits/);
+  refused({ messagesUnits: 1.5 }, /youtube\.messagesUnits/);
+  refused({ activeSeconds: 0 }, /youtube\.activeSeconds/);
+  refused({ emptySeconds: 3_601 }, /youtube\.emptySeconds/);
+  assert.equal(check({ marginUnits: 5_000, messagesUnits: 5_000 }).ok, true, "exactly 10,000: reading gets nothing, but it is a split");
+  assert.equal(check({ marginUnits: 0, messagesUnits: 0 }).ok, true);
+  // A patch merges key by key, and only the section's keys.
+  assert.deepEqual(mergeSettings(DEFAULTS, { youtube: { marginUnits: 1_500, other: 1 } } as any).youtube, { ...DEFAULTS.youtube, marginUnits: 1_500 });
+
+  // Applied live: the store announces it, and a refused one changes nothing.
+  const store = new SettingsStore();
+  const seen: number[] = [];
+  store.on("change", (s) => seen.push(s.youtube.messagesUnits));
+  store.update({ youtube: { marginUnits: 1_500, messagesUnits: 2_500 } });
+  assert.deepEqual(seen, [2_500]);
+  assert.equal(store.get().youtube.marginUnits, 1_500);
+  assert.throws(() => store.update({ youtube: { messagesUnits: 9_000 } }), /10,000 units at most/);
+  assert.equal(store.get().youtube.messagesUnits, 2_500);
+  assert.deepEqual(seen, [2_500]);
+});
+
+test("C5 (#513): a settings file from before the split loads with its defaults", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-yt-"));
+  try {
+    const file = path.join(dir, "settings.json");
+    const { youtube: _gone, ...older } = DEFAULTS as any;
+    fs.writeFileSync(file, JSON.stringify({ ...older, rounds: { repliesPerDay: 120 } }));
+    const store = new SettingsStore({ file });
+    assert.equal(store.get().rounds.repliesPerDay, 120, "the file was read");
+    assert.deepEqual(store.get().youtube, DEFAULTS.youtube);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("C3: blockDays 7 keeps a blocked channel and name for 7 days and drops them after; 0 and 31 are refused, 30 kept", () => {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RoundRunner, type WeatherMessage } from "../controller/round.ts";
-import { decide, readAsk, tally, templateReply, type State } from "../controller/decide.ts";
+import { decide, readAsk, stormKeepsVisits, tally, templateReply, type State } from "../controller/decide.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 import clock from "../scene/clock.js";
 
@@ -88,18 +88,130 @@ test("a simulated clock and weather reach the brain: its reply matches the scree
   assert.equal(inputs[0].current_state.weather.description, "niebla");
 });
 
-test("in the rain the chat cannot take her out from under the umbrella; the reply says why, warmly", () => {
-  const drizzle: WeatherMessage = { ...sunny, description: "llovizna", code: 53, precipitation: { rain: 0.3, showers: 0, snow: 0 } };
-  for (const weather of [storm, drizzle]) {
-    const o = decide(tally(asks("que persiga la espuma", "que corra!", "que juegue con un perrito")), { ...state(weather), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
-    assert.equal(o.decision.scene.estelita, "sitting", `${weather.description}: she stays sheltered`);
-    assert.ok(o.sheltered.length >= 1, `${weather.description}: the request is reported as sheltered`);
-    assert.match(templateReply(o, { names: [], tier: "none" }, 3) || "", /sombrilla/);
+// #619: what the chat asks of her goes through her line (controller/estelita-line.ts) as soon as it is read.
+function lineRunner(weather: WeatherMessage | null, estelita = "sitting") {
+  const sent: any[] = [];
+  const replies: string[] = [];
+  let now = Date.parse("2026-10-24T17:00:00Z");
+  const runner = new RoundRunner({
+    brain: async () => ({ ok: false, error: "down", usageLimit: false, durationMs: 1 }),
+    broadcast: (m) => sent.push(m),
+    reply: (text) => {
+      replies.push(text);
+    },
+    now: () => now,
+    maxPerHour: 20,
+    weather: () => weather,
+  });
+  runner.scene = { ...runner.scene, estelita };
+  const ask = (text: string) => {
+    runner.receive(msg(`@v${++next}`, text));
+    now += 2_000;
+    runner.playInteraction();
+  };
+  return { runner, sent, replies, ask, outings: () => sent.filter((m) => m.type === "estelita_outing").map((m) => m.state) };
+}
+
+test("in a storm the chat cannot take her out from under the umbrella; the reply says why, warmly", async () => {
+  const stormy = lineRunner(storm);
+  stormy.ask("que persiga la espuma");
+  assert.equal(stormy.runner.scene.estelita, "sitting", "she stays sheltered");
+  await stormy.runner.runPass();
+  assert.match(stormy.replies[0] || "", /sombrilla/);
+  // Sleeping is fine in a storm (she sleeps under the umbrella); and dry weather lets her go.
+  const sleep = lineRunner(storm);
+  sleep.ask("que duerma Estelita");
+  assert.equal(sleep.runner.scene.estelita, "sleeping");
+  const dry = lineRunner(sunny);
+  dry.ask("que persiga la espuma");
+  assert.equal(dry.runner.scene.estelita, "chasing_foam");
+  assert.deepEqual(dry.outings(), []);
+});
+
+// #618: rain, drizzle or snow is no wall: a request that takes her out starts as on a dry day, and the scene is told
+// to take her out from under the umbrella.
+const rain: WeatherMessage = { ...sunny, description: "lluvia", code: 61, cloud: 90, precipitation: { rain: 1.2, showers: 0, snow: 0 } };
+const drizzle: WeatherMessage = { ...sunny, description: "llovizna", code: 53, precipitation: { rain: 0.03, showers: 0, snow: 0 } };
+const snow: WeatherMessage = { ...sunny, description: "nieve", code: 73, temperature: 0, precipitation: { rain: 0, showers: 0, snow: 1 } };
+const OUT: [string, string][] = [["que pasee Estelita", "trotting"], ["que corra Estelita", "chasing_foam"], ["que mire el mar Estelita", "watching_sea"]];
+
+test("C1: in rain, drizzle or snow the states that take her out start from the line and name the outing", () => {
+  for (const weather of [rain, drizzle, snow]) {
+    for (const [text, value] of OUT) {
+      const r = lineRunner(weather);
+      r.ask(text);
+      assert.equal(r.runner.scene.estelita, value, `${weather.description}: ${value} applied`);
+      assert.deepEqual(r.outings(), [value], `${weather.description}: ${value} names the outing`);
+    }
   }
-  // Sleeping is fine in the rain (she sleeps under the umbrella); and dry weather lets her go.
-  const sleep = decide(tally(asks("que duerma", "a dormir", "siesta")), { ...state(storm), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
-  assert.equal(sleep.decision.scene.estelita, "sleeping");
-  const dry = decide(tally(asks("que persiga la espuma", "que corra!", "que persiga la espuma!")), { ...state(sunny), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
-  assert.equal(dry.decision.scene.estelita, "chasing_foam");
-  assert.deepEqual(dry.sheltered, []);
+  // Dry: no outing to signal; a state that stays in (sleeping) neither.
+  const dry = lineRunner(sunny);
+  dry.ask("que pasee Estelita");
+  assert.deepEqual(dry.outings(), []);
+  const asleep = lineRunner(rain);
+  asleep.ask("que duerma Estelita");
+  assert.deepEqual(asleep.outings(), []);
+});
+
+test("C1: the scene accepts an outing only for a state that takes her out, and keeps nothing else", async () => {
+  const { default: messages } = await import("../scene/messages.js");
+  for (const state of ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]) {
+    assert.deepEqual(messages.validate({ type: "estelita_outing", state, author: "@x", text: "hi" }), { type: "estelita_outing", state });
+  }
+  for (const state of ["sleeping", "sitting", "<b>", 3, undefined]) assert.equal(messages.validate({ type: "estelita_outing", state }), null);
+});
+
+test("C3: in the rain asking again for the state already on starts a new outing, never dropped as already so", () => {
+  for (const [text, value] of OUT) {
+    const r = lineRunner(rain, value);
+    r.ask(text);
+    assert.deepEqual(r.outings(), [value], `${value}: a new outing all the same`);
+  }
+});
+
+// #618: a storm is the exception: a request that takes her out and a visit both wait under the umbrella.
+test("C6: in a storm a request that takes her out and a visit both stay under the umbrella, and the reply says the storm keeps her in", async () => {
+  for (const [text] of OUT) {
+    const r = lineRunner(storm);
+    r.ask(text);
+    assert.equal(r.runner.scene.estelita, "sitting", `${text}: unchanged`);
+    assert.deepEqual(r.outings(), [], `${text}: no outing in a storm`);
+    await r.runner.runPass();
+    assert.match(r.replies[0] || "", /tormenta/);
+  }
+  // A visit: the storm's answer instead of the visit's line.
+  const quiet = decide({}, { ...state(storm), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } }, "scene");
+  const visit = stormKeepsVisits(quiet, 1, storm);
+  assert.deepEqual(visit.sheltered, [{ asked: "visit", votes: 1 }]);
+  const reply = templateReply(visit, { names: ["Ana"], tier: "few" }, 1) || "";
+  assert.match(reply, /tormenta/);
+  assert.doesNotMatch(reply, /pasa a saludar/);
+  // In the rain with no storm, or with no visit, nothing is added.
+  assert.deepEqual(stormKeepsVisits(quiet, 1, rain).sheltered, []);
+  assert.deepEqual(stormKeepsVisits(quiet, 0, storm).sheltered, []);
+});
+
+test("C6: a pass in a storm answers a visit with the storm, and with no storm it greets the visitor", async () => {
+  const reply = async (weather: WeatherMessage) => {
+    const replies: string[] = [];
+    const runner = new RoundRunner({
+      brain: async () => ({ ok: false, error: "down", durationMs: 1 }),
+      broadcast: () => {},
+      reply: (text) => {
+        replies.push(text);
+      },
+      now: () => Date.parse("2026-10-24T17:00:00Z"),
+      maxPerHour: 20,
+      weather: () => weather,
+    });
+    runner.receive(msg("@a", "soy Ana y le tiro la pelota a estelita"));
+    await runner.runPass();
+    return replies[0] || "";
+  };
+  const stormy = await reply(storm);
+  assert.match(stormy, /tormenta/);
+  assert.doesNotMatch(stormy, /pasa a saludar/);
+  const rainy = await reply(rain);
+  assert.doesNotMatch(rainy, /tormenta/);
+  assert.match(rainy, /Ana/);
 });

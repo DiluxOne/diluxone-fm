@@ -1,6 +1,8 @@
 // Administración's settings in production (#460): every setting of Configuración, En pantalla, Mensajes en pantalla,
 // Claude and Costos is changed through the page's own controls, saved, read back from the control after a reload and
 // from the stored settings, and audited with who changed it (the stack's admin, through the emergency door).
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 import { ADMIN, audited, consoleErrors, settings } from "./helpers/admin";
@@ -88,7 +90,7 @@ test("C2: Configuración saves the retention and the review cases, keeps them af
   expect(errors).toEqual([]);
 });
 
-test("C2: En pantalla's three categories save at once, keep after a reload and are audited", async ({ page }) => {
+test("C2: En pantalla's three categories save with their Guardar, keep after a reload and are audited", async ({ page }) => {
   const errors = consoleErrors(page);
   let section = await open(page, "al-aire");
   const box = (name: string) => section.locator(`[data-screen="${name}"]`);
@@ -98,6 +100,7 @@ test("C2: En pantalla's three categories save at once, keep after a reload and a
   await expect(box("dedications")).not.toBeChecked();
   for (const name of ["greetings", "kind", "dedications"]) {
     await box(name).click();
+    await section.locator("#screen-save").click();
     await expect(section.locator("#screen-saved")).toContainText("Guardado");
     await expect.poll(async () => (await settings(stack)).onScreen[name]).toBe(name === "dedications");
   }
@@ -107,6 +110,7 @@ test("C2: En pantalla's three categories save at once, keep after a reload and a
   await expect(box("dedications")).toBeChecked();
   // And back to how it started.
   for (const name of ["greetings", "kind", "dedications"]) await box(name).click();
+  await section.locator("#screen-save").click();
   await expect.poll(async () => (await settings(stack)).onScreen).toEqual({ greetings: true, kind: true, dedications: false });
   await expectAudited(page, "onScreen");
   expect(errors).toEqual([]);
@@ -138,6 +142,128 @@ test("C2: Mensajes en pantalla switches a message off and edits a text, kept aft
   await expect(card("nap").locator('[data-field="enabled"]')).toBeChecked();
   await expectAudited(page, "screenMessages");
   expect(errors).toEqual([]);
+});
+
+// #530 (its criterion C3 is proven by tests/simulator-screen-messages.test.js; this is the flow's E2E): each card of Mensajes en pantalla previews its line with the scene's own strip code and styles, as the admin
+// types and before saving: no settings request goes out, and a scene connected to the controller gets nothing.
+test("#530: the strip's preview shows an edited text before saving, without touching the live scene", async ({ page }) => {
+  const errors = consoleErrors(page);
+  // A scene's view of the controller: every message it sends after the hello.
+  const scene = new WebSocket(`ws://127.0.0.1:${stack.ports.ws}`);
+  const heard: string[] = [];
+  await new Promise((resolve, reject) => ((scene.onopen = resolve), (scene.onerror = reject)));
+  const section = await open(page, "al-aire");
+  await page.waitForLoadState("networkidle");
+  scene.onmessage = (e) => heard.push(JSON.parse(String(e.data)).type);
+  const changes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET") changes.push(`${r.method()} ${new URL(r.url()).pathname}`);
+  });
+  const before = await settings(stack);
+  const card = (id: string) => section.locator(`[data-msg-id="${id}"]`);
+  const preview = (id: string) => card(id).locator(".sm-preview");
+
+  // The stored text first, in the scene's strip.
+  const stored = before.screenMessages.items.find((m: any) => m.id === "ai").texts[0];
+  await expect(preview("ai").locator(".strip.on #strip-text")).toHaveText(stored);
+  // Painted with the scene's stylesheet: its font and its type scale, the strip's size read from scene/styles.css
+  // (`--type-small`, 18 px since #515), so the preview can never drift from the scene's strip.
+  const stripSize = readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").match(/--type-small:\s*(\d+px)/)![1];
+  expect(stripSize).toBe("18px");
+  await expect(preview("ai").locator(".strip.on")).toHaveCSS("font-size", stripSize);
+  await expect(preview("ai").locator(".strip.on")).toHaveCSS("font-family", /Figtree/);
+  expect(await page.evaluate((size) => document.fonts.check(`600 ${size} "Figtree"`), stripSize), "the scene's font is loaded").toBe(true);
+  // Edited: the preview follows each keystroke, unsaved.
+  await card("ai").locator('[data-field="text"]').fill("Probando la vista previa de la radio");
+  await expect(preview("ai").locator(".strip.on #strip-text")).toHaveText("Probando la vista previa de la radio");
+  await expect(section.locator("#sm-saved")).toHaveText("Hay cambios sin guardar.");
+  // The invitations show as the greeting bubble at the bottom right; the tips show their first line.
+  await card("invite").locator('[data-field="text"]').fill("Saludá a Estelita desde tu ciudad\nOtra invitación");
+  await expect(preview("invite").locator(".greetings .bubble.cta")).toHaveText("Saludá a Estelita desde tu ciudad");
+  await card("tips").locator('[data-field="text"]').fill("Un consejo nuevo para el chat");
+  await expect(preview("tips").locator(".strip.on #strip-text")).toHaveText("Un consejo nuevo para el chat");
+  // Built from live data: what plays reads like the strip's own line.
+  await expect(preview("playing").locator(".strip.on #strip-text")).toHaveText(/^Suena: /);
+  // Switched off, the preview says so.
+  await card("nap").locator('[data-field="enabled"]').uncheck();
+  await expect(card("nap").locator(".sm-preview-note")).toContainText("Apagado");
+
+  await page.waitForTimeout(1500);
+  expect(changes, "no request changed anything").toEqual([]);
+  expect(await settings(stack), "the stored settings did not change").toEqual(before);
+  expect(heard.filter((t) => ["messages", "beach"].includes(t)), "the scene got no new list").toEqual([]);
+  scene.close();
+  expect(errors).toEqual([]);
+});
+
+// #530: "Estelita y la playa" saves every value, keeps it after a reload, is audited and reaches a connected scene live;
+// a value out of its range is refused with the reason. The "Consejos" sentence follows the saved tips item.
+test("C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of-range values; Consejos follows the tips", async ({ page }) => {
+  const errors = consoleErrors(page);
+  const scene = new WebSocket(`ws://127.0.0.1:${stack.ports.ws}`);
+  const heard: any[] = [];
+  scene.onmessage = (e) => heard.push(JSON.parse(String(e.data)));
+  await new Promise((resolve, reject) => ((scene.onopen = resolve), (scene.onerror = reject)));
+  let section = await open(page, "al-aire");
+  await expect(section.locator("#beach-estelita")).toHaveValue("2.5");
+  await expect(section.locator("#beach-density")).toHaveValue("1");
+  await expect(section.locator("#beach-people")).toHaveValue("2");
+  await expect(section.locator("#beach-friends")).toBeChecked();
+  await expect(section.locator("#beach-pause")).toHaveValue("6");
+  await expect(section.locator("#tips-sentence")).toContainText("Cada unos 3 minutos");
+
+  await section.locator("#beach-estelita").fill("5");
+  await section.locator("#beach-density").selectOption("0.5");
+  await section.locator("#beach-people").fill("3");
+  await section.locator("#beach-pause").fill("20");
+  await expect(section.locator("#beach-saved")).toHaveText("Hay cambios sin guardar.");
+  await section.locator("#beach-friends").uncheck();
+  await expect(section.locator("#beach-pause")).toBeDisabled();
+  await section.locator("#beach-save").click();
+  await expect(section.locator("#beach-saved")).toContainText("Guardado");
+  const saved = { estelitaEverySec: 300, lifeDensity: 0.5, peopleMax: 3, friends: false, friendPauseMin: 20 };
+  expect((await settings(stack)).beach).toEqual(saved);
+  await expect.poll(() => heard.filter((m) => m.type === "beach").at(-1)).toEqual({ type: "beach", ...saved });
+
+  section = await reload(page, "al-aire");
+  await expect(section.locator("#beach-estelita")).toHaveValue("5");
+  await expect(section.locator("#beach-density")).toHaveValue("0.5");
+  await expect(section.locator("#beach-people")).toHaveValue("3");
+  await expect(section.locator("#beach-friends")).not.toBeChecked();
+  await expect(section.locator("#beach-pause")).toHaveValue("20");
+  await expectAudited(page, "beach");
+  // One save model (#527): each saved value that differs from its default says it, and "Valores de fábrica" fills the
+  // defaults without saving.
+  section = await open(page, "al-aire");
+  await expect(section.locator("#beach-save")).toBeDisabled();
+  await expect(section.locator('[data-factory-for="beach-people"]')).toHaveText("de fábrica: 2");
+  await expect(section.locator('[data-factory-for="beach-estelitaEverySec"]')).toHaveText("de fábrica: 2.5 minutos");
+  await section.locator("#beach-defaults").click();
+  await expect(section.locator("#beach-people")).toHaveValue("2");
+  await expect(section.locator("#beach-pause")).toBeEnabled();
+  await expect(section.locator("#beach-save")).toBeEnabled();
+  expect((await settings(stack)).beach).toEqual(saved);
+  section = await reload(page, "al-aire");
+
+  section = await open(page, "al-aire");
+  await section.locator("#beach-people").fill("5");
+  await refused(page, () => section.locator("#beach-save").click(), /beach\.peopleMax/);
+  section = await reload(page, "al-aire");
+  await section.locator("#beach-estelita").fill("0.5");
+  await refused(page, () => section.locator("#beach-save").click(), /beach\.estelitaEverySec/);
+
+  // The Consejos sentence: from the saved tips item, in seconds below two minutes, and off when they are off.
+  section = await reload(page, "al-aire");
+  const tips = section.locator('[data-msg-id="tips"]');
+  await tips.locator('[data-field="everySec-unit"]').selectOption("s");
+  await tips.locator('[data-field="everySec"]').fill("90");
+  await section.locator("#sm-save").click();
+  await expect(section.locator("#tips-sentence")).toContainText("Cada unos 90 segundos");
+  await tips.locator('[data-field="enabled"]').uncheck();
+  await section.locator("#sm-save").click();
+  await expect(section.locator("#tips-sentence")).toContainText("Los consejos están apagados");
+  scene.close();
+  expect(errors.filter((e) => !/status of 400/.test(e))).toEqual([]);
 });
 
 test("C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited", async ({ page }) => {
@@ -208,21 +334,21 @@ test("C2: Claude's switch, schedule, exceptions, blocks, replies, music and audi
   await expect(section.locator("#schedule-enabled")).not.toBeChecked();
   expect((await settings(stack)).brain.schedule).toEqual({ enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] });
 
-  // Bloques y pasadas (Música), and the bot's replies a day (Chat): each saves on change.
+  // Bloques y pasadas (Música), and the bot's replies a day (Chat): each card saves with its Guardar.
   section = await open(page, "musica");
   await section.locator("#block-minutes").selectOption("60");
-  await expect.poll(async () => (await settings(stack)).blocks.blockMinutes).toBe(60);
   await section.locator("#pass-minutes").selectOption("10");
-  await expect.poll(async () => (await settings(stack)).blocks.passMinutes).toBe(10);
   await section.locator("#close-minutes").selectOption("3");
-  await expect.poll(async () => (await settings(stack)).blocks.closeMinutes).toBe(3);
+  await section.locator("#blocks-save").click();
+  await expect(toast(page)).toContainText("Bloques guardados");
+  await expect.poll(async () => (await settings(stack)).blocks).toEqual({ blockMinutes: 60, passMinutes: 10, closeMinutes: 3 });
   section = await reload(page, "musica");
   await expect(section.locator("#block-minutes")).toHaveValue("60");
   await expect(section.locator("#pass-minutes")).toHaveValue("10");
   await expect(section.locator("#close-minutes")).toHaveValue("3");
   section = await open(page, "chat");
   await section.locator("#replies-per-day").fill("250");
-  await section.locator("#replies-per-day").press("Tab");
+  await section.locator("#replies-save").click();
   await expect.poll(async () => (await settings(stack)).rounds.repliesPerDay).toBe(250);
   section = await reload(page, "chat");
   await expect(section.locator("#replies-per-day")).toHaveValue("250");
@@ -265,8 +391,10 @@ test("C2: Claude's switch, schedule, exceptions, blocks, replies, music and audi
   const audio = { sampleRate: 32000, reverb: "short", oversample: "2x", shaperPoints: 1024, plucked: "synth", maxPolyphony: 10 };
   for (const [key, value] of Object.entries(audio)) await expect(section.locator(`#admin-audio-${key}`)).toHaveValue(String(value));
   expect((await settings(stack)).audio).toEqual(audio);
+  // "Valores de fábrica" fills the card; its Guardar saves it.
   await section.locator("#admin-audio-defaults").click();
-  await expect(toast(page)).toContainText("Calidad de audio de fábrica");
+  await section.locator("#admin-audio-save").click();
+  await expect(toast(page)).toContainText("Calidad de audio guardada");
   section = await reload(page, "musica");
   const factory = { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 };
   for (const [key, value] of Object.entries(factory)) await expect(section.locator(`#admin-audio-${key}`)).toHaveValue(String(value));
@@ -371,9 +499,9 @@ test("C3: Claude refuses out-of-range replies, schedule times, repertoire and po
   let section = await open(page, "chat");
   const stored = await settings(stack);
 
-  // Respuestas del bot por día (Chat) saves on change.
+  // Respuestas del bot por día (Chat).
   await section.locator("#replies-per-day").fill("2001");
-  await refused(page, () => section.locator("#replies-per-day").press("Tab"), /rounds\.repliesPerDay/);
+  await refused(page, () => section.locator("#replies-save").click(), /rounds\.repliesPerDay/);
   section = await reload(page, "chat");
   await expect(section.locator("#replies-per-day")).toHaveValue(String(stored.rounds.repliesPerDay));
   section = await open(page, "claude");

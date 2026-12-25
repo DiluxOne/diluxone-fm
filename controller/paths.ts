@@ -1,5 +1,5 @@
 // The one place that reads where the radio keeps its files (#504), as mode.ts is for FM_MODE.
-// FM_DATA_DIR is the data volume: everything the radio must keep across hosts (settings.json, diluxone.db, stats/,
+// FM_DATA_DIR is the data volume: everything the radio must keep across hosts (settings.json, stats/,
 // library/, youtube-chat.json, backups/, bench/, eval/) is joined from it, and nothing else. FM_RUN_DIR holds the
 // files of the running machine (the watchdog's trigger files), never on the data volume. Secrets are on neither:
 // they come from the environment.
@@ -20,6 +20,11 @@ export function dataDirIsExplicit(env: Record<string, string | undefined>): bool
 export const DEFAULT_RUN_DIR = "/run/diluxone";
 export function runDir(env: Record<string, string | undefined>): string {
   return env.FM_RUN_DIR || DEFAULT_RUN_DIR;
+}
+
+// infra/deploy.sh's status for Inicio (#584): FM_RUN_DIR/deploy-status.json, written by root, only read here.
+export function deployStatusFile(env: Record<string, string | undefined>): string {
+  return path.join(runDir(env), "deploy-status.json");
 }
 
 // The on-air watchdog's trigger files (#414): FM_RUN_DIR/<step>-restart, each watched by fm-<step>-restart.path.

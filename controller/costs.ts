@@ -78,13 +78,13 @@ export type CostsReport = {
   billing: Billing;
 };
 
-function costDays(storage: Storage, settings: Settings, startMs: number, endMs: number): CostsDay[] {
+async function costDays(storage: Storage, settings: Settings, startMs: number, endMs: number): Promise<CostsDay[]> {
   const days = new Map<string, CostsDay>();
   const daily = storage.dailyStore();
   for (let t = startMs; t < endMs; t += DAY_MS) {
     const date = argentinaDate(t + 3_600_000);
     const month = date.slice(0, 7);
-    const saved = daily.load(date) as Record<string, number> | null;
+    const saved = (await daily.load(date)) as Record<string, number> | null;
     const hours = round4(((saved?.brainOnMinutes || 0) + (saved?.brainOffMinutes || 0)) / 60);
     const entered = settings.infra.monthly.find((m) => m.month === month);
     const r = settings.infra.rates;
@@ -104,7 +104,7 @@ function costDays(storage: Storage, settings: Settings, startMs: number, endMs: 
       total_usd: 0,
     });
   }
-  for (const c of storage.calls({ startMs, endMs })) {
+  for (const c of await storage.calls({ startMs, endMs })) {
     const d = days.get(c.day);
     if (!d) continue;
     const cost = callCost(c);
@@ -128,15 +128,15 @@ function costDays(storage: Storage, settings: Settings, startMs: number, endMs: 
   return [...days.values()];
 }
 
-export function computeCosts(storage: Storage, settings: Settings, billing: Billing, q: { from?: string; to?: string; month?: string }, now: number): CostsReport {
+export async function computeCosts(storage: Storage, settings: Settings, billing: Billing, q: { from?: string; to?: string; month?: string }, now: number): Promise<CostsReport> {
   const range = parseRange(q, now);
-  const days = costDays(storage, settings, range.startMs, range.endMs);
+  const days = await costDays(storage, settings, range.startMs, range.endMs);
   const hours = round4(days.reduce((n, d) => n + d.hours_on_air, 0));
   const total = days.reduce((n, d) => n + d.total_usd, 0);
 
   // This month so far, and at the same pace to its end (entered infra figures are the month's real ones).
   const month = monthOf(now);
-  const sofar = costDays(storage, settings, monthStart(month), dayStart(argentinaDate(now)) + DAY_MS);
+  const sofar = await costDays(storage, settings, monthStart(month), dayStart(argentinaDate(now)) + DAY_MS);
   const claudeSoFar = sofar.reduce((n, d) => n + d.claude.rounds_usd + d.claude.composer_usd, 0);
   const infraSoFar = sofar.reduce((n, d) => n + d.infra_usd, 0);
   const entered = settings.infra.monthly.find((m) => m.month === month);
@@ -160,54 +160,109 @@ export function computeCosts(storage: Storage, settings: Settings, billing: Bill
 // stop flag (on by default), Claude off until the next Argentina day once the daily budget is spent and until the
 // next month once the monthly one is; when both are, the later wins (the autopilot keeps the radio going).
 // Tight: past 80% of either budget, when rounds go back to the default interval (controller/pace.ts).
+// A call whose write failed (a networked database, #594) is held in memory and counted from there until a retry
+// writes it, so a lost row never lets the hard caps fail open.
+// The same call: a held one and a row of the records, field by field (a call has no id before it is written).
+function sameCall(a: Omit<CallRow, "day">, b: Omit<CallRow, "day">): boolean {
+  return a.at === b.at && a.kind === b.kind && a.model === b.model && a.engine === b.engine && a.billing === b.billing && a.durationMs === b.durationMs
+    && a.inputTokens === b.inputTokens && a.outputTokens === b.outputTokens && a.cacheReadTokens === b.cacheReadTokens
+    && a.cacheCreationTokens === b.cacheCreationTokens && Math.abs(a.costUsd - b.costUsd) < 1e-9 && a.ok === b.ok && a.usageLimit === b.usageLimit;
+}
+
 export class BudgetWatch {
   #storage: Storage;
+  #unwritten: Omit<CallRow, "day">[] = [];
+  #retrying: Promise<void> | null = null;
+  #lock: Promise<void> = Promise.resolve();
 
   constructor(storage: Storage) {
     this.#storage = storage;
   }
 
-  check(settings: Settings, now: number): { stopUntil: number | null; tight: boolean; events: string[] } {
+  // A call the records refused: it counts against the budget from memory.
+  hold(call: Omit<CallRow, "day">): void {
+    this.#unwritten.push(call);
+  }
+
+  get unwritten(): number {
+    return this.#unwritten.length;
+  }
+
+  // Writes the held calls, oldest first; one that still fails stays held and the error is thrown. One retry at a time,
+  // so a call is never written twice.
+  retry(): Promise<void> {
+    if (!this.#unwritten.length) return Promise.resolve();
+    this.#retrying ??= this.#exclusive(async () => {
+      while (this.#unwritten.length) {
+        const call = this.#unwritten[0];
+        // An insert that committed while its client saw an error (a timeout) is already in the records: never twice.
+        const recorded = await this.#storage.calls({ startMs: call.at, endMs: call.at + 1 });
+        if (!recorded.some((r) => sameCall(r, call))) await this.#storage.recordCall(call);
+        this.#unwritten.shift();
+      }
+    }).finally(() => {
+      this.#retrying = null;
+    });
+    return this.#retrying;
+  }
+
+  // The retry and the budget's reads never overlap: a read while a retry writes would find the call both in the
+  // records and still held, and count it twice.
+  #exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.#lock.then(fn);
+    this.#lock = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  // The billable spend from startMs to now: the records' calls and the held ones.
+  #billable(startMs: number, now: number): Promise<number> {
+    return this.#exclusive(async () => {
+      const recorded = await this.#storage.calls({ startMs, endMs: now + 1 });
+      const held = this.#unwritten.filter((c) => c.at >= startMs && c.at <= now && !recorded.some((r) => sameCall(r, c)));
+      return [...recorded, ...held].filter((c) => c.billing === "api").reduce((n, c) => n + callCost(c), 0);
+    });
+  }
+
+  async check(settings: Settings, now: number): Promise<{ stopUntil: number | null; tight: boolean; events: string[] }> {
     const b = settings.budget;
     const events: string[] = [];
     const today = argentinaDate(now);
     const month = today.slice(0, 7);
-    const billable = (startMs: number) =>
-      this.#storage
-        .calls({ startMs, endMs: now + 1 })
-        .filter((c) => c.billing === "api")
-        .reduce((n, c) => n + callCost(c), 0);
-    const once = (type: string, period: { from: string; to: string }, details: Record<string, unknown>) => {
-      if (this.#storage.security.page({ ...period, type, pageSize: 1 }, now).total) return;
-      this.#storage.security.record({ at: now, type, details });
+    const billable = (startMs: number) => this.#billable(startMs, now);
+    const once = async (type: string, period: { from: string; to: string }, details: Record<string, unknown>) => {
+      if ((await this.#storage.security.page({ ...period, type, pageSize: 1 }, now)).total) return;
+      await this.#storage.security.record({ at: now, type, details });
       events.push(type);
     };
 
     let tight = false;
     let stopUntil: number | null = null;
     if (b.dailyUsd > 0) {
-      const spent = round4(billable(dayStart(today)));
+      const spent = round4(await billable(dayStart(today)));
       tight ||= spent >= b.dailyUsd * 0.8;
       const day = { from: today, to: today };
-      if (spent >= b.dailyUsd * 0.8) once("budget_daily_80", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
+      if (spent >= b.dailyUsd * 0.8) await once("budget_daily_80", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
       if (spent >= b.dailyUsd) {
-        once("budget_daily_100", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
+        await once("budget_daily_100", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
         if (b.stopAtMonthly) {
           stopUntil = dayStart(today) + DAY_MS;
-          once("budget_daily_stop", day, { spentUsd: spent, budgetUsd: b.dailyUsd, until: stopUntil });
+          await once("budget_daily_stop", day, { spentUsd: spent, budgetUsd: b.dailyUsd, until: stopUntil });
         }
       }
     }
     if (b.monthlyUsd > 0) {
-      const spent = round4(billable(monthStart(month)));
+      const spent = round4(await billable(monthStart(month)));
       tight ||= spent >= b.monthlyUsd * 0.8;
       const period = { from: `${month}-01`, to: today };
-      if (spent >= b.monthlyUsd * 0.8) once("budget_monthly_80", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
+      if (spent >= b.monthlyUsd * 0.8) await once("budget_monthly_80", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
       if (spent >= b.monthlyUsd) {
-        once("budget_monthly_100", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
+        await once("budget_monthly_100", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
         if (b.stopAtMonthly) {
           stopUntil = monthStart(month) + daysIn(month) * DAY_MS; // never before the day's stop: the later wins
-          once("budget_stop", period, { spentUsd: spent, budgetUsd: b.monthlyUsd, until: stopUntil });
+          await once("budget_stop", period, { spentUsd: spent, budgetUsd: b.monthlyUsd, until: stopUntil });
         }
       }
     }
@@ -216,15 +271,9 @@ export class BudgetWatch {
 
   // What the API calls cost today and this month (Argentina time), the same sums the budget checks: for the public
   // feed's spend against the caps (controller/public-feed.ts).
-  spent(now: number): { todayUsd: number; monthUsd: number } {
+  async spent(now: number): Promise<{ todayUsd: number; monthUsd: number }> {
     const today = argentinaDate(now);
-    const sum = (startMs: number) =>
-      round4(
-        this.#storage
-          .calls({ startMs, endMs: now + 1 })
-          .filter((c) => c.billing === "api")
-          .reduce((n, c) => n + callCost(c), 0),
-      );
-    return { todayUsd: sum(dayStart(today)), monthUsd: sum(monthStart(today.slice(0, 7))) };
+    const sum = async (startMs: number) => round4(await this.#billable(startMs, now));
+    return { todayUsd: await sum(dayStart(today)), monthUsd: await sum(monthStart(today.slice(0, 7))) };
   }
 }

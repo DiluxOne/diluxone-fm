@@ -10,11 +10,13 @@ import { screenTextProblem } from "./validation.ts";
 
 export type ScreenMessage = {
   id: string;
-  kind: "ai" | "tips" | "nap" | "playing" | "vote" | "howto" | "greetings" | "visits" | "reply" | "custom";
+  kind: "ai" | "tips" | "nap" | "playing" | "vote" | "howto" | "greetings" | "invite" | "visits" | "reply" | "custom";
   enabled: boolean;
   texts: string[]; // one, except the tips item, which rotates through all of them
   everySec: number;
   showSec: number;
+  firstSec?: number; // the invite kind only (#530): the first invitation after the scene starts
+  quietSec?: number; // the invite kind only: how long the greeting bubbles stay quiet before one shows
 };
 // The vote panel's moments (#515, scene/vote-panel.js): each on or off with its seconds.
 export type PanelMoment = { enabled: boolean; sec: number };
@@ -35,6 +37,8 @@ export const SCREEN_LIMITS = stripMessages.LIMITS as {
   everySec: [number, number];
   showSec: [number, number];
   showSecOf: Record<string, [number, number]>;
+  firstSec: [number, number];
+  quietSec: [number, number];
 };
 const ID = /^[a-z0-9-]{1,40}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -164,6 +168,13 @@ export function validateScreenMessages(value: any): string[] {
     if (!Number.isInteger(m?.everySec) || m.everySec < e0 || m.everySec > e1) errors.push(`${at}.everySec: whole seconds from ${e0} to ${e1}`);
     const [s0, s1] = stripMessages.showRange(m?.kind);
     if (!Number.isInteger(m?.showSec) || m.showSec < s0 || m.showSec > s1) errors.push(`${at}.showSec: whole seconds from ${s0} to ${s1}`);
+    // The invitations to greet (#530): when the first one comes, and the quiet it waits for; no other kind has them.
+    for (const field of ["firstSec", "quietSec"] as const) {
+      const [lo, hi] = SCREEN_LIMITS[field];
+      if (m?.kind === "invite") {
+        if (!Number.isInteger(m[field]) || m[field] < lo || m[field] > hi) errors.push(`${at}.${field}: whole seconds from ${lo} to ${hi}`);
+      } else if (m && m[field] !== undefined) errors.push(`${at}.${field}: only the invite message has it`);
+    }
     if (stripMessages.NO_TEXT.includes(m?.kind)) {
       if (!Array.isArray(m.texts) || m.texts.length) errors.push(`${at}.texts: no text, the ${m.kind} message has no stored text`);
       return;

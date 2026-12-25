@@ -26,10 +26,12 @@
 
   // Views of the presets other modules read: the instruments each genre may play (first = default), its tempo
   // range and how many grooves the engine has for it.
-  const byGenre = (f) => Object.fromEntries(genres.ORDER.map((id) => [id, f(genres.get(id))]));
-  const PALETTES = byGenre((p) => p.instruments);
+  // A library-only genre (#575) has no instruments or grooves: it is never composed, so it has no palette here.
+  const byGenre = (f, ids = genres.ORDER) => Object.fromEntries(ids.map((id) => [id, f(genres.get(id))]));
+  const COMPOSABLE = genres.ORDER.filter((id) => genres.composable(id));
+  const PALETTES = byGenre((p) => p.instruments, COMPOSABLE);
   const TEMPO = byGenre((p) => p.tempo.range);
-  const GROOVES = byGenre((p) => p.grooves.length);
+  const GROOVES = byGenre((p) => p.grooves.length, COMPOSABLE);
 
   const FORMS = [
     ["intro", "A", "A", "B", "A", "break", "B", "A", "outro"],
@@ -238,7 +240,16 @@
   // `context.references` and `context.avoid` (optional, controller/composer.ts ratedInput): the best-rated sheets of
   // this genre and vibe to lean to (their key, mode and groove, more the lower the creativity), and the traits of the
   // worst-rated to stay away from (key and mode, progression, grooves). Without them, the same seed gives the same sheet.
+  // A library-only genre (#575) is never composed: asked for one (a stale schedule, a manual dev choice), it writes the
+  // sheet of `context.onAir`, the music on air, when that one can be composed, else of the first genre that can.
   function generate(context) {
+    if (!genres.composable(context.genre)) {
+      const onAir = context.onAir && genres.composable(context.onAir.genre) ? context.onAir : null;
+      const genre = onAir ? onAir.genre : COMPOSABLE[0];
+      const vibe = catalog.VIBES.includes(context.vibe) ? context.vibe : "chill";
+      const bpm = onAir && Number.isFinite(onAir.bpm) ? onAir.bpm : genres.get(genre).vibes[vibe].bpm;
+      return generate({ ...context, genre, style: onAir ? onAir.style : undefined, vibe, bpm: genres.clampBpm(genre, bpm), artist: undefined, references: undefined, avoid: undefined, onAir: undefined });
+    }
     const { genre, vibe, bpm, minutes } = context;
     const style = genres.styleOf(genre, context.style);
     const preset = genres.get(genre, style);
@@ -392,6 +403,8 @@
   function validate(raw, context) {
     if (!isObject(raw)) return null;
     if (!catalog.GENRES.includes(raw.genre) || !catalog.VIBES.includes(raw.vibe)) return null;
+    // A library-only genre (#575) is never played from a sheet.
+    if (!genres.composable(raw.genre) || (context && context.genre && !genres.composable(context.genre))) return null;
     if (typeof raw.title !== "string" || raw.title.trim().length < 3 || genres.namesArtist(raw.title)) return null;
     if (!KEYS.includes(raw.key) || !Object.hasOwn(MODES, raw.mode)) return null;
     const genre = context && context.genre ? context.genre : raw.genre;

@@ -1,0 +1,53 @@
+{
+  "id": "bachata",
+  "name": "bachata",
+  "libraryOnly": true,
+  "mood": "Bachata con requinto y güira, romántica y bailable: sólo suena con temas grabados.",
+  "research": "bachata",
+  "tempo": {
+    "range": [
+      120,
+      130
+    ],
+    "sweet": 124,
+    "real": "♩ = 120-130"
+  },
+  "vibes": {
+    "chill": {
+      "bpm": 124,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 130,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 120,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "bachata",
+      "bachatita"
+    ],
+    "en": [
+      "bachata"
+    ],
+    "pt": [
+      "bachata"
+    ],
+    "artists": []
+  },
+  "sources": [
+    "wiki_bachata",
+    "soundbrenner_bachata",
+    "wiki_guira"
+  ]
+}

@@ -139,7 +139,17 @@ const GENRES: [string, string[]][] = [
   ["cuarteto", ["cuarteto*", "cuartetazo", "cuartetero", "cuartetera", "tunga tunga"]],
   ["chacarera", ["chacarera*", "chaca", "folklore*", "folclore*", "folclor", "folklor", "folk", "malambo"]],
   ["zamba", ["zamba*", "zambita"]],
+  // The library-only genres (#575): played only from recorded tracks. "reggaeton" never reads as reggae: a typo needs
+  // the word's length, and the longer exact word wins.
+  ["reggaeton", ["reggaeton", "regueton", "reggaetonero", "reguetonero"]],
+  ["bachata", ["bachata", "bachatita"]],
+  ["salsa", ["salsa", "salsa brava", "salsita"]],
+  ["disco", ["musica disco", "disco de los 80", "disco de los ochenta", "disco ochentosa", "disco music", "disco"]],
 ];
+// The genre words that are also everyday words (salsa, the food; disco, a record or a nightclub): alone they ask for
+// music only as the whole message, next to a vibe or music words, or with a wish, as STYLE_ORIGIN does. "música
+// disco" and "disco de los 80" ask for it anywhere.
+const AMBIGUOUS_GENRE = new Set(["salsa", "disco"]);
 
 // A genre's styles (presets/genres/index.json `styles`), read after the genre: "cumbia villera", "cumbia pop". The
 // first one is what the genre alone means ("cumbia" is clásica).
@@ -183,12 +193,10 @@ const OFF_STYLES: [string, string, string[]][] = [
   ["tango", "night", ["tango*"]],
   ["milonga", "night", ["milonga"]],
   ["trap_argentino", "upbeat", ["trap"]],
-  ["reggaeton", "upbeat", ["reggaeton", "regueton", "reguetton", "reggaetton", "perreo", "funk carioca", "funk"]],
+  ["reggaeton", "upbeat", ["perreo", "funk carioca", "funk"]],
   ["rkt", "upbeat", ["rkt"]],
   ["hip_hop_argentino", "chill", ["hip hop", "rap", "freestyle", "trap argentino"]],
-  ["salsa", "upbeat", ["salsa"]],
   ["merengue", "upbeat", ["merengue"]],
-  ["bachata", "chill", ["bachata"]],
   ["candombe", "upbeat", ["candombe"]],
   ["murga_uruguaya", "upbeat", ["murga"]],
 ];
@@ -236,7 +244,20 @@ const VISITS: [VisitKind, string[]][] = [
   ["greet", ["saludar*", "conocerla", "conocer*", "say hi", "greet*", "cumprimentar", "ir a verla", "verla", "pasar a saludar", "visitarla", "visitar*", "meet her", "conhecer"]],
 ];
 const WISH = /\b(quiero|quisiera|queremos|quiere|puedo|podemos|podria|me dejan|dejame|dejenme|vengo a|voy a|paso a|le doy|le traigo|le llevo|te traigo|want|wanna|can i|could i|may i|let me|i'?d like|quero|queria|posso|vou|deixa eu)\b/;
-const HER = /\b(estelita|estelia|la perr\w*|perrit\w*|perri|ella|her|ela|the dog|la galga|galguita|a cachorr\w*)\b/;
+const HER = /\b(estelita|estelia|estela|la perr\w*|perrit\w*|perri|ella|her|ela|the dog|la galga|galguita|a cachorr\w*)\b/;
+
+// #619: how people ask her to play with no wish. The forms that speak to her ("juguemos", "ponete a jugar", "que
+// juegue", "vamos a jugar") are enough; "jugá" needs her name; throwing or fetching needs a ball word ("te tiro la
+// pelota", "yo te la tiro", "tirale la pelota", "buscá la pelota"). A third person ("jugó", "juega") never is one.
+const PLAY_SPOKEN = /\b(juguemos|vamos a jugar|ponete a jugar|que juegue)\b/;
+const PLAY_NAMED = /\b(juga|jugas)\b/;
+const PLAY_BALL = /\b(te (la )?tiro|tirale|tirasela|tiraselo|busca|buscala|traela|trae)\b/;
+const BALL = /\b(pelota|pelotita|bola|bolita|palito)\b/;
+const HER_NAME = /\b(estelita|estela|estelia)\b/;
+function asksToPlay(t: string): boolean {
+  if (/\bespuma\b/.test(t)) return false; // "que juegue con la espuma" is chasing the foam
+  return PLAY_SPOKEN.test(t) || (PLAY_NAMED.test(t) && HER_NAME.test(t)) || (PLAY_BALL.test(t) && BALL.test(t));
+}
 
 const LOOK_WORDS: [keyof Look, string | boolean, string[]][] = [
   ["hair", "black", ["morocho", "morocha", "morochito", "pelo negro", "black hair", "moreno", "morena", "cabelo preto", "pelinegro", "pelinegra"]],
@@ -389,6 +410,10 @@ function findArtist(words: string[], raw: string, genre?: string): ArtistHit | n
       const shouted = whole === e.words.join(" ") && !COMMON.has(whole) && (/!/.test(raw) || /\p{Lu}{3}/u.test(raw));
       const triggered = TRIGGER.test(before) || /\b(porfa|please|pls|plis)\b/i.test(raw) || Boolean(genre) || shouted;
       if (e.trigger && !triggered) continue;
+      // "mandale un beso a la perra" sends someone a kiss, not the song "Un beso": a short title sent "a"/"para"
+      // someone after "mandale" is a message to them (#514).
+      const after = words[i + e.words.length];
+      if (e.song && e.words.length <= 2 && /\b(mandale|mandales|manda|mandenle)$/.test(before) && after && /^(a|al|para|pa|pra|to)$/.test(after)) continue;
       // "is this live?" is not "Is This Love": a title with a typo needs a trigger, or to be the whole message
       // with the typo in a long word ("Rayadno el sol").
       if (e.song && score < 0.9 && !triggered && (shortTypo || whole !== words.slice(i, i + e.words.length).join(" "))) continue;
@@ -475,7 +500,10 @@ function read(text: string): Understanding {
   const scene: NonNullable<Understanding["scene"]> = {};
 
   // Music: an artist or song, a genre, an off-catalog style, a vibe, the tempo.
-  const genre = first(words, GENRES);
+  const matched = first(words, GENRES);
+  const genreWord = matched ? words.slice(matched.hit.at, matched.hit.end).join(" ") : "";
+  const genreAsked = !AMBIGUOUS_GENRE.has(genreWord) || words.length === 1 || musicContext || WISH.test(t) || Boolean(first(words, VIBES));
+  const genre = matched && genreAsked ? matched : null;
   const off = first(words, OFF_CATALOG);
   const found = findArtist(words, raw, genre?.value ?? off?.value.genre);
   const artist = found?.a ?? null;
@@ -576,7 +604,11 @@ function read(text: string): Understanding {
     weakest(kind.hit.score);
     // "quiero jugar con la pelota" or "quiero pasar a saludarla" is a visit, not a request for the scene.
     delete scene.estelita;
-  } else if (name && /\b(quiero|quisiera|want|quero|vengo|paso)\b/.test(t) && /\b(estelita|verla|ella|her|ela)\b/.test(t)) {
+  } else if (asksToPlay(t)) {
+    const look = lookIn(words);
+    out.visit = { kind: "play", ...(name ? { name } : {}), ...(look ? { look } : {}) };
+    delete scene.estelita;
+  } else if (name && /\b(quiero|quisiera|want|quero|vengo|paso)\b/.test(t) && /\b(estelita|estela|verla|ella|her|ela)\b/.test(t)) {
     const look = lookIn(words);
     out.visit = { kind: "greet", name, ...(look ? { look } : {}) };
     weakest(0.7);
@@ -638,6 +670,12 @@ function read(text: string): Understanding {
 // Whether a message asks for a change or a visit (a greeting with "pongan cumbia" in it does).
 export function asksSomething(text: string): boolean {
   return understand(text).intents.some((i) => i === "music" || i === "scene" || i === "visit");
+}
+
+// Whether a message is a vote (#514): it asks for the music or the scene. A visit is not one: a viewer's visit
+// request is kept next to their vote, and the visits keep one per viewer on their own.
+export function votesSomething(text: string): boolean {
+  return understand(text).intents.some((i) => i === "music" || i === "scene");
 }
 
 // The hints attached to an item sent to the brain: the matcher's reading and its confidence.

@@ -24,6 +24,7 @@
     trackEndsAt: 0,
     controllerTracks: false, // the controller's composer is sending the sheets
     roundSeen: false, // before the first round the controller composes for the autopilot's hour, so the scene plays it
+    scheduleMusic: null, // the controller's music for the hour (#561), while connected; null: the scene's own schedule
     history: [], // summaries of the last sheets, so a new one does not repeat them
     controllerSheet: null, // the controller's last sheet that played ({ sheet, number }), for an engine restart
     // Dev center only: a state or music chosen "a mano" holds until "auto"; null means rounds and autopilot decide.
@@ -100,11 +101,13 @@
     return {
       target: { ...state.target },
       mode: state.mode,
-      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y },
+      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y },
       friend: FM.life.friend,
       visiting: FM.life.visiting,
       density: FM.life.density,
       clock: { ...state.clock },
+      track: { ...state.track },
+      library: state.library ? { ...state.library } : null, // the library track on air (#561), its id alone
     };
   }
   function exposeDebug() {
@@ -219,9 +222,17 @@
     return state.autopilotEnabled && (!state.connected || state.mode === "autopilot" || state.mode === "off" || !state.roundSeen);
   }
 
+  // The hour's proposal: waves and Estelita from the local schedule, and the music the controller decided for the
+  // hour while connected (#561: the genre the library plays), else the scene's own schedule.
+  function scheduleProposal() {
+    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now(), state.estelitaEverySec));
+    if (state.connected && state.scheduleMusic) proposal.music = { ...state.scheduleMusic };
+    return proposal;
+  }
+
   function runAutopilot() {
     if (!autopilotActive()) return;
-    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now()));
+    const proposal = scheduleProposal();
     const key = JSON.stringify(proposal);
     if (key === state.lastAutopilot) return;
     state.lastAutopilot = key;
@@ -234,8 +245,13 @@
       applyExternal(m);
       overlay.round(m.screen);
       mirror({ round: String(m.round) });
+    } else if (m.type === "schedule") {
+      state.scheduleMusic = m.music;
+      runAutopilot();
     } else if (m.type === "greetings") {
       overlay.greetings(m.items);
+      // A greeting to Estelita (#514) has her react: the controller marks only the bubbles new in this message.
+      if (m.items.some((g) => g.toEstelita)) estelita.greeted();
     } else if (m.type === "track") {
       setTrack(m.number, m.title);
     } else if (m.type === "library_track") {
@@ -262,6 +278,10 @@
       reportControl();
     } else if (m.type === "messages") {
       overlay.messages(m.items, Date.now(), { panel: m.panel, order: m.order, size: m.size });
+    } else if (m.type === "beach") {
+      // "Estelita y la playa" (#530): the beach's life, and how often Estelita changes activity on autopilot.
+      state.estelitaEverySec = m.estelitaEverySec;
+      FM.life.setBeach({ density: m.lifeDensity, peopleMax: m.peopleMax, friends: m.friends, friendPauseMin: m.friendPauseMin });
     } else if (m.type === "status") {
       state.mode = m.mode;
       state.lastAutopilot = "";
@@ -278,6 +298,13 @@
       overlay.vote(m);
     } else if (m.type === "block") {
       overlay.block(m.endsAt);
+    } else if (m.type === "estelita") {
+      // A state her line started (#619): her state alone, so the scene's autopilot and the music on air go on.
+      const t = state.target;
+      applyExternal({ scene: { ...(state.external.scene || { waves: t.waves, time_of_day: t.time_of_day }), estelita: m.state } });
+    } else if (m.type === "estelita_outing") {
+      // The chat took her out in the rain (#618): a state of the catalog only, anything else is ignored.
+      if (FM.life.outing) FM.life.outing(m.state);
     } else if (m.type === "chat_replied") {
       overlay.reply();
     } else if (m.type === "music_rebuild") {
@@ -297,6 +324,7 @@
     state.connected = connected;
     state.lastAutopilot = "";
     state.roundSeen = false;
+    state.scheduleMusic = null;
     if (!connected) state.controllerTracks = false;
     if (!connected) overlay.nap(false);
     panel.sync();
@@ -396,7 +424,7 @@
   function freshStream() {
     clock.setFake(null);
     FM.life.clear();
-    FM.life.setDensity(1);
+    FM.life.setDensity(null); // back to the saved density (#530)
     overlay.greetings([]);
     overlay.screen("");
     overlay.nap(false);
@@ -406,7 +434,7 @@
     state.manual = { estelita: null, music: null };
     state.roundSeen = false;
     state.clock = { hour: null, speed: 1 };
-    applyExternal(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now())));
+    applyExternal(scheduleProposal());
     state.track = { number: 0, title: "" };
     nextLocalTrack();
     overlay.tick(Date.now());

@@ -279,3 +279,52 @@ test("C3 (#486): the vote carries the closed vote's options as catalog values, l
   ]);
   assert.equal(votes[1].data.options, null);
 });
+
+test("#569: a closed vote of 1 or 2 options passes the schema and reaches the site", async () => {
+  const mod = await feedModule();
+  const { feed, sent, clock } = setup(mod);
+  feed.vote({ type: "vote", endsAt: 1, closesAt: 1, fields: [], options: [{ n: 1, value: "pop", label: "Pop", votes: 1 }] });
+  feed.vote({ type: "vote", endsAt: 1, closesAt: 1, fields: [], options: [
+    { n: 1, value: "cumbia", label: "Cumbia", votes: 2 },
+    { n: 2, value: "rock", label: "Rock", votes: 0 },
+  ] });
+  assert.equal(feed.push("vote", { fields: [], options: [] }), false, "an empty list of options is refused");
+  await clock.advance(3_000);
+  feed.close();
+  assert.equal(feed.counters().dropped.invalid, 1);
+  const votes = sent.flatMap((s) => JSON.parse(s.body).messages).filter((m: any) => m.type === "vote");
+  assert.deepEqual(votes.map((v: any) => v.data.options.map((o: any) => o.value)), [["pop"], ["cumbia", "rock"]]);
+});
+
+test("C5 (#575): a block of a library-only genre goes to the feed and the day's report, which pass their schemas and name it", async (t) => {
+  const mod = await feedModule();
+  const { UsageLog } = await import("../controller/usage.ts");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "fm-feed-575-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // The day's report: 30 minutes of salsa on air, and requests for salsa and reggaetón by their labels.
+  const start = Date.parse("2026-12-20T15:00:00-03:00");
+  const log = new UsageLog({ dir, now: () => start });
+  for (let m = 0; m < 30; m++) log.minute({ at: start + m * 60_000, genre: "salsa", vibe: "upbeat", brainOn: true, status: "normal" } as never);
+  const day = log.day("2026-12-20");
+  assert.equal(day.genreMinutes.salsa, 30, "the report counts the minutes of salsa");
+  const { feed, sent, clock } = setup(mod);
+  for (const genre of ["reggaeton", "salsa", "bachata", "disco"]) feed.block({ number: 4, music: { genre, vibe: "upbeat", bpm: 100 }, composedBy: "library", track: 2, title: SECRETS.title });
+  feed.vote({ type: "vote", endsAt: 1, closesAt: 1, fields: [{ field: "music.genre", onAir: { value: "salsa", label: "salsa" }, values: [{ value: "disco", label: "disco", votes: 2, share: 1 }] }], options: [{ n: 1, value: "salsa", label: "Salsa", votes: 2 }] });
+  feed.daily({ ...day, requests: { salsa: 3, "reggaetón": 2, bachata: 1, disco: 1 } });
+  feed.state();
+  await clock.advance(5_000);
+  feed.close();
+  assert.equal(feed.counters().dropped.invalid, 0, JSON.stringify(feed.counters()));
+  const messages = sent.flatMap((s) => JSON.parse(s.body).messages);
+  const byType = (type: string) => messages.filter((m: any) => m.type === type);
+  assert.deepEqual(byType("block").map((m: any) => m.data.genre), ["reggaeton", "salsa", "bachata", "disco"]);
+  assert.deepEqual(byType("vote")[0].data.options.map((o: any) => o.value), ["salsa"]);
+  const daily = byType("daily")[0].data;
+  assert.deepEqual(daily.genreMinutes, { salsa: 30 });
+  assert.deepEqual(daily.genres, { salsa: 3, reggaeton: 2, bachata: 1, disco: 1 });
+  assert.equal(byType("state")[0].data.block.genre, "disco");
+  assert.ok(!JSON.stringify(messages).includes("SECRET"));
+});
