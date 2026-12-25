@@ -733,14 +733,17 @@ export function libraryDir(env: Record<string, string | undefined>, root = path.
   return path.join(dataDir(env, path.join(root, "data", "dev")), "library");
 }
 
-// The controller's library: the station's view loaded from the database, its reload and its sync on their timers
-// (the first sync checks the local files in the background: until then the radio composes, as with no approved
-// track). A database that cannot be read leaves the radio on composed music, logged with the reason.
+// The controller's library: the station's view loaded from the database, its approved local files checked, then its
+// reload and its sync on their timers (the downloads in the background: until a file is here and checked, its track
+// does not play). A database that cannot be read leaves the radio on composed music, logged with the reason.
 export async function openLibrary(o: { dir: string; db: Db; station: string; blobs?: BlobStore | null; log?: (line: string) => void }): Promise<Library | undefined> {
   const log = o.log ?? console.log;
   try {
     const sync = new LibrarySync({ dir: o.dir, blobs: o.blobs ?? null, log });
     const library = await Library.open({ dir: o.dir, db: o.db, station: o.station, sync, log });
+    // The local files of what the station approved are checked before the radio starts, so its first block can play
+    // them; what is missing is brought by the sync, in the background, from the storage.
+    for (const t of library.tracks()) if (t.status === "approved") await sync.verify(t);
     library.start();
     return library;
   } catch (err) {
