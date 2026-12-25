@@ -155,3 +155,30 @@ test("C1: an upload that fails rolls everything back: no row, no flat copy, no b
   assert.ok(fs.existsSync(path.join(dir, "library.json")));
   for (const x of tracks) assert.ok(fs.existsSync(path.join(dir, x.file)), x.file);
 });
+
+test("C1: npm run library:migrate moves the library over the records' database, and with nothing to move needs no database", async (t) => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const { startTestDatabaseServer } = await import("./helpers/pg-server.mts");
+  const { Storage } = await import("../controller/storage.ts");
+  const run = promisify(execFile);
+  const script = path.join(import.meta.dirname, "..", "scripts", "library-migrate.mjs");
+  const data = tmp(t);
+  const empty = await run(process.execPath, [script], { env: { ...process.env, FM_DATA_DIR: data, FM_DATABASE_URL: "", FM_STORAGE_ACCOUNT: "" } });
+  assert.match(empty.stdout, /nothing to migrate/);
+
+  const tracks = OLD();
+  writeOldLibrary(path.join(data, "library"), tracks);
+  const server = await startTestDatabaseServer();
+  t.after(() => server.close());
+  const r = await run(process.execPath, [script], { env: { ...process.env, ...server.env, FM_DATA_DIR: data, FM_STORAGE_ACCOUNT: "" } });
+  assert.match(r.stdout, /4 tracks migrated, 0 uploaded, 4 uploads pending/);
+  assert.doesNotMatch(r.stdout + r.stderr, /instrumental test track/, "never a prompt");
+  const storage = await Storage.connect(server.env);
+  t.after(() => storage.close());
+  assert.equal(await new LibraryRepo(storage.db).count(), 4);
+  assert.deepEqual(flat(path.join(data, "library")), tracks.map((x) => `${x.sha256}.mp3`).sort());
+  // A bad library.json fails with the reason and a non-zero exit.
+  fs.writeFileSync(path.join(data, "library", "library.json"), "{ nope");
+  await assert.rejects(run(process.execPath, [script], { env: { ...process.env, ...server.env, FM_DATA_DIR: data, FM_STORAGE_ACCOUNT: "" } }), /not valid JSON/);
+});

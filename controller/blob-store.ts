@@ -58,7 +58,9 @@ export async function blobStoreFromEnv(env: Record<string, string | undefined>):
     return service.getContainerClient(container).getBlockBlobClient(name);
   };
   return {
-    exists: (container, name) => blob(container, name).exists(),
+    async exists(container, name) {
+      return blob(container, name).exists();
+    },
     async upload(container, name, data) {
       const client = blob(container, name);
       if (typeof data === "string") await client.uploadFile(data);
