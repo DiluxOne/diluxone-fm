@@ -385,6 +385,9 @@ test("C5: a secret inside the database is caught too, and short or non-secret va
   // The database's URL (it may carry a password) is a secret too.
   const url = "postgres://fm:fake-password-123@127.0.0.1:5432/fm";
   assert.ok(secretValues({ FM_DATABASE_URL: url }).map(String).includes(url));
+  // The storage's connection string (#596, development only) is a secret too.
+  const conn = "DefaultEndpointsProtocol=https;AccountName=fmdev;AccountKey=abc123def456==";
+  assert.ok(secretValues({ FM_STORAGE_CONNECTION_STRING: conn }).map(String).includes(conn));
   const base = tmp(t);
   const source = path.join(base, "volume");
   const storage = await openTestStorage();
