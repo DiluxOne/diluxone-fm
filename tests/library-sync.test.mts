@@ -79,3 +79,32 @@ test("C2: a file changed after it was checked is no longer played", async (t) =>
   fs.appendFileSync(path.join(dir, `${track.sha256}.mp3`), "more");
   assert.equal(library.resolve(track.id), null);
 });
+
+// Storage down (C3): every call fails, as an unreachable account does.
+const downStore = () => {
+  const fail = async () => {
+    throw new Error("getaddrinfo ENOTFOUND");
+  };
+  return { exists: fail, upload: fail, download: fail, remove: fail };
+};
+
+test("C3: with storage unreachable a block still picks a local approved file; the sync says so and never throws", async (t) => {
+  const dir = tmp(t);
+  const local = libraryTrack("cumbia-tranqui-01", { status: "approved" });
+  const remote = libraryTrack("cumbia-tranqui-02", { status: "approved" });
+  const library = await openTestLibrary(dir, [local, remote], { blobs: downStore(), sync: false });
+  fs.rmSync(path.join(dir, `${remote.sha256}.mp3`));
+  const status = await library.syncNow();
+  assert.equal(status.storage, "unreachable");
+  assert.equal(status.verified, 1);
+  assert.equal(status.missing, 1);
+  // The block's pick: the bucket holds only what is local and checked, and the player gets that file.
+  const bucket = libraryBucket(library, "cumbia-tranqui", 1);
+  assert.deepEqual(bucket?.map((x) => x.id), [local.id]);
+  for (let i = 0; i < 5; i++) assert.equal(pickLibraryTrack(bucket!, [], Date.now(), { repeatHours: 6, block: null }, () => i / 5)?.id, local.id);
+  assert.equal(library.resolve(local.id)?.file, path.join(dir, `${local.sha256}.mp3`));
+  assert.equal(library.resolve(remote.id), null);
+  // A second run (the 60 s timer) still plays what is local.
+  await library.syncNow();
+  assert.ok(library.resolve(local.id));
+});

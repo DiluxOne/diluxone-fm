@@ -174,6 +174,9 @@
     cards.push(musicCard(h.music));
     // Composing against "Temas ya creados" (#569): the reason, as a line of its own.
     if (h.musicSource && h.musicSource.reason) cards.push(healthCard("Qué música suena", "Compuesta en tiempo real", sourceReason(h.musicSource), "warn", "#/musica"));
+    // The library's sync (#596): storage the radio cannot reach; it keeps playing what is on its disk. Counts only.
+    const sync = h.librarySync;
+    if (sync && sync.storage === "unreachable") cards.push(healthCard("Biblioteca", "Sin acceso al almacenamiento", `Suenan los temas que ya están en la máquina (${sync.verified}); faltan ${sync.missing} por traer.`, "warn", "#/musica"));
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
     if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
