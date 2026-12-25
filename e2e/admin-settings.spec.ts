@@ -167,9 +167,9 @@ test("#530: the strip's preview shows an edited text before saving, without touc
   const stored = before.screenMessages.items.find((m: any) => m.id === "ai").texts[0];
   await expect(preview("ai").locator(".strip.on #strip-text")).toHaveText(stored);
   // Painted with the scene's stylesheet: its font and its type scale, the strip's size read from scene/styles.css
-  // (`--type-small`, 18 px since #515), so the preview can never drift from the scene's strip.
-  const stripSize = readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").match(/--type-small:\s*(\d+px)/)![1];
-  expect(stripSize).toBe("18px");
+  // (`--type-band`, the band's default step, 28 px since #564), so the preview can never drift from the scene's strip.
+  const stripSize = readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").match(/--type-band:\s*(\d+px)/)![1];
+  expect(stripSize).toBe("28px");
   await expect(preview("ai").locator(".strip.on")).toHaveCSS("font-size", stripSize);
   await expect(preview("ai").locator(".strip.on")).toHaveCSS("font-family", /Figtree/);
   expect(await page.evaluate((size) => document.fonts.check(`600 ${size} "Figtree"`), stripSize), "the scene's font is loaded").toBe(true);
