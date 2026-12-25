@@ -196,10 +196,12 @@ test("Mensajes en pantalla: an admin edits a message and the scene shows it, the
 test("a viewer asks to visit Estelita: the visit queues and plays on the beach", async () => {
   test.skip(REAL_BRAIN, "visits are the brain's call");
   await stack.chat([{ author: "@ana_cba", text: "quiero jugar con Estelita, soy Ana" }]);
+  // Estelita's line (#619) starts it as soon as it is read, once a state she started has held its 45 s.
+  await expect(stage()).toHaveAttribute("data-visit", "play:Ana", { timeout: 60_000 });
   const report = await stack.round();
-  // The visitor's age is drawn at random (controller/names.ts ageOf); the name decides the gender.
+  // The pass reports the visit the line started. The visitor's age is drawn at random (controller/names.ts ageOf);
+  // the name decides the gender.
   expect(report.interactions).toEqual([{ kind: "play", author: "@ana_cba", name: "Ana", look: { age: expect.stringMatching(/^(young|adult|older)$/), gender: "female" } }]);
-  await expect(stage()).toHaveAttribute("data-visit", "play:Ana");
   const usage = (await stack.get("/api/usage")).data;
   expect(usage.today.visits?.queued ?? usage.today.visitsQueued ?? 1).toBeGreaterThanOrEqual(1);
 });
@@ -243,7 +245,8 @@ test("three brain failures hand over to the autopilot, a good round takes it bac
   const back = await stack.round();
   expect(back.errors ?? []).toEqual([]);
   await expect(stage()).toHaveAttribute("data-mode", "normal");
-  await expect(stage()).toHaveAttribute("data-estelita", "sleeping");
+  // Her line (#619) starts it once a state she started has held its 45 s.
+  await expect(stage()).toHaveAttribute("data-estelita", "sleeping", { timeout: 60_000 });
 });
 
 test("a usage limit hands over to the autopilot at once", async () => {

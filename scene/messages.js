@@ -14,7 +14,7 @@
   const INTERACTIONS = ["greet", "play", "treat", "pet"];
   const GROUP_MAX = 4;
   const CROWD_NAMES = 3;
-  const VOTE_FIELDS = ["music.genre", "music.vibe", "music.bpm", "scene.waves", "scene.estelita"];
+  const VOTE_FIELDS = ["music.genre", "music.vibe", "music.bpm", "scene.waves"]; // Estelita is not voted (#619)
   const VOTE_VALUES_MAX = 5;
   const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]; // controller/decide.ts
   const VOTE_LABEL_MAX = 40;
@@ -258,6 +258,11 @@
     estelita_outing(m) {
       if (!OUTDOOR.includes(m.state)) return null;
       return { type: "estelita_outing", state: m.state };
+    },
+    // A state Estelita's line started (#619): a catalog state alone, never a round.
+    estelita(m) {
+      if (!catalog.ESTELITA.includes(m.state)) return null;
+      return { type: "estelita", state: m.state };
     },
     // The controller's music watchdog asks the kiosk to rebuild its music on a new audio context (#428): no field.
     music_rebuild() {

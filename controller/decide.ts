@@ -24,7 +24,9 @@ export const HOLD_SHARE = 0.6; // …unless this share of the votes for that par
 export const HOLD_RATIO = 2; // …with at least twice the votes of the current one
 
 export type Field = "music.genre" | "music.vibe" | "music.bpm" | "scene.waves" | "scene.estelita" | "scene.time_of_day";
-export const FIELDS: Field[] = ["music.genre", "music.vibe", "music.bpm", "scene.waves", "scene.estelita", "scene.time_of_day"];
+// What the count decides. Estelita's state is not voted (#619): her line starts what the chat asks of her
+// (controller/estelita-line.ts); "scene.estelita" stays a Field for what the classifier and the brain read.
+export const FIELDS: Field[] = ["music.genre", "music.vibe", "music.bpm", "scene.waves", "scene.time_of_day"];
 const OPPOSITE: Partial<Record<Field, [string, string]>> = { "music.bpm": ["up", "down"], "scene.waves": ["up", "down"] };
 // The chat's two commands to break a tie (help text and replies use them).
 const TIE_COMMANDS: Partial<Record<Field, [string, string]>> = { "music.bpm": ["!rapido", "!lento"], "scene.waves": ["!masolas", "!menosolas"] };
@@ -100,9 +102,11 @@ export type RealTime = { asked: string; votes: number };
 // reply says why (#618).
 export type Sheltered = { asked: string; votes: number };
 // `style`: the artist profile (id) the new genre was asked as, for the composer only: never in the decision.
-// `outing` (#618): the state that takes her out which the pass's votes asked for while it rains with no storm,
-// whether or not it changed the scene, so the scene takes her out from under the umbrella again.
-export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; sheltered: Sheltered[]; style?: string; outing?: string };
+// `line` (#619): what Estelita's line started since the last pass and what still waits, for the reply.
+export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; sheltered: Sheltered[]; style?: string; line?: LineSummary };
+// One request of Estelita's line: a state of hers, or a visit with the visitor's checked name.
+export type LineItem = { state: string } | { visit: string; name: string };
+export type LineSummary = { done: LineItem[]; waiting: LineItem[] };
 
 // The profile that accounts for more than half of the votes for the winning genre, if one does and it plays as
 // that genre.
@@ -179,10 +183,6 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
   const held: Held[] = [];
   const realTime: RealTime[] = [];
   const sheltered: Sheltered[] = [];
-  const storm = stormy(s.weather);
-  // Rain, drizzle or snow with no storm: she goes out when asked, and the scene is told so (#618).
-  const outdoorRain = raining(s.weather) && !storm;
-  let outing: string | undefined;
   const winners: Count[] = [];
   const winnerField = new Map<Count, Field>();
   const holding = s.lastMusicChangeAt !== undefined && s.now - s.lastMusicChangeAt < (s.holdMinutes ?? HOLD_MINUTES) * 60_000;
@@ -204,11 +204,7 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
       }
     }
     const isDirection = field === "music.bpm" || field === "scene.waves";
-    if (!isDirection && first.value === current(field, s)) {
-      // Already so: in the rain, asking again for a state that takes her out is a new outing.
-      if (field === "scene.estelita" && outdoorRain && OUTDOOR.includes(first.value)) outing = first.value;
-      continue;
-    }
+    if (!isDirection && first.value === current(field, s)) continue;
     if (holding && (field === "music.genre" || field === "music.vibe")) {
       const all = list.reduce((n, c) => n + c.votes, 0);
       // Against the music on air: its genre's votes, or for another style of the same genre, that style's.
@@ -243,14 +239,6 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
     if (field === "music.vibe") music.vibe = w.value;
     if (field === "music.bpm") music.bpm += w.value === "up" ? BPM_STEP_MAX : -BPM_STEP_MAX;
     if (field === "scene.waves") scene.waves = weatherModel.clampWaves(Math.round(Math.min(1, Math.max(0, scene.waves + (w.value === "up" ? WAVES_STEP_MAX : -WAVES_STEP_MAX))) * 100) / 100, s.weather ?? null);
-    if (field === "scene.estelita") {
-      if (storm && OUTDOOR.includes(w.value)) {
-        sheltered.push({ asked: w.value, votes: w.votes });
-        continue;
-      }
-      if (outdoorRain && OUTDOOR.includes(w.value)) outing = w.value;
-      scene.estelita = w.value;
-    }
     const settled = genres.settle(music, s.music);
     music.bpm = settled.bpm;
     const to = now();
@@ -267,7 +255,7 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
     .sort((a, b) => b.c.votes - a.c.votes)
     .slice(0, GROUPS_MAX)
     .map(({ field, c }) => ({ request: label(field, c.value), votes: c.votes, applied: applied.some((a) => winnerField.get(a) === field && a.value === c.value) }));
-  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered, ...(style && { style }), ...(outing && { outing }) };
+  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered, ...(style && { style }) };
 }
 
 // The visits the classifier read, one per author: kind, the name they gave (or their handle) and their look.
@@ -354,6 +342,9 @@ export function describe(o: Outcome, visits: { tier: string; names: string[] } &
     ties: o.ties.map((t) => ({ field: t.field, between: t.values.map((v) => label(t.field, v)), ...(t.commands && { commands: t.commands }) })),
     ...(o.realTime.length && { real_time: o.realTime.map((r) => ({ asked: label("scene.time_of_day", r.asked), votes: r.votes })) }),
     ...(o.sheltered.length && { sheltered: o.sheltered.map((r) => ({ asked: r.asked === "visit" ? "visita" : label("scene.estelita", r.asked), votes: r.votes })) }),
+    // Estelita's line (#619): catalog values only (a state, or a visit's kind), what she did and what waits.
+    ...(o.line?.done.length && { estelita_done: o.line.done.map(lineValue) }),
+    ...(o.line?.waiting.length && { estelita_waiting: o.line.waiting.map(lineValue) }),
     visits,
   };
 }
@@ -361,6 +352,20 @@ export function describe(o: Outcome, visits: { tier: string; names: string[] } &
 // ---- the reply when the brain is slow or fails -----------------------------------------------------------
 
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const lineValue = (i: LineItem) => ("state" in i ? i.state : `visit:${i.visit}`);
+// What she did, said from the catalog (#619): "corrió", "jugó con Ana".
+const DID: Record<string, string> = { sitting: "se sentó", watching_sea: "miró el mar", trotting: "paseó", chasing_foam: "corrió", sleeping: "se echó a dormir" };
+const DID_VISIT: Record<string, string> = { play: "jugó con {n}", treat: "recibió un premio de {n}", pet: "recibió mimos de {n}", greet: "saludó a {n}", play_friend: "jugó con el perro de {n}" };
+const and = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list.at(-1)}` : list[0]);
+// The reply's clause on Estelita's line: "Estelita ya corrió y jugó con Ana. Después: que se siente." (fixed texts
+// over catalog values and checked names; at most 3 of each).
+export function lineClause(line: LineSummary | undefined): string {
+  if (!line) return "";
+  const did = line.done.slice(-3).map((i) => ("state" in i ? DID[i.state] || "" : (DID_VISIT[i.visit] || "").replace("{n}", i.name))).filter(Boolean);
+  const waiting = line.waiting.slice(0, 3).map((i) => ("state" in i ? LABELS["scene.estelita"][i.state] || "" : `la visita de ${i.name}`)).filter(Boolean);
+  return [did.length ? `Estelita ya ${and(did)}.` : "", waiting.length ? `Después: ${and(waiting)}.` : ""].filter(Boolean).join(" ");
+}
 
 // A short Rioplatense reply from the outcome alone: what changed, what holds, the ties, the visits. Its texts are
 // settings (controller/reply-texts.ts, #528): `texts` defaults to the ones the radio always wrote.
@@ -403,6 +408,8 @@ export function templateReply(o: Outcome, visits: { names: string[]; tier: strin
   }
   if (o.realTime.length) parts.push(texts.realTime);
   if (o.sheltered.length) parts.push(texts.sheltered);
+  const herLine = lineClause(o.line);
+  if (herLine) parts.push(herLine);
   // In a storm the visits wait: the sheltered line answers them (#618).
   if (o.sheltered.some((r) => r.asked === "visit")) {
     // nothing more: the visit comes when the storm passes

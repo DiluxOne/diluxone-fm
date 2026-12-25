@@ -407,6 +407,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       weather: () => weatherOverride || weather?.last() || null,
       playable: playableNow,
       fitMusic,
+      // Estelita's line (#619): none of its states starts while the Laboratorio pins her state.
+      pinned: () => overrides.holds("estelita_state"),
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
       recordSecurityEvent: (event) => {
         if (fresh !== runner) return;

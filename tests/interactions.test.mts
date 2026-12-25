@@ -182,9 +182,11 @@ test("a round decides the tier, tells the brain, and sends the visit with name a
   r.receive(msg("@rogelio", "quiero saludar a Estelita, soy Rogelio, morocho y con gorra"));
   r.receive(msg("@mar", "más olas"));
   const report = await r.runRound();
-  // the name and the look come from the pre-classifier; the brain only hears them
-  assert.deepEqual(inputs[0].decided.visits, { tier: "individual", requesters: 1, names: ["Rogelio"], now: null, waiting: [], slots_left: 12 });
-  assert.equal(report.visits?.tier, "individual");
+  // the name and the look come from the pre-classifier; Estelita's line started the visit as soon as it was read
+  // (#619), so the round plans nothing more and the brain only hears who is on the beach
+  assert.deepEqual(inputs[0].decided.visits, { tier: "none", requesters: 0, names: [], now: { kind: "greet", name: "Rogelio" }, waiting: [], slots_left: 12 });
+  assert.deepEqual(inputs[0].decided.estelita_done, ["visit:greet"]);
+  assert.equal(report.visits?.tier, "none");
   const [walkIn] = sent.filter((m) => m.type === "interaction") as any[];
   // what he said, and a man from "morocho"; the age band comes from the name
   assert.deepEqual({ ...walkIn, look: { ...walkIn.look, age: undefined } }, { type: "interaction", kind: "greet", name: "Rogelio", look: { hair: "black", hat: "cap", gender: "male", age: undefined } });
@@ -195,10 +197,13 @@ test("a round with many requesters sends one crowd greeting", async () => {
   const { r, sent } = runner();
   const fans = ["ana", "leo", "caro", "meli", "tom", "sol", "juan", "pia", "luz", "ema", "rodri", "fede"];
   for (const f of fans) r.receive(msg(`@${f}`, "quiero saludar a Estelita"));
-  await r.runRound();
-  const v = sent.filter((m) => m.type === "interaction");
-  assert.equal(v.length, 1);
-  assert.deepEqual(v[0], { type: "interaction", kind: "crowd_greet", names: ["ana", "leo", "caro"], count: 9 });
+  const report = await r.runRound();
+  // Estelita's line (#619) started Ana's visit at once and keeps Leo and Caro waiting; past 2 unstarted visits the
+  // rest wait for the round, which greets them all.
+  const v = sent.filter((m) => m.type === "interaction") as any[];
+  assert.deepEqual(v.map((x) => [x.kind, x.name]), [["greet", "ana"]]);
+  assert.equal(report.visits?.tier, "crowd");
+  assert.deepEqual(report.visits?.planned, [{ kind: "crowd_greet", names: ["meli", "tom", "sol"], count: 6 }]);
 });
 
 test("three harmful messages in a day block the author; the brain never sees them", async () => {
@@ -224,9 +229,10 @@ test("the brain sees the line as it is: who is on the beach, who waits, how many
   await r.runRound();
   const v = inputs[1].decided.visits;
   assert.deepEqual(v.now, { kind: "greet", name: "Rogelio" }, "Rogelio is already with her");
-  assert.deepEqual(v.waiting, [{ kind: "play", name: "Ana" }], "Ana is next");
+  // Ana and then Leo wait in Estelita's line (#619), which took them as they were read.
+  assert.deepEqual(v.waiting, [{ kind: "play", name: "Ana" }, { kind: "treat", name: "Leo" }], "Ana is next");
   assert.equal(v.slots_left, 12);
-  assert.equal(v.tier, "individual");
+  assert.equal(v.tier, "none", "the line took every visit: the round plans none");
 });
 
 test("sexual requests about the dogs are dropped before the brain, masked or not; ordinary words are not", async () => {

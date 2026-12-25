@@ -1,8 +1,9 @@
 // Blocks and passes (docs/SPEC.md 4.4): the music runs in blocks of `blockMinutes`, and the chat's vote is counted
 // live in code, with no AI. Each valid message goes through the classifier (controller/understand.ts) as it arrives
 // and adds one vote per author per parameter, the author's latest one winning. The music's votes build up over the
-// block until its vote closes `closeMinutes` before the end; the waves' and Estelita's over one pass (every
-// `passMinutes`), when they apply. The time of day and the wind are never voted: they are always the real ones.
+// block until its vote closes `closeMinutes` before the end; the waves' over one pass (every `passMinutes`), when they
+// apply. The time of day and the wind are never voted: they are always the real ones; nor is Estelita (#619): her
+// line (controller/estelita-line.ts) starts what the chat asks of her as soon as it is read.
 // The scene shows the count as it goes (a throttled `vote` message: counts and labels only, never authors).
 import catalog from "../scene/catalog.js";
 import genres from "../scene/genres.js";
@@ -14,7 +15,7 @@ import type { Music, Scene } from "./validation.ts";
 import type { VoteOption } from "./vote-options.ts";
 
 export const MUSIC_FIELDS: Field[] = ["music.genre", "music.vibe", "music.bpm"];
-export const SCENE_FIELDS: Field[] = ["scene.waves", "scene.estelita"];
+export const SCENE_FIELDS: Field[] = ["scene.waves"];
 export const VOTE_FIELDS: Field[] = [...MUSIC_FIELDS, ...SCENE_FIELDS];
 export type FieldGroup = "music" | "scene";
 export const VOTE_THROTTLE_MS = 1000; // at most one `vote` message a second
@@ -27,7 +28,6 @@ const ALLOWED: Record<string, readonly string[]> = {
   "music.vibe": catalog.VIBES,
   "music.bpm": DIRECTIONS,
   "scene.waves": DIRECTIONS,
-  "scene.estelita": catalog.ESTELITA,
 };
 
 // A genre with one of its styles counts as its own value under music.genre; an unknown style is not counted.
@@ -205,10 +205,6 @@ export type VoteMessage = {
   decidedAt: number | null;
 };
 
-const ON_AIR_ESTELITA: Record<string, string> = {
-  sitting: "sentada", watching_sea: "mirando el mar", trotting: "paseando", chasing_foam: "corriendo", sleeping: "durmiendo", playing_with_friend: "jugando",
-};
-
 function valueLabel(field: Field, value: string): string {
   if (field === "music.genre") {
     const { genre, style } = splitGenre(value);
@@ -224,8 +220,7 @@ function onAir(field: Field, music: Music, scene: Scene): { value: string; label
   }
   if (field === "music.vibe") return { value: music.vibe, label: label(field, music.vibe) };
   if (field === "music.bpm") return { value: String(music.bpm), label: `${music.bpm} bpm` };
-  if (field === "scene.waves") return { value: String(scene.waves), label: `olas ${Math.round(scene.waves * 100)} %` };
-  return { value: scene.estelita, label: ON_AIR_ESTELITA[scene.estelita] || scene.estelita };
+  return { value: String(scene.waves), label: `olas ${Math.round(scene.waves * 100)} %` };
 }
 
 // Counts and labels per parameter next to what is on air: no handle, no text.
