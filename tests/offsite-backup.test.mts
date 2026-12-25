@@ -1,7 +1,8 @@
 // The off-site backup (#596, C5): after the day's local copy of the records, the `backups` container receives that copy
 // as db/<argentina-day>.jsonl.gz and settings.json as settings/<argentina-day>.json; a failure is a `warn` event
-// (offsite_backup_failed, the reason only) and never stops the radio. The copy holds every table, the shared library
-// and security events included.
+// (offsite_backup_failed, the reason only) and never stops the radio. The copy holds every table but security_events,
+// the shared library included: the container keeps a blob 30 days after its upload, so an event in it would outlive its
+// 30-day limit.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -37,11 +38,15 @@ test("C5: a day passing, the backups container receives one database backup and 
   assert.ok(backup);
   const container = blobs.containers.get("backups")!;
   assert.deepEqual([...container.keys()].sort(), ["db/2026-12-24.jsonl.gz", "settings/2026-12-24.json"]);
-  assert.deepEqual(container.get("db/2026-12-24.jsonl.gz"), fs.readFileSync(backup!.file));
   assert.deepEqual(container.get("settings/2026-12-24.json"), fs.readFileSync(settingsFile));
-  // Every table, the library and the security events included.
-  const tables = new Set(zlib.gunzipSync(container.get("db/2026-12-24.jsonl.gz")!).toString("utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).table));
-  for (const table of ["library_tracks", "library_station", "security_events"]) assert.ok(tables.has(table), table);
+  // Every table but security_events, the library included; the rows are the local copy's otherwise.
+  const lines = (buf: Buffer) => zlib.gunzipSync(buf).toString("utf8").split("\n").filter(Boolean);
+  const remote = lines(container.get("db/2026-12-24.jsonl.gz")!);
+  const local = lines(fs.readFileSync(backup!.file));
+  const tables = new Set(remote.map((l) => JSON.parse(l).table));
+  for (const table of ["library_tracks", "library_station"]) assert.ok(tables.has(table), table);
+  assert.deepEqual(remote, local.filter((l) => JSON.parse(l).table !== "security_events"));
+  assert.ok(local.some((l) => JSON.parse(l).table === "security_events"), "the local copy keeps them");
   assert.deepEqual(reports, []);
 
   // The same day again: no second copy (the daily one is once a day).
@@ -68,4 +73,23 @@ test("C5: a failed upload records a warn event with the reason only, and the loc
   assert.equal(reports[0].type, "offsite_backup_failed");
   assert.equal(reports[0].severity, "warn");
   assert.ok(!JSON.stringify(reports[0]).includes("sig="), "never the storage's message");
+});
+
+test("an uploaded copy holds no security event, so none outlives 30 days while its blob lives 30 more", async (t) => {
+  const dir = tmp(t);
+  const settingsFile = path.join(dir, "settings.json");
+  fs.writeFileSync(settingsFile, "{}");
+  const storage = await openTestStorage();
+  // An event of today and one 16 days old: the local copy (keep 14) holds both; neither may go off-site.
+  await storage.security.record({ at: NOON - 3_600_000, type: "harm", author: "@troll", excerpt: "texto" });
+  await storage.security.record({ at: NOON - 16 * 86_400_000 + 3_600_000, type: "harm", author: "@viejo", excerpt: "otro" });
+  const blobs = memoryBlobStore();
+  const upload = offsiteUpload({ blobs, settingsFile, now: () => NOON, report: () => {} });
+  const backup = await storage.backup({ dir: path.join(dir, "backups"), keep: 14, at: NOON, upload });
+  const remote = zlib.gunzipSync(blobs.containers.get("backups")!.get("db/2026-12-24.jsonl.gz")!).toString("utf8");
+  assert.ok(!remote.includes("security_events"));
+  assert.ok(!remote.includes("@troll") && !remote.includes("@viejo"));
+  assert.ok(zlib.gunzipSync(fs.readFileSync(backup.file)).toString("utf8").includes("@troll"), "the local copy keeps today's");
+  // No temporary file is left beside the backups.
+  assert.deepEqual(fs.readdirSync(path.join(dir, "backups")).filter((f) => !f.endsWith(".jsonl.gz")), []);
 });
