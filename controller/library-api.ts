@@ -66,7 +66,7 @@ export async function handleLibrary(route: string, url: URL, req: http.IncomingM
     try {
       id = decodeURIComponent(audio[1]);
     } catch {}
-    const found = c.library?.resolve(id);
+    const found = await c.library?.resolveChecked(id);
     if (!found) res.writeHead(404, { "cache-control": "no-store" }).end();
     else sendAudio(req, res, found.file);
     return true;
@@ -76,9 +76,9 @@ export async function handleLibrary(route: string, url: URL, req: http.IncomingM
     if (!c.library) return json(404, { error: "no library" }), true;
     const status = typeof action === "string" && Object.hasOwn(BATCH_STATUS, action) ? BATCH_STATUS[action] : null;
     if (!status) return json(400, { error: "action: approve, discard or pending" }), true;
-    let changed: ReturnType<Library["setStatusMany"]>;
+    let changed: Awaited<ReturnType<Library["setStatusMany"]>>;
     try {
-      changed = c.library.setStatusMany(ids, status);
+      changed = await c.library.setStatusMany(ids, status);
     } catch (err) {
       return json(400, { error: (err as Error).message }), true;
     }
@@ -97,20 +97,20 @@ export async function handleLibrary(route: string, url: URL, req: http.IncomingM
   }
   try {
     if (action === "library.rename") {
-      const renamed = c.library.rename(id, name);
+      const renamed = await c.library.rename(id, name);
       if (!renamed) return json(404, { error: "no such track" }), true;
       await c.guard?.audit(c.who, action, { target: `library ${renamed.track.id}`, details: { id: renamed.track.id, old: renamed.old, name: renamed.track.name } });
       json(200, { id: renamed.track.id, name: renamed.track.name, rating: renamed.track.rating, status: renamed.track.status });
       return true;
     }
     if (action === "library.rate") {
-      const rated = c.library.rate(id, rating === undefined ? null : rating);
+      const rated = await c.library.rate(id, rating === undefined ? null : rating);
       if (!rated) return json(404, { error: "no such track" }), true;
       await c.guard?.audit(c.who, action, { target: `library ${rated.track.id}`, details: { id: rated.track.id, old: rated.old, rating: rated.track.rating } });
       json(200, { id: rated.track.id, rating: rated.track.rating, status: rated.track.status });
       return true;
     }
-    const changed = action === "library.approve" ? c.library.approve(id) : action === "library.pending" ? c.library.setStatus(id, "pending") : c.library.discard(id);
+    const changed = await (action === "library.approve" ? c.library.approve(id) : action === "library.pending" ? c.library.setStatus(id, "pending") : c.library.discard(id));
     if (!changed) return json(404, { error: "no such track" }), true;
     await c.guard?.audit(c.who, action, { target: `library ${changed.track.id}`, details: { id: changed.track.id, old: changed.old, status: changed.track.status } });
     json(200, { id: changed.track.id, rating: changed.track.rating, status: changed.track.status });

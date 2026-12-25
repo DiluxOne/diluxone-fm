@@ -413,7 +413,7 @@ export function startControlServer(o: ControlServerOptions) {
         if (libraryId && o.library) {
           let changed;
           try {
-            changed = o.library.rate(libraryId, rating === undefined ? null : rating);
+            changed = await o.library.rate(libraryId, rating === undefined ? null : rating);
           } catch (err) {
             return json(400, { error: (err as Error).message });
           }

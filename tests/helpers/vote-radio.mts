@@ -6,9 +6,9 @@ import path from "node:path";
 import { WebSocket } from "ws";
 import { SimulatedChat, type ChatSink, type ChatSource } from "../../controller/chat.ts";
 import { startController } from "../../controller/controller.ts";
-import { Library } from "../../controller/library.ts";
+import { openTestLibrary } from "./library-db.mts";
 import { SettingsStore } from "../../controller/settings.ts";
-import { libraryTrack, writeLibrary } from "./library-fixtures.mjs";
+import { libraryTrack } from "./library-fixtures.mjs";
 function fakeClock(start: number) {
   let now = start;
   let id = 0;
@@ -39,12 +39,11 @@ function fakeClock(start: number) {
 
 // A library with six approved tracks of each genre in each of `vibes` (every vibe by default), or in its own vibes
 // when `vibes` maps each genre to them (#605).
-function libraryOf(t: { after: (fn: () => void) => void }, genres: string[], vibes: string[] | Record<string, string[]>) {
+async function libraryOf(t: { after: (fn: () => void) => void }, genres: string[], vibes: string[] | Record<string, string[]>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-vote-controller-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const vibesOf = (g: string) => (Array.isArray(vibes) ? vibes : vibes[g] || []);
-  writeLibrary(dir, genres.flatMap((g) => vibesOf(g).flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
-  return new Library({ dir });
+  return openTestLibrary(dir, genres.flatMap((g) => vibesOf(g).flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
 }
 
 // `source`: where the chat comes from (a YouTube client in #587's tests); the simulated chat by default.
@@ -59,7 +58,7 @@ export async function radioWith(
   const chat = new SimulatedChat();
   const clock = fakeClock(start);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat: source ?? chat, sink: source ?? chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres, vibes) });
+  const controller = await startController({ chat: source ?? chat, sink: source ?? chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: await libraryOf(t, genres, vibes) });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   const messages: any[] = [];
   ws.on("message", (data) => messages.push(JSON.parse(String(data))));

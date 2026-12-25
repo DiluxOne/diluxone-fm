@@ -14,11 +14,12 @@ import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
 import { exportData, importData, readArchive, writeTar } from "../controller/data-archive.ts";
 import { PRE_DEPLOY_SECURITY_DAYS, expirePreDeployBackups } from "../controller/pre-deploy-backups.ts";
-import { Library } from "../controller/library.ts";
+import { LibraryRepo } from "../controller/store/repos.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { Storage } from "../controller/storage.ts";
 import { RECORD_TABLES } from "../controller/store/migrations.ts";
-import { libraryTrack, mp3Bytes } from "./helpers/library-fixtures.mjs";
+import { libraryTrack, trackBytes } from "./helpers/library-fixtures.mjs";
+import { seedLibrary } from "./helpers/library-db.mts";
 import { openTestStorage } from "./helpers/pg.mts";
 import { startTestDatabaseServer } from "./helpers/pg-server.mts";
 
@@ -86,10 +87,12 @@ async function volume(dir: string, storage?: Storage) {
   const settings = new SettingsStore({ file: path.join(dir, "settings.json") });
   settings.update({ rounds: { repliesPerDay: 123 } });
   if (storage) await records(storage);
-  fs.mkdirSync(path.join(dir, "library", "cumbia-tranqui"), { recursive: true });
-  fs.mkdirSync(path.join(dir, "library", "reggae-arriba"), { recursive: true });
-  for (const t of LIBRARY) fs.writeFileSync(path.join(dir, "library", t.file), mp3Bytes(3));
-  fs.writeFileSync(path.join(dir, "library", "library.json"), JSON.stringify({ version: 1, tracks: LIBRARY }, null, 2));
+  // The library (#596): its files flat, named by their sha256; its rows in the records when there is a database.
+  if (storage) await seedLibrary(storage.db, path.join(dir, "library"), LIBRARY, storage.station);
+  else {
+    fs.mkdirSync(path.join(dir, "library"), { recursive: true });
+    for (const t of LIBRARY) fs.writeFileSync(path.join(dir, "library", `${t.sha256}.mp3`), trackBytes(t.id));
+  }
   fs.mkdirSync(path.join(dir, "stats"));
   fs.writeFileSync(path.join(dir, "stats", "2026-12-09.json"), JSON.stringify({ date: "2026-12-09", rounds: 12 }));
   fs.writeFileSync(path.join(dir, "youtube-chat.json"), JSON.stringify({ liveChatId: "abc" }));
@@ -102,8 +105,8 @@ const readable = async (dir: string, storage: Storage) => {
     settings: new SettingsStore({ file: path.join(dir, "settings.json") }).get(),
     rounds: rounds.items.map((r) => ({ round: r.round, at: r.at })),
     tracks: (await storage.tracks({ page: 1, pageSize: 100 })).items.map((t) => ({ id: t.id, title: t.title, rating: t.rating })),
-    library: new Library({ dir: path.join(dir, "library") }).tracks().map((t) => ({ id: t.id, status: t.status, rating: t.rating, file: t.file })),
-    libraryFiles: LIBRARY.map((t) => fs.readFileSync(path.join(dir, "library", t.file)).length),
+    library: (await new LibraryRepo(storage.db).view(storage.station)).map((t) => ({ id: t.id, status: t.status, rating: t.rating, sha256: t.sha256, name: t.name ?? null })),
+    libraryFiles: LIBRARY.map((t) => fs.readFileSync(path.join(dir, "library", `${t.sha256}.mp3`)).length),
     stats: fs.readFileSync(path.join(dir, "stats", "2026-12-09.json"), "utf8"),
   };
 };
@@ -165,7 +168,7 @@ test("C4: the archive is a gzipped tar that tar lists, with its manifest first",
   assert.equal(manifest.version, 1);
   for (const table of RECORD_TABLES) assert.ok(manifest.files[`database/${table}.jsonl`].sha256.match(/^[0-9a-f]{64}$/), table);
   const names = entries.map((e) => e.name);
-  for (const name of ["settings.json", "database/rounds.jsonl", "database/tracks.jsonl", "library/library.json", "library/cumbia-tranqui/cumbia-tranqui-01.mp3", "stats/2026-12-09.json", "youtube-chat.json"]) assert.ok(names.includes(name), name);
+  for (const name of ["settings.json", "database/rounds.jsonl", "database/tracks.jsonl", "database/library_tracks.jsonl", "database/library_station.jsonl", `library/${LIBRARY[0].sha256}.mp3`, "stats/2026-12-09.json", "youtube-chat.json"]) assert.ok(names.includes(name), name);
   assert.ok(!names.includes("diluxone.db"), "never a SQLite file");
   // One JSON row per line, without the station.
   const rounds = entries.find((e) => e.name === "database/rounds.jsonl")!.data!.toString("utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -434,15 +437,15 @@ test("C4: the export leaves out the volume's lost+found and the transient files 
   await volume(source);
   fs.mkdirSync(path.join(source, "lost+found"));
   fs.writeFileSync(path.join(source, "lost+found", "#123"), "orphan");
-  fs.writeFileSync(path.join(source, "library", "library.json.lock"), "");
-  fs.writeFileSync(path.join(source, "library", "library.json.4242.tmp"), "{}");
+  fs.writeFileSync(path.join(source, "library", "x.lock"), "");
+  fs.writeFileSync(path.join(source, "library", `${LIBRARY[0].sha256}.mp3.4242.tmp`), "{}");
   fs.writeFileSync(path.join(source, "settings.json.tmp"), "{}");
   const archive = path.join(base, "fm.tar.gz");
   await exportData(source, archive, {});
   const names = (await readArchive(archive)).map((e) => e.name);
   assert.ok(!names.some((n) => n.startsWith("lost+found")), "never lost+found");
   assert.ok(!names.some((n) => /\.(tmp|lock)$/.test(n)), "never a .tmp or .lock file");
-  assert.ok(names.includes("library/library.json"));
+  assert.ok(names.includes(`library/${LIBRARY[0].sha256}.mp3`));
 });
 
 test("C4: a missing archive is refused with its reason, never an uncaught stream error", async (t) => {

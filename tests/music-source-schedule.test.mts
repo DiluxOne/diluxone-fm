@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Library, libraryFloor } from "../controller/library.ts";
+import { libraryFloor } from "../controller/library.ts";
 import { DEFAULTS, SettingsStore, factoryDefaults, validateSettings } from "../controller/settings.ts";
-import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { openTestLibrary } from "./helpers/library-db.mts";
+import { libraryTrack } from "./helpers/library-fixtures.mjs";
 import { libraryTracks, sourceRadio } from "./helpers/music-source-radio.mts";
 
 const HOUR = 3_600_000;
@@ -65,17 +66,17 @@ test("C1: with no bucket reaching minApproved, the buckets that have tracks stil
   assert.ok(of("library_track").length > 0);
 });
 
-test("C1: the floor is minApproved while any bucket reaches it, else 1", (t) => {
+test("C1: the floor is minApproved while any bucket reaches it, else 1", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-source-floor-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  writeLibrary(dir, [...libraryTracks(["cumbia"], ["tranqui"], 6), ...libraryTracks(["rock"], ["tranqui"], 2)]);
-  assert.equal(libraryFloor(new Library({ dir }), 6), 6);
-  assert.equal(libraryFloor(new Library({ dir }), 7), 1);
-  // A track approved in the manifest whose file is gone does not count toward the floor.
-  fs.rmSync(path.join(dir, "cumbia-tranqui", "cumbia-tranqui-06.mp3"));
-  assert.equal(libraryFloor(new Library({ dir }), 6), 1);
+  const tracks = [...libraryTracks(["cumbia"], ["tranqui"], 6), ...libraryTracks(["rock"], ["tranqui"], 2)];
+  const library = await openTestLibrary(path.join(dir, "a"), tracks);
+  assert.equal(libraryFloor(library, 6), 6);
+  assert.equal(libraryFloor(library, 7), 1);
+  // A track approved whose file is gone does not count toward the floor.
+  fs.rmSync(path.join(dir, "a", `${tracks[5].sha256}.mp3`));
+  assert.equal(libraryFloor(library, 6), 1);
   // Pending tracks never count.
-  writeLibrary(dir, [libraryTrack("pop-arriba-01", { status: "pending" })]);
-  assert.equal(libraryFloor(new Library({ dir }), 6), 1);
+  assert.equal(libraryFloor(await openTestLibrary(path.join(dir, "b"), [libraryTrack("pop-arriba-01", { status: "pending" })]), 6), 1);
   assert.equal(libraryFloor(undefined, 6), 1);
 });

@@ -6,8 +6,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chooseOptions, optionNumber, readOption, type VoteOption } from "../controller/vote-options.ts";
-import { eligibleGenres, Library } from "../controller/library.ts";
-import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { eligibleGenres } from "../controller/library.ts";
+import { openTestLibrary } from "./helpers/library-db.mts";
+import { libraryTrack } from "./helpers/library-fixtures.mjs";
 import { radioWith } from "./helpers/vote-radio.mts";
 import { SettingsStore } from "../controller/settings.ts";
 
@@ -64,23 +65,22 @@ test("C1: the genre on air is left out with 4 or more eligible genres, and one c
   assert.ok(!values(chooseOptions(["cumbia", "rock", "pop", "reggae"], "cumbia/villera", []))!.includes("cumbia"));
 });
 
-test("C1: a genre is eligible when one of its buckets (the genre alone or a style) has minApproved playable tracks for the vibe", (t) => {
+test("C1: a genre is eligible when one of its buckets (the genre alone or a style) has minApproved playable tracks for the vibe", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-vote-options-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const make = (prefix: string, n: number, status = "approved") => Array.from({ length: n }, (_, i) => libraryTrack(`${prefix}-${String(i + 1).padStart(2, "0")}`, { status }));
-  writeLibrary(dir, [
+  const library = await openTestLibrary(dir, [
     ...make("rock-tranqui", 6),
     ...make("pop-tranqui", 5), // one short
     ...make("cumbia-villera-tranqui", 6), // only a style of cumbia
     ...make("jazz-arriba", 6), // another vibe
     ...make("reggae-tranqui", 6, "pending"), // not approved
   ]);
-  const library = new Library({ dir });
   assert.deepEqual(eligibleGenres(library, "chill", 6), ["cumbia", "rock"]);
   assert.deepEqual(eligibleGenres(library, "chill", 5), ["cumbia", "rock", "pop"]);
   assert.deepEqual(eligibleGenres(library, "upbeat", 6), ["jazz"]);
   // A file gone from disk never counts.
-  fs.rmSync(path.join(dir, "rock-tranqui/rock-tranqui-01.mp3"));
+  fs.rmSync(path.join(dir, `${library.get("rock-tranqui-01")!.sha256}.mp3`));
   assert.deepEqual(eligibleGenres(library, "chill", 6), ["cumbia"]);
   assert.deepEqual(eligibleGenres(undefined, "chill", 6), []);
 });

@@ -76,7 +76,6 @@ export function writeOldLibrary(dir, tracks) {
   fs.writeFileSync(path.join(dir, "library.json"), `${JSON.stringify({ version: 1, tracks }, null, 2)}\n`);
   return dir;
 }
-export const writeLibrary = writeOldLibrary;
 
 // `count` manifest entries spread over `buckets` in turn (ids "<bucket>-01", "<bucket>-02", …), all with `status`.
 export function libraryTracks(count, { buckets = ["cumbia-tranqui", "rock-arriba", "reggae-de-noche"], status = "pending" } = {}) {

@@ -1,7 +1,7 @@
-// Library track names (#501, C1): each manifest entry may carry a `name`, a short original title of 1 to 40
-// characters, unique in the library (case and accents ignored), that passes the screen line's checks
-// (`screenTextProblem`, which runs `artistNamedIn`) and is not the title of a known song. The schema, the loader
-// (`Library#read`), every write (`update()`) and `rename()` refuse anything else.
+// Library track names (#501, C1): each track may carry a `name`, a short original title of 1 to 40 characters, unique
+// in the library (case and accents ignored), that passes the screen line's checks (`screenTextProblem`, which runs
+// `artistNamedIn`) and is not the title of a known song. The old manifest's schema (read by library:migrate), the
+// database's constraints (#596), every write (`add`, `nameUnnamed`) and `rename()` refuse anything else.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -10,8 +10,10 @@ import path from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import schema from "../schema/library.schema.json" with { type: "json" };
 import { namesSong } from "../controller/artists.ts";
-import { Library, openLibrary, trackNameProblem } from "../controller/library.ts";
-import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { trackNameProblem } from "../controller/library.ts";
+import { LibraryRepo } from "../controller/store/repos.ts";
+import { openTestLibrary, reopen } from "./helpers/library-db.mts";
+import { libraryTrack } from "./helpers/library-fixtures.mjs";
 
 const checkManifest = new Ajv2020({ allErrors: false }).compile(schema);
 
@@ -64,48 +66,51 @@ test("C1: namesSong finds a known song's title, folded, and nothing in an origin
   assert.equal(namesSong(""), false);
 });
 
-test("C1: the loader reads valid names and refuses a manifest with a long, duplicate, artist or link name", (t) => {
-  const ok = writeLibrary(path.join(tmp(t), "ok"), [named("pop-tranqui-01", "Brisa en la rambla"), named("pop-tranqui-02"), named("rock-arriba-01", "x".repeat(40))]);
-  const library = new Library({ dir: ok });
+test("C1 (#596): the library reads valid names from the database, and no write stores a long, duplicate, artist, link, promotion or song name", async (t) => {
+  const library = await openTestLibrary(tmp(t), [named("pop-tranqui-01", "Brisa en la rambla"), named("pop-tranqui-02"), named("rock-arriba-01", "x".repeat(40))]);
   assert.equal(library.get("pop-tranqui-01")?.name, "Brisa en la rambla");
   assert.equal(library.get("pop-tranqui-02")?.name, undefined);
 
-  const cases: [string, object[], RegExp][] = [
-    ["long", [named("pop-tranqui-01", "x".repeat(41))], /name/],
-    ["duplicate", [named("pop-tranqui-01", "Brisa en la rambla"), named("rock-arriba-01", "brisa en la rámbla")], /already/],
-    ["artist", [named("pop-tranqui-01", "Una de Soda Stereo")], /names/],
-    ["link", [named("pop-tranqui-01", "olas.com")], /link/],
-    ["promotion", [named("pop-tranqui-01", "Suscribite a la ola")], /promotes/],
-    ["song", [named("pop-tranqui-01", "Persiana americana")], /song/],
+  const cases: [string, string, RegExp][] = [
+    ["long", "x".repeat(41), /40/],
+    ["duplicate", "brisa en la rámbla", /already/],
+    ["artist", "Una de Soda Stereo", /names/],
+    ["link", "olas.com", /link/],
+    ["promotion", "Suscribite a la ola", /promotes/],
+    ["song", "Persiana americana", /song/],
   ];
-  for (const [label, tracks, reason] of cases) {
-    const dir = writeLibrary(path.join(tmp(t), label), tracks);
-    assert.throws(() => new Library({ dir }), reason, label);
-    const lines: string[] = [];
-    assert.equal(openLibrary(dir, (l) => lines.push(l)), undefined, label);
-    assert.match(lines.join("\n"), /refused/);
+  for (const [label, name, reason] of cases) {
+    await assert.rejects(library.rename("pop-tranqui-02", name), reason, label);
+    const r = await library.nameUnnamed([["pop-tranqui-02", name]]);
+    assert.deepEqual(r.named, [], label);
+    assert.match(r.refused.get("pop-tranqui-02") ?? "", reason, label);
+    const added = library.add({ ...libraryTrack("jazz-tranqui-01"), sizeBytes: 10, name } as never);
+    if (label === "duplicate") {
+      // A name another track holds is left for Claude: the track goes in unnamed.
+      assert.equal(await added, true);
+      assert.equal(library.get("jazz-tranqui-01")?.name, undefined);
+    } else await assert.rejects(added, RangeError, label);
   }
+  assert.equal((await reopen(library)).get("pop-tranqui-02")?.name, undefined);
+  // The database itself refuses a duplicate folded name or a padded one (its constraints).
+  const repo = new LibraryRepo(library.db);
+  await assert.rejects(repo.rename("pop-tranqui-02", "Brisa en la rambla", "brisa en la rambla"));
+  await assert.rejects(repo.rename("pop-tranqui-02", " Brisa", "brisa"));
 });
 
-test("C1: no write can store a bad or duplicate name, and rename checks, saves and never clears", (t) => {
-  const dir = writeLibrary(tmp(t), [named("pop-tranqui-01", "Brisa en la rambla"), named("pop-tranqui-02")]);
-  const library = new Library({ dir });
-  const before = fs.readFileSync(path.join(dir, "library.json"), "utf8");
-  assert.throws(() => library.update((m) => void ((m.tracks[1] as { name?: string }).name = "BRISA en la rambla")), RangeError);
-  assert.throws(() => library.update((m) => void ((m.tracks[1] as { name?: string }).name = "Una de Soda Stereo")), RangeError);
-  assert.equal(fs.readFileSync(path.join(dir, "library.json"), "utf8"), before);
+test("C1: rename checks, saves and never clears", async (t) => {
+  const library = await openTestLibrary(tmp(t), [named("pop-tranqui-01", "Brisa en la rambla"), named("pop-tranqui-02")]);
+  await assert.rejects(library.rename("pop-tranqui-02", "Brisa en la rambla"), (e: Error) => e instanceof RangeError && /already/.test(e.message));
+  await assert.rejects(library.rename("pop-tranqui-02", "x".repeat(41)), RangeError);
+  await assert.rejects(library.rename("pop-tranqui-02", ""), RangeError);
+  await assert.rejects(library.rename("pop-tranqui-01", null), RangeError, "a name is never cleared");
+  assert.equal((await reopen(library)).get("pop-tranqui-02")?.name, undefined);
 
-  assert.throws(() => library.rename("pop-tranqui-02", "Brisa en la rambla"), (e: Error) => e instanceof RangeError && /already/.test(e.message));
-  assert.throws(() => library.rename("pop-tranqui-02", "x".repeat(41)), RangeError);
-  assert.throws(() => library.rename("pop-tranqui-02", ""), RangeError);
-  assert.throws(() => library.rename("pop-tranqui-01", null), RangeError, "a name is never cleared");
-  assert.equal(fs.readFileSync(path.join(dir, "library.json"), "utf8"), before);
-
-  assert.equal(library.rename("pop-tranqui-09", "Médanos"), null);
-  const r = library.rename("pop-tranqui-02", "  Médanos al sol  ");
+  assert.equal(await library.rename("pop-tranqui-09", "Médanos"), null);
+  const r = await library.rename("pop-tranqui-02", "  Médanos al sol  ");
   assert.equal(r?.old, null);
   assert.equal(r?.track.name, "Médanos al sol");
   // Its own name again (or its case changed) is not a duplicate of itself.
-  assert.equal(library.rename("pop-tranqui-01", "brisa en la rambla")?.old, "Brisa en la rambla");
-  assert.equal(new Library({ dir }).get("pop-tranqui-01")?.name, "brisa en la rambla");
+  assert.equal((await library.rename("pop-tranqui-01", "brisa en la rambla"))?.old, "Brisa en la rambla");
+  assert.equal((await reopen(library)).get("pop-tranqui-01")?.name, "brisa en la rambla");
 });

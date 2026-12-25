@@ -9,11 +9,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { Library } from "../controller/library.ts";
+import { LibraryRepo } from "../controller/store/repos.ts";
+import { openTestLibrary, seedLibrary } from "./helpers/library-db.mts";
 import { nameTracks } from "../controller/library-names.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { Storage } from "../controller/storage.ts";
-import { fakeClaude, fakeFfmpeg, libraryTrack, mp3Bytes, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { fakeClaude, fakeFfmpeg, libraryTrack, mp3Bytes } from "./helpers/library-fixtures.mjs";
 import { openTestStorage } from "./helpers/pg.mts";
 import { startTestDatabaseServer, type TestDatabaseServer } from "./helpers/pg-server.mts";
 
@@ -70,6 +71,26 @@ const namingCalls = async (dir: string) => {
   }
 };
 
+// The library's rows (#596) in a test's own database, as the station sees them.
+const rowsOf = async (dir: string) => {
+  const storage = await Storage.connect({ FM_DATABASE_URL: (await database(dir)).url, FM_DATABASE_POOL_MAX: "1" });
+  try {
+    return await new LibraryRepo(storage.db).view(storage.station);
+  } finally {
+    await storage.close();
+  }
+};
+const rowOf = async (dir: string, id: string) => (await rowsOf(dir)).find((r) => r.id === id);
+// These tracks as rows in the test's database, their files in its data folder.
+const seedCli = async (dir: string, tracks: object[]) => {
+  const storage = await Storage.connect({ FM_DATABASE_URL: (await database(dir)).url, FM_DATABASE_POOL_MAX: "1" });
+  try {
+    await seedLibrary(storage.db, path.join(dir, "data", "library"), tracks as never, storage.station);
+  } finally {
+    await storage.close();
+  }
+};
+
 test("C2: library:import names every new track in one Claude call, unique, and records the call's usage", async (t) => {
   const dir = tmp(t);
   const src = path.join(dir, "handed");
@@ -81,13 +102,11 @@ test("C2: library:import names every new track in one Claude call, unique, and r
   const r = await cli("library-import.mjs", [src], dir);
   assert.equal(r.code, 0, r.stderr);
 
-  const manifest = JSON.parse(fs.readFileSync(path.join(dir, "data", "library", "library.json"), "utf8"));
-  const names = manifest.tracks.map((x: { name?: string }) => x.name);
-  assert.equal(manifest.tracks.length, 3);
+  const rows = await rowsOf(dir);
+  const names = rows.map((x) => x.name);
+  assert.equal(rows.length, 3);
   assert.ok(names.every((n: unknown) => typeof n === "string" && n.length >= 1 && n.length <= 40), JSON.stringify(names));
   assert.equal(new Set(names).size, 3, "unique");
-  // The manifest still loads (its names pass every check).
-  assert.equal(new Library({ dir: path.join(dir, "data", "library") }).tracks().length, 3);
 
   // One call, through the brain's flags, with the label, vibe, bpm and key, never the prompt.
   const sent = calls(dir);
@@ -118,7 +137,7 @@ test("C2: a sidecar's valid name is kept and needs no call; an invalid one is na
   let r = await cli("library-import.mjs", [src], dir);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(calls(dir).length, 0);
-  assert.equal(new Library({ dir: path.join(dir, "data", "library") }).get("jazz-de-noche-01")?.name, "Faro de medianoche");
+  assert.equal((await rowOf(dir, "jazz-de-noche-01"))?.name, "Faro de medianoche");
 
   fs.writeFileSync(path.join(src, "jazz-de-noche-02.mp3"), mp3Bytes(32));
   fs.writeFileSync(path.join(src, "jazz-de-noche-02.json"), JSON.stringify({ prompt: PROMPT, name: "faro de MEDIANOCHE" }));
@@ -126,13 +145,12 @@ test("C2: a sidecar's valid name is kept and needs no call; an invalid one is na
   assert.equal(r.code, 0, r.stderr);
   assert.equal(calls(dir).length, 1);
   assert.deepEqual(calls(dir)[0].input.taken, ["Faro de medianoche"]);
-  assert.equal(new Library({ dir: path.join(dir, "data", "library") }).get("jazz-de-noche-02")?.name, "Ola de Ajó 2");
+  assert.equal((await rowOf(dir, "jazz-de-noche-02"))?.name, "Ola de Ajó 2");
 });
 
 test("C2: a name that fails the checks goes back once with its reason; Claude off makes no call", async (t) => {
   const dir = tmp(t);
-  const lib = writeLibrary(path.join(dir, "library"), [libraryTrack("pop-tranqui-01"), libraryTrack("pop-tranqui-02")]);
-  const library = new Library({ dir: lib });
+  const library = await openTestLibrary(path.join(dir, "library"), [libraryTrack("pop-tranqui-01"), libraryTrack("pop-tranqui-02")]);
   const storage = await openTestStorage();
   t.after(() => storage.close());
   const settings = new SettingsStore();
@@ -166,42 +184,42 @@ test("C2: a name that fails the checks goes back once with its reason; Claude of
 
 test("C3: library:name names only the unnamed tracks, keeps existing names byte for byte, and a second run makes no call", async (t) => {
   const dir = tmp(t);
-  const libDir = path.join(dir, "data", "library");
-  writeLibrary(libDir, [
-    { ...libraryTrack("pop-tranqui-01"), name: "Brisa en la rambla" },
+  await seedCli(dir, [
+    libraryTrack("pop-tranqui-01", { name: "Brisa en la rambla" }),
     libraryTrack("pop-tranqui-02"),
-    { ...libraryTrack("rock-arriba-01"), name: "Médanos al sol" },
+    libraryTrack("rock-arriba-01", { name: "Médanos al sol" }),
     libraryTrack("cumbia-de-noche-01"),
   ]);
-  const manifestFile = path.join(libDir, "library.json");
-  const before = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+  const before = await rowsOf(dir);
 
   const first = await cli("library-name.mjs", [], dir);
   assert.equal(first.code, 0, first.stderr);
   const sent = calls(dir);
   assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0].input.tracks.map((x: { id: string }) => x.id), ["pop-tranqui-02", "cumbia-de-noche-01"]);
+  // The library's order (#596): by import time, then id.
+  assert.deepEqual(sent[0].input.tracks.map((x: { id: string }) => x.id), ["cumbia-de-noche-01", "pop-tranqui-02"]);
   assert.deepEqual(sent[0].input.taken, ["Brisa en la rambla", "Médanos al sol"]);
   assert.doesNotMatch(JSON.stringify(sent[0].input) + first.stdout, /instrumental test track/);
 
-  const after = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
-  assert.equal(after.tracks[0].name, "Brisa en la rambla");
-  assert.equal(after.tracks[2].name, "Médanos al sol");
-  assert.equal(after.tracks[1].name, "Ola de Ajó 3");
-  assert.equal(after.tracks[3].name, "Ola de Ajó 4");
+  const after = await rowsOf(dir);
+  const nameOf = (id: string) => after.find((x) => x.id === id)?.name;
+  assert.equal(nameOf("pop-tranqui-01"), "Brisa en la rambla");
+  assert.equal(nameOf("rock-arriba-01"), "Médanos al sol");
+  assert.equal(nameOf("cumbia-de-noche-01"), "Ola de Ajó 3");
+  assert.equal(nameOf("pop-tranqui-02"), "Ola de Ajó 4");
   // Everything else of every track stays as it was.
-  for (const [i, track] of after.tracks.entries()) {
+  for (const [i, track] of after.entries()) {
     const { name: _n, ...rest } = track;
-    const { name: _o, ...was } = before.tracks[i];
+    const { name: _o, ...was } = before[i];
     assert.deepEqual(rest, was);
   }
   assert.equal((await namingCalls(dir)).length, 1);
 
-  const bytes = fs.readFileSync(manifestFile);
+  const rows = JSON.stringify(after);
   const second = await cli("library-name.mjs", [], dir);
   assert.equal(second.code, 0, second.stderr);
   assert.equal(calls(dir).length, 1, "no call when every track has a name");
-  assert.deepEqual(fs.readFileSync(manifestFile), bytes);
+  assert.equal(JSON.stringify(await rowsOf(dir)), rows);
   assert.equal((await namingCalls(dir)).length, 1);
   assert.match(second.stdout, /named 0, unnamed 0, 0 Claude calls/);
 });
@@ -210,13 +228,13 @@ test("C3: the package runs the naming as library:name, and a refused name is ret
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.equal(pkg.scripts["library:name"], "node scripts/library-name.mjs");
   const dir = tmp(t);
-  writeLibrary(path.join(dir, "data", "library"), [libraryTrack("pop-tranqui-01")]);
+  await seedCli(dir, [libraryTrack("pop-tranqui-01")]);
   fs.mkdirSync(path.join(dir, "claude-config"), { recursive: true });
   fs.writeFileSync(path.join(dir, "claude-config", "bad"), "");
   const r = await cli("library-name.mjs", [], dir);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(calls(dir).length, 2);
   assert.match(calls(dir)[1].input.tracks[0].problem, /names/);
-  assert.equal(new Library({ dir: path.join(dir, "data", "library") }).get("pop-tranqui-01")?.name, "Ola de Ajó 1");
+  assert.equal((await rowOf(dir, "pop-tranqui-01"))?.name, "Ola de Ajó 1");
   assert.doesNotMatch(r.stdout, /Soda/);
 });

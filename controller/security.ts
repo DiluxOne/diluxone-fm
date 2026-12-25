@@ -63,6 +63,9 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   deploy_rolled_back: { severity: "high", label: "Una versión nueva no pasó la prueba al aire y se volvió a la anterior" },
   // from storage
   db_size: { severity: "warn", label: "La base de datos pasó el tamaño de aviso" },
+  // from the library's sync and the off-site backup (#596): the track's id or the reason only
+  library_sync_mismatch: { severity: "warn", label: "Un tema de la biblioteca no coincidía con su huella: se borró y no suena" },
+  offsite_backup_failed: { severity: "warn", label: "La copia de respaldo fuera de la máquina falló" },
 };
 
 export const EXCERPT_MAX = 200;
