@@ -373,9 +373,34 @@
           <div class="btn-row"><button id="screen-save" class="btn primary" type="button" disabled>Guardar</button> <button id="screen-defaults" class="btn" type="button">Valores de fábrica</button></div>
           <p id="screen-saved" class="muted" aria-live="polite"></p>
         </div>
+        <div class="card" id="beach-settings">
+          <h2>Estelita y la playa</h2>
+          <p class="muted">Cuánto se mueve la playa cuando nadie pide nada. Los cambios llegan al aire al guardar; el clima y la hora siguen siendo los reales.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="beach-estelita">Cada cuánto cambia Estelita de actividad (minutos, de 1 a 15)</label>
+              <input id="beach-estelita" type="number" min="1" max="15" step="0.5">
+            </div>
+            <div class="field">
+              <label for="beach-density">Cuánta gente y perros pasan</label>
+              <select id="beach-density"></select>
+            </div>
+            <div class="field">
+              <label for="beach-people">Personas a la vez (de 1 a 4)</label>
+              <input id="beach-people" type="number" min="1" max="4" step="1">
+            </div>
+          </div>
+          <label class="check"><input id="beach-friends" type="checkbox"> <span><b>Amigos que vienen a jugar solos</b><br><span class="muted">De día, cada tanto alguien trae a su perro y juegan un rato. De noche nunca.</span></span></label>
+          <div class="field">
+            <label for="beach-pause">Pausa mínima de día entre visitas de amigos (minutos, de 3 a 60; al amanecer es el doble y al atardecer, casi el doble; de noche no vienen)</label>
+            <input id="beach-pause" type="number" min="3" max="60" step="1">
+          </div>
+          <div class="btn-row"><button id="beach-save" class="btn primary" type="button" disabled>Guardar</button> <button id="beach-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="beach-saved" class="muted" aria-live="polite"></p>
+        </div>
         <div class="card">
           <h2>Consejos</h2>
-          <p class="lead">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita. Se configuran en <a href="#/mensajes">Mensajes en pantalla</a>, más abajo.</p>
+          <p class="lead"><span id="tips-sentence">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita.</span> Se configuran en <a href="#/mensajes">Mensajes en pantalla</a>, más abajo.</p>
         </div>
         <div class="section" id="screen-messages">
           <div>
@@ -1068,7 +1093,9 @@
   <script src="api.js"></script>
   <script src="settings-form.js"></script>
   <script src="admin.js"></script>
+  <script src="strip-preview.js"></script>
   <script src="screen-messages.js"></script>
+  <script src="beach-settings.js"></script>
   <script src="listening.js"></script>
   <script src="lab.js"></script>
   <script src="live-events.js"></script>

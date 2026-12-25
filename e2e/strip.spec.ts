@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
+import { startStack } from "./stack";
 
 const ROOT = path.join(__dirname, "..");
 const SCENE = path.join(ROOT, "scene");
@@ -114,5 +115,46 @@ test("C4: the playing line with a library track's name shows whole", async ({ pa
     wholeIn(shown, text, 1);
     expect(shown.right, `${text}: right edge`).toBeLessThanOrEqual(853);
     expect(await page.locator("#strip-text").textContent()).toBe(text);
+  }
+});
+
+// #530 (its criterion C1 is proven by tests/ticker.test.js; this is the flow's E2E): an invitation to greet saved in Mensajes en pantalla ("Invitaciones a saludar") reaches the live scene from
+// the controller and shows as the bubble at the bottom right with its text, first at `firstSec` and then every
+// `everySec`, for `showSec`. The scene runs on a paused fake clock moved one second at a time.
+test("#530: a saved invitation shows with its text at its frequency", async ({ browser }) => {
+  const text = "Saludá a Estelita y contanos desde dónde mirás";
+  const items = stripMessages.defaults().map((m: any) => (m.kind === "invite" ? { ...m, texts: [text], firstSec: 20, everySec: 60, showSec: 10, quietSec: 0 } : m));
+  const stack = await startStack("production", { screenMessages: { items } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  try {
+    await page.clock.install();
+    // Headless audio under a fake clock looks silent to the music watchdog, whose last step reloads the page: a fresh
+    // reload stamp (scene/main.js) keeps it from reloading for the 100 s this test moves the clock.
+    await page.addInitScript(() => sessionStorage.setItem("fm.musicReload", String(Date.now())));
+    await page.goto(stack.sceneUrl);
+    await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
+    // The controller sends its list right after the scene's hello; a moment for it to arrive, then time stops.
+    await page.waitForTimeout(1000);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    const seconds: (string | null)[] = [];
+    for (let s = 0; s < 100; s++) {
+      await page.clock.fastForward(1000);
+      seconds.push(await page.evaluate(() => {
+        const node = document.querySelector("#greetings .bubble.cta:not(.out)");
+        return node ? node.textContent : null;
+      }));
+    }
+    const shown = seconds.flatMap((t, s) => (t && !seconds[s - 1] ? [s] : []));
+    expect(seconds.filter(Boolean).every((t) => t === text), "the saved text, never the factory phrases").toBe(true);
+    expect(shown.length, `invitations at ${shown}`).toBe(2);
+    expect(shown[0], "the first one near firstSec").toBeLessThanOrEqual(22);
+    expect(shown[1] - shown[0], "then every everySec").toBeGreaterThanOrEqual(59);
+    expect(shown[1] - shown[0], "then every everySec").toBeLessThanOrEqual(61);
+    const lasted = seconds.slice(shown[0]).findIndex((t) => !t);
+    expect(lasted, "each one for showSec").toBeGreaterThanOrEqual(9);
+    expect(lasted, "each one for showSec").toBeLessThanOrEqual(11);
+  } finally {
+    await page.close();
+    await stack.stop();
   }
 });

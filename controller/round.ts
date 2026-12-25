@@ -2,6 +2,7 @@
 // validate, apply to the scene and reply once.
 import type { AudioQuality } from "./audio-quality.ts";
 import type { BandKind, PanelMoments, ScreenMessage } from "./screen-messages.ts";
+import type { BeachSettings } from "./settings.ts";
 import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
 import genres from "../scene/genres.js";
@@ -118,7 +119,8 @@ export type SceneMessage =
   | { type: "estelita"; state: string }
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
   | { type: "audio"; quality: AudioQuality } // the Audio quality setting, to every scene (#428)
-  | { type: "schedule"; music: Music }; // the autopilot's music for the hour as the controller decided it (#561)
+  | { type: "schedule"; music: Music } // the autopilot's music for the hour as the controller decided it (#561)
+  | ({ type: "beach" } & BeachSettings); // "Estelita y la playa" (#530), to every scene
 
 // The round's asks with the brain's resolutions read into the messages they resolve, every message of the
 // resolved item's group taking them (as `#addResolved` does in a pass); the brain's reading of a field wins

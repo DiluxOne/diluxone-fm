@@ -68,13 +68,16 @@ const USAGE_PUSH_MS = 60_000;
 // beyond the extension), so nothing else in the repo can be reached.
 const PAGE_DIR = "simulator";
 const ASSET = /^\/([a-z][a-z0-9-]*\.(js|css))$/;
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".ogg": "audio/ogg" };
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".ogg": "audio/ogg", ".woff2": "font/woff2" };
 // The Listening room plays a track's sheet with the scene's own music engine, in the page: a fixed list of scene
 // files (the engine, Tone.js and the samples of scene/samples/INVENTORY.json), read-only, under /scene/. No
 // folder is served and no path comes from the request.
 const SCENE_ENGINE = ["vendor/Tone.js", "genre-data.js", "genres.js", "catalog.js", "sheet.js", "samples/samples.js", "instruments.js", "multisample.js", "music.js"];
+// Mensajes en pantalla's preview (#530, simulator/strip-preview.js) draws each line with the scene's own strip code,
+// stylesheet and fonts.
+const SCENE_STRIP = ["help.js", "strip-messages.js", "ticker.js", "styles.css", "fonts/Figtree-Variable.woff2", "fonts/BagelFatOne-Regular.woff2"];
 export const SCENE_FILES: ReadonlyMap<string, string> = new Map(
-  [...SCENE_ENGINE, ...JSON.parse(fs.readFileSync(path.join(ROOT, "scene/samples/INVENTORY.json"), "utf8")).files.map((f: { file: string }) => `samples/${f.file}`)].map((f: string) => [`/scene/${f}`, path.join(ROOT, "scene", f)]),
+  [...SCENE_ENGINE, ...SCENE_STRIP, ...JSON.parse(fs.readFileSync(path.join(ROOT, "scene/samples/INVENTORY.json"), "utf8")).files.map((f: { file: string }) => `samples/${f.file}`)].map((f: string) => [`/scene/${f}`, path.join(ROOT, "scene", f)]),
 );
 function staticFile(pathname: string): string | null {
   if (pathname === "/") return path.join(ROOT, PAGE_DIR, "index.html");

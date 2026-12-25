@@ -13,7 +13,7 @@ const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-sm-")), "s
 test("defaults: the AI disclosure is on, every 5 minutes, and does not name the vendor", () => {
   const d = screenMessageDefaults();
   assert.deepEqual(validateScreenMessages(d), []);
-  assert.deepEqual(d.items.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
+  assert.deepEqual(d.items.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"]);
   const ai = d.items[0];
   assert.equal(ai.texts[0], "Esta música es creada con inteligencia artificial en tiempo real");
   assert.equal(ai.enabled, true);
@@ -103,12 +103,12 @@ test("the store: edits, adds and deletes persist, announce the change and surviv
   store.update({ screenMessages: { items: [...edited, custom()] } });
   assert.equal(changes, 1);
   let again = new SettingsStore({ file }).get().screenMessages.items;
-  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply", "c1"]);
+  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply", "c1"]);
   assert.equal(again[0].texts[0], "Música hecha con IA, al instante");
   assert.equal(again[0].enabled, false);
   store.update({ screenMessages: { items: edited } }); // deleting the custom one
   again = new SettingsStore({ file }).get().screenMessages.items;
-  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
+  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"]);
   // Reset to the defaults.
   store.update({ screenMessages: screenMessageDefaults() });
   assert.deepEqual(store.get().screenMessages, screenMessageDefaults());
@@ -129,7 +129,7 @@ test("the store refuses a bad list and keeps the old one", () => {
 test("the scene accepts the controller's list and drops a malformed one whole", async () => {
   const { default: messages } = await import("../scene/messages.js");
   const items = screenMessageDefaults().items;
-  assert.deepEqual(messages.validate({ type: "messages", items })?.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
+  assert.deepEqual(messages.validate({ type: "messages", items })?.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"]);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], everySec: 1 }] }), null);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], texts: ["a".repeat(SCREEN_LIMITS.textMax + 1)] }] }), null);
   assert.equal(messages.validate({ type: "messages", items: "no" }), null);
@@ -210,7 +210,7 @@ test("withBuiltIns: a list missing a built-in item gets it from the defaults, af
   const d = screenMessageDefaults().items;
   const older = { items: [d[0], d[1], custom()] };
   const out = withBuiltIns(older);
-  const rest = ["nap", "playing", "vote", "howto", "greetings", "visits", "reply"];
+  const rest = ["nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"];
   assert.deepEqual(out.added, rest);
   assert.deepEqual(out.value.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "c1", ...rest]);
   assert.deepEqual(withBuiltIns({ items: d }), { value: { items: d }, added: [] });
@@ -222,7 +222,7 @@ test("withBuiltIns: a list full before #443's six activity kinds still loads wit
   // The old limit was 30 items with three built-in ones: 27 custom messages fit.
   const older = { items: [...d.slice(0, 3), ...Array.from({ length: 27 }, (_, i) => custom({ id: `c${i}` }))] };
   const out = withBuiltIns(older);
-  assert.equal(out.added.length, 6);
+  assert.equal(out.added.length, 7, "#443's six activity kinds and #530's invitations");
   assert.deepEqual(validateScreenMessages(out.value), []);
   assert.ok(SCREEN_LIMITS.itemsMax >= d.length + 27, "the room for custom messages did not shrink");
 });
@@ -365,6 +365,33 @@ test("C7: through Administración's settings route, switching a kind off is audi
     control.close();
     controller.close();
   }
+});
+
+// #530 C4: the invitations to greet are checked like every strip text, and their own timing has its ranges.
+test("C4 (#530): an invitation with a link or its timing out of range is refused with the reason", () => {
+  const d = screenMessageDefaults().items;
+  const withInvite = (over: Partial<ScreenMessage>) => ({ items: d.map((m) => (m.kind === "invite" ? { ...m, ...over } : m)) });
+  const reasons = (over: Partial<ScreenMessage>) => validateScreenMessages(withInvite(over)).join("; ");
+  assert.deepEqual(validateScreenMessages({ items: d }), [], "the defaults are valid");
+  assert.match(reasons({ texts: ["Mandá tus saludos en www.ejemplo.com"] }), /items\[\d+\]\.texts\[0\]: .*link/);
+  assert.match(reasons({ texts: ["Saludá a Estelita", "Seguinos en https://youtube.com/x"] }), /texts\[1\]: .*link/);
+  assert.match(reasons({ texts: [] }), /texts: 1 to 60 texts/);
+  assert.match(reasons({ firstSec: 5 }), /firstSec: whole seconds from 10 to 3600/);
+  assert.match(reasons({ firstSec: 3601 }), /firstSec/);
+  assert.match(reasons({ quietSec: -1 }), /quietSec: whole seconds from 0 to 3600/);
+  assert.match(reasons({ quietSec: 4000 }), /quietSec/);
+  assert.match(reasons({ quietSec: 1.5 }), /quietSec/);
+  assert.match(reasons({ firstSec: undefined }), /firstSec/);
+  assert.match(reasons({ everySec: 5 }), /everySec: whole seconds from 10/);
+  assert.deepEqual(validateScreenMessages(withInvite({ texts: ["Saludá a Estelita"], firstSec: 10, quietSec: 0, everySec: 60, showSec: 10 })), []);
+  // Only the invitations carry that timing.
+  assert.match(validateScreenMessages({ items: d.map((m) => (m.kind === "ai" ? { ...m, firstSec: 30 } : m)) }).join("; "), /firstSec: only the invite message has it/);
+
+  // Through the store: refused with the reason, the stored list kept.
+  const store = new SettingsStore({});
+  assert.throws(() => store.update({ screenMessages: withInvite({ texts: ["Visitá www.ejemplo.com"] }) }), /link/);
+  assert.throws(() => store.update({ screenMessages: withInvite({ quietSec: 99_999 }) }), /quietSec/);
+  assert.deepEqual(store.get().screenMessages, screenMessageDefaults());
 });
 
 // #515 C7: the scene gets the vote panel's moments and the band's order in the same `messages` message, validated whole.

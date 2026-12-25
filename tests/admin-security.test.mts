@@ -392,9 +392,17 @@ test("C5: production: the Listening room's routes and the scene files it plays w
     for (const path of ["/scene/main.js", "/scene/index.html", "/scene/samples/", "/scene/samples/INVENTORY.json", "/scene/../package.json", "/scene/%2e%2e/package.json", "/scene/vendor/", "/scene/samples/piano/../../main.js"]) {
       assert.equal((await p.request("GET", path, p.jwt)).status, 404, path);
     }
-    // The allow-list is the engine and the samples of the inventory, all inside scene/.
+    // The allow-list is the engine, the samples of the inventory, and the strip's stylesheet and fonts for Mensajes en
+    // pantalla's preview (#530), all inside scene/.
     assert.ok([...SCENE_FILES.keys()].every((k) => k.startsWith("/scene/") && !k.includes("..")));
-    assert.ok([...SCENE_FILES.keys()].every((k) => /^\/scene\/(samples\/[a-z]+(\/[A-Za-z0-9_-]+)+\.ogg|samples\/samples\.js|vendor\/Tone\.js|[a-z-]+\.js)$/.test(k)), "no folder, no other file");
+    assert.ok([...SCENE_FILES.keys()].every((k) => /^\/scene\/(samples\/[a-z]+(\/[A-Za-z0-9_-]+)+\.ogg|samples\/samples\.js|vendor\/Tone\.js|[a-z-]+\.js|styles\.css|fonts\/[A-Za-z-]+\.woff2)$/.test(k)), "no folder, no other file");
+    const css = await p.request("GET", "/scene/styles.css", p.jwt);
+    assert.equal(css.status, 200);
+    assert.match(String(css.headers["content-type"]), /text\/css/);
+    const font = await p.request("GET", "/scene/fonts/Figtree-Variable.woff2", p.jwt);
+    assert.equal(font.status, 200);
+    assert.equal(font.headers["content-type"], "font/woff2");
+    for (const headers of [stranger, forged]) assert.equal((await p.request("GET", "/scene/styles.css", headers)).status, 403);
     // Exactly the inventory's samples, each an existing file.
     const inventory = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "scene", "samples", "INVENTORY.json"), "utf8")).files.length;
     assert.equal([...SCENE_FILES.keys()].filter((k) => k.endsWith(".ogg")).length, inventory);

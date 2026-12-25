@@ -22,17 +22,19 @@ function fakeDog() {
   };
 }
 
-function simulate(period, minutes, seed) {
+function simulate(period, minutes, seed, beach, everyMinute) {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   const life = FM.life.create({ random: seeded(seed) });
+  if (beach) FM.life.setBeach(beach);
   const dog = fakeDog();
   const env = { period, waves: 0.5, light: period === "night" ? 0.4 : 1 };
-  const stats = { maxPeople: 0, maxLooseDogs: 0, greetings: 0, birds: 0, kinds: new Set(), outOfLane: 0, arrivals: [] };
+  const stats = { maxPeople: 0, maxLooseDogs: 0, greetings: 0, birds: 0, kinds: new Set(), outOfLane: 0, arrivals: [], friendAt: null };
   const greeted = new Set();
   const seen = new Set();
   const ctx = fakeContext();
   for (let i = 0; i < 30 * 60 * minutes; i++) {
     const t = i * FRAME;
+    if (everyMinute && i > 0 && i % (30 * 60) === 0) everyMinute(FM);
     life.update(1 / 30, t, env, dog.info());
     const it = life.interest(dog.info().x, dog.info().y, t);
     dog.step(it && it.kind === "greet" ? it.spot : null);
@@ -44,6 +46,7 @@ function simulate(period, minutes, seed) {
       life.draw(ctx, t, env, "back", dog.info().y);
       life.draw(ctx, t, env, "front", dog.info().y);
     }
+    if (stats.friendAt === null && life.friend) stats.friendAt = t / 60000;
     const people = life.entities.filter((e) => e.kind === "person");
     stats.maxPeople = Math.max(stats.maxPeople, people.length);
     stats.maxLooseDogs = Math.max(stats.maxLooseDogs, life.entities.filter((e) => e.kind === "dog" && !e.leashed).length);
@@ -1123,6 +1126,54 @@ test("a beach chair the swash reaches is folded and picked up before stepping aw
   assert.ok(onSand > 30, `frames with the chair on the sand: ${onSand}`);
   assert.equal(p.chair, null, "the chair is back in the hand");
   assert.ok(FM.space.toGround(p.x, p.y).Z <= FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z + 0.25, "and stepped up the beach");
+});
+
+// #530 C2: "Estelita y la playa" in Administración sets the beach's life (FM.life.setBeach): how many come (density),
+// the most people at once, and whether friends come on their own and the least minutes between them.
+test("C2 (#530): setBeach caps the people at once and switches the friends' visits", () => {
+  const low = simulate("day", 60, 5, { density: 0.5, peopleMax: 3, friends: true, friendPauseMin: 6 });
+  assert.ok(low.maxPeople <= 3, `people at once: ${low.maxPeople}`);
+  // At the busiest density the cap still holds, and it is reached.
+  const busy = simulate("day", 30, 7, { density: 2, peopleMax: 3, friends: true, friendPauseMin: 6 });
+  assert.ok(busy.maxPeople <= 3, `people at once at density 2: ${busy.maxPeople}`);
+  assert.equal(busy.maxPeople, 3, "three at once do come on a busy day");
+  const one = simulate("day", 30, 7, { density: 2, peopleMax: 1, friends: true, friendPauseMin: 6 });
+  assert.ok(one.maxPeople <= 1, `people at once with a cap of 1: ${one.maxPeople}`);
+
+  // Friends on (today's default): one comes within the hour by day. Off: never.
+  assert.notEqual(simulate("day", 60, 5).friendAt, null, "a friend comes by day with the defaults");
+  assert.equal(simulate("day", 60, 5, { density: 1, peopleMax: 2, friends: false, friendPauseMin: 6 }).friendAt, null, "friends off: no friend comes");
+  // A longer pause: none before it.
+  const late = simulate("day", 60, 5, { density: 1, peopleMax: 2, friends: true, friendPauseMin: 40 }).friendAt;
+  assert.ok(late === null || late >= 40, `the first friend after the pause: ${late}`);
+});
+
+// A scene that reconnects gets the same "beach" settings again in its hello: that must not push the next friend back.
+test("#530: the same beach settings sent again keep the next friend's time; a new pause or friends switch resets it", () => {
+  const saved = { density: 1, peopleMax: 4, friends: true, friendPauseMin: 6 };
+  const plain = simulate("day", 60, 5, saved).friendAt;
+  assert.notEqual(plain, null, "a friend comes within the hour");
+  const resent = simulate("day", 60, 5, saved, (FM) => FM.life.setBeach({ ...saved })).friendAt;
+  assert.equal(resent, plain, "resending the same settings every minute does not delay the friend");
+  const changed = simulate("day", 60, 5, saved, (FM) => FM.life.setBeach({ ...saved, friendPauseMin: FM.life.beach.friendPauseMin === 6 ? 7 : 6 })).friendAt;
+  assert.notEqual(changed, plain, "a new pause every minute starts the friend's wait over");
+});
+
+test("C2 (#530): setBeach ignores bad values, and Laboratorio's density holds over the saved one until released", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  FM.life.create({ random: seeded(3) });
+  FM.life.setBeach({ density: 0.5, peopleMax: 3, friends: false, friendPauseMin: 10 });
+  assert.equal(FM.life.density, 0.5);
+  assert.deepEqual({ ...FM.life.beach }, { density: 0.5, peopleMax: 3, friends: false, friendPauseMin: 10 });
+  FM.life.setBeach({ density: 9, peopleMax: 40, friends: "yes", friendPauseMin: -1 });
+  assert.deepEqual({ ...FM.life.beach }, { density: 2, peopleMax: 4, friends: false, friendPauseMin: 3 }, "clamped to the ranges");
+  FM.life.setBeach({ density: 0.5, peopleMax: 3, friends: true, friendPauseMin: 10 });
+  FM.life.setDensity(2);
+  assert.equal(FM.life.density, 2, "the Laboratorio override wins while held");
+  FM.life.setBeach({ density: 1.5, peopleMax: 3, friends: true, friendPauseMin: 10 });
+  assert.equal(FM.life.density, 2, "a saved change does not undo the override");
+  FM.life.setDensity(null);
+  assert.equal(FM.life.density, 1.5, "released: the saved value");
 });
 
 // ---- #618: in the rain she goes out when the chat asks ------------------------------------------------------

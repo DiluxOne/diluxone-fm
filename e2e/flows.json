@@ -110,6 +110,27 @@
     "control:author": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
+    "control:beach-defaults": [
+      "C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of-range values; Consejos follows the tips"
+    ],
+    "control:beach-density": [
+      "C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of-range values; Consejos follows the tips"
+    ],
+    "control:beach-estelita": [
+      "C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of-range values; Consejos follows the tips"
+    ],
+    "control:beach-friends": [
+      "C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of-range values; Consejos follows the tips"
+    ],
+    "control:beach-pause": [
+      "C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of-range values; Consejos follows the tips"
+    ],
+    "control:beach-people": [
+      "C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of-range values; Consejos follows the tips"
+    ],
+    "control:beach-save": [
+      "C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of-range values; Consejos follows the tips"
+    ],
     "control:block-days": [
       "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
     ],
@@ -589,7 +610,8 @@
     ],
     "control:sm-${item.id}-text": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
-      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages"
+      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages",
+      "#530: the strip's preview shows an edited text before saving, without touching the live scene"
     ],
     "control:sm-add": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"

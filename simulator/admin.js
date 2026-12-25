@@ -1696,6 +1696,7 @@
     $("monitor-local").addEventListener("toggle", syncLocalScene);
     setupClaude();
     window.FMScreenMessages.init(app);
+    if (window.FMBeachSettings) window.FMBeachSettings.init(app);
     if (window.FMListening) window.FMListening.init(app);
     setupPedidos();
     setupSecurity();
