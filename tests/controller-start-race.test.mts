@@ -177,3 +177,40 @@ test("C2: a failing library history is recorded as today, the controller starts 
     releaseUncaught();
   }
 });
+
+for (const mode of ["production", "development"] as const) {
+  test(`C3: in ${mode}, a scene that connects, leaves and connects again gets the same first messages`, async () => {
+    const chat = new SimulatedChat();
+    const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode });
+    try {
+      if (mode === "development") {
+        controller.setClock({ hour: 22, speed: 1 });
+        controller.setWeather({ temperature: 28, description: "despejado" });
+      }
+      await sleep(50);
+      const first = scene(controller.wsPort());
+      await first.opened;
+      await sleep(200);
+      await first.close();
+      const again = scene(controller.wsPort());
+      await again.opened;
+      await sleep(200);
+      assert.equal(first.messages[0].type, "hello");
+      assert.equal(first.messages[0].mode, mode);
+      assert.equal(first.messages.at(-1).type, "vote");
+      assert.deepEqual(shape(again.messages), shape(first.messages));
+      const types = first.messages.map((m) => m.type);
+      if (mode === "development") {
+        // The held overrides come right after hello, before the schedule.
+        assert.ok(types.indexOf("weather") > 0 && types.indexOf("weather") < types.indexOf("schedule"), types.join(","));
+        assert.ok(first.messages.some((m) => m.type === "weather" && m.forced === true));
+        assert.ok(types.slice(1, types.indexOf("schedule")).length >= 2, "the clock and the weather overrides");
+      } else {
+        assert.deepEqual(types.slice(0, 2), ["hello", "schedule"]);
+      }
+      assert.equal(controller.sceneClients(), 1);
+    } finally {
+      controller.close();
+    }
+  });
+}
