@@ -458,8 +458,10 @@ rundir() {
 
 # The library's move to the records (#596): npm run library:migrate as diluxone with the services' secrets, one fixed
 # command, before the services restart, so the radio starts on library rows and flat <sha256>.mp3 files. Once done it
-# changes nothing (and uploads what FM_STORAGE_ACCOUNT's container lacks); a failure fails the provision, so the
-# deploy rolls back, with library.json as it was.
+# changes nothing (and uploads what FM_STORAGE_ACCOUNT's container lacks); a failure of the migration itself fails the
+# provision with library.json as it was, and the deploy rolls back. A migration that succeeded has removed library.json
+# and the bucket folders: if the new commit then fails its on-air proof, the commit before finds no library and
+# composes until the volume's pre-deploy backup (backups/pre-<sha>.tar.gz, infra/README.md) is restored.
 library_migrate() {
   systemd-run --uid=diluxone --pipe --wait --collect -p EnvironmentFile="$SECRETS" -E FM_MODE=production -E FM_DATA_DIR="$DATA" /usr/bin/npm --prefix "$APP" run --silent library:migrate </dev/null ||
     fail "npm run library:migrate failed: the library stays as it was; fix what it printed and run this again"

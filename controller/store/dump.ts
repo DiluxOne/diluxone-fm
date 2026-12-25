@@ -107,7 +107,12 @@ export async function loadRows(db: Db, station: string, rows: AsyncIterable<Dump
     await assertEmpty(t);
     const columns = await columnsOf(t);
     const counts: Record<string, number> = Object.fromEntries(RECORD_TABLES.map((table) => [table, 0]));
-    for await (const { table, row } of rows) {
+    // A loaded track the database holds already under another id (the same file, by sha256): the station's rows for it
+    // follow the id the database has, so its status and rating are kept and no row points at a track that is not there.
+    const sameFile = new Map<string, string>();
+    for await (const { table, row: line } of rows) {
+      let row = line;
+      if (table === "library_station" && typeof row.track_id === "string" && sameFile.has(row.track_id)) row = { ...row, track_id: sameFile.get(row.track_id) };
       const cols = columns.get(table);
       if (!cols || !(RECORD_TABLES as readonly string[]).includes(table)) throw new Error(`refused: ${JSON.stringify(String(table).slice(0, 40))} is not a table of the records`);
       const names = Object.keys(row).filter((c) => c !== "station_id");
@@ -118,6 +123,10 @@ export async function loadRows(db: Db, station: string, rows: AsyncIterable<Dump
         // A track the database holds already (by id or by content) stays as it is: never a duplicate.
         const r = await t.query(`INSERT INTO ${table} (${names.join(", ")}) VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")}) ON CONFLICT DO NOTHING`, values);
         counts[table] += r.rowCount;
+        if (table === "library_tracks" && r.rowCount === 0 && typeof row.id === "string" && typeof row.sha256 === "string") {
+          const held = await t.query<{ id: string }>(`SELECT id FROM library_tracks WHERE sha256 = $1`, [row.sha256]);
+          if (held.rows[0] && held.rows[0].id !== row.id) sameFile.set(row.id, held.rows[0].id);
+        }
         continue;
       }
       const all = ["station_id", ...names];
