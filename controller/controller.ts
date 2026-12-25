@@ -22,7 +22,7 @@ import { recordSecurityEvent } from "./store/events.ts";
 import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
-import { startSceneSocket } from "./ws.ts";
+import { startSceneSocket, type SceneSocket } from "./ws.ts";
 import { createStuckLog } from "./scene-report.ts";
 import { createPublicFeed, type PublicFeed, type PublicFeedOptions } from "./public-feed.ts";
 import { ON_AIR_CHECK_MS, createOnAirReader } from "./on-air-level.ts";
@@ -167,6 +167,18 @@ export function logLine(report: RoundReport): string {
 }
 
 export async function startController(options: ControllerOptions): Promise<Controller> {
+  // The scene's socket listens from the top of the start; a start that throws after it closes it, so no held scene
+  // stays connected to a controller that never started (#623).
+  let socket: SceneSocket | null = null;
+  try {
+    return await start(options, (listening) => (socket = listening));
+  } catch (err) {
+    (socket as SceneSocket | null)?.close();
+    throw err;
+  }
+}
+
+async function start(options: ControllerOptions, listening: (socket: SceneSocket) => void): Promise<Controller> {
   const events = new EventEmitter() as Controller;
   const log = options.log || ((line: string) => console.log(line));
   const mode: Mode = options.mode ?? "production";
@@ -394,8 +406,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
       }
     },
     options.sceneOrigins,
-    { library: options.library },
+    // Held (#623): a scene that connects before the start is done waits for `socket.open()` at its end, so its first
+    // messages never read a value not declared yet (the weather, the runner, the block) while the start awaits.
+    { library: options.library, held: true },
   );
+  listening(socket);
   function createRunner(): RoundRunner {
     const fresh = new RoundRunner({
       brain: options.brain,
@@ -1172,6 +1187,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       socket.close();
     },
   });
+  // Everything a scene's first messages read exists now: the scenes that connected meanwhile get them, in order.
+  socket.open();
   // The runner changes on reset, so it is read through a getter.
   return Object.defineProperty(controller, "runner", { get: () => runner, enumerable: true }) as Controller;
 }
