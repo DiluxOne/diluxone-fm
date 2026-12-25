@@ -148,6 +148,24 @@ test("C4: the ways to ask her to play are a clear play visit, Estela is her name
   assert.equal(understand("que juegue con la espuma").visit, undefined);
 });
 
+// #630 C1: an order to play said to her without her name ("jugá con la pelotita", "andá a jugar", "que salga a
+// jugar"), with or without accents and with words around it, is a clear play visit.
+test("C1 (#630): an order to play without her name is a clear play visit", async () => {
+  const { CLEAR_CONFIDENCE } = await import("../controller/decide.ts");
+  const cases = loadCases(path.join(import.meta.dirname, "understanding", "cases.jsonl"));
+  const plays = cases.filter((c) => c.tags?.includes("play-630"));
+  assert.ok(plays.length >= 15, `${plays.length} plays`);
+  for (const c of plays) {
+    const u = understand(c.text!);
+    assert.equal(u.visit?.kind, "play", c.text);
+    assert.ok(u.confidence >= CLEAR_CONFIDENCE, `${c.text}: ${u.confidence}`);
+    assert.equal(judge(c, classify(c), "classifier").pass, true, c.text);
+  }
+  // The incident's sentence, and accents never matter.
+  assert.equal(understand("juga con la pelotita abajo de la lluvia").visit?.kind, "play");
+  for (const [a, b] of [["jugá con la pelotita", "juga con la pelotita"], ["andá a jugar", "anda a jugar"], ["salí a jugar", "sali a jugar"], ["qué salga a jugar", "que salga a jugar"]]) assert.deepEqual(understand(a).visit, understand(b).visit, a);
+});
+
 test("C4 (#575): reggaetón, bachata, salsa and disco ask for their genre; salsa and disco as food or a record ask for none", () => {
   const genre = (t: string) => understand(t).music?.genre;
   for (const t of ["reggaeton", "reguetón", "reggaetón", "regueton", "pongan reggaeton"]) assert.equal(genre(t), "reggaeton", t);

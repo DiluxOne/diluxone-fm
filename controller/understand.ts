@@ -247,16 +247,20 @@ const WISH = /\b(quiero|quisiera|queremos|quiere|puedo|podemos|podria|me dejan|d
 const HER = /\b(estelita|estelia|estela|la perr\w*|perrit\w*|perri|ella|her|ela|the dog|la galga|galguita|a cachorr\w*)\b/;
 
 // #619: how people ask her to play with no wish. The forms that speak to her ("juguemos", "ponete a jugar", "que
-// juegue", "vamos a jugar") are enough; "jugá" needs her name; throwing or fetching needs a ball word ("te tiro la
+// juegue", "vamos a jugar") are enough; "jugás" needs her name; throwing or fetching needs a ball word ("te tiro la
 // pelota", "yo te la tiro", "tirale la pelota", "buscá la pelota"). A third person ("jugó", "juega") never is one.
+// #630: in this chat an order to play is for her, so "jugá", "andá a jugar", "salí a jugar" and "que salga a jugar"
+// need no name; naming a game ("jugá al fútbol") or inviting the viewer ("jugá conmigo") is no order to her.
 const PLAY_SPOKEN = /\b(juguemos|vamos a jugar|ponete a jugar|que juegue)\b/;
+const PLAY_ORDER = /\b(juga|andate a jugar|anda a jugar|sali a jugar|que salga a jugar)\b/;
+const NOT_AN_ORDER = /\b(juga al|conmigo)\b/;
 const PLAY_NAMED = /\b(juga|jugas)\b/;
 const PLAY_BALL = /\b(te (la )?tiro|tirale|tirasela|tiraselo|busca|buscala|traela|trae)\b/;
 const BALL = /\b(pelota|pelotita|bola|bolita|palito)\b/;
 const HER_NAME = /\b(estelita|estela|estelia)\b/;
 function asksToPlay(t: string): boolean {
   if (/\bespuma\b/.test(t)) return false; // "que juegue con la espuma" is chasing the foam
-  return PLAY_SPOKEN.test(t) || (PLAY_NAMED.test(t) && HER_NAME.test(t)) || (PLAY_BALL.test(t) && BALL.test(t));
+  return PLAY_SPOKEN.test(t) || (PLAY_ORDER.test(t) && !NOT_AN_ORDER.test(t)) || (PLAY_NAMED.test(t) && HER_NAME.test(t)) || (PLAY_BALL.test(t) && BALL.test(t));
 }
 
 const LOOK_WORDS: [keyof Look, string | boolean, string[]][] = [
