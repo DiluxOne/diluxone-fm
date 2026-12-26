@@ -211,14 +211,16 @@
   function raining(w) {
     return Boolean(w && ((w.precipitation || 0) > 0.03 || w.drizzle || (w.snow || 0) > 0.03 || w.storm));
   }
-  // Thunder and lightning: the one weather that keeps her under the umbrella whatever the chat asks (#618).
+  // Thunder and lightning: she still goes out when the chat asks, for less time (#631).
   const stormy = (w) => Boolean(w && (w.storm === true || w.storm > 0.5));
-  // In the rain with no storm she goes out when the chat asks (#618): a voted state that takes her out keeps her
-  // out OUTING_MS, visits in line follow one another while the outing is younger than OUTING_MAX_MS, and back
-  // under the umbrella she rests REST_MS before the next one.
+  // In the rain she goes out when the chat asks (#618): a voted state that takes her out keeps her out OUTING_MS,
+  // visits in line follow one another while the outing is younger than OUTING_MAX_MS, and back under the umbrella
+  // she rests REST_MS before the next one. In a storm (#631) the same, with STORM_OUTING_MS and STORM_OUTING_MAX_MS.
   const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"];
   const OUTING_MS = [60000, 90000];
   const OUTING_MAX_MS = 180000;
+  const STORM_OUTING_MS = [25000, 35000];
+  const STORM_OUTING_MAX_MS = 90000;
   const REST_MS = 32000; // 30 s at least, counted from when she has settled in the shade
   const BACK_MAX_MS = 45000; // not back in the shade by then (held by someone): the rest counts from here anyway
   const ASK_MS = 300000; // an outing asked while she rests waits this long at most (the next pass asks again)
@@ -969,22 +971,25 @@
     let lastEnv = null; // the beach's env as of the last update (her interests read the weather from it) // Estelita as of the last update (for the ball in her mouth)
     let rainy = false; // raining as of this update: visitors and a friend's owner come in a hood
 
-    // ---- outings in the rain (#618) -------------------------------------------------------------------
+    // ---- outings in the rain (#618) and the storm (#631) ----------------------------------------------
 
-    // open: she is out; since/until: when it opened and when a voted state's time is up; restUntil: no outing
-    // before then (Infinity while she trots back); reason: "state" or "visit".
-    const outing = { open: false, since: 0, until: 0, restUntil: 0, reason: null, state: null, closedAt: 0 };
+    // open: she is out; since/until: when it opened and when a voted state's time is up; max: how long visits in
+    // line may follow one another; storm: the outing is held to the storm's times; restUntil: no outing before
+    // then (Infinity while she trots back); reason: "state" or "visit".
+    const outing = { open: false, since: 0, until: 0, max: OUTING_MAX_MS, storm: false, restUntil: 0, reason: null, state: null, closedAt: 0 };
     let outingAsk = null; // { state, at }: a voted outing waiting for the rest to end
 
     // A voted state's time out (an outing for a visit has none of its own: it lasts what the visits last).
     const outingEnd = () => outing.until;
     // Can she go out now (a visit at the front of the line, or one following another)?
-    function canGoOut(t, storm) {
-      if (storm) return false;
-      return outing.open ? t - outing.since < OUTING_MAX_MS : t >= outing.restUntil;
+    function canGoOut(t) {
+      return outing.open ? t - outing.since < outing.max : t >= outing.restUntil;
     }
-    function openOuting(t, reason, until, state) {
-      Object.assign(outing, { open: true, since: t, until, reason, state: state || null });
+    const drawMs = (ms) => ms[0] + rnd() * (ms[1] - ms[0]);
+    // A voted state's outing lasts a draw of OUTING_MS (STORM_OUTING_MS in a storm); a visit's has none of its own.
+    function openOuting(t, reason, state, storm) {
+      const until = reason === "state" ? t + drawMs(storm ? STORM_OUTING_MS : OUTING_MS) : t;
+      Object.assign(outing, { open: true, since: t, until, max: storm ? STORM_OUTING_MAX_MS : OUTING_MAX_MS, storm, reason, state: state || null });
     }
     // A visit still with her (not yet saying goodbye or walking away), a crowd or a group.
     function visitUnderWay() {
@@ -993,10 +998,17 @@
       return entities.some((e) => e.visit && e.visit.state !== "bye" && e.visit.state !== "leaving");
     }
     function updateOuting(t, env, dogInfo, wet, storm) {
-      if (outingAsk && (!wet || storm || t - outingAsk.at > ASK_MS)) outingAsk = null; // dry: she just does it; a storm: the reply said why
+      if (outingAsk && (!wet || t - outingAsk.at > ASK_MS)) outingAsk = null; // dry: she just does it
       if (outing.open) {
-        const done = !visitUnderWay() && t >= outingEnd() && !(visits.length && t - outing.since < OUTING_MAX_MS);
-        if (!wet || storm || done) {
+        // A storm that starts while she is out cuts the outing once to the storm's times: it ends as a storm's
+        // outing does (the visit under way to its end, then a trot back), never a run back at once (#631).
+        if (storm && !outing.storm) {
+          outing.storm = true;
+          if (outing.reason === "state") outing.until = Math.min(outing.until, outing.since + drawMs(STORM_OUTING_MS));
+          outing.max = Math.min(outing.max, STORM_OUTING_MAX_MS);
+        }
+        const done = !visitUnderWay() && t >= outingEnd() && !(visits.length && t - outing.since < outing.max);
+        if (!wet || done) {
           outing.open = false;
           outing.closedAt = t;
           outing.restUntil = wet ? Infinity : 0; // back in the shade, the rest starts
@@ -1009,7 +1021,7 @@
         if (back || !wet || t - outing.closedAt > BACK_MAX_MS) outing.restUntil = wet ? t + REST_MS : 0;
       }
       if (outingAsk && !outing.open && t >= outing.restUntil) {
-        openOuting(t, "state", t + OUTING_MS[0] + rnd() * (OUTING_MS[1] - OUTING_MS[0]), outingAsk.state);
+        openOuting(t, "state", outingAsk.state, storm);
         outingAsk = null;
       }
     }
@@ -1020,14 +1032,13 @@
       const storm = wet && stormy(weatherOf(env));
       rainy = wet;
       updateOuting(t, env, dogInfo, wet, storm);
-      // A visit comes on a dry day; in the rain it opens an outing (or follows the one under way), and in a storm
-      // it waits until the storm passes (#618).
-      if (visits.length && !entities.some((e) => e.visit) && !crowd && !friend && (!wet || canGoOut(t, storm))) {
-        if (wet && !outing.open) openOuting(t, "visit", t);
+      // A visit comes on a dry day; in the rain or a storm it opens an outing (or follows the one under way) (#618, #631).
+      if (visits.length && !entities.some((e) => e.visit) && !crowd && !friend && (!wet || canGoOut(t))) {
+        if (wet && !outing.open) openOuting(t, "visit", null, storm);
         spawnVisit(visits.shift(), t, env, dogInfo);
       }
       // In the rain a friend plays only while the outing lasts: a voted one its time, one from a visit up to the cap.
-      if (wet && friend && (!outing.open || (friend.byState && t >= outing.until) || t - outing.since >= OUTING_MAX_MS)) friend.leaveEarly = true;
+      if (wet && friend && (!outing.open || (friend.byState && t >= outing.until) || t - outing.since >= outing.max)) friend.leaveEarly = true;
       // Someone waiting for a visit: the friend wraps up after a minute of play.
       if (friend && visits.length && t - friend.startedAt > 60000) friend.leaveEarly = true;
       if (friend) {
@@ -1698,12 +1709,13 @@
     function shelterFor(env) {
       const at = FM.beach.UMBRELLA;
       if (!env || !at || !raining(weatherOf(env))) return null;
-      const storm = stormy(weatherOf(env));
-      if (outing.open && !storm) return null; // out in the rain because the chat asked (#618)
+      if (outing.open) return null; // out in the rain or a storm because the chat asked (#618, #631)
+      // A storm sends her running to the shade; back from an outing she trots, as in the rain (#631).
+      const run = stormy(weatherOf(env)) && outing.restUntil !== Infinity;
       const pole = FM.space.toGround(at[0], at[1]);
       const spot = FM.space.fromGround(pole.X - 0.25, Math.max(1, pole.Z - 0.45)); // in the shade, beside the pole
       return {
-        kind: "visit", id: "shelter", shelter: true, x: at[0], y: at[1] + 60, spot, gait: storm ? "run" : "trot", wake: true,
+        kind: "visit", id: "shelter", shelter: true, x: at[0], y: at[1] + 60, spot, gait: run ? "run" : "trot", wake: true,
         still: env.estelita === "sleeping" ? "rest" : "down", face: Math.PI - 0.5,
       };
     }
@@ -2460,8 +2472,8 @@
       get outingState() {
         return { open: outing.open, since: outing.since, until: outing.until, restUntil: outing.restUntil, reason: outing.reason, state: outing.state, asked: outingAsk ? outingAsk.state : null };
       },
-      // The chat voted a state that takes her out while it rains with no storm (the controller's estelita_outing):
-      // she goes out for OUTING_MS once she has rested. Only a state of OUTDOOR; anything else is ignored.
+      // The chat voted a state that takes her out while it rains or storms (the controller's estelita_outing):
+      // she goes out for OUTING_MS (STORM_OUTING_MS in a storm) once she has rested. Only a state of OUTDOOR; anything else is ignored.
       outing(state) {
         if (!OUTDOOR.includes(state)) return false;
         outingAsk = { state, at: ballT };
@@ -2550,7 +2562,7 @@
         group = null;
         crowd = null;
         friend = null;
-        Object.assign(outing, { open: false, restUntil: 0, reason: null, state: null });
+        Object.assign(outing, { open: false, max: OUTING_MAX_MS, storm: false, restUntil: 0, reason: null, state: null });
         outingAsk = null;
         if (FM.pier) FM.pier.fisherman.clear();
         forceFisherman = 0;
@@ -2568,7 +2580,7 @@
   }
 
   FM.life = {
-    create, RATES, CAPS, BEACH, BEACH_RANGES, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M, OUTDOOR, OUTING_MS, OUTING_MAX_MS, REST_MS, dryLine, throwBounds, nameTag,
+    create, RATES, CAPS, BEACH, BEACH_RANGES, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M, OUTDOOR, OUTING_MS, OUTING_MAX_MS, STORM_OUTING_MS, STORM_OUTING_MAX_MS, REST_MS, dryLine, throwBounds, nameTag,
     trigger: (kind, options) => Boolean(live && live.trigger(kind, options)),
     interaction: (m) => Boolean(live && live.interaction(m)),
     // The chat asked for a state that takes her out in the rain (#618): an outing from under the umbrella.

@@ -112,13 +112,7 @@ function lineRunner(weather: WeatherMessage | null, estelita = "sitting") {
   return { runner, sent, replies, ask, outings: () => sent.filter((m) => m.type === "estelita_outing").map((m) => m.state) };
 }
 
-test("in a storm the chat cannot take her out from under the umbrella; the reply says why, warmly", async () => {
-  const stormy = lineRunner(storm);
-  stormy.ask("que persiga la espuma");
-  assert.equal(stormy.runner.scene.estelita, "sitting", "she stays sheltered");
-  await stormy.runner.runPass();
-  assert.match(stormy.replies[0] || "", /sombrilla/);
-  // Sleeping is fine in a storm (she sleeps under the umbrella); and dry weather lets her go.
+test("sleeping is fine in a storm (she sleeps under the umbrella), and dry weather lets her go with no outing", () => {
   const sleep = lineRunner(storm);
   sleep.ask("que duerma Estelita");
   assert.equal(sleep.runner.scene.estelita, "sleeping");
@@ -169,16 +163,23 @@ test("C3: in the rain asking again for the state already on starts a new outing,
   }
 });
 
-// #618: a storm is the exception: a request that takes her out and a visit both wait under the umbrella.
-test("C6: in a storm a request that takes her out and a visit both stay under the umbrella, and the reply says the storm keeps her in", async () => {
-  for (const [text] of OUT) {
+// #631: a storm is no wall either: a request that takes her out starts at once and names the outing, as in the rain.
+// The chat can ask for 3 of the 4 states of OUTDOOR ("playing_with_friend" is the scene's, never asked); the scene's
+// test in tests/life.test.js covers all 4.
+test("#631 C1: in a storm each state that takes her out starts from the line at once and names the outing", () => {
+  for (const [text, value] of OUT) {
     const r = lineRunner(storm);
     r.ask(text);
-    assert.equal(r.runner.scene.estelita, "sitting", `${text}: unchanged`);
-    assert.deepEqual(r.outings(), [], `${text}: no outing in a storm`);
-    await r.runner.runPass();
-    assert.match(r.replies[0] || "", /tormenta/);
+    assert.equal(r.runner.scene.estelita, value, `${text}: applied`);
+    assert.deepEqual(r.outings(), [value], `${text}: names the outing`);
   }
+  // Asking again for the state already on starts a new outing in a storm too.
+  const again = lineRunner(storm, "trotting");
+  again.ask("que pasee Estelita");
+  assert.deepEqual(again.outings(), ["trotting"]);
+});
+
+test("C6: in a storm a visit is answered with the storm (until #631 C4)", () => {
   // A visit: the storm's answer instead of the visit's line.
   const quiet = decide({}, { ...state(storm), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } }, "scene");
   const visit = stormKeepsVisits(quiet, 1, storm);
@@ -191,7 +192,7 @@ test("C6: in a storm a request that takes her out and a visit both stay under th
   assert.deepEqual(stormKeepsVisits(quiet, 0, storm).sheltered, []);
 });
 
-test("C6: a pass in a storm answers a visit with the storm, and with no storm it greets the visitor", async () => {
+test("#631: a pass in a storm greets the visitor as in the rain, never answering with the storm", async () => {
   const reply = async (weather: WeatherMessage) => {
     const replies: string[] = [];
     const runner = new RoundRunner({
@@ -208,10 +209,9 @@ test("C6: a pass in a storm answers a visit with the storm, and with no storm it
     await runner.runPass();
     return replies[0] || "";
   };
-  const stormy = await reply(storm);
-  assert.match(stormy, /tormenta/);
-  assert.doesNotMatch(stormy, /pasa a saludar/);
-  const rainy = await reply(rain);
-  assert.doesNotMatch(rainy, /tormenta/);
-  assert.match(rainy, /Ana/);
+  for (const weather of [storm, rain]) {
+    const said = await reply(weather);
+    assert.doesNotMatch(said, /tormenta/, `${weather.description}: ${said}`);
+    assert.match(said, /Ana/, `${weather.description}: ${said}`);
+  }
 });

@@ -1116,11 +1116,11 @@ export class RoundRunner extends EventEmitter {
   playInteraction(): void {
     const now = this.#now();
     const weather = this.#deps.weather ? this.#deps.weather() : null;
-    const storm = stormy(weather);
-    // A storm keeps her in (#618): what takes her out, and the visits, wait their turn (and expire as any).
-    const held = (r: LineRequest) => (r.kind === "state" ? Boolean(this.#deps.pinned?.()) || (storm && OUTDOOR.includes(r.state)) : storm);
+    // Only a state pinned in the Laboratorio holds the line's states; the weather never holds anything: in the rain
+    // or a storm what takes her out opens an outing (#618, #631).
+    const held = (r: LineRequest) => r.kind === "state" && Boolean(this.#deps.pinned?.());
     const head = this.#line.next(now, this.#visits.busy(now), held);
-    if (head?.kind === "state") this.#lineState(head.state, raining(weather) && !storm);
+    if (head?.kind === "state") this.#lineState(head.state, raining(weather));
     else if (head && this.#visits.enqueue(head.visit)) {
       this.#did.push(head);
       const asked = this.#askedBy.get(head.visit);
@@ -1264,7 +1264,7 @@ export class RoundRunner extends EventEmitter {
   // A state from the line (#619): her state alone, as its own scene message. It never writes the round the runner
   // keeps (#last), so before any round the runner stays undecided, the schedule keeps the music and the waves, and the
   // scene keeps its autopilot; after one, the kept round carries her state for a scene that reconnects. In the rain
-  // (no storm) one that takes her out opens an outing too (#618).
+  // or a storm one that takes her out opens an outing too (#618, #631).
   #lineState(state: string, outdoorRain: boolean): void {
     this.scene = { ...this.scene, estelita: state };
     if (this.#last) this.#last = { ...this.#last, scene: this.scene };
