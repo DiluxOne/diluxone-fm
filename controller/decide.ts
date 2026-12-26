@@ -98,12 +98,9 @@ export type Tie = { field: Field; values: [string, string]; commands?: [string, 
 export type Held = { field: Field; current: string; asked: string; votes: number };
 export type Change = { field: Field; from: string | number; to: string | number; value: string; votes: number; authors: string[] };
 export type RealTime = { asked: string; votes: number };
-// Asked to take her out (or to visit her, `asked: "visit"`) in a storm: she stays under the umbrella, and the
-// reply says why (#618).
-export type Sheltered = { asked: string; votes: number };
 // `style`: the artist profile (id) the new genre was asked as, for the composer only: never in the decision.
 // `line` (#619): what Estelita's line started since the last pass and what still waits, for the reply.
-export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; sheltered: Sheltered[]; style?: string; line?: LineSummary };
+export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; style?: string; line?: LineSummary };
 // One request of Estelita's line: a state of hers, or a visit with the visitor's checked name.
 export type LineItem = { state: string } | { visit: string; name: string };
 export type LineSummary = { done: LineItem[]; waiting: LineItem[] };
@@ -130,15 +127,9 @@ export function raining(w: Weather | undefined): boolean {
   const v = weatherModel.visuals(w);
   return v.rain > 0 || v.drizzle || v.snow > 0 || v.storm;
 }
-// Thunder and lightning in the reading: the one weather that keeps her under the umbrella (#618).
+// Thunder and lightning in the reading: the waves and the scene read it; she still goes out when asked (#631).
 export function stormy(w: Weather | undefined): boolean {
   return Boolean(w && weatherModel.visuals(w).storm);
-}
-// In a storm a visit waits under the umbrella too (#618): the pass's visits join `sheltered` (asked "visit"), so
-// the reply says the storm keeps her in instead of announcing a visit that will not come yet.
-export function stormKeepsVisits(o: Outcome, visits: number, w: Weather | undefined): Outcome {
-  if (!visits || !stormy(w) || o.sheltered.some((r) => r.asked === "visit")) return o;
-  return { ...o, sheltered: [...o.sheltered, { asked: "visit", votes: visits }] };
 }
 // The weather reading the waves are clamped to (real, or simulated in the dev center); none: the chat decides.
 export type Weather = { code?: number; wind?: { speed: number } } | null;
@@ -182,7 +173,6 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
   const ties: Tie[] = [];
   const held: Held[] = [];
   const realTime: RealTime[] = [];
-  const sheltered: Sheltered[] = [];
   const winners: Count[] = [];
   const winnerField = new Map<Count, Field>();
   const holding = s.lastMusicChangeAt !== undefined && s.now - s.lastMusicChangeAt < (s.holdMinutes ?? HOLD_MINUTES) * 60_000;
@@ -255,7 +245,7 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
     .sort((a, b) => b.c.votes - a.c.votes)
     .slice(0, GROUPS_MAX)
     .map(({ field, c }) => ({ request: label(field, c.value), votes: c.votes, applied: applied.some((a) => winnerField.get(a) === field && a.value === c.value) }));
-  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered, ...(style && { style }) };
+  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, ...(style && { style }) };
 }
 
 // The visits the classifier read, one per author: kind, the name they gave (or their handle) and their look.
@@ -341,7 +331,6 @@ export function describe(o: Outcome, visits: { tier: string; names: string[] } &
     held: o.held.map((h) => ({ field: h.field, stays: label(h.field, h.current), asked: label(h.field, h.asked), votes: h.votes })),
     ties: o.ties.map((t) => ({ field: t.field, between: t.values.map((v) => label(t.field, v)), ...(t.commands && { commands: t.commands }) })),
     ...(o.realTime.length && { real_time: o.realTime.map((r) => ({ asked: label("scene.time_of_day", r.asked), votes: r.votes })) }),
-    ...(o.sheltered.length && { sheltered: o.sheltered.map((r) => ({ asked: r.asked === "visit" ? "visita" : label("scene.estelita", r.asked), votes: r.votes })) }),
     // Estelita's line (#619): catalog values only (a state, or a visit's kind), what she did and what waits.
     ...(o.line?.done.length && { estelita_done: o.line.done.map(lineValue) }),
     ...(o.line?.waiting.length && { estelita_waiting: o.line.waiting.map(lineValue) }),
@@ -407,13 +396,9 @@ export function templateReply(o: Outcome, visits: { names: string[]; tier: strin
     parts.push(tie.commands ? fillReply(texts.tieCommands, { a, b, comando_a: tie.commands[0], comando_b: tie.commands[1] }) : fillReply(texts.tie, { a, b }));
   }
   if (o.realTime.length) parts.push(texts.realTime);
-  if (o.sheltered.length) parts.push(texts.sheltered);
   const herLine = lineClause(o.line);
   if (herLine) parts.push(herLine);
-  // In a storm the visits wait: the sheltered line answers them (#618).
-  if (o.sheltered.some((r) => r.asked === "visit")) {
-    // nothing more: the visit comes when the storm passes
-  } else if (visits.tier === "crowd") parts.push(texts.visitCrowd);
+  if (visits.tier === "crowd") parts.push(texts.visitCrowd);
   else if (visits.names.length) parts.push(fillReply(visits.names.length > 1 ? texts.visitMany : texts.visitOne, { nombres: visits.names.slice(0, 3).join(", ") }));
   let text = "";
   for (const p of parts) if ((text ? `${text} ${p}` : p).length <= 200) text = text ? `${text} ${p}` : p;
