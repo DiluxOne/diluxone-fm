@@ -7,10 +7,12 @@
 // checked before calling. The CLIs (scripts/library-import.mjs, scripts/library-name.mjs) open it with openNaming.
 import fs from "node:fs";
 import path from "node:path";
+import { blobStoreFromEnv, type BlobStore } from "./blob-store.ts";
 import { createConfiguredBrain, type Brain, type BrainResult } from "./brain.ts";
 import { BudgetWatch } from "./costs.ts";
 import { engineDefaults, type EngineSettings } from "./engine-settings.ts";
-import { foldTrackName, Library, libraryDir, libraryTitle, NAME_MAX, trackNameProblem, type LibraryTrack } from "./library.ts";
+import { Library, libraryDir, libraryTitle, NAME_MAX, trackNameProblem, type LibraryTrack } from "./library.ts";
+import { LibrarySync } from "./library-sync.ts";
 import { modeFrom, type Mode } from "./mode.ts";
 import { brainStatus, SettingsStore, targetDefaults, type Settings } from "./settings.ts";
 import { Storage } from "./storage.ts";
@@ -85,25 +87,11 @@ export async function nameTracks(library: Library, brain: Brain, options: Naming
     asks = batch.filter((t) => problems.has(t.id)).map((t) => ask(t, problems.get(t.id)));
   }
 
-  // One write, under the lock: a name only where none is set yet, and never one another track took meanwhile.
+  // One write, in one transaction: a name only where none is set yet, and never one another track took meanwhile.
   if (accepted.size) {
-    const written = library.update((m) => {
-      const used = new Set(m.tracks.flatMap((t) => (t.name === undefined ? [] : [foldTrackName(t.name)])));
-      const out: { id: string; name: string }[] = [];
-      for (const [id, name] of accepted) {
-        const t = m.tracks.find((x) => x.id === id);
-        if (!t || t.name !== undefined) continue;
-        if (used.has(foldTrackName(name))) {
-          problems.set(id, "another track already has that name");
-          continue;
-        }
-        t.name = name;
-        used.add(foldTrackName(name));
-        out.push({ id, name });
-      }
-      return out;
-    });
-    result.named.push(...written);
+    const written = await library.nameUnnamed(accepted);
+    for (const [id, reason] of written.refused) problems.set(id, reason);
+    result.named.push(...written.named);
   }
   for (const t of batch) {
     if (result.named.some((n) => n.id === t.id)) continue;
@@ -137,20 +125,22 @@ async function record(options: NamingOptions, answer: BrainResult, at: number): 
   });
 }
 
-// What a CLI opens, as its mode's entry point does: the data directory (FM_DATA_DIR, or data/dev), the library, the
+// What a CLI opens, as its mode's entry point does: the data directory (FM_DATA_DIR, or data/dev), the library (its
+// rows in the records' database, its files in FM_DATA_DIR/library, the storage when FM_STORAGE_ACCOUNT is set), the
 // settings, the engine settings (the environment's, plus the saved `engine` in development only) and the records
 // (FM_DATABASE_URL's database, the running station's).
-export type Naming = { library: Library; storage: Storage; settings: Settings; engine: EngineSettings; mode: Mode; brain: Brain; close: () => Promise<void> };
+export type Naming = { library: Library; blobs: BlobStore | null; storage: Storage; settings: Settings; engine: EngineSettings; mode: Mode; brain: Brain; close: () => Promise<void> };
 export async function openNaming(env: Record<string, string | undefined>, o: { openDb?: (env: Record<string, string | undefined>) => Db } = {}): Promise<Naming> {
   const mode = modeFrom(env);
   const dir = libraryDir(env);
   const dataDir = path.dirname(dir);
-  const library = new Library({ dir });
   const store = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: targetDefaults(env) });
   const settings = store.get();
   const engine: EngineSettings = (mode === "development" && settings.engine) || engineDefaults(env, mode);
   fs.mkdirSync(dataDir, { recursive: true });
   const storage = await Storage.connect(env, { open: o.openDb });
+  const blobs = await blobStoreFromEnv(env);
+  const library = await Library.open({ dir, db: storage.db, station: storage.station, sync: new LibrarySync({ dir, blobs }) });
   const brain = createConfiguredBrain({
     promptFile: path.join(ROOT, "prompts/track-names.md"),
     schemaFile: path.join(ROOT, "schema/track-names.schema.json"),
@@ -159,7 +149,7 @@ export async function openNaming(env: Record<string, string | undefined>, o: { o
     env,
     config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
   });
-  return { library, storage, settings, engine, mode, brain, close: () => storage.close() };
+  return { library, blobs, storage, settings, engine, mode, brain, close: () => storage.close() };
 }
 
 // What a CLI prints: ids, names and counts, never a prompt.

@@ -10,8 +10,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { Library, mp3Info, parseTrackName } from "../controller/library.ts";
+import { memoryBlobStore } from "../controller/blob-store.ts";
+import { mp3Info, parseTrackName } from "../controller/library.ts";
+import { Storage } from "../controller/storage.ts";
+import { LibraryRepo } from "../controller/store/repos.ts";
 import { fakeFfmpeg, mp3Bytes } from "./helpers/library-fixtures.mjs";
+import { openTestLibrary } from "./helpers/library-db.mts";
 import { startTestDatabaseServer, type TestDatabaseServer } from "./helpers/pg-server.mts";
 
 const run = promisify(execFile);
@@ -23,16 +27,30 @@ function tmp(t: { after: (fn: () => void) => void }) {
   return dir;
 }
 
-// The records the CLI opens (#594): one throwaway PostgreSQL for the file, served from this process.
-let dbServer: Promise<TestDatabaseServer> | null = null;
+// The records the CLI opens (#594, #596: the library's rows too): one throwaway PostgreSQL per data folder, served
+// from this process.
+const servers = new Map<string, Promise<TestDatabaseServer>>();
 after(async () => {
-  if (dbServer) await (await dbServer).close();
+  for (const s of servers.values()) await (await s).close();
 });
+function serverFor(dataDir: string): Promise<TestDatabaseServer> {
+  if (!servers.has(dataDir)) servers.set(dataDir, startTestDatabaseServer());
+  return servers.get(dataDir)!;
+}
+
+// The library's rows as the station sees them, in the database the CLI wrote.
+async function rowsOf(dataDir: string) {
+  const storage = await Storage.connect((await serverFor(dataDir)).env);
+  try {
+    return await new LibraryRepo(storage.db).view(storage.station);
+  } finally {
+    await storage.close();
+  }
+}
 
 // Runs the CLI as `npm run library:import -- <folder>` does, with a fake ffmpeg first on the PATH.
 async function importCli(folder: string, dataDir: string, bin: string) {
-  dbServer ??= startTestDatabaseServer();
-  const database = (await dbServer).env;
+  const database = (await serverFor(dataDir)).env;
   try {
     const r = await run(process.execPath, [path.join(ROOT, "scripts/library-import.mjs"), folder], {
       env: { ...process.env, ...database, FM_DATA_DIR: dataDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
@@ -87,16 +105,15 @@ test("C1: an import adds the track as pending with duration, sha256, loudness an
   assert.equal(first.code, 0, first.stderr);
   assert.match(first.stdout, /cumbia-tranqui-01\.mp3: added/);
 
-  const manifestFile = path.join(data, "library", "library.json");
-  const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
-  assert.equal(manifest.tracks.length, 1);
-  const track = manifest.tracks[0];
+  const rows = await rowsOf(data);
+  assert.equal(rows.length, 1);
+  const track = rows[0];
   assert.equal(track.id, "cumbia-tranqui-01");
   assert.equal(track.genre, "cumbia");
   assert.equal(track.vibe, "tranqui");
   assert.equal(track.status, "pending");
   assert.equal(track.rating, null);
-  assert.equal(track.file, "cumbia-tranqui/cumbia-tranqui-01.mp3");
+  assert.equal(track.sizeBytes, mp3.length);
   assert.ok(Math.abs(track.durationSeconds - (300 * 1152) / 44100) < 0.01);
   assert.equal(track.sha256, crypto.createHash("sha256").update(mp3).digest("hex"));
   assert.equal(track.loudnessLufs, -20.5);
@@ -104,16 +121,16 @@ test("C1: an import adds the track as pending with duration, sha256, loudness an
   assert.equal(track.bpm, 92);
   assert.equal(track.key, "A minor");
   assert.deepEqual(track.provenance, { tool: "ACE-Step", version: "1.5", modelLicense: "Apache-2.0", generatedAt: "2026-12-14", prompt: "relaxed instrumental cumbia, accordion and guiro, warm bass", seed: 4242 });
-  // The stored file is byte-identical to what was handed in.
-  assert.deepEqual(fs.readFileSync(path.join(data, "library", track.file)), mp3);
-  // The manifest passes its own schema when loaded.
-  assert.equal(new Library({ dir: path.join(data, "library") }).get("cumbia-tranqui-01")?.status, "pending");
+  // The stored file is byte-identical to what was handed in, named by its content in the flat folder (#596).
+  assert.deepEqual(fs.readdirSync(path.join(data, "library")), [`${track.sha256}.mp3`]);
+  assert.deepEqual(fs.readFileSync(path.join(data, "library", `${track.sha256}.mp3`)), mp3);
 
-  const before = fs.readFileSync(manifestFile, "utf8");
+  const before = JSON.stringify(await rowsOf(data));
   const second = await importCli(src, data, bin);
   assert.equal(second.code, 0, second.stderr);
   assert.match(second.stdout, /cumbia-tranqui-01\.mp3: already in the library/);
-  assert.equal(fs.readFileSync(manifestFile, "utf8"), before);
+  assert.equal(JSON.stringify(await rowsOf(data)), before);
+  assert.equal(fs.readdirSync(path.join(data, "library")).length, 1);
   // Nothing handed in was deleted.
   assert.deepEqual(fs.readdirSync(src).sort(), ["cumbia-tranqui-01.json", "cumbia-tranqui-01.mp3"]);
 });
@@ -138,11 +155,11 @@ test("C1: a genre outside the catalog, an artist in the prompt or a file that is
   // The prompt itself is never printed, nor the artist it names.
   assert.doesNotMatch(r.stdout + r.stderr, /Calamaro/i);
   // The good one still goes in; the refused ones do not.
-  const manifest = JSON.parse(fs.readFileSync(path.join(data, "library", "library.json"), "utf8"));
-  assert.deepEqual(manifest.tracks.map((x: { id: string }) => x.id), ["pop-arriba-01"]);
-  assert.equal(manifest.tracks[0].loudnessLufs, -14);
-  assert.equal(manifest.tracks[0].gainDb, -2);
-  assert.equal(fs.existsSync(path.join(data, "library", "rock-arriba")), false);
+  const rows = await rowsOf(data);
+  assert.deepEqual(rows.map((x) => x.id), ["pop-arriba-01"]);
+  assert.equal(rows[0].loudnessLufs, -14);
+  assert.equal(rows[0].gainDb, -2);
+  assert.deepEqual(fs.readdirSync(path.join(data, "library")), [`${rows[0].sha256}.mp3`]);
 });
 
 test("C1 (#575): one MP3 of each library-only genre goes in as pending in its own bucket, none refused", async (t) => {
@@ -159,30 +176,39 @@ test("C1 (#575): one MP3 of each library-only genre goes in as pending in its ow
   assert.equal(r.code, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /refused/);
   for (const g of NEW) assert.match(r.stdout, new RegExp(`${g}-arriba-01\\.mp3: added`));
-  const manifest = JSON.parse(fs.readFileSync(path.join(data, "library", "library.json"), "utf8"));
-  const byId = new Map(manifest.tracks.map((x: { id: string }) => [x.id, x]));
+  const byId = new Map((await rowsOf(data)).map((x) => [x.id, x]));
   for (const g of NEW) {
-    const track = byId.get(`${g}-arriba-01`) as { genre: string; vibe: string; status: string; file: string };
+    const track = byId.get(`${g}-arriba-01`)!;
     assert.ok(track, g);
     assert.equal(track.genre, g);
     assert.equal(track.vibe, "arriba");
     assert.equal(track.status, "pending");
-    assert.equal(track.file, `${g}-arriba/${g}-arriba-01.mp3`);
+    assert.ok(fs.existsSync(path.join(data, "library", `${track.sha256}.mp3`)), g);
     assert.deepEqual(parseTrackName(`${g}-arriba-01.mp3`), { ok: true, id: `${g}-arriba-01`, genre: g, vibe: "arriba", bucket: `${g}-arriba` });
   }
 });
 
-test("the controller refuses a manifest that fails its schema", (t) => {
+test("the database refuses a track that breaks the old manifest's rules (#596: its constraints)", async (t) => {
   const dir = tmp(t);
-  fs.writeFileSync(path.join(dir, "library.json"), JSON.stringify({ version: 1, tracks: [{ id: "../../etc/passwd", status: "approved" }] }));
-  assert.throws(() => new Library({ dir }), /library\.json/);
-  fs.writeFileSync(path.join(dir, "library.json"), "{ not json");
-  assert.throws(() => new Library({ dir }), /library\.json/);
+  const lib = await openTestLibrary(path.join(dir, "library"));
+  const repo = new LibraryRepo(lib.db);
+  const good = (await import("./helpers/library-fixtures.mjs")).libraryTrack("cumbia-tranqui-01", { status: "pending" });
+  const { file: _, ...row } = { ...good, sizeBytes: 100 };
+  for (const [label, bad] of [
+    ["a path as id", { ...row, id: "../../etc/passwd" }],
+    ["a sha256 that is not one", { ...row, sha256: "x".repeat(64) }],
+    ["a vibe outside the catalog", { ...row, vibe: "triste" }],
+    ["a rating over 5", { ...row, rating: 6 }],
+    ["a duration of 0", { ...row, durationSeconds: 0 }],
+  ] as const) {
+    await assert.rejects(repo.insert(bad as never, null), undefined, label);
+  }
+  assert.equal(await repo.count(), 0);
 });
 
 test("an empty library loads with no tracks, and the same file under a new name is a no-op", async (t) => {
   const dir = tmp(t);
-  const lib = new Library({ dir: path.join(dir, "library") });
+  const lib = await openTestLibrary(path.join(dir, "library"));
   assert.deepEqual(lib.tracks(), []);
   const src = path.join(dir, "handed");
   fs.mkdirSync(src);
@@ -200,7 +226,7 @@ test("an empty library loads with no tracks, and the same file under a new name 
 
 test("a loudness ffmpeg cannot measure refuses the file with the reason", async (t) => {
   const dir = tmp(t);
-  const lib = new Library({ dir: path.join(dir, "library") });
+  const lib = await openTestLibrary(path.join(dir, "library"));
   const src = path.join(dir, "handed");
   fs.mkdirSync(src);
   fs.writeFileSync(path.join(src, "reggae-arriba-01.mp3"), mp3Bytes(40));
@@ -208,4 +234,28 @@ test("a loudness ffmpeg cannot measure refuses the file with the reason", async 
   const result = await importFolder(src, lib, { measureLoudness: async () => { throw new Error("ffmpeg not found"); } });
   assert.deepEqual(result.refused, [{ file: "reggae-arriba-01.mp3", reason: "loudness not measured (ffmpeg not found)" }]);
   assert.deepEqual(lib.tracks(), []);
+});
+
+test("#596: the import uploads each new file to the library container before its row, and skips a blob already there", async (t) => {
+  const dir = tmp(t);
+  const lib = await openTestLibrary(path.join(dir, "library"));
+  const src = path.join(dir, "handed");
+  fs.mkdirSync(src);
+  fs.writeFileSync(path.join(src, "pop-tranqui-01.mp3"), mp3Bytes(40));
+  fs.writeFileSync(path.join(src, "pop-tranqui-02.mp3"), mp3Bytes(41));
+  const blobs = memoryBlobStore();
+  const sha2 = crypto.createHash("sha256").update(mp3Bytes(41)).digest("hex");
+  await blobs.upload("library", `${sha2}.mp3`, Buffer.from("already there"));
+  const { importFolder } = await import("../controller/library.ts");
+  const result = await importFolder(src, lib, { measureLoudness: async () => -16, blobs });
+  assert.deepEqual(result.added, ["pop-tranqui-01.mp3", "pop-tranqui-02.mp3"]);
+  const sha1 = lib.get("pop-tranqui-01")!.sha256;
+  assert.deepEqual(blobs.containers.get("library")!.get(`${sha1}.mp3`), mp3Bytes(40));
+  assert.equal(blobs.containers.get("library")!.get(`${sha2}.mp3`)!.toString(), "already there", "a blob of that name is not uploaded again");
+  // Storage that refuses the file: the track is refused, no row.
+  fs.writeFileSync(path.join(src, "pop-tranqui-03.mp3"), mp3Bytes(42));
+  const down = { ...memoryBlobStore(), exists: async () => false, upload: async () => { throw new Error("down"); } };
+  const r = await importFolder(src, lib, { measureLoudness: async () => -16, blobs: down });
+  assert.deepEqual(r.refused.map((x) => x.file), ["pop-tranqui-03.mp3"]);
+  assert.equal(lib.get("pop-tranqui-03"), null);
 });

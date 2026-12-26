@@ -13,12 +13,13 @@ import { artistNamedIn } from "../controller/artists.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
-import { Library, libraryTitle, VIBES } from "../controller/library.ts";
+import { libraryTitle, VIBES } from "../controller/library.ts";
 import { checkFeedBody, checkFeedMessage } from "../controller/public-feed.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { screenTextProblem } from "../controller/validation.ts";
-import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { openTestLibrary } from "./helpers/library-db.mts";
+import { libraryTrack } from "./helpers/library-fixtures.mjs";
 import { openTestStorage } from "./helpers/pg.mts";
 
 const require = createRequire(import.meta.url);
@@ -72,8 +73,7 @@ test("C5: on air, the scene, the records and the public feed carry the catalog t
   const tracks = ["tranqui", "arriba", "de-noche"].flatMap((vibe) =>
     Array.from({ length: 6 }, (_, i) => ({ ...libraryTrack(`jazz-${vibe}-0${i + 1}`, { durationSeconds: 120 }), provenance: { tool: "ACE-Step", version: "1.5", modelLicense: "Apache-2.0", generatedAt: "2026-12-14", prompt: PROMPT } })),
   );
-  writeLibrary(dir, tracks);
-  const library = new Library({ dir });
+  const library = await openTestLibrary(dir, tracks);
   const storage = await openTestStorage();
   const chat = new SimulatedChat();
   let now = Date.now();
@@ -149,8 +149,8 @@ test("C5: on air, the scene, the records and the public feed carry the catalog t
 test("C5: Sala de escucha's history shows a library row with its title and id, and rating it writes the manifest", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-history-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  writeLibrary(dir, [libraryTrack("cumbia-tranqui-01", { rating: 2 })]);
-  const library = new Library({ dir });
+  const tracks = [libraryTrack("cumbia-tranqui-01", { rating: 2 })];
+  const library = await openTestLibrary(dir, tracks);
   const storage = await openTestStorage();
   const rowId = await storage.recordLibraryTrack({ at: Date.now(), number: 3, libraryId: "cumbia-tranqui-01", genre: "cumbia", vibe: "chill", bpm: 90, title: "Cumbia tranqui", block: 2, votes: { genre: { cumbia: 3 } } });
   const chat = new SimulatedChat();

@@ -218,7 +218,7 @@ export function startControlServer(o: ControlServerOptions) {
     visits: controller.visits(),
     // For the Inicio page: is a scene (the stream's browser) connected, and where the chat comes from.
     // The public site's feed (#331): its counters only, or null when it is off.
-    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false }, music: controller.musicHealth(), musicSource: controller.musicSource?.() ?? null, publicFeed: controller.publicFeed?.() ?? null },
+    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false }, music: controller.musicHealth(), musicSource: controller.musicSource?.() ?? null, publicFeed: controller.publicFeed?.() ?? null, librarySync: o.library?.sync.status() ?? null },
     sceneState,
     ...(o.extraState?.() || {}),
   });
@@ -416,7 +416,7 @@ export function startControlServer(o: ControlServerOptions) {
         if (libraryId && o.library) {
           let changed;
           try {
-            changed = o.library.rate(libraryId, rating === undefined ? null : rating);
+            changed = await o.library.rate(libraryId, rating === undefined ? null : rating);
           } catch (err) {
             return json(400, { error: (err as Error).message });
           }
