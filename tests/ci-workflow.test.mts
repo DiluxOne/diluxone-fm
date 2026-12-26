@@ -107,14 +107,47 @@ test("coverage needs both suites, merges both raw coverages and applies the same
   assert.equal(config.enforce, true);
 });
 
-test("every job has a timeout of at most 30 minutes (C2)", () => {
+// #580: the suites' jobs may run up to 60 minutes, every other job up to 30, and every job has a limit.
+const SUITE_JOBS = new Set(["unit", "e2e"]);
+
+function timeoutMinutes(block: string): number | undefined {
+  const minutes = block.match(/\n    timeout-minutes:\s*(\d+)\s*(\n|$)/)?.[1];
+  return minutes === undefined ? undefined : Number(minutes);
+}
+
+// One message per job with no limit or with one over its bound, each naming its job.
+function timeoutProblems(text: string): string[] {
+  const problems: string[] = [];
+  for (const [name, block] of jobs(text)) {
+    const minutes = timeoutMinutes(block);
+    if (minutes === undefined) problems.push(`${name} has no timeout-minutes`);
+    else if (SUITE_JOBS.has(name) && minutes > 60) problems.push(`${name}'s timeout ${minutes} is over 60`);
+    else if (!SUITE_JOBS.has(name) && minutes > 30) problems.push(`${name}'s timeout ${minutes} is over 30`);
+  }
+  return problems;
+}
+
+test("#580 C1: unit and e2e have a limit of 60 minutes, every other job one of 30 or less", () => {
   const all = jobs(ci);
   assert.ok(all.size >= 3, "ci.yml has its jobs");
-  for (const [name, block] of all) {
-    const minutes = block.match(/\n    timeout-minutes:\s*(\d+)\s*\n/)?.[1];
-    assert.ok(minutes, `${name} has a timeout-minutes`);
-    assert.ok(Number(minutes) <= 30, `${name}'s timeout ${minutes} is at most 30`);
-  }
+  assert.equal(timeoutMinutes(job("unit")), 60, "unit's timeout-minutes is 60");
+  assert.equal(timeoutMinutes(job("e2e")), 60, "e2e's timeout-minutes is 60");
+  assert.deepEqual(timeoutProblems(ci), []);
+});
+
+test("#580 C2: a job with no limit, or one over its bound, fails the check and is named", () => {
+  const head = "name: x\njobs:\n";
+  const job = (name: string, minutes?: number) =>
+    `  ${name}:\n    runs-on: x\n${minutes === undefined ? "" : `    timeout-minutes: ${minutes}\n`}    steps:\n      - run: one\n`;
+  assert.deepEqual(timeoutProblems(head + job("lint")), ["lint has no timeout-minutes"]);
+  assert.deepEqual(timeoutProblems(head + job("unit", 60) + job("e2e")), ["e2e has no timeout-minutes"]);
+  assert.deepEqual(timeoutProblems(head + job("unit", 61)), ["unit's timeout 61 is over 60"]);
+  assert.deepEqual(timeoutProblems(head + job("coverage", 31)), ["coverage's timeout 31 is over 30"]);
+  assert.deepEqual(timeoutProblems(head + job("unit", 60) + job("e2e", 60) + job("test", 30)), []);
+  const unit = jobs(ci).get("unit")!;
+  const altered = ci.replace(unit, unit.replace(/\n    timeout-minutes:.*\n/, "\n"));
+  assert.notEqual(altered, ci, "the copy drops unit's limit");
+  assert.deepEqual(timeoutProblems(altered), ["unit has no timeout-minutes"]);
 });
 
 test("npm test and npm run e2e each run once, whole, with nothing skipped (C2)", () => {
@@ -317,4 +350,17 @@ test("#549 C1: the e2e job runs Playwright on 2 workers, whatever the runner's c
   const asked = run.match(/\n\s*FM_E2E_WORKERS:\s*"?(\d+)"?\s*(\n|$)/)?.[1];
   assert.equal(asked, "2", "the End-to-end suite step sets FM_E2E_WORKERS: \"2\"");
   assert.equal(e2eWorkers({ FM_E2E_WORKERS: asked }, 8), 2, "on 8 cores the config resolves to 2 workers");
+});
+
+test("#580 C3: only the limits changed: the triggers, permissions, lane, runners and job names stay as they were", () => {
+  const header = ci.split(/\njobs:\n/)[0];
+  assert.match(header, /\non:\n  pull_request:\n  merge_group:\n  push:\n    branches: \[main\]\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: ci-\$\{\{ github\.repository \}\}\n  queue: max\n*$/);
+  const all = jobs(ci);
+  assert.deepEqual([...all.keys()], ["current", "unit", "e2e", "test", "coverage"]);
+  for (const [name, block] of all) {
+    assert.match(block, /\n    runs-on: \$\{\{ fromJSON\(vars\.DX_RUNNER_HEAVY \|\| '"ubuntu-24\.04"'\) \}\}\n/, `${name}'s runner`);
+  }
+  assert.deepEqual(Object.fromEntries([...all].map(([name, block]) => [name, timeoutMinutes(block)])), {
+    current: 5, unit: 60, e2e: 60, test: 5, coverage: 10,
+  });
 });
