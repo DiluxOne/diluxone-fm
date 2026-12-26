@@ -1710,8 +1710,8 @@
       const at = FM.beach.UMBRELLA;
       if (!env || !at || !raining(weatherOf(env))) return null;
       if (outing.open) return null; // out in the rain or a storm because the chat asked (#618, #631)
-      // A storm sends her running to the shade; back from an outing she trots, as in the rain (#631).
-      const run = stormy(weatherOf(env)) && outing.restUntil !== Infinity;
+      // A storm sends her running to the shade; back from a storm's outing she trots, as in the rain (#631).
+      const run = stormy(weatherOf(env)) && !outing.storm;
       const pole = FM.space.toGround(at[0], at[1]);
       const spot = FM.space.fromGround(pole.X - 0.25, Math.max(1, pole.Z - 0.45)); // in the shade, beside the pole
       return {

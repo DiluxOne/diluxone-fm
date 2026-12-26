@@ -1381,6 +1381,53 @@ test("#631 C2: in a storm every kind of visit starts at once, gets to its end wi
   everyVisitKind(STORM, 820);
 });
 
+test("#631 C3: in a storm 4 visits in line keep her out 90 s at most plus the visit under way, then she rests 30 s in the shade", () => {
+  const v = rainBeach(830, STORM);
+  for (const name of ["Ana", "Beto", "Caro", "Dani"]) v.FM.life.interaction({ kind: "play", name });
+  let since = null;
+  let closed = null;
+  let backAt = null;
+  let lastStart = null;
+  let lastEnd = null;
+  let late = null;
+  let outOfShadeResting = false;
+  let wasActive = false;
+  let asked = false;
+  const starts = [];
+  v.run(400, (t) => {
+    const o = v.life.outingState;
+    if (since === null && o.open) since = o.since;
+    const visit = v.life.visiting;
+    const active = Boolean(visit && visit.state !== "bye" && visit.state !== "leaving");
+    if (active && !wasActive) {
+      starts.push(t);
+      if (closed === null) lastStart = t;
+    }
+    if (!active && wasActive && closed === null) lastEnd = t;
+    wasActive = active;
+    if (since !== null && closed === null && !o.open) closed = t;
+    // Back: the scene starts her rest once she has settled in the shade.
+    if (closed !== null && backAt === null && !o.open && o.restUntil !== Infinity) backAt = t;
+    if (backAt !== null && !asked) {
+      asked = true;
+      v.FM.life.interaction({ kind: "greet", name: "Eva" }); // one more, once she is back
+    }
+    if (backAt !== null && late === null && active) late = t;
+    // The rest is no outing: she shakes at the shade's edge and settles beside the pole (#618), never farther out
+    // than a step past the shade, and no outing opens.
+    if (backAt !== null && late === null && (o.open || v.shadeM() > v.FM.space.FOOTPRINT.umbrellaShade + 0.2)) outOfShadeResting = true;
+  });
+  assert.ok(since !== null && closed !== null, "the outing opened and closed");
+  assert.ok(starts.length >= 2, `visits followed one another (${starts.length})`);
+  assert.ok(starts.some((x) => x > closed), "visits still waited when the cap ended the outing");
+  assert.ok(lastStart - since <= 90000, `no visit starts past 90 s out (${((lastStart - since) / 1000).toFixed(0)} s)`);
+  assert.ok(closed - Math.max(since + 90000, lastEnd) <= 1000, `out 90 s at most plus the visit under way (${((closed - since) / 1000).toFixed(1)} s out, last visit ended at ${((lastEnd - since) / 1000).toFixed(1)} s)`);
+  assert.ok(backAt !== null, "back under the umbrella");
+  assert.ok(late !== null, "the next visit came");
+  assert.ok(late - backAt >= 30000, `rested ${((late - backAt) / 1000).toFixed(1)} s first`);
+  assert.equal(outOfShadeResting, false, "rested in the shade");
+});
+
 test("C7: an outing in the rain at 30 fps, out, back, the shake and a storm sending her running back, never jumps", () => {
   // Paws swing fast in a lope; a pop or a teleport is far bigger (the same steps as estelita.test.js).
   const limits = { x: 14, y: 6, heading: 0.2, hipH: 5, tilt: 0.12, neck: 0.25, head: 0.25, tail: 0.3, flF: 20, hlF: 20 };
