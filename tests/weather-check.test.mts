@@ -82,3 +82,19 @@ test("C1: the models are asked for their current 15 minutes at Mar de Ajó", asy
   assert.match(asked, /forecast_minutely_15=1/);
   assert.match(asked, /models=ecmwf_ifs025%2Cgfs_seamless%2Cicon_seamless%2Cgem_seamless%2Cmeteofrance_seamless%2Cukmo_seamless/);
 });
+
+test("C2: a dry default reading with 4 of 6 models saying rain rains with their median", () => {
+  const { reading } = decideWeather(dryDefault, models([0.31, 0.12, 0, 0.4, 0, 2]));
+  // Rainy 0.12, 0.31, 0.4, 2: the median is the mean of 0.31 and 0.4.
+  assert.deepEqual(reading.precipitation, { rain: 0.36, showers: 0, snow: 0 });
+  assert.equal(reading.description, "llovizna");
+  assert.equal(reading.code, 51);
+  const v = weatherModel.visuals(reading);
+  assert.ok(v.rain > 0 && v.drizzle);
+  assert.match(weatherModel.lineText(reading), /llovizna/);
+  // 5 of 5 answering, with no precipitation in the default reading at all: rain at their median.
+  const noPrecipitation: Weather = { ...dryDefault, precipitation: undefined };
+  const five = decideWeather(noPrecipitation, models([0.5, 0.6, 0.7, 0.9, 1.2, null])).reading;
+  assert.deepEqual(five.precipitation, { rain: 0.7, showers: 0, snow: 0 });
+  assert.equal(five.description, "lluvia");
+});
