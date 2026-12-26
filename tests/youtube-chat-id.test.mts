@@ -251,3 +251,38 @@ test("C2: a video that never has an active chat keeps the broadcast's id, with n
   assert.equal(fake.stats().calls.broadcasts, 1, "no lookup again for it");
   assert.ok(!lines.some((l) => l.includes("no active chat")), "not dropped");
 });
+
+test("C2: a slow lookup is never run twice at once when the check and a read tick both find the chat gone", LIMIT, async (t) => {
+  // The check forgets the chat while a read is still out; the tick after that read must wait for the lookup the
+  // check started, not run its own (each lookup is liveBroadcasts.list, 100 units).
+  const { fake, make } = await setup(t);
+  const realFetch = globalThis.fetch;
+  let slowLookup = false;
+  let reads = 0;
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/liveChat/messages") && (init?.method ?? "GET") === "GET") {
+      reads++;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    const res = await realFetch(input, init);
+    // The answer comes back late (the fake has already counted the call).
+    if (slowLookup && url.includes("/liveBroadcasts")) await new Promise((r) => setTimeout(r, 1500));
+    return res;
+  }) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+  const chat = make({ transport: "list", chatCheckMs: 100 });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  // A new broadcast while a read is out: the check (every 100 ms) finds the old video gone before the read ends.
+  const before = reads;
+  await until(() => reads > before, 5000, "a read out");
+  slowLookup = true;
+  fake.startBroadcast();
+  const active = fake.stats().liveChatId;
+  await settle(() => chat.status().state === "live" && chat.status().liveChatId === active, 8000);
+  assert.equal(chat.status().liveChatId, active, "the new broadcast's chat");
+  assert.equal(fake.stats().calls.broadcasts, 2, "one lookup for it");
+});
