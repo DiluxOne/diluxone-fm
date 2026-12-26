@@ -2,10 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import { decideWeather, median, cloudCode, readModels, fetchModels, createWeatherCheck, MODELS, type ModelsAnswer } from "../controller/weather-check.ts";
 import { startWeather } from "../controller/weather.ts";
-import { checkSatellite, type SatelliteAnswer } from "../controller/glm.ts";
 import type { Weather } from "../controller/weather.ts";
+
+// Loaded so the tests fail on an assertion, not an import, where the check does not exist yet (test first).
+const weatherCheck = await import("../controller/weather-check.ts").catch(() => null);
+const glm = await import("../controller/glm.ts").catch(() => null);
+const present = () => assert.ok(weatherCheck && glm, "controller/weather-check.ts and controller/glm.ts check each reading (#634)");
+const { decideWeather, median, cloudCode, readModels, fetchModels, createWeatherCheck, MODELS } = (weatherCheck ?? {}) as typeof import("../controller/weather-check.ts");
+type ModelsAnswer = import("../controller/weather-check.ts").ModelsAnswer;
+const { checkSatellite } = (glm ?? {}) as typeof import("../controller/glm.ts");
+type SatelliteAnswer = import("../controller/glm.ts").SatelliteAnswer;
 
 const require = createRequire(import.meta.url);
 const weatherModel = require("../scene/weather-model.js");
@@ -27,6 +34,7 @@ const dryDefault: Weather = {
 };
 
 test("C1: a rainy default reading with 2 or 3 of 6 models saying rain draws no rain, and 4 of 6 rain with their median", () => {
+  present();
   for (const values of [[0.31, 0.08, 0, 0, 0, 0], [0.31, 0.2, 0.15, 0, 0, 0]]) {
     const { reading } = decideWeather(rainyDefault, models(values));
     assert.deepEqual(reading.precipitation, { rain: 0, showers: 0, snow: 0 }, `${values}: no rain`);
@@ -51,6 +59,7 @@ test("C1: a rainy default reading with 2 or 3 of 6 models saying rain draws no r
 });
 
 test("C1: the median, the cloud cover's sky and the rain's description", () => {
+  present();
   assert.equal(median([0.3, 0.1, 0.2]), 0.2);
   assert.equal(median([0.1, 0.2, 0.25, 0.4]), 0.23);
   assert.equal(cloudCode(19.9), 0);
@@ -75,6 +84,7 @@ test("C1: the median, the cloud cover's sky and the rain's description", () => {
 });
 
 test("C1: the models are asked for their current 15 minutes at Mar de Ajó", async () => {
+  present();
   let asked = "";
   const answer = await fetchModels(async (url) => {
     asked = String(url);
@@ -88,6 +98,7 @@ test("C1: the models are asked for their current 15 minutes at Mar de Ajó", asy
 });
 
 test("C2: a dry default reading with 4 of 6 models saying rain rains with their median", () => {
+  present();
   const { reading } = decideWeather(dryDefault, models([0.31, 0.12, 0, 0.4, 0, 2]));
   // Rainy 0.12, 0.31, 0.4, 2: the median is the mean of 0.31 and 0.4.
   assert.deepEqual(reading.precipitation, { rain: 0.36, showers: 0, snow: 0 });
@@ -104,6 +115,7 @@ test("C2: a dry default reading with 4 of 6 models saying rain rains with their 
 });
 
 test("C3: with 3 models or fewer answering, or the request failing, the rain is the default reading's", async () => {
+  present();
   for (const answer of [models([0.31, 0.2, 0.15, null, null, null]), models([0, 0, 0, null, null, null]), models([]), null]) {
     assert.deepEqual(decideWeather(rainyDefault, answer).reading, rainyDefault);
     assert.deepEqual(decideWeather(dryDefault, answer).reading, dryDefault);
@@ -115,6 +127,7 @@ test("C3: with 3 models or fewer answering, or the request failing, the rain is 
 });
 
 test("C3: the request given up after its timeout leaves the default rain, and the radio goes on", async () => {
+  present();
   const hang = (_url: string | URL | Request, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
   assert.equal(await fetchModels(hang, 20), null);
@@ -145,6 +158,7 @@ const stormDefault: Weather = { ...rainyDefault, description: "tormenta", code: 
 const sixDry = () => answerOf([0, 0, 0, 0, 0, 0]);
 
 test("C5: with the satellite failing, late or stale, a storm stays a storm", async () => {
+  present();
   const now = Date.parse("2026-12-25T23:15:00Z");
   const view = (answer: SatelliteAnswer | null) => ({ asked: true, at: now, answer });
   for (const answer of [
@@ -167,6 +181,7 @@ test("C5: with the satellite failing, late or stale, a storm stays a storm", asy
 });
 
 test("C5: through the check, a satellite that throws or does not answer in time keeps the storm", async () => {
+  present();
   const fetcher = async () => new Response(JSON.stringify(sixDry()), { status: 200 });
   const never = () => new Promise<SatelliteAnswer>(() => {});
   const late = createWeatherCheck({ fetch: fetcher, timeoutMs: 30, satellite: never });
@@ -194,6 +209,7 @@ test("C5: through the check, a satellite that throws or does not answer in time 
 });
 
 test("C6: a reading a minute for 60 minutes asks the satellite never with no storm, and at most 12 times in one", async () => {
+  present();
   const fetcher = async () => new Response(JSON.stringify(sixDry()), { status: 200 });
   for (const [reading, most, label] of [[rainyDefault, 0, "no storm"], [stormDefault, 12, "storm"]] as const) {
     let clock = Date.parse("2026-12-25T23:00:00Z");
@@ -262,6 +278,7 @@ function shelters(reading: Weather): boolean {
 }
 
 test("C7: the readings of 2026-12-25 at 20:15 (code 95 and code 80) reach the scene with no rain, no lightning, nublado and no shelter", async () => {
+  present();
   const now = Date.parse("2026-12-25T23:15:00Z");
   for (const code of [95, 80]) {
     const asked: string[] = [];

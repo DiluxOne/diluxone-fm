@@ -2,9 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import { BEACH, checkSatellite, countFlashes, distanceKm, listingUrls, parseListing, readFlashes } from "../controller/glm.ts";
-import { decideWeather, readModels, MODELS } from "../controller/weather-check.ts";
 import type { Weather } from "../controller/weather.ts";
+
+// Loaded so the tests fail on an assertion, not an import, where the check does not exist yet (test first).
+const weatherCheck = await import("../controller/weather-check.ts").catch(() => null);
+const glm = await import("../controller/glm.ts").catch(() => null);
+const present = () => assert.ok(weatherCheck && glm, "controller/weather-check.ts and controller/glm.ts check each reading (#634)");
+const { checkSatellite, countFlashes, distanceKm, listingUrls, parseListing, readFlashes } = (glm ?? {}) as typeof import("../controller/glm.ts");
+// The beach, as the satellite check measures from it.
+const BEACH = { latitude: -36.7167, longitude: -56.6833 };
+const { decideWeather, readModels, MODELS } = (weatherCheck ?? {}) as typeof import("../controller/weather-check.ts");
 
 const require = createRequire(import.meta.url);
 const weatherModel = require("../scene/weather-model.js");
@@ -28,6 +35,7 @@ const models = (values: number[]) => readModels({ minutely_15: Object.fromEntrie
 const satellite = (flashes: number) => ({ asked: true, at: NOW, answer: { ok: true as const, flashes, newestEnd: NOW - MIN } });
 
 test("C4: a flash counts within 30 km and 15 minutes, both inclusive", () => {
+  present();
   const at30 = north(30);
   assert.ok(distanceKm(at30, BEACH.longitude) <= 30 && distanceKm(at30, BEACH.longitude) > 29.999);
   const one = (lat: number, time: number) => countFlashes({ lat: [lat], lon: [BEACH.longitude], time: [time] }, NOW);
@@ -41,6 +49,7 @@ test("C4: a flash counts within 30 km and 15 minutes, both inclusive", () => {
 });
 
 test("C4: the edges in a real GLM file: a flash at 30 km counts at 15 minutes, not at 16, and one at 31 km never", () => {
+  present();
   const edges = readFlashes(arrayBuffer("glm-edges.nc"));
   const t0 = Date.parse("2026-12-25T23:00:00Z");
   assert.equal(edges.time[0], t0);
@@ -57,6 +66,7 @@ test("C4: the edges in a real GLM file: a flash at 30 km counts at 15 minutes, n
 });
 
 test("C4: the listing's keys are matched strictly, and the window lists the hour before when it crosses it", () => {
+  present();
   const files = parseListing(fs.readFileSync(fixture("glm-listing.xml"), "utf8"));
   assert.equal(files.length, 4, "the odd key is left out");
   assert.equal(files[0].start, Date.parse("2026-12-25T23:00:00Z"));
@@ -70,6 +80,7 @@ test("C4: the listing's keys are matched strictly, and the window lists the hour
 });
 
 test("C4: the satellite check reads the files of the window from the bucket", async () => {
+  present();
   const listing = fs.readFileSync(fixture("glm-listing.xml"), "utf8");
   const asked: string[] = [];
   const fetcher = async (url: string | URL | Request) => {
@@ -89,6 +100,7 @@ test("C4: the satellite check reads the files of the window from the bucket", as
 });
 
 test("C4: a storm with no flash within 30 km in 15 minutes is no storm, and the rain is the models' count", () => {
+  present();
   // 2 of 6 say rain: no rain, no storm, the sky by cloud cover.
   const dry = decideWeather(storm, models([0.31, 0.08, 0, 0, 0, 0.2]), satellite(0), NOW);
   assert.equal(dry.reading.description, "nublado");
