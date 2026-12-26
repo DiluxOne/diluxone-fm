@@ -995,7 +995,9 @@
     function visitUnderWay() {
       if (crowd || group) return true;
       if (friend && !friend.byState && !friend.leaveEarly) return true;
-      return entities.some((e) => e.visit && e.visit.state !== "bye" && e.visit.state !== "leaving");
+      // Saying goodbye still counts: the visitor stands right by her until they turn to go, and heading for the
+      // umbrella then wedged her against them (the beach's unstick hop, #631 C6).
+      return entities.some((e) => e.visit && e.visit.state !== "leaving");
     }
     function updateOuting(t, env, dogInfo, wet, storm) {
       if (outingAsk && (!wet || t - outingAsk.at > ASK_MS)) outingAsk = null; // dry: she just does it
