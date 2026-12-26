@@ -1231,7 +1231,7 @@ test("C1: in rain, drizzle or snow a voted state that takes her out takes her ou
   assert.equal(b.FM.life.outing("<script>"), false);
 });
 
-test("C2: in the rain every kind of visit starts at once, gets to its end with the visitor in a hood, and she goes back under the umbrella", () => {
+function everyVisitKind(weather, seed) {
   const visits = {
     greet: { kind: "greet", name: "Ana" },
     play: { kind: "play", name: "Beto" },
@@ -1241,9 +1241,8 @@ test("C2: in the rain every kind of visit starts at once, gets to its end with t
     crowd_greet: { kind: "crowd_greet", names: ["Gabi", "Hugo"], count: 12 },
     play_friend: { kind: "play_friend", name: "Ines", friend: { name: "Toto" } },
   };
-  let seed = 640;
   for (const [kind, m] of Object.entries(visits)) {
-    const b = rainBeach(seed++, RAIN);
+    const b = rainBeach(seed++, weather);
     const asked = b.now();
     assert.equal(b.FM.life.interaction(m), true);
     let started = null;
@@ -1277,6 +1276,10 @@ test("C2: in the rain every kind of visit starts at once, gets to its end with t
     }
     assert.ok(backAt !== null, `${kind}: back under the umbrella`);
   }
+}
+
+test("C2: in the rain every kind of visit starts at once, gets to its end with the visitor in a hood, and she goes back under the umbrella", () => {
+  everyVisitKind(RAIN, 640);
 });
 
 test("C3: asking again starts a new outing; visits in line keep her out 3 minutes at most, then she rests 30 s in the shade", () => {
@@ -1372,6 +1375,10 @@ test("#631 C1: in a storm each state that takes her out takes her out within 5 s
   const b0 = () => load(["estelita.js", "human.js", "life.js"]).life;
   assert.deepEqual([...b0().STORM_OUTING_MS], [25000, 35000]);
   assert.equal(b0().STORM_OUTING_MAX_MS, 90000);
+});
+
+test("#631 C2: in a storm every kind of visit starts at once, gets to its end with the visitor in a hood, and she goes back under the umbrella", () => {
+  everyVisitKind(STORM, 820);
 });
 
 test("C7: an outing in the rain at 30 fps, out, back, the shake and a storm sending her running back, never jumps", () => {
