@@ -87,6 +87,16 @@ for (const [text, kind] of VISITS) {
   });
 }
 
+// #630 C4: an order to play without her name, from one viewer on a dry day with nobody in her line, starts the
+// play visit within 5 s of being read, with no pass and no call to Claude.
+test(`C4 (#630): "juga con la pelotita" starts a play visit within 5 s, with no pass and no call to Claude`, () => {
+  const { runner, inputs, advance, visits } = setup();
+  runner.receive(msg("@dilo", "juga con la pelotita"));
+  advance(4_000);
+  assert.deepEqual(visits(), ["play"]);
+  assert.equal(inputs.length, 0);
+});
+
 // C2: one at a time, in order of arrival; the same request is one place; a viewer has one place.
 test("C2: correr, sentate and correr from 3 viewers: she runs, holds it at least 45 s, then sits; the second correr adds no place", () => {
   const { runner, advance, states } = setup();

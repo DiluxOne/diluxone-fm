@@ -247,16 +247,33 @@ const WISH = /\b(quiero|quisiera|queremos|quiere|puedo|podemos|podria|me dejan|d
 const HER = /\b(estelita|estelia|estela|la perr\w*|perrit\w*|perri|ella|her|ela|the dog|la galga|galguita|a cachorr\w*)\b/;
 
 // #619: how people ask her to play with no wish. The forms that speak to her ("juguemos", "ponete a jugar", "que
-// juegue", "vamos a jugar") are enough; "jugá" needs her name; throwing or fetching needs a ball word ("te tiro la
+// juegue", "vamos a jugar") are enough; "jugás" needs her name; throwing or fetching needs a ball word ("te tiro la
 // pelota", "yo te la tiro", "tirale la pelota", "buscá la pelota"). A third person ("jugó", "juega") never is one.
+// #630: in this chat an order to play is for her, so "jugá", "andá a jugar", "salí a jugar" and "que salga a jugar"
+// need no name; naming a game ("jugá al fútbol") or inviting the viewer ("jugá conmigo") is no order to her.
 const PLAY_SPOKEN = /\b(juguemos|vamos a jugar|ponete a jugar|que juegue)\b/;
+const PLAY_ORDER = /\b(juga|andate a jugar|anda a jugar|sali a jugar|que salga a jugar)\b/;
+const NOT_AN_ORDER = /\b(juga al|conmigo)\b/;
 const PLAY_NAMED = /\b(juga|jugas)\b/;
 const PLAY_BALL = /\b(te (la )?tiro|tirale|tirasela|tiraselo|busca|buscala|traela|trae)\b/;
 const BALL = /\b(pelota|pelotita|bola|bolita|palito)\b/;
 const HER_NAME = /\b(estelita|estela|estelia)\b/;
 function asksToPlay(t: string): boolean {
   if (/\bespuma\b/.test(t)) return false; // "que juegue con la espuma" is chasing the foam
-  return PLAY_SPOKEN.test(t) || (PLAY_NAMED.test(t) && HER_NAME.test(t)) || (PLAY_BALL.test(t) && BALL.test(t));
+  return PLAY_SPOKEN.test(t) || (PLAY_ORDER.test(t) && !NOT_AN_ORDER.test(t)) || (PLAY_NAMED.test(t) && HER_NAME.test(t)) || (PLAY_BALL.test(t) && BALL.test(t));
+}
+
+// #630: an order to move said to her takes her for a trot: "movete", or "que se mueva" alone or with filler words
+// only ("dale", "un rato", "porfa", her name); next to the music ("que se mueva esto", a genre, "pongan algo que se
+// mueva") it is the music's vibe alone.
+const MOVE_FILLER = new Set(["dale", "porfa", "plis", "please", "pls", "por", "favor", "un", "rato", "ya", "che", "vamos", "bueno", "estelita", "estela", "estelia", "perri", "perrita"]);
+function ordersToMove(t: string, hasGenre: boolean, musicContext: boolean): boolean {
+  if (hasGenre || musicContext || /\besto\b/.test(t)) return false;
+  if (/\bmovete\b/.test(t)) return true;
+  const m = /\bque se mueva\b/.exec(t);
+  if (!m) return false;
+  const around = `${t.slice(0, m.index)} ${t.slice(m.index + m[0].length)}`.split(" ").filter((w) => /\p{L}/u.test(w));
+  return around.every((w) => MOVE_FILLER.has(w));
 }
 
 const LOOK_WORDS: [keyof Look, string | boolean, string[]][] = [
@@ -581,6 +598,8 @@ function read(text: string): Understanding {
     // "que corra" alone is Estelita; "corre la música" is not a thing in this chat.
     scene.estelita = state.value;
     weakest(her || state.hit.score === 1 ? state.hit.score : 0.7);
+  } else if (ordersToMove(t, Boolean(music.genre), musicContext)) {
+    scene.estelita = "trotting";
   }
   const time = first(rest, TIMES);
   // The time of day is asked for ("que sea de noche", "atardecer!"), not just mentioned ("de noche no se ve nada").
@@ -597,7 +616,9 @@ function read(text: string): Understanding {
   // A visit: a kind, and a wish or a name ("quiero jugar con Estelita", "soy Rogelio, le traigo un premio").
   const kind = first(words, VISITS);
   const name = nameIn(raw);
-  const wish = WISH.test(t);
+  // #630: "me voy a jugar" tells what the viewer does; "me voy a" is a wish only with her or a name in it.
+  const goingAway = /\bme voy a\b/.test(t) && !HER.test(t) && !name && !WISH.test(t.replace(/\bme voy a\b/g, " "));
+  const wish = WISH.test(t) && !goingAway;
   if (kind && (wish || name) && (her || name || kind.value !== "greet" || wish)) {
     const look = lookIn(words);
     out.visit = { kind: kind.value, ...(name ? { name } : {}), ...(look ? { look } : {}) };

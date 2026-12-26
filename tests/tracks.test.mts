@@ -158,7 +158,9 @@ function composer(seen: unknown[] = []) {
 test("C1: each track the controller puts on air is kept, with the block, the vote as counts, the brief, engine, model and cost", async () => {
   const storage = await openTestStorage();
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  // Noon in Argentina, today: from 18:30 to 20:30 the schedule plays jazz already, and the vote for it changes nothing.
+  const noon = new Date(Date.now() - 3 * 3_600_000);
+  const clock = fakeClock(Date.UTC(noon.getUTCFullYear(), noon.getUTCMonth(), noon.getUTCDate(), 15));
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({
     chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, storage, composer: composer(),

@@ -148,6 +148,69 @@ test("C4: the ways to ask her to play are a clear play visit, Estela is her name
   assert.equal(understand("que juegue con la espuma").visit, undefined);
 });
 
+// #630 C1: an order to play said to her without her name ("jugá con la pelotita", "andá a jugar", "que salga a
+// jugar"), with or without accents and with words around it, is a clear play visit.
+test("C1 (#630): an order to play without her name is a clear play visit", async () => {
+  const { CLEAR_CONFIDENCE } = await import("../controller/decide.ts");
+  const cases = loadCases(path.join(import.meta.dirname, "understanding", "cases.jsonl"));
+  const plays = cases.filter((c) => c.tags?.includes("play-630"));
+  assert.ok(plays.length >= 15, `${plays.length} plays`);
+  for (const c of plays) {
+    const u = understand(c.text!);
+    assert.equal(u.visit?.kind, "play", c.text);
+    assert.ok(u.confidence >= CLEAR_CONFIDENCE, `${c.text}: ${u.confidence}`);
+    assert.equal(judge(c, classify(c), "classifier").pass, true, c.text);
+  }
+  // The incident's sentence, and accents never matter.
+  assert.equal(understand("juga con la pelotita abajo de la lluvia").visit?.kind, "play");
+  for (const [a, b] of [["jugá con la pelotita", "juga con la pelotita"], ["andá a jugar", "anda a jugar"], ["salí a jugar", "sali a jugar"], ["qué salga a jugar", "que salga a jugar"]]) assert.deepEqual(understand(a).visit, understand(b).visit, a);
+});
+
+// #630 C2: an order to move said without her name takes her for a run or a trot; "que se mueva" next to the music
+// stays music only.
+test("C2 (#630): an order to move without her name is a clear run or trot", async () => {
+  const { CLEAR_CONFIDENCE } = await import("../controller/decide.ts");
+  const cases = loadCases(path.join(import.meta.dirname, "understanding", "cases.jsonl"));
+  const moves = cases.filter((c) => c.tags?.includes("move-630"));
+  assert.ok(moves.length >= 10, `${moves.length} moves`);
+  for (const c of moves) {
+    const u = understand(c.text!);
+    assert.ok(["chasing_foam", "trotting"].includes(u.scene?.estelita ?? ""), `${c.text}: ${u.scene?.estelita}`);
+    assert.ok(u.confidence >= CLEAR_CONFIDENCE, `${c.text}: ${u.confidence}`);
+    assert.equal(judge(c, classify(c), "classifier").pass, true, c.text);
+  }
+  for (const t of ["movete", "que se mueva", "andá a correr", "salí a correr"]) assert.ok(understand(t).scene?.estelita, t);
+  // A bare "que se mueva" keeps the vibe it always read; next to the music it is the music alone.
+  assert.equal(understand("que se mueva").music?.vibe, "upbeat");
+  for (const t of ["que se mueva esto 💃", "que se mueva la cumbia", "pongan algo que se mueva", "movete con la cumbia"]) assert.equal(understand(t).scene?.estelita, undefined, t);
+});
+
+// #630 C3: what tells about someone else or the viewer is still no order, and no case of the corpus reads a visit
+// or a state of hers it does not expect.
+test("C3 (#630): a sentence about someone else or the viewer is no order, and no case gains a visit or a state", () => {
+  const dir = path.join(import.meta.dirname, "understanding");
+  const cases = loadCases(path.join(dir, "cases.jsonl"));
+  const mentions = cases.filter((c) => c.tags?.includes("mention-630"));
+  assert.ok(mentions.length >= 6, `${mentions.length} mentions`);
+  for (const c of mentions) {
+    const u = understand(c.text!);
+    assert.equal(u.visit, undefined, c.text);
+    assert.equal(u.scene, undefined, c.text);
+    assert.deepEqual(u.intents, ["chatter"], c.text);
+  }
+  for (const c of [...cases, ...loadCases(path.join(dir, "holdout.jsonl"))]) {
+    if (!c.text) continue;
+    const allowed = [c.expect, ...(c.accept ?? [])] as any[];
+    const u = understand(c.text);
+    if (u.visit) assert.ok(allowed.some((e) => e.visit), `${c.id} ${c.text}: visit ${u.visit.kind}`);
+    if (u.scene?.estelita) assert.ok(allowed.some((e) => e.scene?.estelita), `${c.id} ${c.text}: ${u.scene.estelita}`);
+  }
+  // Her name, or "ella", keeps it a visit.
+  assert.equal(understand("me voy a jugar con estelita").visit?.kind, "play");
+  assert.equal(understand("me voy a saludar a estelita").visit?.kind, "greet");
+  assert.equal(understand("jugá conmigo estelita").visit?.kind, "play");
+});
+
 test("C4 (#575): reggaetón, bachata, salsa and disco ask for their genre; salsa and disco as food or a record ask for none", () => {
   const genre = (t: string) => understand(t).music?.genre;
   for (const t of ["reggaeton", "reguetón", "reggaetón", "regueton", "pongan reggaeton"]) assert.equal(genre(t), "reggaeton", t);

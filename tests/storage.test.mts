@@ -357,7 +357,9 @@ const trackRows = async (s: Storage) => (await s.db.many("SELECT * FROM tracks")
 test("C3: tracks recorded from a voted block hold no chat text, author names or handles in any column", async () => {
   const storage = await openTestStorage();
   const chat = new SimulatedChat();
-  let now = Date.now();
+  // Noon in Argentina, today: from 18:30 to 20:30 the schedule plays jazz already, and the vote for it changes nothing.
+  const noon = new Date(Date.now() - 3 * 3_600_000);
+  let now = Date.UTC(noon.getUTCFullYear(), noon.getUTCMonth(), noon.getUTCDate(), 15);
   const timers: { at: number; fn: () => void; id: number }[] = [];
   let id = 0;
   const clock = {
