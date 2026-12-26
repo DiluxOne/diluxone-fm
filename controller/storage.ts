@@ -733,8 +733,8 @@ export class Storage {
   // A copy of this station's records to dir/diluxone-YYYY-MM-DD-HHMMSS.jsonl.gz (Argentina time; one JSON line per
   // row, the same dump as data:export), keeping the newest `keep`, none from `keep` or more days ago. Security
   // events hold handles (30 days at most, YouTube API data rules): the copy keeps only the last 30 − keep days of
-  // them, so none is older than 30 days while the copy exists. `upload` is the hook for the off-site copy (Azure
-  // Blob, iteration 2); it gets the pruned copy.
+  // them, so none is older than 30 days while the copy exists. `upload` is the off-site copy (controller/
+  // offsite-backup.ts, #596); it gets the pruned copy.
   async backup(o: { dir: string; keep: number; at?: number; upload?: (file: string) => Promise<void> }): Promise<Backup> {
     const at = o.at ?? Date.now();
     const stamp = argentinaTime(at).replace(" ", "-").replace(/:/g, "");

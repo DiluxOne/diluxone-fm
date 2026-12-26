@@ -9,7 +9,8 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import * as lib from "../controller/library.ts";
 import { bucketForMusic, Library, libraryBucket } from "../controller/library.ts";
-import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { openTestLibrary } from "./helpers/library-db.mts";
+import { libraryTrack } from "./helpers/library-fixtures.mjs";
 
 const require = createRequire(import.meta.url);
 const autopilot = require("../scene/autopilot.js");
@@ -25,17 +26,16 @@ function playableOf(library: Library | undefined, minApproved = MIN): Playable {
 }
 
 // A library with `count` approved tracks of each genre in each of these vibes.
-function libraryOf(t: { after: (fn: () => void) => void }, genres: string[], vibes: string[], count = MIN): Library {
+async function libraryOf(t: { after: (fn: () => void) => void }, genres: string[], vibes: string[], count = MIN): Promise<Library> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-autopilot-library-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  writeLibrary(dir, genres.flatMap((g) => vibes.flatMap((v) => Array.from({ length: count }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
-  return new Library({ dir });
+  return openTestLibrary(dir, genres.flatMap((g) => vibes.flatMap((v) => Array.from({ length: count }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
 }
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
-test("C1: with cumbia, rock and pop approved in arriba and tranqui, all 24 hours play a library bucket", (t) => {
-  const library = libraryOf(t, ["cumbia", "rock", "pop"], ["arriba", "tranqui"]);
+test("C1: with cumbia, rock and pop approved in arriba and tranqui, all 24 hours play a library bucket", async (t) => {
+  const library = await libraryOf(t, ["cumbia", "rock", "pop"], ["arriba", "tranqui"]);
   const playable = playableOf(library);
   assert.deepEqual(playable, { chill: ["cumbia", "rock", "pop"], upbeat: ["cumbia", "rock", "pop"], night: [] });
   for (const h of HOURS.flatMap((h) => [h, h + 0.5])) {
@@ -47,8 +47,8 @@ test("C1: with cumbia, rock and pop approved in arriba and tranqui, all 24 hours
   assert.equal(autopilot.musicAt(23, playable).vibe, "chill");
 });
 
-test("C2: the afternoon plays at least two genres, and no genre plays more than two hours in a row all day", (t) => {
-  const playable = playableOf(libraryOf(t, ["cumbia", "rock", "pop"], ["arriba", "tranqui"]));
+test("C2: the afternoon plays at least two genres, and no genre plays more than two hours in a row all day", async (t) => {
+  const playable = playableOf(await libraryOf(t, ["cumbia", "rock", "pop"], ["arriba", "tranqui"]));
   const afternoon = new Set([12, 13, 14, 15, 16, 17, 18].map((h) => autopilot.musicAt(h, playable).genre));
   assert.ok(afternoon.size >= 2, `the afternoon plays only ${[...afternoon]}`);
   // Each hour of the day (and around midnight, as a loop), never three in a row of the same genre.
@@ -59,15 +59,15 @@ test("C2: the afternoon plays at least two genres, and no genre plays more than 
   }
 });
 
-test("C3: a scheduled genre with minApproved approved tracks for its vibe plays its own hour", (t) => {
-  const playable = playableOf(libraryOf(t, ["cumbia", "reggae", "rock", "bossa"], ["arriba", "tranqui"]));
+test("C3: a scheduled genre with minApproved approved tracks for its vibe plays its own hour", async (t) => {
+  const playable = playableOf(await libraryOf(t, ["cumbia", "reggae", "rock", "bossa"], ["arriba", "tranqui"]));
   const at = (h: number) => autopilot.musicAt(h, playable);
   assert.deepEqual(at(13), autopilot.musicAt(13));
   assert.equal(at(13).genre, "reggae");
   assert.equal(at(12).genre, "cumbia");
   assert.deepEqual(at(6), { genre: "bossa", vibe: "chill", bpm: autopilot.musicAt(6).bpm });
   // Only a style of the scheduled genre in the library: that style plays the genre's hour.
-  const villera = playableOf(libraryOf(t, ["cumbia-villera"], ["arriba"]));
+  const villera = playableOf(await libraryOf(t, ["cumbia-villera"], ["arriba"]));
   assert.deepEqual(villera.upbeat, ["cumbia/villera"]);
   const music = autopilot.musicAt(14, villera);
   assert.equal(music.genre, "cumbia");
@@ -75,9 +75,9 @@ test("C3: a scheduled genre with minApproved approved tracks for its vibe plays 
   assert.equal(music.vibe, "upbeat");
 });
 
-test("C4: an empty library, or one with every bucket under minApproved, composes the schedule's genre as today", (t) => {
-  const empty = playableOf(libraryOf(t, [], []));
-  const under = playableOf(libraryOf(t, ["cumbia", "rock", "pop"], ["arriba", "tranqui"], MIN - 1));
+test("C4: an empty library, or one with every bucket under minApproved, composes the schedule's genre as today", async (t) => {
+  const empty = playableOf(await libraryOf(t, [], []));
+  const under = playableOf(await libraryOf(t, ["cumbia", "rock", "pop"], ["arriba", "tranqui"], MIN - 1));
   const none = { chill: [], upbeat: [], night: [] };
   assert.deepEqual(empty, none);
   assert.deepEqual(under, none);

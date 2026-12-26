@@ -406,3 +406,121 @@ export class DemoRepo extends Repo {
       );
   }
 }
+
+// ---- the library (#596) ---------------------------------------------------------------------------------------
+// library_tracks is shared by every station; library_station holds what one station decided, a row only where it
+// decided something: a track with none reads as pending and unrated for it.
+
+export type LibraryRowStatus = "pending" | "approved" | "discarded";
+export type LibraryRow = {
+  id: string;
+  sha256: string;
+  genre: string; // a catalog value: "cumbia", or "cumbia/villera" for a style
+  vibe: "tranqui" | "arriba" | "de noche";
+  sizeBytes: number;
+  durationSeconds: number;
+  bpm: number | null;
+  key: string | null;
+  loudnessLufs: number;
+  gainDb: number;
+  name?: string;
+  status: LibraryRowStatus;
+  rating: number | null;
+  importedAt: string; // ISO
+  provenance: { tool: string; version: string; modelLicense: string; generatedAt: string; prompt: string; seed?: number | null };
+};
+
+const LIBRARY_COLUMNS = "t.id, t.sha256, t.genre, t.style, t.vibe, t.size_bytes, t.duration_seconds, t.bpm, t.key, t.loudness_lufs, t.gain_db, t.name, t.imported_at, t.provenance";
+
+function libraryRow(r: Record<string, any>, status: LibraryRowStatus, rating: number | null): LibraryRow {
+  return {
+    id: r.id,
+    sha256: String(r.sha256).trim(),
+    genre: r.style ? `${r.genre}/${r.style}` : r.genre,
+    vibe: r.vibe,
+    sizeBytes: Number(r.size_bytes),
+    durationSeconds: Number(r.duration_seconds),
+    bpm: r.bpm === null ? null : Number(r.bpm),
+    key: r.key,
+    loudnessLufs: Number(r.loudness_lufs),
+    gainDb: Number(r.gain_db),
+    ...(r.name !== null && { name: r.name }),
+    status,
+    rating: rating === null || rating === undefined ? null : Number(rating),
+    importedAt: new Date(Number(r.imported_at)).toISOString(),
+    provenance: typeof r.provenance === "string" ? JSON.parse(r.provenance) : r.provenance,
+  };
+}
+
+export class LibraryRepo {
+  readonly db: Db;
+  constructor(db: Db) {
+    this.db = db;
+  }
+
+  // Every track as `station` sees it: its own status and rating, pending and unrated where it decided nothing.
+  async view(station: string): Promise<LibraryRow[]> {
+    const rows = await this.db.many(
+      `SELECT ${LIBRARY_COLUMNS}, s.status AS station_status, s.rating AS station_rating
+       FROM library_tracks t LEFT JOIN library_station s ON s.track_id = t.id AND s.station_id = $1
+       ORDER BY t.imported_at, t.id`,
+      [station],
+    );
+    return rows.map((r) => libraryRow(r, r.station_status ?? "pending", r.station_rating ?? null));
+  }
+
+  // Every track with its own (import) status, no station's.
+  async all(): Promise<LibraryRow[]> {
+    const rows = await this.db.many(`SELECT ${LIBRARY_COLUMNS}, t.status, t.rating FROM library_tracks t ORDER BY t.imported_at, t.id`);
+    return rows.map((r) => libraryRow(r, r.status, r.rating));
+  }
+
+  // A new track; `ratedAt` for a rating it carries. Throws on a repeated id, sha256 or name (the constraints).
+  async insert(t: LibraryRow, nameFolded: string | null, ratedAt: number | null = null): Promise<void> {
+    const [genre, style] = t.genre.split("/");
+    await this.db.query(
+      `INSERT INTO library_tracks (id, sha256, genre, style, vibe, bucket, size_bytes, duration_seconds, bpm, key, loudness_lufs, gain_db, name, name_folded, status, rating, rated_at, imported_at, provenance)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+      [
+        t.id, t.sha256, genre, style ?? null, t.vibe, `${genre}${style ? `-${style}` : ""}-${t.vibe.replace(/ /g, "-")}`, t.sizeBytes, t.durationSeconds, t.bpm, t.key,
+        t.loudnessLufs, t.gainDb, t.name ?? null, t.name === undefined ? null : nameFolded, t.status, t.rating, ratedAt, Date.parse(t.importedAt) || 0, JSON.stringify(t.provenance),
+      ],
+    );
+  }
+
+  // A station's status for these tracks, inserted or updated (keyed on station and track).
+  async setStatus(station: string, ids: string[], status: LibraryRowStatus): Promise<void> {
+    for (const id of ids) {
+      await this.db.query(
+        `INSERT INTO library_station (station_id, track_id, status) VALUES ($1, $2, $3)
+         ON CONFLICT (station_id, track_id) DO UPDATE SET status = excluded.status`,
+        [station, id, status],
+      );
+    }
+  }
+
+  async rate(station: string, id: string, rating: number | null, at: number): Promise<void> {
+    await this.db.query(
+      `INSERT INTO library_station (station_id, track_id, rating, rated_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (station_id, track_id) DO UPDATE SET rating = excluded.rating, rated_at = excluded.rated_at`,
+      [station, id, rating, rating === null ? null : at],
+    );
+  }
+
+  // A station's whole decision at once (the migration of a station's old manifest).
+  async setStation(station: string, id: string, status: LibraryRowStatus, rating: number | null, ratedAt: number | null): Promise<void> {
+    await this.db.query(
+      `INSERT INTO library_station (station_id, track_id, status, rating, rated_at) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (station_id, track_id) DO UPDATE SET status = excluded.status, rating = excluded.rating, rated_at = excluded.rated_at`,
+      [station, id, status, rating, ratedAt],
+    );
+  }
+
+  async rename(id: string, name: string, nameFolded: string): Promise<number> {
+    return (await this.db.query("UPDATE library_tracks SET name = $2, name_folded = $3 WHERE id = $1", [id, name, nameFolded])).rowCount;
+  }
+
+  async count(): Promise<number> {
+    return (await this.db.one<{ n: number }>("SELECT COUNT(*) AS n FROM library_tracks"))!.n;
+  }
+}

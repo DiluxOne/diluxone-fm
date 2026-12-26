@@ -10,8 +10,9 @@ import { createRequire } from "node:module";
 import { WebSocket } from "ws";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
-import { Library, libraryTitle, libraryVibe } from "../controller/library.ts";
-import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { libraryTitle, libraryVibe } from "../controller/library.ts";
+import { openTestLibrary } from "./helpers/library-db.mts";
+import { libraryTrack } from "./helpers/library-fixtures.mjs";
 import { radioWith } from "./helpers/vote-radio.mts";
 
 const require = createRequire(import.meta.url);
@@ -72,10 +73,10 @@ test("C5: a block that closes with no vote opens the next vote for the music tha
 test("C5: the dev clock moves the schedule the scene hears, and a new stream sends the real hour's back", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-schedule-dev-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  writeLibrary(dir, ["cumbia", "rock", "pop"].flatMap((g) => ["arriba", "tranqui"].flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
+  const library = await openTestLibrary(dir, ["cumbia", "rock", "pop"].flatMap((g) => ["arriba", "tranqui"].flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development", library: new Library({ dir }) });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development", library });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   const messages: any[] = [];
   ws.on("message", (data) => messages.push(JSON.parse(String(data))));

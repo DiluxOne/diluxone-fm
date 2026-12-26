@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://diluxone.fm/schema/library.schema.json",
-  "title": "The library's manifest (FM_DATA_DIR/library/library.json, #485)",
-  "description": "Recorded instrumental tracks generated offline (ACE-Step), one folder per <genre>-<vibe> bucket. Only approved tracks go on air. The files live outside the repository.",
+  "title": "The library's manifest before #596 (FM_DATA_DIR/library/library.json, #485), read only by npm run library:migrate",
+  "description": "Recorded instrumental tracks generated offline (ACE-Step), one folder per <genre>-<vibe> bucket, as a radio kept them before #596. Since #596 the tracks are rows (library_tracks, library_station) whose CHECK constraints carry these rules, and this schema only checks an old manifest before library:migrate moves it.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "tracks"],

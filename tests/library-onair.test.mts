@@ -13,10 +13,11 @@ import { WebSocket } from "ws";
 import { SimulatedChat } from "../controller/chat.ts";
 import { createComposer } from "../controller/composer.ts";
 import { startController } from "../controller/controller.ts";
-import { Library, libraryBucket, pickLibraryTrack, bucketForMusic, type LibraryTrack } from "../controller/library.ts";
+import { libraryBucket, pickLibraryTrack, bucketForMusic, type LibraryTrack } from "../controller/library.ts";
 import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { SettingsStore } from "../controller/settings.ts";
-import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { openTestLibrary } from "./helpers/library-db.mts";
+import { libraryTrack } from "./helpers/library-fixtures.mjs";
 import { openTestStorage } from "./helpers/pg.mts";
 
 const require = createRequire(import.meta.url);
@@ -133,7 +134,7 @@ function listen(port: number): Promise<{ messages: any[]; close: () => void }> {
 }
 
 // Jazz in every vibe, `approved` of each approved (120 s long), the rest pending; `named`: each with a name (#501).
-function jazzLibrary(t: { after: (fn: () => void) => void }, approved: number, named = false) {
+async function jazzLibrary(t: { after: (fn: () => void) => void }, approved: number, named = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-onair-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const tracks = ["tranqui", "arriba", "de-noche"].flatMap((vibe) =>
@@ -142,8 +143,7 @@ function jazzLibrary(t: { after: (fn: () => void) => void }, approved: number, n
       ...(named && { name: `Faro ${vibe} número ${"ABCDEFGH"[i]}`.padEnd(40, "o") }),
     })),
   );
-  writeLibrary(dir, tracks);
-  return new Library({ dir });
+  return openTestLibrary(dir, tracks);
 }
 
 function composer(calls: { genre: string; vibe: string }[]) {
@@ -160,7 +160,7 @@ function composer(calls: { genre: string; vibe: string }[]) {
 // The tracks are approved while the vote is open (#561): with approved jazz from the start the schedule would play
 // it before any vote. At 21:00 the schedule's lofi is composed until then.
 async function voteJazz(t: { after: (fn: () => void) => void }, approved: number, named = false) {
-  const library = jazzLibrary(t, 0, named);
+  const library = await jazzLibrary(t, 0, named);
   const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const clock = fakeClock(NOW);
@@ -179,7 +179,7 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   });
   await new Promise((r) => setTimeout(r, 50));
   for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
-  library.setStatusMany(library.tracks().filter((x) => Number(x.id.slice(-2)) <= approved).map((x) => x.id), "approved");
+  await library.setStatusMany(library.tracks().filter((x) => Number(x.id.slice(-2)) <= approved).map((x) => x.id), "approved");
   await clock.advance(25 * MIN); // the vote closes
   const composedAtClose = calls.length;
   await clock.advance(5 * MIN); // the boundary: block 2 is jazz
@@ -259,7 +259,7 @@ test("C3: a block that leaves the library composes, and no library track follows
 });
 
 test("C3: minApproved is a live setting: lowered to 5, the same bucket plays the library", async (t) => {
-  const library = jazzLibrary(t, 5);
+  const library = await jazzLibrary(t, 5);
   const chat = new SimulatedChat();
   const clock = fakeClock(START);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
@@ -361,10 +361,10 @@ test("C3: the scene's library voice fades in over crossfadeSeconds, fades the sh
   }
 });
 
-test("C3: an approved track whose file is gone never counts toward minApproved", (t) => {
-  const library = jazzLibrary(t, 6);
+test("C3: an approved track whose file is gone never counts toward minApproved", async (t) => {
+  const library = await jazzLibrary(t, 6);
   assert.equal(libraryBucket(library, "jazz-tranqui", 6)?.length, 6);
-  fs.rmSync(path.join(library.dir, "jazz-tranqui/jazz-tranqui-01.mp3"));
+  fs.rmSync(path.join(library.dir, `${library.get("jazz-tranqui-01")!.sha256}.mp3`));
   assert.equal(libraryBucket(library, "jazz-tranqui", 6), null, "five playable tracks: the block composes");
   assert.equal(libraryBucket(library, "jazz-tranqui", 5)?.some((x) => x.id === "jazz-tranqui-01"), false);
 });

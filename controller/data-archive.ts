@@ -244,7 +244,7 @@ function walk(dir: string, rel = "", leaveOut?: RegExp): { dirs: string[]; files
 
 // The values of the secrets set in the environment: the known names, and any whose name ends in _KEY, _TOKEN or
 // _SECRET. Short values (under 8 characters) are not secrets worth matching and would match anything.
-const SECRET_NAMES = ["FM_DATABASE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "FM_SITE_TOKEN", "FM_PUBLIC_FEED_TOKEN", "FM_REPO_TOKEN"];
+const SECRET_NAMES = ["FM_DATABASE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "FM_SITE_TOKEN", "FM_PUBLIC_FEED_TOKEN", "FM_REPO_TOKEN", "FM_STORAGE_CONNECTION_STRING"];
 export function secretValues(env: Record<string, string | undefined>): Buffer[] {
   const values = new Set<string>();
   for (const [name, value] of Object.entries(env)) {

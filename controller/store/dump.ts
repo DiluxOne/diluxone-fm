@@ -2,11 +2,12 @@
 // copy fills them, each ordered by its key. Backups, data:export and data:import use it, so no pg_dump is needed.
 // A dump is one station's: station_id is left out of the rows and written again as the running station on load.
 import type { Db } from "./db.ts";
-import { RECORD_TABLES } from "./migrations.ts";
+import { isShared, RECORD_TABLES, STATION_TABLES } from "./migrations.ts";
 
 export type DumpLine = { table: string; row: Record<string, unknown> };
 
-const KEYS: Record<string, string[]> = { daily_stats: ["day"], demo_ratings: ["genre", "style", "samples"] };
+const KEYS: Record<string, string[]> = { daily_stats: ["day"], demo_ratings: ["genre", "style", "samples"], library_station: ["track_id"] };
+const OWN_TABLES = [...STATION_TABLES, "admin_audit"];
 const keyCols = (table: string) => KEYS[table] ?? ["id"];
 const keyOf = (table: string) => keyCols(table).join(", ");
 const PAGE = 1000;
@@ -22,8 +23,10 @@ export async function dumpRows(db: Db, station: string, onRow: (line: DumpLine) 
   await db.tx(async (t) => {
     await t.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
     for (const table of RECORD_TABLES) {
-      const where = table === "admin_audit" ? "(station_id = $1 OR station_id IS NULL)" : "station_id = $1";
-      const base: unknown[] = [station];
+      // The shared library (#596) goes whole: every station plays from it.
+      const shared = isShared(table);
+      const where = shared ? "TRUE" : table === "admin_audit" ? "(station_id = $1 OR station_id IS NULL)" : "station_id = $1";
+      const base: unknown[] = shared ? [] : [station];
       let extra = "";
       if (table === "security_events" && o.securityFrom !== undefined) {
         base.push(o.securityFrom);
@@ -76,7 +79,7 @@ export async function rowCounts(db: Db): Promise<Record<string, number>> {
 export async function replaceableRows(db: Db, station: string): Promise<{ own: number; other: number }> {
   let own = 0;
   let other = 0;
-  for (const table of RECORD_TABLES) {
+  for (const table of OWN_TABLES) {
     const r = (await db.one<{ own: number; other: number }>(
       `SELECT COUNT(*) FILTER (WHERE station_id = $1) AS own, COUNT(*) FILTER (WHERE station_id IS DISTINCT FROM $1) AS other FROM ${table}`,
       [station],
@@ -88,9 +91,9 @@ export async function replaceableRows(db: Db, station: string): Promise<{ own: n
 }
 
 // Throws unless every record table is empty (any station's row refuses it): what loadRows needs, checked before a
-// restore writes anything else.
+// restore writes anything else. The shared library may hold tracks already: a load only adds the ones it lacks.
 export async function assertEmpty(db: Db): Promise<void> {
-  const busy = Object.entries(await rowCounts(db)).filter(([, n]) => n > 0);
+  const busy = Object.entries(await rowCounts(db)).filter(([table, n]) => n > 0 && !isShared(table));
   if (busy.length) throw new Error(`refused: the database already holds records (${busy.map(([table]) => table).join(", ")}); it loads only into empty tables`);
 }
 
@@ -100,23 +103,38 @@ export async function assertEmpty(db: Db): Promise<void> {
 // old records were moved); another station's rows, or the audit's rows of no station, still refuse it.
 export async function loadRows(db: Db, station: string, rows: AsyncIterable<DumpLine> | Iterable<DumpLine>, options: { replace?: boolean } = {}): Promise<Record<string, number>> {
   return db.tx(async (t) => {
-    if (options.replace) for (const table of [...RECORD_TABLES].reverse()) await t.query(`DELETE FROM ${table} WHERE station_id = $1`, [station]);
+    if (options.replace) for (const table of [...OWN_TABLES].reverse()) await t.query(`DELETE FROM ${table} WHERE station_id = $1`, [station]);
     await assertEmpty(t);
     const columns = await columnsOf(t);
     const counts: Record<string, number> = Object.fromEntries(RECORD_TABLES.map((table) => [table, 0]));
-    for await (const { table, row } of rows) {
+    // A loaded track the database holds already under another id (the same file, by sha256): the station's rows for it
+    // follow the id the database has, so its status and rating are kept and no row points at a track that is not there.
+    const sameFile = new Map<string, string>();
+    for await (const { table, row: line } of rows) {
+      let row = line;
+      if (table === "library_station" && typeof row.track_id === "string" && sameFile.has(row.track_id)) row = { ...row, track_id: sameFile.get(row.track_id) };
       const cols = columns.get(table);
       if (!cols || !(RECORD_TABLES as readonly string[]).includes(table)) throw new Error(`refused: ${JSON.stringify(String(table).slice(0, 40))} is not a table of the records`);
       const names = Object.keys(row).filter((c) => c !== "station_id");
       const unknown = names.find((c) => !cols.has(c));
       if (unknown) throw new Error(`refused: ${table} has no column ${JSON.stringify(unknown.slice(0, 40))}`);
       const values = names.map((c) => (cols.get(c) && row[c] !== null && row[c] !== undefined ? JSON.stringify(row[c]) : row[c]));
+      if (isShared(table)) {
+        // A track the database holds already (by id or by content) stays as it is: never a duplicate.
+        const r = await t.query(`INSERT INTO ${table} (${names.join(", ")}) VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")}) ON CONFLICT DO NOTHING`, values);
+        counts[table] += r.rowCount;
+        if (table === "library_tracks" && r.rowCount === 0 && typeof row.id === "string" && typeof row.sha256 === "string") {
+          const held = await t.query<{ id: string }>(`SELECT id FROM library_tracks WHERE sha256 = $1`, [row.sha256]);
+          if (held.rows[0] && held.rows[0].id !== row.id) sameFile.set(row.id, held.rows[0].id);
+        }
+        continue;
+      }
       const all = ["station_id", ...names];
       await t.query(`INSERT INTO ${table} (${all.join(", ")}) VALUES (${all.map((_, i) => `$${i + 1}`).join(", ")})`, [station, ...values]);
       counts[table]++;
     }
     for (const table of RECORD_TABLES) {
-      if (keyOf(table) !== "id") continue;
+      if (keyOf(table) !== "id" || isShared(table)) continue;
       await t.query(`SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 0) + 1, false)`);
     }
     return counts;

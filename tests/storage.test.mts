@@ -357,7 +357,9 @@ const trackRows = async (s: Storage) => (await s.db.many("SELECT * FROM tracks")
 test("C3: tracks recorded from a voted block hold no chat text, author names or handles in any column", async () => {
   const storage = await openTestStorage();
   const chat = new SimulatedChat();
-  let now = Date.now();
+  // Noon in Argentina, today: from 18:30 to 20:30 the schedule plays jazz already, and the vote for it changes nothing.
+  const noon = new Date(Date.now() - 3 * 3_600_000);
+  let now = Date.UTC(noon.getUTCFullYear(), noon.getUTCMonth(), noon.getUTCDate(), 15);
   const timers: { at: number; fn: () => void; id: number }[] = [];
   let id = 0;
   const clock = {
@@ -523,4 +525,23 @@ test("the repertoire picks by genre, vibe, style, rating threshold and exactly t
   await s.prune({ roundsDays: 0, securityDays: 30, auditDays: 30 }, now + 2 * 24 * HOUR_MS);
   assert.equal((await s.tracks({})).total, 0);
   assert.equal((await s.db.one<{ n: number }>("SELECT COUNT(*) AS n FROM track_plays"))!.n, 0);
+});
+
+test("a restored station's library row follows the track the database already holds for the same file under another id", async () => {
+  const { seedLibrary } = await import("./helpers/library-db.mts");
+  const { libraryTrack } = await import("./helpers/library-fixtures.mjs");
+  const { LibraryRepo } = await import("../controller/store/repos.ts");
+  const dir = tmp();
+  const source = await openTestStorage();
+  const track = libraryTrack("cumbia-tranqui-01", { status: "approved", rating: 5 });
+  await seedLibrary(source.db, path.join(dir, "a"), [track]);
+  const backup = await source.backup({ dir: path.join(dir, "backups"), keep: 7, at: ar("2026-12-24T12:00:00") });
+  // The target holds the same file (same sha256) as another id, imported there before.
+  const target = await openTestStorage();
+  await seedLibrary(target.db, path.join(dir, "b"), [{ ...libraryTrack("cumbia-tranqui-09", { status: "pending" }), sha256: track.sha256 }], "other");
+  const counts = await loadRows(target.db, "mar-de-ajo", backupLines(backup.file));
+  assert.equal(counts.library_tracks, 0, "never a duplicate");
+  assert.equal(counts.library_station, 1);
+  const view = await new LibraryRepo(target.db).view("mar-de-ajo");
+  assert.deepEqual(view.map((t) => [t.id, t.status, t.rating]), [["cumbia-tranqui-09", "approved", 5]]);
 });

@@ -8,9 +8,10 @@ import { WebSocket } from "ws";
 import { SimulatedChat } from "../../controller/chat.ts";
 import type { Composer } from "../../controller/composer.ts";
 import { startController } from "../../controller/controller.ts";
-import { Library } from "../../controller/library.ts";
+import type { Library } from "../../controller/library.ts";
 import { SettingsStore } from "../../controller/settings.ts";
-import { libraryTrack, writeLibrary } from "./library-fixtures.mjs";
+import { openTestLibrary } from "./library-db.mts";
+import { libraryTrack } from "./library-fixtures.mjs";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../../scene/sheet.js");
@@ -50,18 +51,18 @@ export function libraryTracks(genres: string[], vibes: string[], count: number, 
 
 type T = { after: (fn: () => void) => void };
 export type RadioOptions = {
-  tracks?: any[]; // the manifest's entries; written with their files
+  tracks?: any[]; // the library's tracks: rows with their files
   settings?: SettingsStore;
   start?: number;
-  library?: (dir: string) => Library | undefined; // the controller's library (a broken one in C7's tests)
+  library?: (dir: string, tracks: any[]) => Promise<Library | undefined>; // the controller's library (a broken one in C7's tests)
   mode?: "development" | "production";
 };
 
 export async function sourceRadio(t: T, options: RadioOptions = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-music-source-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  writeLibrary(dir, options.tracks ?? libraryTracks(["cumbia", "rock", "pop"], ["arriba", "tranqui"], 15));
-  const library = options.library ? options.library(dir) : new Library({ dir });
+  const tracks = options.tracks ?? libraryTracks(["cumbia", "rock", "pop"], ["arriba", "tranqui"], 15);
+  const library = options.library ? await options.library(dir, tracks) : await openTestLibrary(dir, tracks);
   const settings = options.settings ?? new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
   const chat = new SimulatedChat();
   const clock = fakeClock(options.start ?? Date.parse("2026-12-19T13:10:00-03:00"));

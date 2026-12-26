@@ -16,7 +16,9 @@ import { sceneEnv, sceneOrigins } from "./scene-env.ts";
 import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat, youTubeOptionsFromEnv } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
+import { blobStoreFromEnv } from "./blob-store.ts";
 import { openLibrary } from "./library.ts";
+import { offsiteUpload } from "./offsite-backup.ts";
 import { deployStatusFile, restartFiles, streamRestarter } from "./paths.ts";
 import { deployEvents, readDeployStatus } from "./deploy-status.ts";
 import { startDataDir, startDatabase } from "./data-dir.ts";
@@ -103,8 +105,11 @@ const storage = records.storage!;
 await storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
 await usage.preload();
-// The library of recorded tracks (#485): FM_DATA_DIR/library, outside the repository; a bad manifest is refused.
-const library = openLibrary(path.join(dataDir, "library"));
+// The library of recorded tracks (#485, #596): rows in the records' database, files in FM_DATA_DIR/library named by
+// their sha256, brought from the storage's `library` container (FM_STORAGE_ACCOUNT) by the sync and checked before they
+// play. A storage configuration that fails leaves the radio on what is on its disk.
+const blobs = await blobStoreFromEnv(env).catch((err) => (console.log(JSON.stringify({ storage: "refused", reason: (err as Error).message })), null));
+const library = await openLibrary({ dir: path.join(dataDir, "library"), db: storage.db, station: storage.station, blobs });
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 for (const entry of settings.loadAudit()) await storage.audit(entry); // what loading the settings changed on its own (#373)
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
@@ -151,7 +156,7 @@ try {
   process.exit(1);
 }
 console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or FM_PUBLIC_FEED_TOKEN missing)");
-const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, backupDir: path.join(dataDir, "backups"), mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
+const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, backupDir: path.join(dataDir, "backups"), backupUpload: blobs ? offsiteUpload({ blobs, settingsFile: path.join(dataDir, "settings.json") }) : undefined, mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except

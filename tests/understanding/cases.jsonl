@@ -1203,3 +1203,47 @@
 {"id":"m619-09","text":"ayer jugué a la pelota con mis amigos","expect":{"intents":["chatter"]},"tags":["play-mention-619"]}
 {"id":"g619-01","text":"hola Estela","expect":{"intents":["greeting"]},"tags":["estela-619"]}
 {"id":"g619-02","text":"hola estela!","expect":{"intents":["greeting"]},"tags":["estela-619"]}
+{"id":"p630-01","text":"juga con la pelotita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-02","text":"jugá con la pelotita","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-03","text":"jugá con la pelota","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-04","text":"juga con la pelota","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-05","text":"juga con la pelotita abajo de la lluvia","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-06","text":"jugá con la pelotita abajo de la lluvia","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-07","text":"jugá","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-08","text":"juga","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-09","text":"jugá un rato","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-10","text":"dale jugá","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-11","text":"juga dale","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-12","text":"andá a jugar","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-13","text":"anda a jugar","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-14","text":"andá a jugar un rato","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-15","text":"andate a jugar","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-16","text":"salí a jugar","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-17","text":"sali a jugar","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-18","text":"dale, salí a jugar abajo de la lluvia","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-19","text":"que salga a jugar","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-20","text":"que salga a jugar un rato","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"p630-21","text":"qué salga a jugar dale","expect":{"intents":["visit"],"visit":{"kind":"play"}},"tags":["play-630"]}
+{"id":"v630-01","text":"movete","expect":{"intents":["scene"],"scene":{"estelita":"trotting"}},"tags":["move-630"]}
+{"id":"v630-02","text":"movete estelita","expect":{"intents":["scene"],"scene":{"estelita":"trotting"}},"tags":["move-630"]}
+{"id":"v630-03","text":"dale movete","expect":{"intents":["scene"],"scene":{"estelita":"trotting"}},"tags":["move-630"]}
+{"id":"v630-04","text":"movete un rato porfa","expect":{"intents":["scene"],"scene":{"estelita":"trotting"}},"tags":["move-630"]}
+{"id":"v630-05","text":"Estelita, movete!","expect":{"intents":["scene"],"scene":{"estelita":"trotting"}},"tags":["move-630"]}
+{"id":"v630-06","text":"que se mueva","expect":{"intents":["music","scene"],"music":{"vibe":"upbeat"},"scene":{"estelita":"trotting"}},"tags":["move-630"]}
+{"id":"v630-07","text":"qué se mueva","expect":{"intents":["music","scene"],"music":{"vibe":"upbeat"},"scene":{"estelita":"trotting"}},"tags":["move-630"]}
+{"id":"v630-08","text":"que se mueva Estelita","expect":{"intents":["music","scene"],"music":{"vibe":"upbeat"},"scene":{"estelita":"trotting"}},"tags":["move-630"]}
+{"id":"v630-09","text":"dale que se mueva","expect":{"intents":["music","scene"],"music":{"vibe":"upbeat"},"scene":{"estelita":"trotting"}},"tags":["move-630"]}
+{"id":"v630-10","text":"andá a correr","expect":{"intents":["scene"],"scene":{"estelita":"chasing_foam"}},"tags":["move-630"]}
+{"id":"v630-11","text":"anda a correr","expect":{"intents":["scene"],"scene":{"estelita":"chasing_foam"}},"tags":["move-630"]}
+{"id":"v630-12","text":"salí a correr","expect":{"intents":["scene"],"scene":{"estelita":"chasing_foam"}},"tags":["move-630"]}
+{"id":"v630-13","text":"sali a correr","expect":{"intents":["scene"],"scene":{"estelita":"chasing_foam"}},"tags":["move-630"]}
+{"id":"v630-14","text":"andá a correr un rato","expect":{"intents":["scene"],"scene":{"estelita":"chasing_foam"}},"tags":["move-630"]}
+{"id":"m630-01","text":"mi hijo juega a la pelota","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-02","text":"ayer jugué a la pelota","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-03","text":"ayer jugue a la pelota","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-04","text":"juega Boca","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-05","text":"jugá al fútbol conmigo","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-06","text":"juga al futbol conmigo","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-07","text":"me voy a jugar","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-08","text":"me voy a jugar un rato","expect":{"intents":["chatter"]},"tags":["mention-630"]}
+{"id":"m630-09","text":"jugá conmigo","expect":{"intents":["chatter"]},"tags":["mention-630"]}
