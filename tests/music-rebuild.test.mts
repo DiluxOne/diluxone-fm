@@ -151,8 +151,9 @@ test("C3: after a reset the meter takes the late-note count as its baseline, so 
   assert.equal(feed(meter, m, 250, 1, { late: timing.LATE_NOTES_MAX_PER_MINUTE + 8 }).behind, true, "a count that grows after it");
 });
 
-test("C3: a rebuild makes a new audio context at the scene's rate, closes the old one and plays the sheet", async (t) => {
-  t.mock.timers.enable({ apis: ["setInterval"] }); // the loudness steering's timer, which Node would keep alive
+test("C3: a rebuild makes a new audio context at the scene's rate, plays the sheet, and closes the old one once the new one comes in", async (t) => {
+  // The loudness steering's timer, which Node would keep alive, and the handover's, moved by hand.
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const { Tone, FM } = require("./helpers/web-audio.js");
   require("../scene/samples/samples.js");
   require("../scene/instruments.js");
@@ -166,11 +167,20 @@ test("C3: a rebuild makes a new audio context at the scene's rate, closes the ol
   music.set({ genre: "cumbia", vibe: "upbeat", bpm: 96 });
   music.playSheet(sheet);
   const started: number[] = [];
-  assert.equal(await music.rebuild(sheet, () => started.push(1)), true);
+  const rebuilt = music.rebuild(sheet, () => started.push(1));
+  t.mock.timers.tick(500);
+  assert.equal(await rebuilt, true);
   const second = Tone.getContext();
   assert.notEqual(second, first, "a new context");
   assert.notEqual(second.rawContext, first.rawContext, "a new audio context, not the same one wrapped again");
-  assert.equal(first.rawContext.state, "closed", "the old one is closed");
+  // #462: the old room plays on until the new one's first bar, and fades out over it.
+  assert.notEqual(first.rawContext.state, "closed", "the old one still plays while the new one comes in");
+  // The new track's bar line (at most a bar and a half away), its first bar and the margin: about 6 s at 96 bpm.
+  t.mock.timers.tick(10_000);
+  await new Promise((r) => setImmediate(r));
+  // Its close() settles on the audio thread: up to 2 s of real time.
+  for (const until = Date.now() + 2000; Date.now() < until && first.rawContext.state !== "closed"; ) await new Promise((r) => setImmediate(r));
+  assert.equal(first.rawContext.state, "closed", "the old one is closed once the new one came in");
   assert.equal(second.rawContext.sampleRate, timing.CONTEXT_OPTIONS.sampleRate);
   assert.equal(second.state, "running");
   assert.equal(music.current(), sheet, "the same sheet plays");

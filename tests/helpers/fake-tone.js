@@ -105,6 +105,7 @@ function createFakeTone(options = {}) {
       cleared.add(id);
     },
     nextSubdivision: () => 0.05,
+    toSeconds: (v) => Tone.Time(v).toSeconds(),
     PPQ: 192,
     getTicksAtTime: () => 0,
   };
@@ -116,8 +117,11 @@ function createFakeTone(options = {}) {
     now: () => clock.now,
     dbToGain: (db) => 10 ** (db / 20),
     start: () => Promise.resolve(),
-    getContext: () => ({ state: "running", sampleRate: 8000, createBuffer: (ch, n) => ({ getChannelData: () => new Float32Array(Math.min(n, 64)) }) }),
+    getContext: () => context,
   });
+  // One context, the transport's own (Tone's transport.context), with the audio clock.
+  const context = { state: "running", sampleRate: 8000, now: () => clock.now, immediate: () => clock.now, createBuffer: (ch, n) => ({ getChannelData: () => new Float32Array(Math.min(n, 64)) }) };
+  transport.context = context;
   return { Tone, built, played, repeats, onces, cleared, connections, automation, nodeOf, transport, clock };
 }
 

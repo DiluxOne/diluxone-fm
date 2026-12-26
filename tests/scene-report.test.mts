@@ -80,6 +80,37 @@ test("C2: a viewer's visit is accepted only as the fixed anonymous line; a line 
   }
 });
 
+// #462: `music_state` names what the current sheet played lately, catalog ids only, in every mode.
+test("C1: a music report keeps a well-formed `instruments` list and is dropped whole when it is malformed", () => {
+  const base = { type: "music_state", scene: { id: "a3f9", embed: "standalone" }, running: true, transport: "started", db: -20, playing: true };
+  const instruments = [
+    { part: "bass", instrument: "upright", source: "synth" },
+    { part: "comp", instrument: "nylon", source: "samples" },
+    { part: "lead", instrument: "flute", source: "synth" },
+    { part: "perc", instrument: "bombo", source: "samples" },
+  ];
+  assert.deepEqual(validateSceneReport({ ...base, instruments }), { ...base, instruments });
+  // A library track, or no music yet: an empty list.
+  assert.deepEqual(validateSceneReport({ ...base, instruments: [] }), { ...base, instruments: [] });
+  // An older page sends none.
+  assert.deepEqual(validateSceneReport(base), base);
+  const entry = { part: "comp", instrument: "nylon", source: "synth" };
+  for (const bad of [
+    "nylon",
+    { 0: entry },
+    Array.from({ length: 25 }, () => entry),
+    [{ ...entry, part: "drums" }],
+    [{ ...entry, instrument: "Nylon" }],
+    [{ ...entry, instrument: "nylon guitar" }],
+    [{ ...entry, instrument: "<b>" }],
+    [{ ...entry, instrument: "a".repeat(25) }],
+    [{ ...entry, instrument: 3 }],
+    [{ ...entry, extra: 1 }],
+    [{ part: "comp", instrument: "nylon" }],
+    [null],
+  ]) assert.equal(validateSceneReport({ ...base, instruments: bad }), null, JSON.stringify(bad));
+});
+
 test("C3: music_state names the music that plays, catalog genre, style and vibe and a bounded bpm, and a report with anything else is dropped", () => {
   const base = { type: "music_state", scene: { id: "ab12", embed: "lab" }, running: true, transport: "started", db: -20, playing: true };
   const named = { ...base, genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 96 };

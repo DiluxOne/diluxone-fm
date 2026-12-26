@@ -10,7 +10,7 @@ const { FakeNode, fakeDocument } = require("./fake-dom.js");
 const { fakeContext } = require("./scene-sandbox.js");
 
 const SCENE = path.join(__dirname, "..", "..", "scene");
-const REAL = ["genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "sheet.js", "weather-model.js", "messages.js", "dev.js", "group-log.js", "activity.js", "ws-client.js", "frame-math.js", "music-timing.js"];
+const REAL = ["genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "sheet.js", "weather-model.js", "messages.js", "dev.js", "group-log.js", "activity.js", "ws-client.js", "frame-math.js", "music-timing.js", "music-report.js"];
 
 const SHEET = { title: "Tema local", genre: "bossa", vibe: "chill", bpm: 84 };
 
@@ -82,6 +82,10 @@ function mainSandbox(options = {}) {
     setInterval: setTimer(true),
     setTimeout: setTimer(false),
     clearTimeout: (id) => {
+      const timer = timers.find((t) => t.id === id);
+      if (timer) timer.done = true;
+    },
+    clearInterval: (id) => {
       const timer = timers.find((t) => t.id === id);
       if (timer) timer.done = true;
     },
@@ -202,6 +206,8 @@ function mainSandbox(options = {}) {
       quality: () => (music.quality ? { ...music.quality } : null),
       built: () => music.built !== false,
       current: () => music.current || null,
+      // What sounded lately (#462): the engine's voices, an array the test sets.
+      activeVoices: () => music.voices || [],
       behind: () => ({ behind: Boolean(music.behind), ratio: music.behind ? 0.5 : 1 }),
       transportState: () => music.transport || "started",
       level: () => music.level,

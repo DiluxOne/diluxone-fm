@@ -572,6 +572,9 @@
     const fx = preset.fx;
     const rnd = seeded(opts.seed);
     const transport = Tone.getTransport();
+    // The context the track was built on: its clock times the track's fades even after a rebuild made another one
+    // current (the old room keeps playing until the new one comes in).
+    const context = transport.context;
     const nodes = [];
     const track = (node) => (nodes.push(node), node);
 
@@ -703,8 +706,19 @@
 
     const late = opts.late;
     const id = transport.scheduleRepeat((time) => {
+      // A track left on a context a rebuild replaced plays out its last bars: a voice it would build now belongs to
+      // the new context and cannot connect to its own nodes, so that note is dropped, never the step loop.
+      if (Tone.getContext() === context) return stepAt(time);
+      try {
+        stepAt(time);
+      } catch {
+        // the note of a voice that could not be built on the old context
+      }
+    }, "16n", nextBarTicks(Tone, transport));
+
+    function stepAt(time) {
       // A step whose time has already passed on the audio clock is a late note (scene/music-timing.js).
-      if (late) late.noteAt(time, Tone.immediate());
+      if (late && Tone.getContext() === context) late.noteAt(time, context.immediate());
       const s = step % 16;
       const n = Math.floor(step / 16);
       step++;
@@ -716,7 +730,7 @@
       const compLine = phraseLine(groove, "comp", bar.inSection);
       const swing = groove.swing || preset.swing;
       const energy = clamp(section.energy * (0.75 + 0.25 * V.energy), 0, 1);
-      const six = Tone.Time("16n").toSeconds();
+      const six = transport.toSeconds("16n");
       const beat = six * 4;
       const human = (swing.humanize ?? 0.007) * rnd();
       const t = time + swingOf(swing, s) * six + human;
@@ -864,7 +878,7 @@
         if (!harmony) harmony = pitchedVoice(c, leadName, leadSynth, { bus: "lead", part: "lead", release: 0.3, chain: leadChain });
         harmony.play(under(midi, second.interval, bar), six * note.len * 0.92, t, vel(0.62) * 0.6);
       }
-    }, "16n", nextBarTicks(Tone, transport));
+    }
 
     let fading = false;
     let disposed = false;
@@ -881,10 +895,11 @@
         tone.frequency.setTargetAtTime(V.bright, time, seconds / 3);
         for (const [g, amount] of sends) g.gain.setTargetAtTime(V.reverb * amount, time, seconds / 3);
       },
+      // Returns when it starts coming in (its context's time), for the track it replaces to hold until then.
       fadeIn(seconds, onStart) {
         // From the next bar line, scheduled on the audio clock itself: no transport callback has to arrive for the
         // track to come in (one that never did was silence). Within a bar and a half, whatever the tempo does.
-        const now = Tone.now();
+        const now = context.now();
         let at = transport.nextSubdivision("1m");
         if (!(at > now) || at - now > barSeconds(transport.bpm.value) * 1.5) at = now + 0.05;
         fader.gain.linearRampTo(1, seconds, at);
@@ -893,17 +908,20 @@
         // A timer, not Tone.Draw: Draw rides requestAnimationFrame, which a hidden or scrolled-away iframe
         // pauses, and drops late callbacks, so the "it started" line would never come.
         if (onStart) setTimeout(() => fading || onStart(), (at - now) * 1000);
+        return at;
       },
-      fadeOutAndDispose(seconds) {
+      // Out over `seconds`, from `from` (its context's time; now when it is past or not given), holding its level
+      // until then (#462: the leaving track keeps playing until the arriving one's first bar), then disposed.
+      fadeOutAndDispose(seconds, from) {
         fading = true;
-        const now = Tone.now();
-        fader.gain.cancelScheduledValues(now);
-        delay.gain.cancelScheduledValues(now);
-        wet.gain.cancelScheduledValues(now);
-        fader.gain.linearRampTo(0, seconds, now);
-        delay.gain.linearRampTo(0, seconds, now);
-        wet.gain.linearRampTo(0, seconds, now);
-        setTimeout(dispose, (seconds + 4) * 1000);
+        const now = context.now();
+        const start = Number.isFinite(from) && from > now ? from : now;
+        for (const g of [fader.gain, delay.gain, wet.gain]) {
+          g.cancelAndHoldAtTime(now);
+          g.linearRampTo(0, seconds, start);
+        }
+        setTimeout(dispose, (start - now + seconds + 4) * 1000);
+        return start - now + seconds;
       },
       dispose,
     };
@@ -967,8 +985,9 @@
 
   // A new audio context for the music, made current (scene/music-timing.js CONTEXT_OPTIONS): the browser's own,
   // at `sampleRate` (the Audio quality setting's; Tone.Context does not pass one on), wrapped by Tone. Tone's previous context is
-  // disposed and its audio closed, so the page runs one audio context, not two audio threads and two tickers.
-  function newContext(Tone, rate) {
+  // disposed and its audio closed, so the page runs one audio context, not two audio threads and two tickers; with
+  // `keepOld` (a rebuild, #462) the previous one keeps playing, and whoever asked closes it once the new one sounds.
+  function newContext(Tone, rate, keepOld = false) {
     const timing = FM.musicTiming;
     if (!timing || typeof Tone.setContext !== "function" || typeof Tone.Context !== "function") return null;
     const { latencyHint, lookAhead } = timing.CONTEXT_OPTIONS;
@@ -984,7 +1003,7 @@
     }
     const context = native ? new Tone.Context({ context: native, latencyHint, lookAhead }) : new Tone.Context({ ...timing.CONTEXT_OPTIONS, sampleRate });
     context.lookAhead = lookAhead;
-    Tone.setContext(context, true);
+    Tone.setContext(context, !keepOld);
     return context;
   }
 
@@ -1015,11 +1034,11 @@
 
     // The music's own audio context, the room on it and the transport at the audience's tempo. The sample bank is
     // made once: its decoded buffers belong to no context, so a rebuilt one plays them as they are.
-    function setup() {
+    function setup(keepOld = false) {
       const Tone = root.Tone;
       // Room for the music (scene/music-timing.js, #370): a context made for playback that schedules each note
       // well ahead, set before any node is made (every node belongs to the context current when it is made).
-      newContext(Tone, quality && quality.sampleRate);
+      newContext(Tone, quality && quality.sampleRate, keepOld);
       const room = buildGraph(Tone, cost());
       if (!bank) {
         bank = FM.instruments.create(Tone, samplesUrl);
@@ -1085,15 +1104,17 @@
         .catch(() => end("error"));
       return voice;
     }
-    function fadeOutVoice(voice, seconds) {
+    // `from`: when the fade starts, in seconds from now (now by default).
+    function fadeOutVoice(voice, seconds, from = 0) {
       if (!voice) return;
       voice.done = true;
       try {
-        voice.gain.gain.linearRampTo(0, Math.max(0.05, seconds), graph ? graph.Tone.now() : 0);
+        // On its own context's clock: after a rebuild it is not the current one.
+        voice.gain.gain.linearRampTo(0, Math.max(0.05, seconds), voice.gain.context.now() + from);
       } catch {
         // a node of a context that already broke
       }
-      setTimeout(() => disposeVoice(voice), (Math.max(0.05, seconds) + 0.5) * 1000);
+      setTimeout(() => disposeVoice(voice), (from + Math.max(0.05, seconds) + 0.5) * 1000);
     }
     function disposeVoice(voice) {
       voice.done = true;
@@ -1135,32 +1156,67 @@
       rampEnds = 0;
     }
 
-    // The watchdogs' first step (#428, scene/director.js and the controller's music_rebuild): every track and node
-    // disposed, the old audio context closed, the room built again on a new context at the scene's rate, and
-    // `sheet` played from the first bar. A context whose audio thread fell behind, or stopped reaching the air while
-    // it said "running", is gone with it; the browser keeps running.
-    async function rebuild(sheet, onStart) {
-      if (!graph) return false;
-      const replay = lib; // a library track replays from its start on the new context
-      disposeTracks();
-      lib = null;
+    // The room a rebuild replaced (#462): its context, its graph, its tracks and its library voice, playing until
+    // the new room comes in, then faded out and closed. One at a time: a rebuild during a handover closes the last.
+    let handover = null;
+    function closeRoom(room) {
+      if (!room) return;
+      if (handover === room) handover = null;
+      clearTimeout(room.timer);
+      if (room.lib) disposeVoice(room.lib);
+      for (const e of room.engines) e.dispose();
       try {
-        graph.dispose();
+        room.graph.dispose();
       } catch {
         // a node of a context that already broke: it goes with the context
       }
+      try {
+        room.context.dispose(); // its audio closed: the page is back to one audio thread
+      } catch {
+        // already closed
+      }
+    }
+    // The old room keeps playing for `after` seconds (until the new one's first bar), then fades out over `fade`.
+    function handOver(room, after, fade) {
+      for (const e of room.engines) e.fadeOutAndDispose(fade, room.context.now() + after);
+      if (room.lib) fadeOutVoice(room.lib, fade, after);
+      room.timer = setTimeout(() => closeRoom(room), (after + fade + 0.5) * 1000);
+    }
+
+    // The watchdogs' first step (#428, scene/director.js and the controller's music_rebuild), and a new Audio
+    // quality: the room built again on a new context at the scene's rate and `sheet` played from the first bar,
+    // while the old room keeps playing (#462); once the new one comes in, the old one fades out over that bar, and
+    // its tracks, its nodes and its audio context are closed. A context whose audio thread fell behind, or stopped
+    // reaching the air while it said "running", is gone with it; the browser keeps running.
+    async function rebuild(sheet, onStart) {
+      if (!graph) return false;
+      closeRoom(handover);
+      const replay = lib; // a library track replays from its start on the new context
+      const room = { graph, context: graph.Tone.getContext(), engines: [engine, ...retiring].filter(Boolean), lib, timer: null };
+      engine = null;
+      retiring.clear();
+      lib = null;
+      clearTimeout(rampLater);
+      rampEnds = 0;
       graph = null;
-      setup();
+      setup(true);
+      handover = room;
       const { Tone, transport } = graph;
       await Promise.race([Promise.resolve(Tone.start()).catch(() => {}), new Promise((r) => setTimeout(r, 500))]);
+      if (handover !== room) return true; // another rebuild came meanwhile: it closed this one's old room
       if (replay) {
         lib = libraryVoice({ ...replay.msg }, 0.05, replay.onStart, replay.onEnd);
+        handOver(room, 0, 0.5);
         return true;
       }
-      if (!sheet) return true; // nothing played yet: the room alone, for the next sheet
+      if (!sheet) {
+        closeRoom(room); // nothing played yet: the room alone, for the next sheet
+        return true;
+      }
       tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0), sheet.style, music.vibe);
       transport.bpm.value = tempo;
-      play(sheet, 1, onStart);
+      const arrives = play(sheet, 1, onStart);
+      handOver(room, Math.max(0, arrives - Tone.now()), barSeconds(tempo));
       return true;
     }
 
@@ -1175,12 +1231,13 @@
       return rebuild(engine ? engine.sheet : null);
     }
 
+    // Returns when the new track comes in (the context's time), or null while the room is not built.
     function play(sheet, bars, onStart) {
       if (!graph) {
         pending = sheet;
         pendingStart = onStart;
         pendingLib = null;
-        return;
+        return null;
       }
       if (lib) {
         // A sheet after a library track comes from a change of the music's source or a library that cannot play
@@ -1191,13 +1248,16 @@
       const old = engine;
       const seconds = bars * barSeconds(music.bpm);
       engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, player: graph.player, vibe: music.vibe, seed: ++seed, late, cost: cost() });
-      engine.fadeIn(seconds, onStart);
+      const arrives = engine.fadeIn(seconds, onStart);
+      // The leaving track keeps its level until the arriving one's first bar and fades out over it (#462): the bus
+      // is never left to a track that has not come in yet.
       if (old) {
         retiring.add(old);
-        old.fadeOutAndDispose(seconds + barSeconds(music.bpm));
-        setTimeout(() => retiring.delete(old), (seconds + barSeconds(music.bpm) + 5) * 1000);
+        const gone = old.fadeOutAndDispose(barSeconds(music.bpm), arrives);
+        setTimeout(() => retiring.delete(old), (gone + 5) * 1000);
       }
       rampTempo();
+      return arrives;
     }
 
     // The watchdog's second step (scene/director.js): the context resumed if the browser suspended it, the
@@ -1255,8 +1315,12 @@
       running() {
         return Boolean(root.Tone) && root.Tone.getContext().state === "running";
       },
-      // How loud the music is right now (dBFS, the sea apart), for the watchdog.
-      level: () => (graph ? graph.meter.getValue() : -Infinity),
+      // How loud the music is right now (dBFS, the sea apart), for the watchdog: during a rebuild's handover, the
+      // louder of the old room still playing and the new one coming in.
+      level() {
+        const now = graph ? graph.meter.getValue() : -Infinity;
+        return handover ? Math.max(now, handover.graph.meter.getValue()) : now;
+      },
       // Late notes in the last minute, for the scene's music report (0 before the music starts).
       lateNotes: () => (graph && late ? late.perMinute(graph.Tone.immediate()) : 0),
       // A new track: crossfades on the next bar into the sheet; onStart runs when it really starts.

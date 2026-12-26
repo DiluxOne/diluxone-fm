@@ -111,8 +111,21 @@
     };
   }
   function exposeDebug() {
-    if (devMode) FM.debug = { state: debugState };
-    else delete FM.debug;
+    if (devMode) {
+      FM.debug = { state: debugState };
+      // The music E2E's probe (#462, e2e/music.spec.ts): the music bus's level from the meter it already feeds (the
+      // one music_state and the watchdogs read, no new node on the graph), silence's threshold, the instruments the
+      // report carries and the genre that should be playing. Read-only; production never defines it.
+      FM.devProbe = {
+        level: () => music.level(),
+        silentDb: FM.director.SILENT_DB,
+        instruments: () => instrumentsNow(),
+        genre: () => ({ genre: state.target.genre, style: state.target.style || null, vibe: state.target.vibe }),
+      };
+    } else {
+      delete FM.debug;
+      delete FM.devProbe;
+    }
   }
 
   function apply(change) {
@@ -158,7 +171,12 @@
   function playSheet(sheet, number, bridge) {
     state.library = null;
     const started = startLine(sheet, number, bridge);
-    music.playSheet(sheet, started);
+    // A new track reports its instruments as it starts and once its first bars have played (#462), not only on the
+    // 5 s timer.
+    music.playSheet(sheet, () => {
+      if (started) started();
+      reportTrackStart();
+    });
     overlay.playing(sheet); // the strip's "Suena: …" line (#443) names what plays, never what is only planned
     // A new track comes in from silence over the next bar and two more: the watchdog waits for it.
     holdForFadeIn();
@@ -571,7 +589,7 @@
   }
 
   // Every 5 s, in every mode: the music's state for the controller's watchdog (controller/music-health.ts). Only
-  // levels, states, times, the late-note count, the beach watchdog's count and resets (kind and band), and the music that
+  // levels, states, times, the late-note count, the instruments that played lately (catalog ids, #462), the beach watchdog's count and resets (kind and band), and the music that
   // plays by its catalog values (genre, style, vibe, bpm; #461). `playing`: the meter alone, above
   // silence. The fade-in hold is only for the page's own watchdog: every rescue re-arms it, so reporting it would
   // hide a ladder that keeps failing from the controller.
@@ -587,6 +605,33 @@
     if (!c.GENRES.includes(t.genre) || !c.VIBES.includes(t.vibe)) return {};
     const bpm = Number.isFinite(t.bpm) && t.bpm >= c.BPM_MIN && t.bpm <= c.BPM_MAX ? { bpm: t.bpm } : {};
     return { genre: t.genre, ...playingStyle(), vibe: t.vibe, ...bpm };
+  }
+  // What the current sheet played lately, as catalog ids (scene/music-report.js, #462): none for a library track.
+  function instrumentsNow() {
+    const current = typeof music.current === "function" ? music.current() : null;
+    if (!FM.musicReport || typeof music.activeVoices !== "function" || (current && current.kind === "library")) return [];
+    return FM.musicReport.instrumentsReport(music.activeVoices());
+  }
+  let reportReady = false; // the socket's link exists (a track may start before it)
+  // A new track reports at once, then every START_CHECK_MS for its first START_WATCH_MS whenever what it played changed,
+  // so its instruments are named as soon as they sound (a slow genre's first notes can come a bar after it starts).
+  const START_CHECK_MS = 750;
+  const START_WATCH_MS = 6000;
+  let startWatch = null;
+  function reportTrackStart() {
+    if (!reportReady) return;
+    clearInterval(startWatch);
+    reportMusic();
+    let sent = JSON.stringify(instrumentsNow());
+    let left = Math.floor(START_WATCH_MS / START_CHECK_MS);
+    startWatch = setInterval(() => {
+      const now = JSON.stringify(instrumentsNow());
+      if (now !== sent) {
+        sent = now;
+        reportMusic();
+      }
+      if (--left <= 0) clearInterval(startWatch);
+    }, START_CHECK_MS);
   }
   function reportMusic() {
     const db = music.level();
@@ -607,6 +652,7 @@
       // How many the beach's watchdog freed since the page loaded (scene/life.js, #368): a count, for the logs.
       ...(life.stuck > 0 && { stuck: life.stuck }),
       ...(freed.length > 0 && { freed }),
+      instruments: instrumentsNow(), // catalog ids only (#462)
       // The music that plays, catalog values only (#461): what the dev center chose by hand, or the rounds'.
       ...namedMusic(),
     });
@@ -767,6 +813,7 @@
   const link = FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, onConnection, { dev: () => devMode });
   sendToController = (message) => devMode && link.send(message);
   reportBeach = (message) => link.report(message);
+  reportReady = true;
   setInterval(reportControl, 2000); // rounds, the autopilot and her own pose change things meanwhile (dev only)
   requestAnimationFrame(frame);
 })(typeof self !== "undefined" ? self : this);

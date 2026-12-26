@@ -138,6 +138,27 @@ test("a new track crossfades: the old one fades out and is disposed with its ste
   assert.ok(source.disposed);
 });
 
+test("C2 (#462): the leaving track keeps its level until the arriving one's first bar and fades out over that bar", async (t) => {
+  const { stub, music } = await engineWith(sheetOf("reggae"));
+  // A track's fader: the first gain it builds that ramps up to 1.
+  const fader = (from) => stub.nodes.slice(from).find((n) => n.type === "Gain" && n.params.gain && n.params.gain.events.some((e) => e[0] === "linearRampTo" && e[1] === 1));
+  const leaving = fader(0);
+  stub.clock.now = 10; // the leaving track came in long ago
+  const built = stub.nodes.length;
+  music.playSheet(sheetOf("reggae", { chords: ["F"] }));
+  const arriving = fader(built);
+  const comesIn = arriving.params.gain.events.find((e) => e[0] === "linearRampTo")[3];
+  assert.equal(comesIn, 10.5, "the arriving track comes in on the next bar line");
+  const out = leaving.params.gain.events.slice(-2);
+  assert.deepEqual(out[0], ["hold", 10], "the leaving track's level held from now, no ramp cancelled back to an older value");
+  assert.deepEqual(out[1], ["linearRampTo", 0, 3, 10.5], "to silence over the arriving track's first bar (80 bpm), from its bar line");
+  // Disposed only once that bar is over.
+  t.mock.timers.tick(3_400);
+  assert.equal(leaving.disposed, false);
+  t.mock.timers.tick(10_000);
+  assert.equal(leaving.disposed, true);
+});
+
 test("one tempo ramp at a time: a change during a ramp waits for it to end", async (t) => {
   const { stub, music } = await engineWith(sheetOf("reggae"));
   const ramps = () => stub.transport.bpm.events.filter((e) => e[0] === "rampTo");
