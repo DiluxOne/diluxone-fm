@@ -991,7 +991,7 @@
       const until = reason === "state" ? t + drawMs(storm ? STORM_OUTING_MS : OUTING_MS) : t;
       Object.assign(outing, { open: true, since: t, until, max: storm ? STORM_OUTING_MAX_MS : OUTING_MAX_MS, storm, reason, state: state || null });
     }
-    // A visit still with her (not yet saying goodbye or walking away), a crowd or a group.
+    // A visit still with her (not yet walking away), a crowd or a group.
     function visitUnderWay() {
       if (crowd || group) return true;
       if (friend && !friend.byState && !friend.leaveEarly) return true;
@@ -1001,6 +1001,7 @@
     }
     function updateOuting(t, env, dogInfo, wet, storm) {
       if (outingAsk && (!wet || t - outingAsk.at > ASK_MS)) outingAsk = null; // dry: she just does it
+      if (!storm && !outing.open && outing.restUntil !== Infinity) outing.storm = false; // a new storm sends her running in
       if (outing.open) {
         // A storm that starts while she is out cuts the outing once to the storm's times: it ends as a storm's
         // outing does (the visit under way to its end, then a trot back), never a run back at once (#631).

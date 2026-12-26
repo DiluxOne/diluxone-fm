@@ -1469,6 +1469,24 @@ test("#631 C5: in a storm with nobody asking for 10 minutes she never leaves the
   }
 });
 
+test("#631: back from a storm's outing she trots in, and a storm that comes again later sends her running", () => {
+  const b = rainBeach(850, STORM, "trotting");
+  const gait = () => b.life.interest(b.dog.info().x, b.dog.info().y, b.now()).gait;
+  assert.equal(gait(), "run", "the storm's first run to the umbrella");
+  b.FM.life.outing("trotting");
+  let back = null;
+  b.run(90, () => {
+    const o = b.life.outingState;
+    if (o.since && !o.open && back === null) back = gait();
+  });
+  assert.equal(back, "trot", "back from the outing she trots");
+  b.env.weather = RAIN;
+  b.run(5);
+  b.env.weather = STORM;
+  b.run(1);
+  assert.equal(gait(), "run", "a new storm sends her running in");
+});
+
 // #618 C7, #631 C6: an outing at 30 fps, out, back and the shake, never jumps: in the rain, in a storm (a voted state
 // and a visit), and when a storm starts while she is out, which cuts the outing to the storm's times instead of
 // sending her running back.
