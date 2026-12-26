@@ -367,7 +367,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       if (mode === "development") for (const message of overrides.replay()) send(message as unknown as SceneMessage);
       // The schedule's music as decided here (#561), so the scene plays and names the genre really on air.
       send({ type: "schedule", music: scheduleMusic() });
-      send({ type: "messages", items: current.screenMessages.items, panel: current.screenMessages.panel, order: current.screenMessages.order });
+      send({ type: "messages", items: current.screenMessages.items, panel: current.screenMessages.panel, order: current.screenMessages.order, size: current.screenMessages.size });
       send({ type: "beach", ...current.beach });
       send({ type: "audio", quality: current.audio });
       for (const message of runner.snapshot()) send(message);
@@ -965,7 +965,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     if (next.blocks.passMinutes !== before.blocks.passMinutes && !running) schedulePass(Math.max(clock.now(), lastPassAt + next.blocks.passMinutes * MINUTE_MS));
     if (JSON.stringify(next.blocks) !== JSON.stringify(before.blocks)) events.emit("block", blockInfo());
     checkBrain();
-    if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items, panel: next.screenMessages.panel, order: next.screenMessages.order });
+    if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items, panel: next.screenMessages.panel, order: next.screenMessages.order, size: next.screenMessages.size });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
     // "Estelita y la playa" (#530) applies live too.

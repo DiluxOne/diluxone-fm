@@ -411,3 +411,34 @@ test("#530: an unchanged settings event keeps the cards; leaving an edit redraws
   p.window.FMSettingsForm.discard();
   assert.equal(field(p, "ai", "text").value, "Música creada por una IA");
 });
+
+// #564 C4: "Tamaño de la franja": the band's size in plain words (Normal, Grande, Muy grande), the same values as the
+// scene's, saved with the items; hidden when the server has none (before #564).
+test("#564 C4: Tamaño de la franja picks the band's size and Guardar sends it with the items", async () => {
+  const stripMessages = require("../scene/strip-messages.js");
+  const p = await open((body) => ({ settings: { screenMessages: body.screenMessages } }));
+  assert.equal(p.$("sm-size").hidden, true, "no size from the server: hidden");
+  p.app.state.settings.screenMessages = { items: structuredClone(ITEMS), size: "large" };
+  p.handlers.settings();
+  assert.equal(p.$("sm-size").hidden, false);
+  const select = p.document.querySelector('#sm-size [data-field="size"]');
+  assert.deepEqual([...select.options].map((o) => o.value), stripMessages.SIZES);
+  assert.deepEqual([...select.options].map((o) => o.textContent), ["Normal", "Grande", "Muy grande"]);
+  assert.equal(select.value, "large");
+  assert.match(p.$("sm-size").textContent, /Tamaño de la franja/);
+  select.value = "xlarge";
+  p.fire(select, "change");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  p.click(p.$("sm-save"));
+  await settle();
+  assert.equal(saved(p)[0].body.screenMessages.size, "xlarge");
+  assert.equal(p.document.querySelector('#sm-size [data-field="size"]').value, "xlarge", "the saved size stays shown");
+});
+
+// #564 C4: the "Tamaño de la franja" card sits in the page's HTML with Mensajes en pantalla's other cards, right
+// before the vote panel's, hidden until the server sends a size; the script fills it, never builds it.
+test("#564 C4: the band's size card is in the page with the other cards, before the vote panel's", () => {
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "simulator", "index.html"), "utf8");
+  const section = html.slice(html.indexOf('id="screen-messages"'));
+  assert.match(section, /<div id="sm-list"><\/div>\s*<div id="sm-size" class="card" hidden><\/div>\s*<div id="sm-panel" class="card"><\/div>/);
+});

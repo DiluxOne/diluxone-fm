@@ -4,7 +4,8 @@
 // stays (seconds or minutes), and a text where it has one (what plays and the vote are built from live data; the
 // greetings, visits and reply have no line to edit). Since #515 also the vote panel's moments (when it shows: as a vote
 // opens, after a vote, before the close, with the result; each on or off with its seconds) and the band's order of the
-// activity kinds. Saved with the rest of the settings (audited) and pushed live to the scene.
+// activity kinds, and since #564 the band's text size (Normal, Grande, Muy grande). Saved with the rest of the settings
+// (audited) and pushed live to the scene.
 // Since #530 the invitations to greet are one more kind, and each card previews its line as the scene draws it
 // (simulator/strip-preview.js), following every edit before saving, in this page only.
 // Text from the server goes in with textContent / .value, never innerHTML.
@@ -54,11 +55,18 @@
     result: { label: "Con el resultado", hint: "Sale cuando se decide qué música sigue, con la cuenta final." },
   };
   const SEC_RANGE = { open: [5, 300], moved: [5, 300], beforeClose: [10, 300], result: [5, 300] };
+  // The band's sizes (#564), the same values as scene/strip-messages.js SIZES (tests/simulator-screen-messages.test.js).
+  const SIZES = [
+    ["normal", "Normal"],
+    ["large", "Grande"],
+    ["xlarge", "Muy grande"],
+  ];
 
   let app = null;
   let draft = [];
   let panelDraft = null; // the vote panel's moments, or null when the server has none (before #515)
   let orderDraft = null; // the band's order of activity kinds
+  let sizeDraft = null; // the band's text size, or null when the server has none (before #564)
   let rendered = null; // what fill last built the cards from, with the saved values then
   const savedKey = () => JSON.stringify((app.state.settings && app.state.settings.screenMessages) || null);
   const units = new Map(); // `${id}:${field}` → "s" | "min"
@@ -259,11 +267,32 @@
     box.replaceChildren(...nodes);
   }
 
+  // "Tamaño de la franja" (#564): how big the band's text is on air.
+  function sizeCard() {
+    const box = $("sm-size");
+    if (!box) return;
+    box.hidden = !sizeDraft;
+    if (!sizeDraft) return box.replaceChildren();
+    const select = el("select");
+    Object.assign(select, { id: "sm-size-select" });
+    select.dataset.field = "size";
+    for (const [value, label] of SIZES) select.append(Object.assign(el("option", "", label), { value }));
+    select.value = sizeDraft;
+    select.addEventListener("change", () => {
+      sizeDraft = select.value;
+      form.changed(CARD);
+    });
+    const field = el("div", "field");
+    field.append(Object.assign(el("label"), { htmlFor: select.id, textContent: "Tamaño del texto" }), select);
+    box.replaceChildren(el("h2", "", "Tamaño de la franja"), el("p", "muted", "Qué tan grande se ve el texto de la franja de abajo. Grande se lee bien en el reproductor de YouTube con el chat abierto y en el celular. El panel de votación no cambia."), field);
+  }
+
   function render() {
     const list = $("sm-list");
     rendered = null;
     previews.clear();
     list.replaceChildren(...draft.map(card));
+    sizeCard();
     for (const item of draft) preview(item);
     panelCard();
     $("sm-add").disabled = draft.length >= LIMITS.itemsMax;
@@ -290,8 +319,9 @@
     for (const item of draft) preview(item);
   }
 
-  // The card's values: the items, and the vote panel's moments and the band's order when the server has them (#515).
-  const values = (sm) => ({ items: sm.items, ...(sm.panel && { panel: sm.panel }), ...(sm.order && { order: sm.order }) });
+  // The card's values: the items, and the vote panel's moments and the band's order when the server has them (#515),
+  // and the band's text size when it has it (#564).
+  const values = (sm) => ({ items: sm.items, ...(sm.panel && { panel: sm.panel }), ...(sm.order && { order: sm.order }), ...(sm.size && { size: sm.size }) });
 
   async function post(v) {
     const res = await api.settings({ screenMessages: values(v) });
@@ -304,27 +334,28 @@
     $("sm-reset").addEventListener("click", () => units.clear());
     form.register({
       id: CARD, root: $("screen-messages"), save: $("sm-save"), status: $("sm-saved"),
-      read: () => values({ items: draft, panel: panelDraft, order: orderDraft }),
+      read: () => values({ items: draft, panel: panelDraft, order: orderDraft, size: sizeDraft }),
       fill: (v) => {
         // The same values the cards already show, against the same saved ones (their "de fábrica" hints): they stay, so
         // no preview frame is rebuilt while the settings load.
         const key = JSON.stringify([v, savedKey()]);
-        const shown = JSON.stringify([values({ items: draft, panel: panelDraft, order: orderDraft }), savedKey()]);
+        const shown = JSON.stringify([values({ items: draft, panel: panelDraft, order: orderDraft, size: sizeDraft }), savedKey()]);
         if ($("sm-list").children.length && key === rendered && key === shown) return;
         draft = v.items;
         panelDraft = v.panel || null;
         orderDraft = v.order || null;
+        sizeDraft = v.size || null;
         render();
         rendered = key;
       },
       saved: () => (app.state.settings ? values(app.state.settings.screenMessages) : null),
-      // "Valores de fábrica": the factory messages, texts and times, own messages gone, and the panel's moments and the
-      // band's order where the server has them; nothing saved until Guardar.
+      // "Valores de fábrica": the factory messages, texts and times, own messages gone, and the panel's moments, the
+      // band's order and its size where the server has them; nothing saved until Guardar.
       defaults: () => {
         const d = app.state.screenMessageDefaults;
         if (!d) return null;
         const sm = (app.state.settings && app.state.settings.screenMessages) || {};
-        return values({ items: d.items, panel: sm.panel && d.panel, order: sm.order && d.order });
+        return values({ items: d.items, panel: sm.panel && d.panel, order: sm.order && d.order, size: sm.size && d.size });
       },
       factory: $("sm-reset"),
       post,

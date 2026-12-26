@@ -12,6 +12,12 @@
   // positions (the vote panel is `.vote`), which would move the strip.
   const STRIP_CLASS = { playing: "playing", vote: "vote-line", howto: "howto" };
   const STRIP_KINDS = ["round", "track", "tip", "nap", "visit", "reply", "playing", "vote-line", "howto"];
+  // The frame's middle third ends at row 480 of 720: the band lifted over the vote panel never reaches it (#564).
+  const MIDDLE_BOTTOM = 480;
+  // The stage's height and the lifted band's distance from its bottom edge (`.strip.lifted` in styles.css): the band's
+  // top once it has settled over the panel, whatever its `bottom` transition shows right now.
+  const STAGE_HEIGHT = 720;
+  const LIFTED_BOTTOM = 127;
 
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
@@ -33,7 +39,16 @@
     const bubbles = new Map(); // key → node on screen
     let music = null;
     let shownKind = null;
+    let oneLine = false; // the lifted band held to one line until the panel leaves (#564)
     el.weatherLine.hidden = true; // until the first reading
+    // The band's size (#564): the default until the controller sends its setting.
+    const SIZE_CLASSES = FM.stripMessages.SIZES.map((s) => `size-${s}`);
+    function setSize(size) {
+      if (!FM.stripMessages.SIZES.includes(size)) return;
+      el.strip.classList.remove(...SIZE_CLASSES);
+      el.strip.classList.add(`size-${size}`);
+    }
+    setSize(FM.stripMessages.SIZE_DEFAULT);
 
     function setText(node, text) {
       if (node.textContent !== text) node.textContent = text;
@@ -82,6 +97,21 @@
       renderStrip(now);
       el.strip.classList.toggle("lifted", up);
       if (vote) vote.show(up);
+      guardLifted(up);
+    }
+
+    // #564: while the panel is up, a band whose two lines would reach row 480 shows one line until the panel leaves,
+    // and a line that does not fit one waits (it is never cut or shrunk) while the rotation goes on.
+    // The lifted band's settled top on the stage, from its height: its `offsetTop` lags while `bottom` moves (0.6 s).
+    function liftedTop() {
+      return STAGE_HEIGHT - LIFTED_BOTTOM - el.strip.offsetHeight;
+    }
+
+    function guardLifted(up) {
+      if (!up) oneLine = false;
+      else if (!oneLine && el.strip.classList.contains("on") && liftedTop() < MIDDLE_BOTTOM) oneLine = true;
+      el.strip.classList.toggle("one-line", oneLine);
+      if (oneLine && el.stripText.scrollWidth > el.stripText.clientWidth) el.strip.classList.remove("on");
     }
 
     function bubble(key, build) {
@@ -189,11 +219,13 @@
         strip.nap(on, Date.now());
       },
       // The rotating messages of the control center (Mensajes en pantalla).
-      // Since #515 also the vote panel's moments and the band's order, applied at once.
-      messages(items, now = Date.now(), { panel: moments, order } = {}) {
+      // Since #515 also the vote panel's moments and the band's order, and since #564 the band's size, applied at once
+      // (the size's change is interpolated by the band's transition).
+      messages(items, now = Date.now(), { panel: moments, order, size } = {}) {
         strip.setMessages(items, now);
         if (moments) panel.configure(moments);
         if (order) strip.setOrder(order);
+        if (size) setSize(size);
         greetings.configure(items.find((m) => m.kind === "greetings"));
         greetings.invite(items.find((m) => m.kind === "invite"), Date.now());
       },
@@ -220,5 +252,5 @@
     };
   }
 
-  FM.overlay = { create };
+  FM.overlay = { create, LIFTED_BOTTOM };
 })(typeof self !== "undefined" ? self : this);

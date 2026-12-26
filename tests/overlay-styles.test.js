@@ -41,7 +41,7 @@ test("C1: the overlay's font sizes meet the phone floors", () => {
     [".vote-head", 20],
     [".vote-label", 24, ".vote"],
     [".vote-count", 24, ".vote"],
-    [".strip", 18],
+    [".strip", 28], // #564: the band's default step
     [".weather-line", 18],
     [".bubble", 22],
   ];
