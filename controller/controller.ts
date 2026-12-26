@@ -22,6 +22,7 @@ import { recordSecurityEvent } from "./store/events.ts";
 import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
+import { createWeatherCheck } from "./weather-check.ts";
 import { startSceneSocket, type SceneSocket } from "./ws.ts";
 import { createStuckLog } from "./scene-report.ts";
 import { createPublicFeed, type PublicFeed, type PublicFeedOptions } from "./public-feed.ts";
@@ -874,11 +875,18 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
   const weather =
     options.weather === false
       ? null
-      : startWeather((reading) => {
-          // A forced weather from the dev center wins over the real readings.
-          if (!weatherOverride) socket.broadcast(reading);
-          if (!weatherOverride) feed?.weather(reading);
-        });
+      : startWeather(
+          (reading) => {
+            // A forced weather from the dev center wins over the real readings.
+            if (!weatherOverride) socket.broadcast(reading);
+            if (!weatherOverride) feed?.weather(reading);
+          },
+          {
+            // Each reading is checked against the forecast models and, in a storm, the lightning mapper (#634);
+            // the log keeps counts and decisions only.
+            check: createWeatherCheck({ record: (r) => log(JSON.stringify({ at: new Date().toISOString(), weather_check: r })) }).check,
+          },
+        );
   // When the chat last spoke: the composer asks Claude only while there is someone there (cost guard).
   let lastChatAt = 0;
   // The greetings of one chat read go to the scene together, as soon as it is read (#443), not at the next pass.

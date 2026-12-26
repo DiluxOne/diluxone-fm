@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { decideWeather, median, cloudCode, readModels, fetchModels, MODELS, type ModelsAnswer } from "../controller/weather-check.ts";
+import { decideWeather, median, cloudCode, readModels, fetchModels, createWeatherCheck, MODELS, type ModelsAnswer } from "../controller/weather-check.ts";
+import { startWeather } from "../controller/weather.ts";
 import type { Weather } from "../controller/weather.ts";
 
 const require = createRequire(import.meta.url);
@@ -97,4 +98,42 @@ test("C2: a dry default reading with 4 of 6 models saying rain rains with their 
   const five = decideWeather(noPrecipitation, models([0.5, 0.6, 0.7, 0.9, 1.2, null])).reading;
   assert.deepEqual(five.precipitation, { rain: 0.7, showers: 0, snow: 0 });
   assert.equal(five.description, "lluvia");
+});
+
+test("C3: with 3 models or fewer answering, or the request failing, the rain is the default reading's", async () => {
+  for (const answer of [models([0.31, 0.2, 0.15, null, null, null]), models([0, 0, 0, null, null, null]), models([]), null]) {
+    assert.deepEqual(decideWeather(rainyDefault, answer).reading, rainyDefault);
+    assert.deepEqual(decideWeather(dryDefault, answer).reading, dryDefault);
+  }
+  // The request fails, answers an error or something odd: no models.
+  assert.equal(await fetchModels(async () => { throw new Error("offline"); }), null);
+  assert.equal(await fetchModels(async () => new Response("nope", { status: 503 })), null);
+  assert.deepEqual(await fetchModels(async () => new Response("{}", { status: 200 })), { answered: 0, rainy: [] });
+});
+
+test("C3: the request given up after its timeout leaves the default rain, and the radio goes on", async () => {
+  const hang = (_url: string | URL | Request, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+  assert.equal(await fetchModels(hang, 20), null);
+  const records: unknown[] = [];
+  const { check } = createWeatherCheck({ fetch: hang, timeoutMs: 20, record: (r) => records.push(r) });
+  assert.deepEqual(await check(rainyDefault), rainyDefault);
+  assert.equal((records[0] as { models: unknown }).models, null);
+  // Through the poll: Open-Meteo answers, the models fail, the reading still goes on air as it came.
+  const sent: Weather[] = [];
+  const body = { current: { temperature_2m: 22, weather_code: 61, cloud_cover: 100, rain: 0.6, showers: 0, snowfall: 0 } };
+  const fetcher = async (url: string | URL | Request) =>
+    String(url).includes("models=") ? new Response("down", { status: 500 }) : new Response(JSON.stringify(body), { status: 200 });
+  const weather = startWeather((m) => sent.push(m), { fetch: fetcher, everyMs: 60_000, check: createWeatherCheck({ fetch: fetcher }).check });
+  await weather.ready;
+  weather.stop();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].description, "lluvia");
+  assert.deepEqual(sent[0].precipitation, { rain: 0.6, showers: 0, snow: 0 });
+  // A check that throws leaves the reading as it came.
+  const failing = startWeather((m) => sent.push(m), { fetch: fetcher, everyMs: 60_000, check: async () => { throw new Error("bug"); } });
+  await failing.ready;
+  failing.stop();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].description, "lluvia");
 });

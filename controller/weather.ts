@@ -85,12 +85,18 @@ export async function fetchWeather(fetcher: Fetch = fetch, at: Date = new Date()
   }
 }
 
-// Polls the weather and broadcasts each reading; a failed poll keeps the last one on screen.
-export function startWeather(broadcast: (message: Weather) => void, options: { fetch?: Fetch; everyMs?: number } = {}) {
+// Polls the weather and broadcasts each reading; a failed poll keeps the last one on screen. `check` (the
+// controller's controller/weather-check.ts, #634) checks each reading before it goes out; until it answers, what
+// is on air stays, and a check that fails leaves the reading as Open-Meteo gave it.
+export function startWeather(
+  broadcast: (message: Weather) => void,
+  options: { fetch?: Fetch; everyMs?: number; check?: (reading: Weather) => Promise<Weather> } = {},
+) {
   let last: Weather | null = null;
   async function poll() {
-    const reading = await fetchWeather(options.fetch);
-    if (!reading) return;
+    const fetched = await fetchWeather(options.fetch);
+    if (!fetched) return;
+    const reading = options.check ? await options.check(fetched).catch(() => fetched) : fetched;
     last = reading;
     broadcast(reading);
   }

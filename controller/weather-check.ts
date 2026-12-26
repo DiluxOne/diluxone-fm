@@ -145,17 +145,10 @@ export function decideWeather(reading: Weather, models: ModelsAnswer | null, sat
   return done(wet(reading) || record.storm ? dry(reading) : reading);
 }
 
-// The log line: counts and decisions only.
-export function checkLine(r: CheckRecord): string {
-  const models = r.models ? `models ${r.models.rain}/${r.models.answered} rain (${r.models.answered} answered)` : "models failed";
-  const satellite = r.satellite === "not asked" ? "satellite not asked" : `satellite ${r.satellite} ${r.flashes === null ? "no answer" : `flashes ${r.flashes}`}`;
-  return `weather check: ${models}, ${satellite}, decided ${r.decided} (default ${r.default} ${r.defaultMm}mm)`;
-}
-
 export type WeatherCheckOptions = {
   fetch?: Fetch;
   now?: () => number;
-  log?: (line: string) => void;
+  record?: (record: CheckRecord) => void; // what the log keeps of each check: counts and decisions only
   timeoutMs?: number;
   satellite?: (now: number, signal: AbortSignal) => Promise<SatelliteAnswer>;
 };
@@ -191,7 +184,7 @@ export function createWeatherCheck(options: WeatherCheckOptions = {}) {
         isStorm(reading.code) ? askSatellite(at) : Promise.resolve(null),
       ]);
       const { reading: out, record } = decideWeather(reading, models, sat, now());
-      options.log?.(checkLine(record));
+      options.record?.(record);
       return out;
     } catch {
       return reading;
