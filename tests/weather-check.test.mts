@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { decideWeather, median, cloudCode, readModels, fetchModels, createWeatherCheck, MODELS, type ModelsAnswer } from "../controller/weather-check.ts";
 import { startWeather } from "../controller/weather.ts";
+import { checkSatellite, type SatelliteAnswer } from "../controller/glm.ts";
 import type { Weather } from "../controller/weather.ts";
 
 const require = createRequire(import.meta.url);
@@ -136,4 +137,56 @@ test("C3: the request given up after its timeout leaves the default rain, and th
   failing.stop();
   assert.equal(sent.length, 2);
   assert.equal(sent[1].description, "lluvia");
+});
+
+const stormDefault: Weather = { ...rainyDefault, description: "tormenta", code: 95 };
+const sixDry = () => answerOf([0, 0, 0, 0, 0, 0]);
+
+test("C5: with the satellite failing, late or stale, a storm stays a storm", async () => {
+  const now = Date.parse("2026-12-25T23:15:00Z");
+  const view = (answer: SatelliteAnswer | null) => ({ asked: true, at: now, answer });
+  for (const answer of [
+    null,
+    { ok: false as const, reason: "http" as const },
+    { ok: false as const, reason: "timeout" as const },
+    { ok: false as const, reason: "parse" as const },
+    { ok: false as const, reason: "empty" as const },
+    // Its newest file ended more than 15 minutes ago, even with no flash.
+    { ok: true as const, flashes: 0, newestEnd: now - 15 * 60_000 - 1 },
+  ]) {
+    const { reading, record } = decideWeather(stormDefault, models([0, 0, 0, 0, 0, 0]), view(answer), now);
+    assert.deepEqual(reading, stormDefault, JSON.stringify(answer));
+    assert.equal(record.storm, "unchecked");
+    assert.equal(weatherModel.visuals(reading).storm, true);
+  }
+  // The newest file ended exactly 15 minutes ago: fresh, and no flash means no storm.
+  const edge = decideWeather(stormDefault, models([0, 0, 0, 0, 0, 0]), view({ ok: true, flashes: 0, newestEnd: now - 15 * 60_000 }), now);
+  assert.equal(edge.reading.description, "nublado");
+});
+
+test("C5: through the check, a satellite that throws or does not answer in time keeps the storm", async () => {
+  const fetcher = async () => new Response(JSON.stringify(sixDry()), { status: 200 });
+  const never = () => new Promise<SatelliteAnswer>(() => {});
+  const late = createWeatherCheck({ fetch: fetcher, timeoutMs: 30, satellite: never });
+  assert.deepEqual(await late.check(stormDefault), stormDefault);
+  const throws = createWeatherCheck({ fetch: fetcher, satellite: async () => { throw new Error("offline"); } });
+  assert.deepEqual(await throws.check(stormDefault), stormDefault);
+  // The satellite itself: the bucket failing, answering an error, a listing with nothing in the window, a broken file.
+  const now = Date.parse("2026-12-25T23:15:00Z");
+  const listing = `<ListBucketResult><Contents><Key>GLM-L2-LCFA/2026/359/23/OR_GLM-L2-LCFA_G19_s20263592314000_e20263592314200_c20263592314220.nc</Key></Contents></ListBucketResult>`;
+  assert.deepEqual(await checkSatellite(async () => { throw new Error("offline"); }, now), { ok: false, reason: "http" });
+  assert.deepEqual(await checkSatellite(async () => new Response("no", { status: 503 }), now), { ok: false, reason: "http" });
+  assert.deepEqual(await checkSatellite(async () => new Response("<ListBucketResult/>", { status: 200 }), now), { ok: false, reason: "empty" });
+  // Only a file that ended 16 minutes ago: nothing in the window, the storm stays.
+  const stale = listing.replace(/s20263592314000_e20263592314200/, "s20263592258400_e20263592259000");
+  assert.deepEqual(await checkSatellite(async () => new Response(stale, { status: 200 }), now), { ok: false, reason: "empty" });
+  const broken = async (url: string | URL | Request) => new Response(String(url).includes("list-type") ? listing : "not hdf5", { status: 200 });
+  assert.deepEqual(await checkSatellite(broken, now), { ok: false, reason: "parse" });
+  const missing = async (url: string | URL | Request) => new Response(String(url).includes("list-type") ? listing : "gone", { status: String(url).includes("list-type") ? 200 : 404 });
+  assert.deepEqual(await checkSatellite(missing, now), { ok: false, reason: "http" });
+  const big = async (url: string | URL | Request) =>
+    String(url).includes("list-type") ? new Response(listing, { status: 200 }) : new Response("x", { status: 200, headers: { "content-length": String(6 * 1024 * 1024) } });
+  assert.deepEqual(await checkSatellite(big, now), { ok: false, reason: "http" });
+  const aborted = AbortSignal.abort();
+  assert.deepEqual(await checkSatellite(async (_u, init) => { init?.signal?.throwIfAborted(); return new Response(""); }, now, aborted), { ok: false, reason: "timeout" });
 });
