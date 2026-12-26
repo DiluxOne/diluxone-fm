@@ -1,0 +1,317 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import { startWeather } from "../controller/weather.ts";
+import type { Weather } from "../controller/weather.ts";
+
+// Loaded so the tests fail on an assertion, not an import, where the check does not exist yet (test first).
+const weatherCheck = await import("../controller/weather-check.ts").catch(() => null);
+const glm = await import("../controller/glm.ts").catch(() => null);
+const present = () => assert.ok(weatherCheck && glm, "controller/weather-check.ts and controller/glm.ts check each reading (#634)");
+const { decideWeather, median, cloudCode, readModels, fetchModels, createWeatherCheck, MODELS } = (weatherCheck ?? {}) as typeof import("../controller/weather-check.ts");
+type ModelsAnswer = import("../controller/weather-check.ts").ModelsAnswer;
+const { checkSatellite } = (glm ?? {}) as typeof import("../controller/glm.ts");
+type SatelliteAnswer = import("../controller/glm.ts").SatelliteAnswer;
+
+const require = createRequire(import.meta.url);
+const weatherModel = require("../scene/weather-model.js");
+const { load, seeded } = require("./helpers/scene-sandbox.js");
+
+// The models' answer as Open-Meteo gives it (minutely_15, the current 15 minutes first).
+const answerOf = (values: (number | null)[]) => ({
+  minutely_15: Object.fromEntries(MODELS.map((m, i) => [`precipitation_${m}`, [values[i] ?? null]])),
+});
+const models = (values: (number | null)[]): ModelsAnswer => readModels(answerOf(values));
+
+const rainyDefault: Weather = {
+  type: "weather", temperature: 22, description: "lluvia", code: 61, cloud: 100,
+  precipitation: { rain: 0.6, showers: 0, snow: 0 }, wind: { speed: 17, direction: 137, gusts: 29 }, visibility: 20_000,
+};
+const dryDefault: Weather = {
+  type: "weather", temperature: 22, description: "parcialmente nublado", code: 2, cloud: 60,
+  precipitation: { rain: 0, showers: 0, snow: 0 }, wind: { speed: 17, direction: 137, gusts: 29 },
+};
+
+test("C1: a rainy default reading with 2 or 3 of 6 models saying rain draws no rain, and 4 of 6 rain with their median", () => {
+  present();
+  for (const values of [[0.31, 0.08, 0, 0, 0, 0], [0.31, 0.2, 0.15, 0, 0, 0]]) {
+    const { reading } = decideWeather(rainyDefault, models(values));
+    assert.deepEqual(reading.precipitation, { rain: 0, showers: 0, snow: 0 }, `${values}: no rain`);
+    assert.equal(reading.code, 3);
+    assert.equal(reading.description, "nublado");
+    const v = weatherModel.visuals(reading);
+    assert.equal(v.rain, 0);
+    assert.equal(v.drizzle, false);
+    assert.equal(v.storm, false);
+    const line = weatherModel.lineText(reading);
+    assert.doesNotMatch(line, /lluvia|llovizna|chaparrones|tormenta/, `${values}: the weather line does not say rain`);
+  }
+  const { reading } = decideWeather(rainyDefault, models([0.31, 0.8, 0.2, 1.5, 0, 0]));
+  // Rainy 0.2, 0.31, 0.8, 1.5: the median is the mean of 0.31 and 0.8.
+  assert.deepEqual(reading.precipitation, { rain: 0.56, showers: 0, snow: 0 });
+  assert.equal(reading.description, "lluvia");
+  assert.equal(reading.code, 61);
+  assert.ok(weatherModel.visuals(reading).rain > 0);
+  // The other fields pass through.
+  assert.equal(reading.temperature, 22);
+  assert.deepEqual(reading.wind, rainyDefault.wind);
+});
+
+test("C1: the median, the cloud cover's sky and the rain's description", () => {
+  present();
+  assert.equal(median([0.3, 0.1, 0.2]), 0.2);
+  assert.equal(median([0.1, 0.2, 0.25, 0.4]), 0.23);
+  assert.equal(cloudCode(19.9), 0);
+  assert.equal(cloudCode(20), 1);
+  assert.equal(cloudCode(45), 2);
+  assert.equal(cloudCode(80), 3);
+  assert.equal(cloudCode(undefined), 3);
+  const fourRain = models([0.2, 0.2, 0.3, 0.3, 0, 0]);
+  assert.equal(decideWeather(rainyDefault, fourRain).reading.description, "llovizna");
+  assert.equal(decideWeather(rainyDefault, fourRain).reading.code, 51);
+  const showers = decideWeather({ ...rainyDefault, precipitation: { rain: 0, showers: 0.6, snow: 0 } }, fourRain).reading;
+  assert.equal(showers.description, "chaparrones");
+  assert.deepEqual(showers.precipitation, { rain: 0, showers: 0.25, snow: 0 });
+  const snow = decideWeather({ ...rainyDefault, precipitation: { rain: 0, showers: 0.6, snow: 0.2 } }, fourRain).reading;
+  assert.equal(snow.description, "nieve");
+  assert.deepEqual(snow.precipitation, { rain: 0, showers: 0, snow: 0.25 });
+  // A model says rain from 0.1 mm; an odd value is no answer.
+  assert.deepEqual(models([0.1, 0.09, -1, null, Number.NaN, 0]), { answered: 3, rainy: [0.1] });
+  // A dry default reading the count leaves dry keeps its own sky (fog stays fog).
+  const fog = { ...dryDefault, code: 45, description: "niebla" };
+  assert.deepEqual(decideWeather(fog, models([0, 0, 0, 0, 0, 0])).reading, fog);
+});
+
+test("C1: the models are asked for their current 15 minutes at Mar de Ajó", async () => {
+  present();
+  let asked = "";
+  const answer = await fetchModels(async (url) => {
+    asked = String(url);
+    return new Response(JSON.stringify(answerOf([0.31, 0, 0, 0.08, 0, 0])), { status: 200 });
+  });
+  assert.deepEqual(answer, { answered: 6, rainy: [0.31] });
+  assert.match(asked, /latitude=-36\.7167/);
+  assert.match(asked, /minutely_15=precipitation/);
+  assert.match(asked, /forecast_minutely_15=1/);
+  assert.match(asked, /models=ecmwf_ifs025%2Cgfs_seamless%2Cicon_seamless%2Cgem_seamless%2Cmeteofrance_seamless%2Cukmo_seamless/);
+});
+
+test("C2: a dry default reading with 4 of 6 models saying rain rains with their median", () => {
+  present();
+  const { reading } = decideWeather(dryDefault, models([0.31, 0.12, 0, 0.4, 0, 2]));
+  // Rainy 0.12, 0.31, 0.4, 2: the median is the mean of 0.31 and 0.4.
+  assert.deepEqual(reading.precipitation, { rain: 0.36, showers: 0, snow: 0 });
+  assert.equal(reading.description, "llovizna");
+  assert.equal(reading.code, 51);
+  const v = weatherModel.visuals(reading);
+  assert.ok(v.rain > 0 && v.drizzle);
+  assert.match(weatherModel.lineText(reading), /llovizna/);
+  // 5 of 5 answering, with no precipitation in the default reading at all: rain at their median.
+  const noPrecipitation: Weather = { ...dryDefault, precipitation: undefined };
+  const five = decideWeather(noPrecipitation, models([0.5, 0.6, 0.7, 0.9, 1.2, null])).reading;
+  assert.deepEqual(five.precipitation, { rain: 0.7, showers: 0, snow: 0 });
+  assert.equal(five.description, "lluvia");
+});
+
+test("C3: with 3 models or fewer answering, or the request failing, the rain is the default reading's", async () => {
+  present();
+  for (const answer of [models([0.31, 0.2, 0.15, null, null, null]), models([0, 0, 0, null, null, null]), models([]), null]) {
+    assert.deepEqual(decideWeather(rainyDefault, answer).reading, rainyDefault);
+    assert.deepEqual(decideWeather(dryDefault, answer).reading, dryDefault);
+  }
+  // The request fails, answers an error or something odd: no models.
+  assert.equal(await fetchModels(async () => { throw new Error("offline"); }), null);
+  assert.equal(await fetchModels(async () => new Response("nope", { status: 503 })), null);
+  assert.deepEqual(await fetchModels(async () => new Response("{}", { status: 200 })), { answered: 0, rainy: [] });
+});
+
+test("C3: the request given up after its timeout leaves the default rain, and the radio goes on", async () => {
+  present();
+  const hang = (_url: string | URL | Request, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+  assert.equal(await fetchModels(hang, 20), null);
+  const records: unknown[] = [];
+  const { check } = createWeatherCheck({ fetch: hang, timeoutMs: 20, record: (r) => records.push(r) });
+  assert.deepEqual(await check(rainyDefault), rainyDefault);
+  assert.equal((records[0] as { models: unknown }).models, null);
+  // Through the poll: Open-Meteo answers, the models fail, the reading still goes on air as it came.
+  const sent: Weather[] = [];
+  const body = { current: { temperature_2m: 22, weather_code: 61, cloud_cover: 100, rain: 0.6, showers: 0, snowfall: 0 } };
+  const fetcher = async (url: string | URL | Request) =>
+    String(url).includes("models=") ? new Response("down", { status: 500 }) : new Response(JSON.stringify(body), { status: 200 });
+  const weather = startWeather((m) => sent.push(m), { fetch: fetcher, everyMs: 60_000, check: createWeatherCheck({ fetch: fetcher }).check });
+  await weather.ready;
+  weather.stop();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].description, "lluvia");
+  assert.deepEqual(sent[0].precipitation, { rain: 0.6, showers: 0, snow: 0 });
+  // A check that throws leaves the reading as it came.
+  const failing = startWeather((m) => sent.push(m), { fetch: fetcher, everyMs: 60_000, check: async () => { throw new Error("bug"); } });
+  await failing.ready;
+  failing.stop();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].description, "lluvia");
+});
+
+const stormDefault: Weather = { ...rainyDefault, description: "tormenta", code: 95 };
+const sixDry = () => answerOf([0, 0, 0, 0, 0, 0]);
+
+test("C5: with the satellite failing, late or stale, a storm stays a storm", async () => {
+  present();
+  const now = Date.parse("2026-12-25T23:15:00Z");
+  const view = (answer: SatelliteAnswer | null) => ({ asked: true, at: now, answer });
+  for (const answer of [
+    null,
+    { ok: false as const, reason: "http" as const },
+    { ok: false as const, reason: "timeout" as const },
+    { ok: false as const, reason: "parse" as const },
+    { ok: false as const, reason: "empty" as const },
+    // Its newest file ended more than 15 minutes ago, even with no flash.
+    { ok: true as const, flashes: 0, newestEnd: now - 15 * 60_000 - 1 },
+  ]) {
+    const { reading, record } = decideWeather(stormDefault, models([0, 0, 0, 0, 0, 0]), view(answer), now);
+    assert.deepEqual(reading, stormDefault, JSON.stringify(answer));
+    assert.equal(record.storm, "unchecked");
+    assert.equal(weatherModel.visuals(reading).storm, true);
+  }
+  // The newest file ended exactly 15 minutes ago: fresh, and no flash means no storm.
+  const edge = decideWeather(stormDefault, models([0, 0, 0, 0, 0, 0]), view({ ok: true, flashes: 0, newestEnd: now - 15 * 60_000 }), now);
+  assert.equal(edge.reading.description, "nublado");
+});
+
+test("C5: through the check, a satellite that throws or does not answer in time keeps the storm", async () => {
+  present();
+  const fetcher = async () => new Response(JSON.stringify(sixDry()), { status: 200 });
+  const never = () => new Promise<SatelliteAnswer>(() => {});
+  const late = createWeatherCheck({ fetch: fetcher, timeoutMs: 30, satellite: never });
+  assert.deepEqual(await late.check(stormDefault), stormDefault);
+  const throws = createWeatherCheck({ fetch: fetcher, satellite: async () => { throw new Error("offline"); } });
+  assert.deepEqual(await throws.check(stormDefault), stormDefault);
+  // The satellite itself: the bucket failing, answering an error, a listing with nothing in the window, a broken file.
+  const now = Date.parse("2026-12-25T23:15:00Z");
+  const listing = `<ListBucketResult><Contents><Key>GLM-L2-LCFA/2026/359/23/OR_GLM-L2-LCFA_G19_s20263592314000_e20263592314200_c20263592314220.nc</Key></Contents></ListBucketResult>`;
+  assert.deepEqual(await checkSatellite(async () => { throw new Error("offline"); }, now), { ok: false, reason: "http" });
+  assert.deepEqual(await checkSatellite(async () => new Response("no", { status: 503 }), now), { ok: false, reason: "http" });
+  assert.deepEqual(await checkSatellite(async () => new Response("<ListBucketResult/>", { status: 200 }), now), { ok: false, reason: "empty" });
+  // Only a file that ended 16 minutes ago: nothing in the window, the storm stays.
+  const stale = listing.replace(/s20263592314000_e20263592314200/, "s20263592258400_e20263592259000");
+  assert.deepEqual(await checkSatellite(async () => new Response(stale, { status: 200 }), now), { ok: false, reason: "empty" });
+  const broken = async (url: string | URL | Request) => new Response(String(url).includes("list-type") ? listing : "not hdf5", { status: 200 });
+  assert.deepEqual(await checkSatellite(broken, now), { ok: false, reason: "parse" });
+  const missing = async (url: string | URL | Request) => new Response(String(url).includes("list-type") ? listing : "gone", { status: String(url).includes("list-type") ? 200 : 404 });
+  assert.deepEqual(await checkSatellite(missing, now), { ok: false, reason: "http" });
+  const big = async (url: string | URL | Request) =>
+    String(url).includes("list-type") ? new Response(listing, { status: 200 }) : new Response("x", { status: 200, headers: { "content-length": String(6 * 1024 * 1024) } });
+  assert.deepEqual(await checkSatellite(big, now), { ok: false, reason: "http" });
+  const aborted = AbortSignal.abort();
+  assert.deepEqual(await checkSatellite(async (_u, init) => { init?.signal?.throwIfAborted(); return new Response(""); }, now, aborted), { ok: false, reason: "timeout" });
+});
+
+test("C6: a reading a minute for 60 minutes asks the satellite never with no storm, and at most 12 times in one", async () => {
+  present();
+  const fetcher = async () => new Response(JSON.stringify(sixDry()), { status: 200 });
+  for (const [reading, most, label] of [[rainyDefault, 0, "no storm"], [stormDefault, 12, "storm"]] as const) {
+    let clock = Date.parse("2026-12-25T23:00:00Z");
+    let asked = 0;
+    const { check, satelliteAsks } = createWeatherCheck({
+      fetch: fetcher,
+      now: () => clock,
+      satellite: async (at) => {
+        asked += 1;
+        // Every other ask fails: a failed ask counts as an ask all the same.
+        return asked % 2 ? { ok: true, flashes: 0, newestEnd: at - 60_000 } : { ok: false, reason: "http" };
+      },
+    });
+    for (let minute = 0; minute < 60; minute++) {
+      await check(reading);
+      clock += 60_000;
+    }
+    assert.ok(asked <= most, `${label}: asked ${asked} times`);
+    assert.equal(satelliteAsks(), asked);
+    if (most) assert.equal(asked, 12, "once every 5 minutes");
+    else assert.equal(asked, 0);
+  }
+});
+
+// ---- C7: the readings recorded on 2026-12-25 at 20:15 ------------------------------------------------------------
+const recorded = (name: string) => JSON.parse(fs.readFileSync(new URL(`./fixtures/weather/${name}`, import.meta.url), "utf8"));
+const glmKey = (end: number) => {
+  const d = new Date(end);
+  const p = (n: number, w = 2) => String(n).padStart(w, "0");
+  const doy = Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86_400_000) + 1;
+  const stamp = (t: Date) => `${t.getUTCFullYear()}${p(doy, 3)}${p(t.getUTCHours())}${p(t.getUTCMinutes())}${p(t.getUTCSeconds())}0`;
+  return `GLM-L2-LCFA/${d.getUTCFullYear()}/${p(doy, 3)}/${p(d.getUTCHours())}/OR_GLM-L2-LCFA_G19_s${stamp(new Date(end - 20_000))}_e${stamp(d)}_c${stamp(d)}.nc`;
+};
+// Open-Meteo's default and models answers as recorded, and a recent satellite file with no flash near the beach.
+function recordedFetch(code: number, now: number, asked: string[]) {
+  return async (url: string | URL | Request) => {
+    const u = String(url);
+    asked.push(u);
+    if (u.includes("list-type=2")) {
+      const keys = [now - 40_000, now - 20_000].map(glmKey).filter((k) => u.includes(k.slice(0, 24)));
+      return new Response(`<ListBucketResult>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join("")}</ListBucketResult>`, { status: 200 });
+    }
+    if (u.includes("noaa-goes19")) return new Response(fs.readFileSync(new URL("./fixtures/weather/glm-no-flash.nc", import.meta.url)), { status: 200 });
+    if (u.includes("models=")) return new Response(JSON.stringify(recorded("open-meteo-2026-12-25-models.json")), { status: 200 });
+    const body = recorded("open-meteo-2026-12-25-default.json");
+    body.current.weather_code = code;
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+}
+
+// Estelita's shelter as the scene decides it: life.js over the weather the scene draws (sky-weather's view).
+function shelters(reading: Weather): boolean {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  FM.beach.UMBRELLA = [1080, 548];
+  const life = FM.life.create({ random: seeded(61) });
+  const dog = FM.estelita.create({ random: seeded(62) });
+  FM.life.setDensity(0);
+  const v = weatherModel.visuals(reading);
+  const weather = { precipitation: v.rain, drizzle: v.drizzle, snow: v.snow, storm: v.storm, temperature: reading.temperature };
+  const env = { estelita: "chasing_foam", waves: 0.6, bpm: 84, light: 0.7, period: "day", life, weather };
+  for (let i = 0; i < 30 * 5; i++) {
+    dog.update(1 / 30, i * (1000 / 30), env);
+    life.update(1 / 30, i * (1000 / 30), env, dog.info());
+  }
+  return life.sheltering;
+}
+
+test("C7: the readings of 2026-12-25 at 20:15 (code 95 and code 80) reach the scene with no rain, no lightning, nublado and no shelter", async () => {
+  present();
+  const now = Date.parse("2026-12-25T23:15:00Z");
+  for (const code of [95, 80]) {
+    const asked: string[] = [];
+    const fetcher = recordedFetch(code, now, asked);
+    const records: { satellite: string; flashes: number | null }[] = [];
+    const sent: Weather[] = [];
+    const weather = startWeather((m) => sent.push(m), {
+      fetch: fetcher,
+      everyMs: 60_000,
+      check: createWeatherCheck({ fetch: fetcher, now: () => now, record: (r) => records.push(r) }).check,
+    });
+    await weather.ready;
+    weather.stop();
+    assert.equal(sent.length, 1, `${code}: one reading`);
+    const reading = sent[0];
+    const v = weatherModel.visuals(reading);
+    assert.equal(v.rain, 0, `${code}: no rain`);
+    assert.equal(v.drizzle, false);
+    assert.equal(v.storm, false, `${code}: no lightning`);
+    assert.equal(weatherModel.lineText(reading), "22 °C · nublado · Clima: Open-Meteo.com");
+    assert.equal(shelters(reading), false, `${code}: Estelita has no rain shelter`);
+    // The satellite was asked only for the storm, and saw no flash in a recent file.
+    if (code === 95) {
+      assert.deepEqual(records[0], { ...records[0], satellite: "asked", flashes: 0 });
+      assert.ok(asked.some((u) => u.includes("list-type=2")));
+    } else {
+      assert.equal(records[0].satellite, "not asked");
+      assert.ok(!asked.some((u) => u.includes("noaa-goes19")));
+    }
+  }
+  // As Open-Meteo gave it, the storm would have sheltered her: the check is what changes it.
+  const raw = startWeather(() => {}, { fetch: recordedFetch(95, now, []), everyMs: 60_000 });
+  await raw.ready;
+  raw.stop();
+  assert.equal(shelters(raw.last()!), true);
+});

@@ -6,6 +6,7 @@
 // real-looking pagination, pollingIntervalMillis, quota and errors. Tests drive it in-process (startFakeYouTube)
 // or over HTTP under /__fake/ (the E2E suite runs it as its own process:
 // node tests/fake-youtube/server.mjs --port 8195 --grpc-port 8196).
+import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +20,23 @@ const BOT_CHANNEL = "UC-diluxone-fm";
 const BOT_NAME = "DiloFM (IA)";
 const RECENT = 20; // what a stream opened without a pageToken sends first: the most recent messages
 const PROTO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "controller", "stream_list.proto");
+// The recorded readings of 2026-12-25 and a GLM file with no flash near the beach (#634).
+const WEATHER_FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "weather");
+const weatherFixture = (name) => JSON.parse(fs.readFileSync(path.join(WEATHER_FIXTURES, name), "utf8"));
+// The weather scenarios POST /__fake/weather selects: the default breezy afternoon, or the recorded evening of
+// 2026-12-25 at 20:15 with Open-Meteo's default reading saying storm (code 95) or showers (code 80).
+const WEATHER_SCENARIOS = { default: null, "2026-12-25-storm": 95, "2026-12-25-showers": 80 };
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+// A GLM file key ending at `end` (ms), as NOAA's bucket names them.
+function glmKey(end) {
+  const stamp = (t) => {
+    const d = new Date(t);
+    const doy = Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86_400_000) + 1;
+    return { dir: `${d.getUTCFullYear()}/${pad(doy, 3)}/${pad(d.getUTCHours())}`, s: `${d.getUTCFullYear()}${pad(doy, 3)}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}0` };
+  };
+  const e = stamp(end);
+  return `GLM-L2-LCFA/${e.dir}/OR_GLM-L2-LCFA_G19_s${stamp(end - 20_000).s}_e${e.s}_c${e.s}.nc`;
+}
 
 function apiError(res, code, reason, message) {
   res.writeHead(code, { "content-type": "application/json" });
@@ -98,6 +116,7 @@ export function startFakeYouTube(options = {}) {
       viewers: 1, // the video's concurrentViewers; null leaves the figure out, as YouTube sometimes does
       hideActive: false, // the video answers without activeLiveChatId while live
       failures: [], // queued failures: { mode, times, on }
+      weather: { scenario: "default", forecast: 0, models: 0, glmListings: 0, glmFiles: 0 }, // #634
     };
     newBroadcast();
   }
@@ -291,10 +310,41 @@ export function startFakeYouTube(options = {}) {
     // ---- Open-Meteo ----------------------------------------------------------------------------------
     // A fixed breezy afternoon, so the waves a test asks for fit within what the weather allows.
     if (route === "GET /v1/forecast") {
+      const code = WEATHER_SCENARIOS[state.weather.scenario];
+      // The 6 forecast models' current 15 minutes (#634): all dry on the default afternoon, as recorded on 2026-12-25.
+      if (url.searchParams.has("models")) {
+        state.weather.models++;
+        if (code) return json(res, 200, weatherFixture("open-meteo-2026-12-25-models.json"));
+        const models = url.searchParams.get("models").split(",");
+        return json(res, 200, { minutely_15: Object.fromEntries(models.map((m) => [`precipitation_${m}`, [0]])) });
+      }
+      state.weather.forecast++;
+      if (code) {
+        const body = weatherFixture("open-meteo-2026-12-25-default.json");
+        body.current.weather_code = code;
+        return json(res, 200, body);
+      }
       return json(res, 200, {
         current: { temperature_2m: 18, weather_code: 2, cloud_cover: 40, precipitation: 0, rain: 0, showers: 0, snowfall: 0, wind_speed_10m: 25, wind_direction_10m: 90, wind_gusts_10m: 30, visibility: 20000, is_day: 1 },
         daily: { sunrise: ["2026-10-25T06:20"], sunset: ["2026-10-25T19:45"] },
       });
+    }
+
+    // ---- NOAA's GOES-19 lightning mapper (#634) ------------------------------------------------------
+    // The bucket's listing names a file ending 20 s and 40 s ago (in the hour asked), and every file is the recorded
+    // one with no flash near the beach: a recent, valid answer with no lightning.
+    if (route === "GET /glm/" && url.searchParams.get("list-type") === "2") {
+      state.weather.glmListings++;
+      const prefix = url.searchParams.get("prefix") || "";
+      const now = Date.now();
+      const keys = [now - 40_000, now - 20_000].map(glmKey).filter((k) => k.startsWith(prefix));
+      res.writeHead(200, { "content-type": "application/xml" });
+      return res.end(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Prefix>${prefix}</Prefix><KeyCount>${keys.length}</KeyCount><IsTruncated>false</IsTruncated>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join("")}</ListBucketResult>`);
+    }
+    if (req.method === "GET" && /^\/glm\/GLM-L2-LCFA\/[\w/.-]+\.nc$/.test(url.pathname)) {
+      state.weather.glmFiles++;
+      res.writeHead(200, { "content-type": "application/octet-stream" });
+      return res.end(fs.readFileSync(path.join(WEATHER_FIXTURES, "glm-no-flash.nc")));
     }
 
     // ---- YouTube Data API v3 -----------------------------------------------------------------------
@@ -453,6 +503,12 @@ export function startFakeYouTube(options = {}) {
     }
     if (route === "GET /__fake/posts") return json(res, 200, state.posts);
     if (route === "GET /__fake/stats") return json(res, 200, stats());
+    if (route === "POST /__fake/weather") {
+      const body = JSON.parse((await readBody(req)) || "{}");
+      if (!Object.hasOwn(WEATHER_SCENARIOS, body.scenario)) return json(res, 400, { error: "unknown scenario" });
+      state.weather.scenario = body.scenario;
+      return json(res, 200, { ...state.weather });
+    }
     if (route === "POST /__fake/fail") {
       const body = JSON.parse((await readBody(req)) || "{}");
       fail(body.mode, body.times, body.on);
@@ -582,7 +638,7 @@ export function startFakeYouTube(options = {}) {
     state.failures.push({ mode, times, on: on || defaults[mode] });
   }
   function stats() {
-    return { currentId: state.live ? state.currentId : null, liveChatId: state.live ? chatId() : null, broadcastChatId: state.live ? state.broadcastChat || chatId() : null, viewers: state.viewers, broadcast: state.broadcast, quotaUsed: state.quotaUsed, calls: { ...state.calls }, posts: state.posts.length, streams: streams.size };
+    return { currentId: state.live ? state.currentId : null, liveChatId: state.live ? chatId() : null, broadcastChatId: state.live ? state.broadcastChat || chatId() : null, viewers: state.viewers, broadcast: state.broadcast, quotaUsed: state.quotaUsed, calls: { ...state.calls }, posts: state.posts.length, streams: streams.size, weather: { ...state.weather } };
   }
 
   reset();

@@ -1,0 +1,15 @@
+{
+  "about": "The 6 forecast models' current 15 minutes for Mar de Ajó on 2026-12-25 at 20:15 (Argentina time), as recorded for #634: ECMWF 0.31 mm and GEM 0.08 mm, the other four 0, so 5 of 6 dry.",
+  "latitude": -36.75,
+  "longitude": -56.75,
+  "timezone": "America/Argentina/Buenos_Aires",
+  "minutely_15": {
+    "time": ["2026-12-25T20:15"],
+    "precipitation_ecmwf_ifs025": [0.31],
+    "precipitation_gfs_seamless": [0.0],
+    "precipitation_icon_seamless": [0.0],
+    "precipitation_gem_seamless": [0.08],
+    "precipitation_meteofrance_seamless": [0.0],
+    "precipitation_ukmo_seamless": [0.0]
+  }
+}
