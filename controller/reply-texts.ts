@@ -16,7 +16,6 @@ export const REPLY_TEXT_KEYS = [
   "tie",
   "tieCommands",
   "realTime",
-  "sheltered",
   "visitCrowd",
   "visitOne",
   "visitMany",
@@ -37,7 +36,6 @@ export const REPLY_PLACEHOLDERS: Record<ReplyTextKey, readonly string[]> = Objec
   tie: ["a", "b"],
   tieCommands: ["a", "b", "comando_a", "comando_b"],
   realTime: [],
-  sheltered: [],
   visitCrowd: [],
   visitOne: ["nombres"],
   visitMany: ["nombres"],
@@ -71,21 +69,24 @@ export const REPLY_DEFAULTS: Readonly<ReplyTexts> = Object.freeze({
   tie: "Empate entre {a} y {b}: ¿quién lo define? 🎶",
   tieCommands: "Empate entre {a} y {b}: ¿quién lo define? Vale {comando_a}, {comando_b} o el nombre 🎶",
   realTime: "Acá el cielo y la hora son los de verdad: es Mar de Ajó en vivo 🌊",
-  sheltered: "Con esta tormenta Estelita se queda abajo de la sombrilla ⛈️ Cuando pase, sale.",
   visitCrowd: "¡Son un montón! Estelita los saluda a todos desde la orilla.",
   visitOne: "¡{nombres} pasa a saludar a Estelita!",
   visitMany: "¡{nombres} pasan a saludar a Estelita!",
 });
 
-// The defaults before #562, which read as orders, and the rain's before #618: a saved file still holding one exactly
-// gets today's default on load; a text an admin wrote stays.
+// The defaults before #562, which read as orders: a saved file still holding one exactly gets today's default on load;
+// a text an admin wrote stays.
 export const LEGACY_REPLY_DEFAULTS: Readonly<Partial<Record<ReplyTextKey, string>>> = Object.freeze({
   optionsLine: "Para la próxima: escribí {opciones}.",
   tie: "Empate entre {a} y {b}: ¡desempaten!",
   tieCommands: "Empate entre {a} y {b}: escribí {comando_a} o {comando_b}.",
-  // Before #618 any rain kept her in; now only a storm does.
-  sheltered: "Con esta lluvia Estelita no sale de abajo de la sombrilla ☔ Cuando pare, sale.",
 });
+// Reply texts the radio no longer writes (#631: `sheltered`, as no weather keeps her in): a saved file holding one
+// still loads, the key dropped and the file saved again without it.
+export const RETIRED_REPLY_KEYS: readonly string[] = Object.freeze(["sheltered"]);
+export function retiredReplies(saved: unknown): string[] {
+  return saved && typeof saved === "object" ? RETIRED_REPLY_KEYS.filter((k) => Object.hasOwn(saved, k)) : [];
+}
 export function withCurrentReplies(replies: ReplyTexts): { value: ReplyTexts; replaced: ReplyTextKey[] } {
   const replaced = (Object.keys(LEGACY_REPLY_DEFAULTS) as ReplyTextKey[]).filter((k) => replies[k] === LEGACY_REPLY_DEFAULTS[k]);
   return { value: { ...replies, ...Object.fromEntries(replaced.map((k) => [k, REPLY_DEFAULTS[k]])) }, replaced };

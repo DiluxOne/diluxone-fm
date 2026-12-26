@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RoundRunner, type WeatherMessage } from "../controller/round.ts";
-import { decide, readAsk, stormKeepsVisits, tally, templateReply, type State } from "../controller/decide.ts";
+import { decide, readAsk, tally, templateReply, type State } from "../controller/decide.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 import clock from "../scene/clock.js";
 
@@ -177,19 +177,6 @@ test("#631 C1: in a storm each state that takes her out starts from the line at 
   const again = lineRunner(storm, "trotting");
   again.ask("que pasee Estelita");
   assert.deepEqual(again.outings(), ["trotting"]);
-});
-
-test("C6: in a storm a visit is answered with the storm (until #631 C4)", () => {
-  // A visit: the storm's answer instead of the visit's line.
-  const quiet = decide({}, { ...state(storm), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } }, "scene");
-  const visit = stormKeepsVisits(quiet, 1, storm);
-  assert.deepEqual(visit.sheltered, [{ asked: "visit", votes: 1 }]);
-  const reply = templateReply(visit, { names: ["Ana"], tier: "few" }, 1) || "";
-  assert.match(reply, /tormenta/);
-  assert.doesNotMatch(reply, /pasa a saludar/);
-  // In the rain with no storm, or with no visit, nothing is added.
-  assert.deepEqual(stormKeepsVisits(quiet, 1, rain).sheltered, []);
-  assert.deepEqual(stormKeepsVisits(quiet, 0, storm).sheltered, []);
 });
 
 test("#631: a pass in a storm greets the visitor as in the rain, never answering with the storm", async () => {

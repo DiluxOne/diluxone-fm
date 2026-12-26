@@ -15,7 +15,7 @@ import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, MUSIC_FIELDS, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
 import { EstelitaLine, LINE_STATES, LINE_VISITS_MAX, type LineRequest } from "./estelita-line.ts";
-import { CLEAR_CONFIDENCE, OUTDOOR, decide, raining, stormy, stormKeepsVisits, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, splitGenre, RESOLVED_FIELDS, type BrainAnswer, type LineItem, type Outcome, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { CLEAR_CONFIDENCE, OUTDOOR, decide, raining, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, splitGenre, RESOLVED_FIELDS, type BrainAnswer, type LineItem, type Outcome, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand, votesSomething } from "./understand.ts";
 import { inOptions, optionLabel, optionNumber, type VoteOption } from "./vote-options.ts";
 import { filterMessages, greetsEstelita, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
@@ -580,9 +580,8 @@ export class RoundRunner extends EventEmitter {
     // Bringing a dog friend is its own thing: it never makes a group or a crowd.
     const visitors = new Set([...requesters, ...picks].filter((r) => r.kind !== "play_friend").map(voterKey)).size;
     const tier = tierFor(visitors);
-    outcome = stormKeepsVisits(outcome, Math.max(visitors, picks.length), weatherNow); // a storm keeps her in: the visits wait (#618)
     const lineVisits = line.visits; // the visits Estelita's line started since the last pass (#619)
-    outcome = this.#withLine(outcome, line.done, now, weatherNow);
+    outcome = this.#withLine(outcome, line.done, now);
     const input = {
       round,
       // The radio's hour (the dev center's clock when it simulates one) and the period the scene shows for it.
@@ -629,7 +628,6 @@ export class RoundRunner extends EventEmitter {
     const visits = validateInteractions([...picks, ...withChannels(resolved, accepted).filter((r) => !picks.some((p) => voterKey(p) === voterKey(r)))], accepted.map((m) => m.author));
     this.#recordOffensive(round, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
-    outcome = stormKeepsVisits(outcome, Math.max(visitors, visits.kept.length), weatherNow);
     if (outcome.style) context.style = outcome.style;
     const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, null, 0, policy.replies) };
     let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
@@ -884,9 +882,8 @@ export class RoundRunner extends EventEmitter {
     const requesters = requestersOf(accepted.filter((m) => !served.has(m.id)));
     const visitors = new Set([...requesters, ...picks].filter((r) => r.kind !== "play_friend").map(voterKey)).size;
     const tier = tierFor(visitors);
-    outcome = stormKeepsVisits(outcome, Math.max(visitors, picks.length), weatherNow); // a storm keeps her in: the visits wait (#618)
     const lineVisits = line.visits; // the visits Estelita's line started since the last pass (#619)
-    outcome = this.#withLine(outcome, line.done, now, weatherNow);
+    outcome = this.#withLine(outcome, line.done, now);
     const input = {
       pass,
       argentina_time: clock.hhmm(clock.now(now)),
@@ -935,7 +932,6 @@ export class RoundRunner extends EventEmitter {
     const visits = validateInteractions([...picks, ...withChannels(resolved, accepted).filter((r) => !picks.some((p) => voterKey(p) === voterKey(r)))], accepted.map((m) => m.author));
     this.#recordOffensive(pass, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
-    outcome = stormKeepsVisits(outcome, Math.max(visitors, visits.kept.length), weatherNow);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
     const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options: listed, outside, turn: this.#optionsTurn, voted }, policy.replies) };
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
@@ -1252,13 +1248,12 @@ export class RoundRunner extends EventEmitter {
     return rest;
   }
 
-  // What Estelita's line did since the last pass and what still waits (#619), for the reply and the brain; in a
-  // storm a waiting state that would take her out is `sheltered`, so the reply says why it waits (#618).
-  #withLine(o: Outcome, done: LineItem[], now: number, weather: WeatherMessage | null): Outcome {
+  // What Estelita's line did since the last pass and what still waits (#619), for the reply and the brain. No weather
+  // holds anything (#631), so nothing waits for the storm.
+  #withLine(o: Outcome, done: LineItem[], now: number): Outcome {
     const waiting = this.#line.waiting(now);
-    const kept = stormy(weather) ? [...new Set(waiting.flatMap((r) => (r.kind === "visit" ? ["visit"] : OUTDOOR.includes(r.state) ? [r.state] : [])))].filter((s) => !o.sheltered.some((x) => x.asked === s)) : [];
     if (!done.length && !waiting.length) return o;
-    return { ...o, sheltered: [...o.sheltered, ...kept.map((asked) => ({ asked, votes: 1 }))], line: { done, waiting: waiting.map(lineItem) } };
+    return { ...o, line: { done, waiting: waiting.map(lineItem) } };
   }
 
   // A state from the line (#619): her state alone, as its own scene message. It never writes the round the runner

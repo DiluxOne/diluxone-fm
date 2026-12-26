@@ -458,9 +458,6 @@
     "control:reply-realTime": [
       "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
     ],
-    "control:reply-sheltered": [
-      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
-    ],
     "control:reply-tie": [
       "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
     ],
