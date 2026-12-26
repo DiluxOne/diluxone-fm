@@ -10,7 +10,7 @@ const NOW = Date.UTC(2026, 9, 20, 15, 0);
 const today = () => new Date(NOW - 3 * 3600_000).toISOString().slice(0, 10);
 const catalog = { genres: ["cumbia", "rock"], genreLabels: { cumbia: "Cumbia", rock: "Rock" }, vibeLabels: { chill: "Tranqui" } };
 // The bot's template replies (#528), every key controller/reply-texts.ts has.
-const REPLIES = { whatToAsk: "Pedí música", whatElse: "Y más olas", optionsLine: "Escribí {opciones}.", votedFor: "Va {genero}", winCrowd: "Ganó {cambios} con {votos}", winFew: "Va {cambios}", crowdFrom: 31, held: "{actual} sigue; {pedido} después", tie: "Empate {a} {b}", tieCommands: "Empate {a} {b}: {comando_a} o {comando_b}", realTime: "Es la hora de verdad", sheltered: "Llueve", visitCrowd: "Son muchos", visitOne: "Hola {nombres}", visitMany: "Hola {nombres}" };
+const REPLIES = { whatToAsk: "Pedí música", whatElse: "Y más olas", optionsLine: "Escribí {opciones}.", votedFor: "Va {genero}", winCrowd: "Ganó {cambios} con {votos}", winFew: "Va {cambios}", crowdFrom: 31, held: "{actual} sigue; {pedido} después", tie: "Empate {a} {b}", tieCommands: "Empate {a} {b}: {comando_a} o {comando_b}", realTime: "Es la hora de verdad", visitCrowd: "Son muchos", visitOne: "Hola {nombres}", visitMany: "Hola {nombres}" };
 const settings = () => ({
   brain: { enabled: true, override: null, schedule: { enabled: true, windows: [{ days: [1, 2], from: "10:00", to: "18:00" }] } },
   rounds: { repliesPerDay: 5 },

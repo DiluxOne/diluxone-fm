@@ -9,9 +9,13 @@ export const STATION_ID = /^[a-z0-9-]{1,40}$/;
 // The tables of one radio's records, in the order a copy fills them (track_plays points at tracks).
 export const STATION_TABLES = [
   "rounds", "daily_stats", "security_events", "claude_calls", "uncovered_requests", "catalog_backlog",
-  "understanding_reviews", "tracks", "track_plays", "demo_ratings",
+  "understanding_reviews", "tracks", "track_plays", "demo_ratings", "library_station",
 ] as const;
-export const RECORD_TABLES = [...STATION_TABLES, "admin_audit"] as const;
+// The tables every station shares (#596): no station_id; a copy holds them whole and a load adds only what is new.
+export const SHARED_TABLES = ["library_tracks"] as const;
+// In the order a copy fills them: the shared library first (library_station points at it).
+export const RECORD_TABLES = [...SHARED_TABLES, ...STATION_TABLES, "admin_audit"] as const;
+export const isShared = (table: string) => (SHARED_TABLES as readonly string[]).includes(table);
 // The identity of `pg_advisory_xact_lock` for the migrations: any fixed number of this app's own.
 const LOCK = 594_001;
 
@@ -188,6 +192,40 @@ export const MIGRATIONS: string[] = [
      rating integer NOT NULL CHECK (rating BETWEEN 1 AND 5),
      rated_at bigint NOT NULL,
      PRIMARY KEY (station_id, genre, style, samples)
+   );`,
+  // 8: the library (#596). library_tracks is shared by every station (no station_id): one row per recorded track,
+  // its file named by its content (<sha256>.mp3, locally and in the storage's `library` container), the old
+  // manifest's rules as constraints. status, rating and rated_at are the track's own at import or migration;
+  // what a station decided is library_station, a row only where it decided something (none reads as pending).
+  `CREATE TABLE library_tracks (
+     id text PRIMARY KEY CHECK (id ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(id) <= 80),
+     sha256 char(64) NOT NULL UNIQUE CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+     genre text NOT NULL CHECK (genre ~ '^[a-z_]+$' AND length(genre) <= 60),
+     style text CHECK (style ~ '^[a-z_]+$' AND length(style) <= 60),
+     vibe text NOT NULL CHECK (vibe IN ('tranqui', 'arriba', 'de noche')),
+     bucket text NOT NULL CHECK (bucket ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+     size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+     duration_seconds double precision NOT NULL CHECK (duration_seconds > 0 AND duration_seconds <= 7200),
+     bpm double precision CHECK (bpm BETWEEN 20 AND 300),
+     key text CHECK (length(key) <= 40),
+     loudness_lufs double precision NOT NULL CHECK (loudness_lufs BETWEEN -70 AND 10),
+     gain_db double precision NOT NULL CHECK (gain_db BETWEEN -40 AND 40),
+     name text CHECK (length(name) BETWEEN 1 AND 40 AND name = btrim(name)),
+     name_folded text UNIQUE,
+     status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'discarded')),
+     rating integer CHECK (rating BETWEEN 1 AND 5),
+     rated_at bigint,
+     imported_at bigint NOT NULL,
+     provenance jsonb NOT NULL,
+     CHECK ((name IS NULL) = (name_folded IS NULL))
+   );
+   CREATE TABLE library_station (
+     ${station},
+     track_id text NOT NULL REFERENCES library_tracks (id),
+     status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'discarded')),
+     rating integer CHECK (rating BETWEEN 1 AND 5),
+     rated_at bigint,
+     PRIMARY KEY (station_id, track_id)
    );`,
 ];
 

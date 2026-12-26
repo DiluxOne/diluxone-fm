@@ -47,7 +47,7 @@ export type ControllerOptions = {
   usage?: UsageLog;
   storage?: Storage; // rounds, security events, pruning and backups (controller/storage.ts)
   backupDir?: string; // where the daily backup of the records goes (FM_DATA_DIR/backups); none without it
-  backupUpload?: (file: string) => Promise<void>; // the off-site copy of each daily backup (Azure Blob, iteration 2)
+  backupUpload?: (file: string) => Promise<void>; // the off-site copy of each daily backup (controller/offsite-backup.ts, #596)
   mode?: Mode; // FM_MODE (controller/mode.ts); production when left out
   weather?: boolean; // fetch Mar de Ajó weather for the overlay (default on)
   // Writes the track sheets; without it the scene's own generator does (standalone).

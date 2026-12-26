@@ -886,7 +886,7 @@ test("#562 C3: a pass whose only message is a greeting gets no options in the te
   for (const r of replies) assert.doesNotMatch(r, /\(1\)|\(2\)|\(3\)|nombre o el número/);
   // The template itself, given the options and a pass with no question and nothing asked outside them.
   const { BlockTally, passReply } = await import("../controller/block.ts");
-  const none: any = { decision: {}, changes: [], ties: [], held: [], realTime: [], sheltered: [] };
+  const none: any = { decision: {}, changes: [], ties: [], held: [], realTime: [] };
   assert.equal(passReply(none, { names: [], tier: "none" }, 1, false, new BlockTally(), { options: CUMBIA_ROCK_POP, outside: 0 }), null);
 });
 

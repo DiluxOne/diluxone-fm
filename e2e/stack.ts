@@ -1,7 +1,7 @@
 // Boots the whole radio for a spec: the scene server, the round controller and the control center, in production
 // mode (npm run control) wired to the fake YouTube, or in development mode (npm run dev). The brain is the fake
 // `claude` in e2e/bin unless FM_E2E_REAL_BRAIN=1. Everything listens on 127.0.0.1, on ports of its own.
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -107,6 +107,9 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
   }
   const databaseEnv = { FM_DATABASE_URL: fs.readFileSync(urlFile, "utf8"), FM_DATABASE_POOL_MAX: "1" };
   seed?.(dataDir);
+  // A library seeded as library.json and bucket folders moves to the records and flat <sha256>.mp3 files before the
+  // radio starts, as infra/provision.sh runs npm run library:migrate (#596).
+  if (fs.existsSync(path.join(dataDir, "library", "library.json"))) execFileSync(process.execPath, ["e2e/helpers/library-seed.mts", "migrate", dataDir], { cwd: ROOT, stdio: "pipe" });
 
   // The fake CLI is spawned like the real one; production's API billing needs a key, which only the fake sees.
   // A process that does not come up fails the spec with its own output, not just a timeout.

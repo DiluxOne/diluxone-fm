@@ -458,9 +458,6 @@
     "control:reply-realTime": [
       "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
     ],
-    "control:reply-sheltered": [
-      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
-    ],
     "control:reply-tie": [
       "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
     ],
@@ -696,7 +693,7 @@
     ],
     "control:visit-name": [
       "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn",
-      "#618: in the simulated rain a visit takes Estelita out with the visitor in a hood, and a storm keeps her under the umbrella"
+      "#618, #631: in the simulated rain a visit takes Estelita out with the visitor in a hood, and in a storm she still goes out"
     ],
     "control:vote-mode": [
       "Votación de la música in Administración switches the next vote to the open one, and back (C5)"
@@ -712,11 +709,11 @@
     ],
     "control:w-rain": [
       "C1: each weather field simulates at once and reaches the scene within 5 s, until Real",
-      "#618: in the simulated rain a visit takes Estelita out with the visitor in a hood, and a storm keeps her under the umbrella"
+      "#618, #631: in the simulated rain a visit takes Estelita out with the visitor in a hood, and in a storm she still goes out"
     ],
     "control:w-storm": [
       "C1: each weather field simulates at once and reaches the scene within 5 s, until Real",
-      "#618: in the simulated rain a visit takes Estelita out with the visitor in a hood, and a storm keeps her under the umbrella"
+      "#618, #631: in the simulated rain a visit takes Estelita out with the visitor in a hood, and in a storm she still goes out"
     ],
     "control:w-sunrise": [
       "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
