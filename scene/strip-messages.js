@@ -12,9 +12,9 @@
   else (root.FM = root.FM || {}).stripMessages = mod;
 })(typeof self !== "undefined" ? self : this, function (help, catalog, genres) {
   const LIMITS = {
-    // Characters of one message: what the band (scene/styles.css) shows in one line of ordinary text at 1280×720,
-    // about 92 at 18px (#318, #373, #515: the form's longest texts measure 708 to 733px of its 779px). A saved text over
-    // it is shortened on load (controller/settings.ts).
+    // Characters of one message: what the band (scene/styles.css) shows in two lines of ordinary text at 1280×720 at
+    // its largest size, 32px (#318, #373, #515, #564: about 51 characters a line). A saved text over it is shortened on
+    // load (controller/settings.ts).
     textMax: 90,
     textsMax: 60, // lines of the tips item
     itemsMax: 37, // the 10 built-in items (#530's invite included) and the 27 custom ones the old limit of 30 left room for (#443)
@@ -45,6 +45,10 @@
   // The activity kinds that fill the band when nothing else is due, in this order by default (#443), and the order the
   // due ones go first; Administración > Mensajes en pantalla changes it (#515).
   const ORDER = ["playing", "vote", "howto"];
+  // The band's text size (#564): normal 24 px, large 28 px (the default) and extra large 32 px at 1280×720, the steps
+  // `--type-band-normal`, `--type-band` and `--type-band-xl` of scene/styles.css; Mensajes en pantalla sets it.
+  const SIZES = ["normal", "large", "xlarge"];
+  const SIZE_DEFAULT = "large";
 
   // Every distinct tip, in the order the strip used to rotate them.
   function tipTexts() {
@@ -162,5 +166,5 @@
     return fit([`Votación: ${topValues(top, "Votación: ", ` · ${left}`)} · ${left}`]);
   }
 
-  return { LIMITS, KINDS, BUILT_IN, ORDER, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, INVITE, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, keepsText, changesText, quietText, voteText };
+  return { LIMITS, KINDS, BUILT_IN, ORDER, SIZES, SIZE_DEFAULT, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, INVITE, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, keepsText, changesText, quietText, voteText };
 });

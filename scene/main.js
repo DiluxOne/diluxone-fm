@@ -278,7 +278,7 @@
       syncCursor();
       reportControl();
     } else if (m.type === "messages") {
-      overlay.messages(m.items, Date.now(), { panel: m.panel, order: m.order });
+      overlay.messages(m.items, Date.now(), { panel: m.panel, order: m.order, size: m.size });
     } else if (m.type === "beach") {
       // "Estelita y la playa" (#530): the beach's life, and how often Estelita changes activity on autopilot.
       state.estelitaEverySec = m.estelitaEverySec;
