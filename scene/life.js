@@ -2509,14 +2509,17 @@
         const pose = ballPose();
         return { state: ball.state, ...(pose && { x: pose.x, y: pose.y, shadowY: pose.sy, r: pose.r }) };
       },
-      // The dog friend playing with her: { name, breed, temperament, phase, routine, plan, ball, x, y } (x, y: where
-      // the friend dog is on screen, for the dev center's E2E, #606).
+      // The dog friend playing with her: { name, breed, temperament, phase, routine, plan, ball, stick, x, y } (x, y:
+      // where the friend dog is on screen, for the dev center's E2E, #606).
       get friend() {
         if (!friend) return null;
         const b = friend.ballPose();
         const ball = b && { state: b.state, carrier: b.carrier, back: b.back, x: b.x, y: b.y, shadowY: b.sy, r: b.r };
+        // The tug's stick as last drawn (#589): who holds it, the routine's stage, its ends and the mouths (px).
+        const sp = friend.stick && friend.stickPose;
+        const stick = sp ? { held: friend.stick, mode: (friend.routine && friend.routine.mode) || null, a: [...sp.a], b: [...sp.b], mouths: { her: [...sp.mouths.her], friend: [...sp.mouths.friend] }, ppm: sp.ppm, thick: sp.thick, color: sp.color } : null;
         const at = friend.dog ? { x: friend.dog.x, y: friend.dog.y } : { x: null, y: null };
-        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan], ball, ...at };
+        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan], ball, stick, ...at };
       },
       // How many walk by on their own, 0 to 2 (1 is normal), for the dev center's debug view.
       get density() {

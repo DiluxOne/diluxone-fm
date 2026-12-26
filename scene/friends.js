@@ -31,7 +31,18 @@
   const SPOT_MS = 6000; // standing short of a spot of the game this long, they move on (#368)
   const SPOT_NEAR_M = 0.5; // m: Estelita this close to her spot has reached it
   const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
+  const OWNER_CLEAR_M = 0.8; // m: the bows' spots stay this far from the friend's owner (its footprint and the friend's body)
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
+  const STICK_M = 0.7; // m: the tug's stick, its fixed real length (#589)
+  const STICK_THICK_M = 0.05; // m: thick enough to read as wood
+  // Its colour comes from the light alone, darkening toward a deep brown, never toward the night's blue: under a
+  // cloudy sky the blue mix turned it grey (#589).
+  const STICK_BROWN = "#6a4628";
+  const STICK_DUSK = "#2e1d0f";
+  const STICK_GRAB = 0.05; // the pull starts with the mouths within this share of the stick's length ...
+  const STICK_SETTLE_MS = 300; // ... for this long
+  const STICK_DRIFT = 0.1; // the mouths further apart than the stick by this share: the pull ends (win_and_run)
+  const STICK_STEP_MS = 0.6; // m/s: the friend's last steps that put its mouth on its end of the stick
   // #606: the small moves of bows and wrestle (goals marked step: true) are walked to within this much of the
   // spot, not stopped 0.25 m short of it as a run is: a lunge or a shift shorter than that was never walked.
   const STEP_NEAR_M = 0.06;
@@ -131,6 +142,12 @@
       default:
         return lg;
     }
+  }
+
+  // The stick's brown under a light of 0 (night) to 1 (noon): it keeps its hue and its contrast with the sand.
+  function stickColor(light) {
+    const l = clamp(Number.isFinite(light) ? light : 1, 0, 1);
+    return FM.beach.mixColor(STICK_BROWN, STICK_DUSK, clamp((1 - l) * 1.25, 0, 1));
   }
 
   function createSession(options) {
@@ -233,6 +250,37 @@
       report({ kind: "friend", phase: "routine", routine: name, name: s.name });
     }
 
+    // The tug's grab (#589): the pair's middle on the sand, each dog on the side it already is, the centres as far
+    // apart as two half lengths plus the stick (corrected each frame from the measured mouths).
+    function grabStick(r, t, env, her, fr) {
+      r.mode = "grab";
+      r.nearSince = 0;
+      r.side = her.X < fr.X ? 1 : -1;
+      r.off0 = NOSE_TO_NOSE + STICK_M;
+      if (!r.off) r.off = r.off0;
+      r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+    }
+    // A mouth point on the ground (at its dog's row), and its height above it in metres.
+    function mouthGround(dog) {
+      const m = FM.ball.mouthAnchor(dog);
+      return G(m.x, m.row);
+    }
+    function mouthHeight(dog) {
+      const m = FM.ball.mouthAnchor(dog);
+      return (m.row - m.y) / FM.space.ppm(m.row);
+    }
+    // The distance between the two mouth points, in metres: along the ground and up, since a small dog's mouth is
+    // lower than hers and the stick joins the two (#589). Null before both are drawn.
+    function measureMouths(dogInfo, fr) {
+      if (!dogInfo || !dogInfo.body || !dogInfo.body.mouth || !fr || !fr.body || !fr.body.mouth) return null;
+      return Math.hypot(dist(mouthGround(dogInfo), mouthGround(fr)), mouthHeight(dogInfo) - mouthHeight(fr));
+    }
+    // How far apart along the ground the mouths must be for the stick's length between them.
+    function stickReach(dogInfo, fr) {
+      const dh = mouthHeight(dogInfo) - mouthHeight(fr);
+      return Math.sqrt(Math.max(STICK_M * STICK_M - dh * dh, (0.5 * STICK_M) ** 2));
+    }
+
     // ---- what each dog does, frame by frame ----------------------------------------------------------------
     // Returns { friend: goal, her: goal }; a goal is { at: ground point, gait, still, face (angle, "other" or
     // null), mouth }.
@@ -305,7 +353,15 @@
         case "bows": {
           // Play bows and fake lunges, by turns: each 3.2 s one dog bows on its spot while the other makes a
           // quick lunge toward it and bounces back to its own spot (#606: steps the dogs really walk).
-          if (!r.c) r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+          if (!r.c) {
+            r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+            // Neither spot on the owner standing by them: the pair moves off along the beach (#589, seen in the
+            // six-hour run: the friend held short of its spot by its own person, for good).
+            if (owner && Math.abs(r.c.Z - owner.Z) < OWNER_CLEAR_M && Math.abs(r.c.X - owner.X) < BOW_GAP + OWNER_CLEAR_M) {
+              const away = r.c.X >= owner.X ? 1 : -1;
+              r.c = onSand(owner.X + away * (BOW_GAP + OWNER_CLEAR_M), r.c.Z, t, env);
+            }
+          }
           const a = { X: r.c.X - BOW_GAP, Z: r.c.Z };
           const b = { X: r.c.X + BOW_GAP, Z: r.c.Z };
           if (r.herLeft === undefined) r.herLeft = her.X < fr.X;
@@ -382,13 +438,21 @@
           };
         }
         case "tug": {
-          // Both pull a stick head to head; now and then one wins and runs off with it, the other chases.
-          if (!r.mode) {
-            r.mode = "pull";
-            r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
-            r.until2 = t + 4000 + rnd() * 3000;
+          // Head to head first, the stick's length between the mouths (grab), then both pull; now and then one wins
+          // and runs off with it, the other chases (#589). Drifting further apart than the stick ends the pull too.
+          if (!r.mode) grabStick(r, t, env, her, fr);
+          const gap = s.mouthGap;
+          if (r.mode === "grab") {
+            const near = gap !== null && s.settled && Math.abs(gap - STICK_M) <= STICK_GRAB * STICK_M;
+            if (!near) r.nearSince = 0;
+            else if (!r.nearSince) r.nearSince = t;
+            if (near && t - r.nearSince >= STICK_SETTLE_MS) {
+              r.mode = "pull";
+              r.until2 = t + 4000 + rnd() * 3000;
+            }
           }
-          if (r.mode === "pull" && t > r.until2) {
+          const drifted = r.mode === "pull" && gap !== null && gap > (1 + STICK_DRIFT) * STICK_M;
+          if (r.mode === "pull" && (t > r.until2 || drifted)) {
             r.mode = "run";
             r.winner = rnd() < 0.5 ? "her" : "friend";
             const w = r.winner === "her" ? her : fr;
@@ -401,20 +465,21 @@
             report({ kind: "friend", phase: "stick", winner: r.winner });
           } else if (r.mode === "run") {
             const w = r.winner === "her" ? her : fr;
-            if (dist(w, r.wp) < 0.6 && dist(her, fr) < 1.6) {
-              r.mode = "pull";
-              r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
-              r.until2 = t + 4000 + rnd() * 3000;
-            }
+            if (dist(w, r.wp) < 0.6 && dist(her, fr) < 1.6) grabStick(r, t, env, her, fr);
           }
-          s.stick = r.mode === "pull" ? "between" : r.winner;
-          if (r.mode === "pull") {
-            // Each on the side it already is, so nobody walks round the other.
-            const side = her.X < fr.X ? 1 : -1;
-            const sway = 0.08 * Math.sin(t / 260);
+          // Walking in to the grab, one dog carries it (she brings it, or the last winner keeps it) until the mouths
+          // are close enough to hold it both: never a stick between two dogs further apart than it.
+          const holdable = gap !== null && gap <= (1 + STICK_DRIFT) * STICK_M;
+          s.stick = r.mode === "run" || (r.mode === "grab" && !holdable) ? r.winner || "her" : "between";
+          if (r.mode !== "run") {
+            // Each on the side it already is, so nobody walks round the other; the friend's spot is taken from
+            // where she stands, its offset corrected from the measured mouths while both stand (each breed's snout
+            // differs). They pull in place: a sway of her spot had her stepping, and the mouths drifted apart.
+            if (gap !== null && s.settled) r.off = clamp(r.off + (STICK_M - gap) * 0.2, r.off0 - STICK_M, r.off0 + STICK_M);
+            const mouth = r.mode === "pull" ? 0.3 : 0.5;
             return {
-              friend: { at: { X: r.c.X + side * NOSE_TO_NOSE * 0.5 + sway, Z: r.c.Z }, gait: "walk", still: "stand", face: other, mouth: 0.3 },
-              her: { at: { X: r.c.X - side * NOSE_TO_NOSE * 0.5 + sway, Z: r.c.Z }, gait: "stroll", still: "stand", face: other, mouth: 0.3 },
+              friend: { at: { X: her.X + r.side * r.off, Z: her.Z }, gait: "walk", still: "stand", face: other, mouth, grip: true },
+              her: { at: { X: r.c.X - r.side * r.off0 * 0.5, Z: r.c.Z }, gait: "stroll", still: "stand", face: other, mouth },
             };
           }
           const w = r.winner === "her" ? her : fr;
@@ -640,6 +705,12 @@
       // Asleep (the automatic ones only come while she is awake) or someone waiting for a visit: wrap up.
       if (s.phase === "play" && !s.wake && dogInfo.asleep) s.leaveEarly = true;
       if (s.leaveEarly && s.phase === "play" && s.routine.name !== "rest") s.routine.until = Math.min(s.routine.until, t);
+      s.mouthGap = measureMouths(dogInfo, fr);
+      // Both standing (the friend not walking, she not walking): the mouths can be read. Not whether the friend is
+      // within its spot's reach: its last steps onto its end of the stick take it there, and the spot follows.
+      // And the friend turned to her, its mouth toward hers: read mid-turn, the gap would misplace its spot.
+      const facing = Math.cos(angleTo(fr.heading || 0, Math.atan2((dogInfo.y - fr.y) / K, dogInfo.x - fr.x))) > 0.9;
+      s.settled = (fr.vx || 0) < 6 && (dogInfo.speed || 0) < 3 && facing;
       goals = s.phase === "arriving" ? null : plan(t, env, her, me, ow);
     }
 
@@ -826,6 +897,10 @@
           }
         }
         d.picking = Boolean(pickup);
+        // Holding the tug's stick: once there it stays, its last steps keeping its mouth on its end, and only walks
+        // again when its spot is well away (#589). At the plain 0.25 m edge, a nudge had it walk off and turn its back.
+        d.holding = Boolean(g.grip) && far <= (d.holding ? 0.5 : 0.25);
+        if (d.holding) far = 0;
         d.goalFar = far; // meters still to go (the beach's watchdog and its tests read it)
         const want = Math.atan2((at[1] - d.y) / K, at[0] - d.x);
         if (!arrivedAt(g, far)) {
@@ -858,6 +933,23 @@
         d.x += dx;
         d.y += dy;
         if (dx || dy) d.body = { mouth: d.rig.mouthAt(d.x, d.y, sc) };
+      }
+      // Holding the tug's stick: its last steps put its mouth on its end, the stick's length from hers (along the
+      // beach and up to the other's mouth, #589), so the stick sits in both mouths.
+      if (g && d.holding && d.vx < 6 && dogInfo.body && dogInfo.body.mouth) {
+        const hm = mouthGround(dogInfo);
+        const fm = mouthGround(d);
+        const side = s.routine && s.routine.side ? s.routine.side : Math.sign(fm.X - hm.X) || 1;
+        const to = { X: hm.X + side * stickReach(dogInfo, d) - fm.X, Z: hm.Z - fm.Z };
+        const l = Math.hypot(to.X, to.Z);
+        const step = Math.min(l, STICK_STEP_MS * dt);
+        if (l > 0.005) {
+          const g0 = G(d.x, d.y);
+          const [x, y] = P(g0.X + (to.X / l) * step, g0.Z + (to.Z / l) * step);
+          d.x = clamp(x, 20, W - 20);
+          d.y = Math.min(y, FM.life.LANE_BOTTOM);
+          d.body = { mouth: d.rig.mouthAt(d.x, d.y, FM.estelita.scaleAt(d.y)) };
+        }
       }
       // Its mouth going to the ball it is nearer to than she is: no stepping back from her then.
       const q = pickup ? ballPose() : null;
@@ -909,9 +1001,9 @@
       const g = goals.her;
       let at = P(g.at.X, g.at.Z);
       // Lying down (asleep, resting) and asked to stand and play where she is: a step toward the friend gets her
-      // up (she only rises to go somewhere).
+      // up (she only rises to go somewhere), never by a pile (#368).
       if (LYING.includes(s.herStill) && !LYING.includes(g.still) && s.herAt) {
-        const up = toward(s.herAt, G(s.dog.x, s.dog.y), 0.5);
+        const up = clearOfPiles(toward(s.herAt, G(s.dog.x, s.dog.y), 0.5));
         at = P(up.X, up.Z);
       }
       const face = g.face === "other" ? undefined : g.face;
@@ -924,28 +1016,74 @@
       return { kind: "visit", friend: true, id: s.dog.id, person: s.dog.id, x: s.dog.x, y: s.dog.y, spot: at, gait: g.gait === "walk" ? "stroll" : g.gait, still: g.still, face, mouth: g.mouth || 0, wake: s.wake };
     }
 
+    // The tug's stick (#589): a stick of a fixed length, held in the mouths. During the pull it is centred between
+    // the two mouth points and lies along the line joining them; won or carried, it lies across the winner's mouth.
+    // Its length is STICK_M at the dogs' depth and never follows the distance between them. Returns
+    // { a, b, mouths: { her, friend }, ppm, thick } in screen pixels, or null without a stick.
+    function stickAt(dogInfo) {
+      const fr = s.dog;
+      if (!s.stick || !fr || !dogInfo) return null;
+      const hm = FM.ball.mouthAnchor(dogInfo);
+      const fm = FM.ball.mouthAnchor(fr);
+      const mouths = { her: [hm.x, hm.y], friend: [fm.x, fm.y] };
+      let a;
+      let b;
+      let ppm;
+      if (s.stick === "between") {
+        ppm = FM.space.ppm((hm.row + fm.row) / 2);
+        const dx = fm.x - hm.x;
+        const dy = fm.y - hm.y;
+        const l = Math.hypot(dx, dy);
+        const [ux, uy] = l > 1e-6 ? [dx / l, dy / l] : [1, 0];
+        const half = (STICK_M * ppm) / 2;
+        const c = [(hm.x + fm.x) / 2, (hm.y + fm.y) / 2];
+        a = [c[0] - ux * half, c[1] - uy * half];
+        b = [c[0] + ux * half, c[1] + uy * half];
+      } else {
+        const m = s.stick === "her" ? hm : fm;
+        ppm = FM.space.ppm(m.row);
+        const half = (STICK_M * ppm) / 2;
+        const tilt = 0.03 * half; // a little slanted across the mouth
+        a = [m.x - half, m.y + tilt];
+        b = [m.x + half, m.y - tilt];
+      }
+      return { a, b, mouths, ppm, thick: Math.max(3, STICK_THICK_M * ppm) };
+    }
+
     // The stick and the ball, at their dogs or in the air.
     function draw(ctx, env, dogInfo, tint) {
       const fr = s.dog;
       if (!fr || !dogInfo || !dogInfo.head) return;
-      const herHead = dogInfo.head;
-      const frHead = fr.head || [fr.x, fr.y - 30];
-      if (s.stick) {
-        ctx.strokeStyle = tint("#7a5a3a");
+      const sp = stickAt(dogInfo);
+      s.stickPose = sp;
+      if (sp) {
+        const { a, b, thick } = sp;
+        const color = stickColor(env && typeof env.light === "number" ? env.light : 1);
+        sp.color = color;
         ctx.lineCap = "round";
-        ctx.lineWidth = Math.max(2, 0.035 * FM.space.ppm(fr.y));
+        // A darker outline, the brown body over it, and one short twig a third of the way along.
+        ctx.strokeStyle = FM.beach.mixColor(color, "#000000", 0.45);
+        ctx.lineWidth = thick + 2;
         ctx.beginPath();
-        if (s.stick === "between") {
-          const dx = frHead[0] - herHead[0];
-          const dy = frHead[1] - herHead[1];
-          ctx.moveTo(herHead[0] - dx * 0.25, herHead[1] + 6 - dy * 0.25);
-          ctx.lineTo(frHead[0] + dx * 0.25, frHead[1] + 6 + dy * 0.25);
-        } else {
-          const h = s.stick === "her" ? herHead : frHead;
-          const half = 0.35 * FM.space.ppm(s.stick === "her" ? dogInfo.y : fr.y);
-          ctx.moveTo(h[0] - half, h[1] + 7);
-          ctx.lineTo(h[0] + half, h[1] + 5);
-        }
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = thick;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.stroke();
+        const k = [lerp(a[0], b[0], 0.33), lerp(a[1], b[1], 0.33)];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const twig = 0.14 * sp.ppm * STICK_M;
+        const ux = (b[0] - a[0]) / len;
+        const uy = (b[1] - a[1]) / len;
+        ctx.strokeStyle = FM.beach.mixColor(color, "#000000", 0.3);
+        ctx.lineWidth = Math.max(1.5, thick * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(k[0], k[1]);
+        ctx.lineTo(k[0] + (ux * 0.6 + uy * 0.8) * twig, k[1] + (uy * 0.6 - ux * 0.8) * twig);
         ctx.stroke();
       }
       const q = ballPose();
@@ -973,5 +1111,5 @@
     return Object.assign(s, { update, settleBall, ballPose, updateOwner, updateDog, interest, draw, breed, playNow, unstick });
   }
 
-  FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS };
+  FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS, STICK_M, STICK_THICK_M, stickColor };
 })(typeof self !== "undefined" ? self : this);

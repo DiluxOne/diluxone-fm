@@ -390,3 +390,201 @@ test("at play both dogs carry the tail up and wag it fast, in every routine", ()
     assert.ok(checked > 30 * 5, `${routine}: played for ${(checked / 30).toFixed(1)} s after settling`);
   }
 });
+
+// #589: the tug's stick is a stick. It was drawn from one dog's head to the other's, plus a quarter beyond each
+// end, so two dogs a few metres apart were joined by a line metres long. Records every stroke: its path, width.
+function strokeContext() {
+  const strokes = [];
+  let path = [];
+  const state = { lineWidth: 1, strokeStyle: "#000" };
+  const ctx = new Proxy(state, {
+    get(target, key) {
+      if (key === "beginPath") return () => (path = []);
+      if (key === "moveTo" || key === "lineTo") return (x, y) => path.push([x, y]);
+      if (key === "quadraticCurveTo") return (cx, cy, x, y) => path.push([x, y]);
+      if (key === "stroke") return () => strokes.push({ path: path.slice(), width: target.lineWidth, color: target.strokeStyle });
+      if (key in target) return target[key];
+      if (key === "createRadialGradient" || key === "createLinearGradient") return () => ({ addColorStop() {} });
+      return () => {};
+    },
+    set(target, key, value) {
+      target[key] = value;
+      return true;
+    },
+  });
+  return { ctx, strokes };
+}
+
+function tugSession(FM, { herMouth, frMouth, row, stick }) {
+  const s = FM.friends.createSession({ rnd: seeded(7), breed: "golden", temperament: "playful" });
+  const dogInfo = { x: herMouth.x - 40, y: row, head: [herMouth.x - 5, herMouth.y - 6], body: { mouth: { ...herMouth } } };
+  s.dog = { x: frMouth.x + 40, y: row, head: [frMouth.x + 5, frMouth.y - 6], body: { mouth: { ...frMouth } } };
+  s.owner = { x: 100, y: row };
+  s.stick = stick;
+  return { s, dogInfo };
+}
+
+test("the tug's stick is 0.7 m long at the dogs' depth, never the gap between them, and about 5 cm thick (#589)", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const row = 560;
+  const ppm = FM.space.ppm(row);
+  const herMouth = { x: 400, y: row - 40 };
+  const frMouth = { x: 400 + 3 * ppm, y: row - 40 }; // 3 m apart on the same row
+  const span = (strokes) => {
+    let best = 0;
+    for (const st of strokes) for (const a of st.path) for (const b of st.path) best = Math.max(best, Math.hypot(a[0] - b[0], a[1] - b[1]));
+    return best;
+  };
+  for (const stick of ["between", "her", "friend"]) {
+    const { s, dogInfo } = tugSession(FM, { herMouth, frMouth, row, stick });
+    const { ctx, strokes } = strokeContext();
+    s.draw(ctx, {}, dogInfo, (c) => c);
+    assert.ok(strokes.length >= 2, `${stick}: an outline and a body (${strokes.length} strokes)`);
+    const length = span(strokes);
+    assert.ok(Math.abs(length - 0.7 * ppm) <= 0.05 * 0.7 * ppm, `${stick}: the stick is ${(length / ppm).toFixed(2)} m on screen, not 0.7 m`);
+    const widest = Math.max(...strokes.map((st) => st.width));
+    assert.ok(widest >= 0.045 * ppm && widest <= 0.08 * ppm, `${stick}: ${(widest / ppm * 100).toFixed(1)} cm thick`);
+    const ends = strokes[0].path;
+    const mid = [(ends[0][0] + ends[ends.length - 1][0]) / 2, (ends[0][1] + ends[ends.length - 1][1]) / 2];
+    if (stick === "between") {
+      const centre = [(herMouth.x + frMouth.x) / 2, herMouth.y];
+      assert.ok(Math.hypot(mid[0] - centre[0], mid[1] - centre[1]) < 0.05 * ppm, `between: centred between the mouths (${mid} vs ${centre})`);
+    } else {
+      const m = stick === "her" ? herMouth : frMouth;
+      assert.ok(Math.hypot(mid[0] - m.x, mid[1] - m.y) < 0.05 * ppm, `${stick}: centred on the mouth (${mid} vs ${m.x},${m.y})`);
+    }
+  }
+});
+
+// #589: the two dogs hold the stick with their mouths. The tug brings them head to head, the stick's length apart,
+// before the pull; a pull whose dogs drift further apart than that ends with one of them running off with it.
+// The mouths' distance in metres: along the ground and in height, a small dog's mouth being lower than hers.
+function mouthGap(FM, her, friend) {
+  const g = (dog) => {
+    const m = FM.ball.mouthAnchor(dog);
+    return { ...FM.space.toGround(m.x, m.row), h: (m.row - m.y) / FM.space.ppm(m.row) };
+  };
+  const a = g(her);
+  const b = g(friend);
+  return Math.hypot(a.X - b.X, a.Z - b.Z, a.h - b.h);
+}
+
+test("the tug starts its pull with the mouths the stick's length apart, and they stay within it (#589)", () => {
+  let STICK = 0;
+  const starts = [];
+  const pulling = [];
+  let was = null;
+  run({
+    seconds: 80,
+    seed: 13,
+    friend: { temperament: "playful", plan: ["tug"] },
+    onFrame: ({ FM, her, friend, routine }) => {
+      STICK = FM.friends.STICK_M;
+      const mode = routine === "tug" && friend ? friend.friendSession.routine.mode : null;
+      if (mode === "pull" && her.body && friend.body) {
+        const gap = mouthGap(FM, her, friend);
+        if (was !== "pull") starts.push(gap);
+        else pulling.push(gap);
+      }
+      was = mode;
+    },
+  });
+  assert.ok(STICK > 0, "STICK_M is exported");
+  assert.ok(starts.length >= 1, "a pull began");
+  for (const gap of starts) assert.ok(Math.abs(gap - STICK) <= 0.1 * STICK, `the pull began with the mouths ${gap.toFixed(2)} m apart`);
+  const out = pulling.filter((gap) => gap > 1.1 * STICK + 0.02);
+  assert.ok(out.length <= starts.length, `pulling with the mouths up to ${Math.max(...pulling).toFixed(2)} m apart (${out.length} frames)`);
+});
+
+test("walking in to the grab, one dog carries the stick: it is between them only with the mouths the stick's length apart (#589)", () => {
+  let STICK = 0;
+  const between = [];
+  const carried = [];
+  run({
+    seconds: 80,
+    seed: 13,
+    friend: { temperament: "playful", plan: ["tug"] },
+    onFrame: ({ FM, her, friend, routine }) => {
+      STICK = FM.friends.STICK_M;
+      if (routine !== "tug" || !friend || !her.body || !friend.body) return;
+      const fs = friend.friendSession;
+      if (fs.routine.mode !== "grab") return;
+      const gap = mouthGap(FM, her, friend);
+      if (fs.stick === "between") between.push(gap);
+      else if (fs.stick) carried.push(fs.stick);
+    },
+  });
+  assert.ok(carried.length > 0, "while they walk in, a dog carries it");
+  assert.ok(carried.every((who) => who === "her" || who === "friend"), `carried by ${[...new Set(carried)]}`);
+  const far = between.filter((gap) => gap > 1.1 * STICK + 0.02);
+  assert.equal(far.length, 0, `between mouths up to ${Math.max(0, ...between).toFixed(2)} m apart`);
+});
+
+test("a tug whose dogs drift apart ends: one wins and runs with the stick (#589)", () => {
+  let pushed = null;
+  let pullFrames = 0;
+  let after = null;
+  run({
+    seconds: 80,
+    seed: 13,
+    friend: { temperament: "playful", plan: ["tug"] },
+    onFrame: ({ FM, t, friend, routine }) => {
+      if (routine !== "tug" || !friend) return;
+      const r = friend.friendSession.routine;
+      if (pushed === null) {
+        if (r.mode !== "pull") return;
+        if (++pullFrames < 15) return;
+        // Pushed 1.5 m further from her, along the beach.
+        const g = FM.space.toGround(friend.x, friend.y);
+        const side = g.X >= friend.friendSession.herAt.X ? 1 : -1;
+        const [x, y] = FM.space.fromGround(g.X + side * 1.5, g.Z);
+        friend.x = x;
+        friend.y = y;
+        pushed = { t, until: r.until2 };
+        return;
+      }
+      if (after === null && t - pushed.t <= 500) {
+        if (r.mode === "run") after = { mode: r.mode, winner: r.winner, ms: t - pushed.t };
+      }
+    },
+  });
+  assert.ok(pushed, "a pull began");
+  assert.ok(pushed.until - pushed.t > 1000, "the pull would have gone on a while");
+  assert.ok(after, "the routine moved to run within half a second of the drift");
+  assert.ok(["her", "friend"].includes(after.winner), `a winner: ${after.winner}`);
+});
+
+// #589: under a cloudy sky the stick's brown, mixed toward the night's blue, went grey. Its colour comes from the
+// light alone and stays a brown that stands out from the sand.
+test("under an overcast sky the stick stays brown and stands out from the sand (#589)", () => {
+  const { loadWeatherScene, parseColor } = require("./helpers/weather-scene.js");
+  const { PRESETS } = require("../scene/weather-model.js");
+  const sky = loadWeatherScene();
+  sky.skyWeather.set({ type: "weather", ...PRESETS.nublado, cloud: 100 });
+  for (let i = 0, t = 0; i < 30 * 20; i++) sky.skyWeather.update(0.05, (t += 50));
+  const FM = load(["ball.js", "friends.js"], { beach: true });
+  assert.equal(typeof FM.friends.stickColor, "function", "FM.friends.stickColor is exported");
+  const lum = (hex) => {
+    const c = parseColor(hex);
+    const ch = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+  };
+  const hue = (hex) => {
+    const { r, g, b } = parseColor(hex);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    if (max === min) return NaN;
+    const h = max === r ? (g - b) / (max - min) : max === g ? 2 + (b - r) / (max - min) : 4 + (r - g) / (max - min);
+    return (h * 60 + 360) % 360;
+  };
+  for (const period of ["day", "dawn", "dusk"]) {
+    const P = sky.skyWeather.adjust(sky.beach.PALETTES[period]);
+    assert.notEqual(P, sky.beach.PALETTES[period], `${period}: the overcast sky changes the palette`);
+    const color = FM.friends.stickColor(P.light);
+    const h = hue(color);
+    assert.ok(h >= 20 && h <= 45, `${period}: the stick is ${color}, hue ${h.toFixed(0)}°`);
+    const [hi, lo] = [lum(P.sand), lum(color)].sort((a, b) => b - a);
+    const contrast = (hi + 0.05) / (lo + 0.05);
+    assert.ok(contrast >= 3, `${period}: ${color} on the sand ${P.sand} is ${contrast.toFixed(2)}:1`);
+  }
+});
