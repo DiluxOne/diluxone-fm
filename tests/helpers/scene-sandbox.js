@@ -68,6 +68,10 @@ function load(files, options = {}) {
   };
   // Every scene module sizes things through the shared perspective.
   run(path.join(__dirname, "..", "..", "scene", "space.js"), sandbox);
+  // The drawn bodies' measure (#609), loaded after it as in index.html. A tree from before #609 has none: the tests
+  // that measure the drawn bodies then fail on what they assert, not on a missing file.
+  const bodySpace = path.join(__dirname, "..", "..", "scene", "body-space.js");
+  if (fs.existsSync(bodySpace)) run(bodySpace, sandbox);
   if (options.beach) {
     delete sandbox.FM.beach;
     run(path.join(__dirname, "..", "..", "scene", "beach.js"), sandbox);

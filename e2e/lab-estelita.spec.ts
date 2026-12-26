@@ -246,6 +246,67 @@ test("C6: three visits from the visit buttons: one walks in, the other two wait 
   });
 });
 
+// #609: nobody is drawn over a person who crouches. A petting visit and walkers sent from the Laboratorio while the
+// visitor walks in; the scene's drawn bodies (FM.life.bodies(), no names) are read about every 150 ms while she is
+// petted and measured with the scene's own measure (FM.bodySpace.overlaps): no person's box overlaps the crouching
+// one's for more than half a second.
+test("C7: a petting visit and a walker sent from the Laboratorio: no person is drawn over the one crouching", async () => {
+  test.setTimeout(150_000); // the visit walks in, waits for her to lie down and pets her about 9 s
+  await openTool(page, "Estelita y visitas");
+  await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    await expect(stage(page)).toHaveAttribute("data-visit", "");
+    await page.locator("#visit-name").fill("Dani");
+    const pet = page.locator("#visit-kinds button").nth(VISITS.findIndex(([kind]) => kind === "pet"));
+    await pet.click();
+    await expect(stage(page)).toHaveAttribute("data-visit", "pet:Dani", { timeout: 5_000 });
+    await openTool(page, "Playa y vida");
+    const walker = page.locator("#kinds button").nth(Object.keys(LIFE).indexOf("person"));
+    await expect(walker.locator("b")).toHaveText(LIFE.person[0]);
+    await walker.click();
+    await expectActivity(page, LIFE.person[1]);
+    // The scene samples itself every 150 ms on its own timer (window.__bodies), so no wait here depends on the runner's
+    // load: the spec waits on what it measured, the petting seen and then the visit over.
+    await sceneEval(page, () => {
+      const w = window as any;
+      const FM = w.FM;
+      const B = FM.bodySpace;
+      const seen = { samples: 0, crouched: 0, walkers: 0, longest: 0, worst: "", run: 0, last: performance.now(), ended: false };
+      clearInterval(w.__bodiesTimer);
+      w.__bodies = seen;
+      w.__bodiesTimer = setInterval(() => {
+        const people = FM.life.bodies().filter((b: any) => b.kind === "person" && b.sit < 0.5 && b.x > -40 && b.x < 1320);
+        const crouching = people.filter((b: any) => b.crouch > B.CROUCHING);
+        const over = crouching.flatMap((c: any) => people.filter((o: any) => o.id !== c.id && B.overlaps(c, o)).map((o: any) => `${c.id}/${o.id}`));
+        const visit = FM.life.visiting && FM.life.visiting.state;
+        const now = performance.now();
+        seen.samples++;
+        if (crouching.length) seen.crouched++;
+        if (crouching.length && people.some((b: any) => b.walking)) seen.walkers++;
+        seen.run = over.length ? seen.run + (now - seen.last) : 0;
+        if (seen.run > seen.longest) {
+          seen.longest = seen.run;
+          seen.worst = over.join(", ");
+        }
+        seen.last = now;
+        if (seen.crouched > 10 && (visit === "bye" || visit === "leaving" || !visit)) {
+          seen.ended = true;
+          clearInterval(w.__bodiesTimer);
+        }
+      }, 150);
+    });
+    const measured = () => sceneEval(page, () => (window as any).__bodies);
+    // Another walker once she is being petted, so one walks by during it.
+    await expect.poll(async () => (await measured()).crouched, { timeout: 60_000 }).toBeGreaterThan(0);
+    await walker.click();
+    await expect.poll(async () => (await measured()).ended, { timeout: 90_000 }).toBe(true);
+    const seen = await measured();
+    expect(seen.crouched, `petting seen in ${seen.samples} samples`).toBeGreaterThan(10);
+    expect(seen.walkers, "a walker on the beach while she was petted").toBeGreaterThan(0);
+    expect(seen.longest, `drawn over the one crouching (${seen.worst})`).toBeLessThanOrEqual(500);
+  });
+});
+
 // #606: a friend's game looked frozen on air. Started from the Laboratorio (Luchita's button, and bows through the
 // command its routine buttons send, which has no button of its own), the dogs are at different places in two frames
 // taken during a lunge or a shift.

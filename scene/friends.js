@@ -116,16 +116,17 @@
   function createLeash() {
     return leashFlags("arriving", 0);
   }
-  function leashStep(lg, { t, standing, leaving, dist }) {
+  // free: nobody is in the space the owner keeps to crouch (#609; true when not told).
+  function leashStep(lg, { t, standing, leaving, dist, free = true }) {
     switch (lg.state) {
       case "arriving":
-        return standing ? leashFlags("unclipping", t) : lg;
+        return standing && free ? leashFlags("unclipping", t) : lg;
       case "unclipping":
         return t - lg.since >= UNCLIP_MS ? leashFlags("free", t) : lg;
       case "free":
         return leaving ? leashFlags("calling", t) : lg;
       case "calling":
-        return dist <= CLIP_DIST && t - lg.since >= CALL_MS ? leashFlags("clipping", t) : lg;
+        return dist <= CLIP_DIST && t - lg.since >= CALL_MS && free ? leashFlags("clipping", t) : lg;
       case "clipping":
         return t - lg.since >= CLIP_MS ? leashFlags("away", t) : lg;
       default:
@@ -199,6 +200,12 @@
       }
       return p;
     }
+    // A spot for her out of the piles' corner: toward the friend, step by step, until it is clear of it (#609).
+    function awayFromPiles(her, fr) {
+      let p = her;
+      for (let i = 0; i < 12 && options.byPiles(p); i++) p = toward(p, fr, Math.min(0.4, Math.max(0.05, dist(p, fr) - NOSE_TO_NOSE)));
+      return p;
+    }
     // The umbrella's pole and shade are no place for the game: a point inside them is pushed out to their edge.
     function clearOfUmbrella(p) {
       const at = FM.beach.UMBRELLA;
@@ -240,9 +247,11 @@
       const r = s.routine;
       const other = "other";
       if (s.phase === "hello") {
-        // Nose to nose, a sniff, a bow: the only greeting.
-        const meet = toward(her, fr, NOSE_TO_NOSE);
-        return { friend: { at: meet, gait: "trot", still: t - r.t0 > 3500 ? "bow" : "stand", face: other }, her: { at: her, gait: "trot", still: "stand", face: other } };
+        // Nose to nose, a sniff, a bow: the only greeting. By the pier's piles she steps out from them first, toward
+        // the friend, and they meet further into the beach (#609).
+        if (!r.at) r.at = options.byPiles && options.byPiles(her) ? awayFromPiles(her, fr) : her;
+        const meet = toward(r.at, fr, NOSE_TO_NOSE);
+        return { friend: { at: meet, gait: "trot", still: t - r.t0 > 3500 ? "bow" : "stand", face: other }, her: { at: r.at, gait: "trot", still: "stand", face: other } };
       }
       if (s.phase === "leaving") {
         const front = toward(owner, fr, 0.8);
@@ -602,7 +611,9 @@
       const ow = G(owner.x, owner.y);
       const before = s.leash.state;
       // Another loose dog on the beach: the friend stays on its leash until it has gone (one loose dog at a time).
-      s.leash = leashStep(s.leash, { t, standing: owner.friendState === "standing" && !s.otherLoose, leaving: s.phase === "leaving", dist: dist(me, ow) });
+      // The leash goes on or off with a crouch: only once nobody is in the space the owner keeps (#609).
+      const free = !options.crouchFree || options.crouchFree(owner);
+      s.leash = leashStep(s.leash, { t, standing: owner.friendState === "standing" && !s.otherLoose, leaving: s.phase === "leaving", dist: dist(me, ow), free });
       owner.leash = s.leash;
       if (s.leash.state !== before && s.leash.state === "free") {
         fr.leashed = false;
@@ -661,7 +672,9 @@
       if (p.friendState === "walking") {
         speed = p.speed;
         const ahead = (her.X - me.X) * p.dir;
-        if (ahead < 3.6 && p.x > 80 && p.x < W - 80 && !(options.underShade && options.underShade(p))) p.friendState = "standing";
+        // Never into the corner by the pier's piles (#609): they stop where it begins.
+        const corner = ahead < 5 && options.byPiles && !options.byPiles(me) && options.byPiles(G(p.x + p.dir * 0.3 * FM.space.ppm(p.y), p.y));
+        if ((ahead < 3.6 || corner) && p.x > 80 && p.x < W - 80 && !(options.underShade && options.underShade(p))) p.friendState = "standing";
         else if (ahead < 5) speed *= clamp((ahead - 3.6) / 1.4, 0.3, 1);
       } else if (p.friendState === "standing") {
         const fr = s.dog;
@@ -751,6 +764,10 @@
             s.ownerDir = 0;
           }
         }
+        // About to crouch (the leash to clip on or off): walkers keep the owner's space already (#609); while
+        // someone is in it, they wait standing.
+        const soon = (s.leash.state === "arriving" && !s.otherLoose) || (s.leash.state === "calling" && Boolean(fr) && dist(G(fr.x, fr.y), me) <= CLIP_DIST + 0.5);
+        if (options.crouchGate) down = options.crouchGate(p, down, soon);
         // While the dogs play bows or wrestle, with the ball and the leash put away, they change posture now and then.
         const idle = ownerIdle(p, dt, t, me, !q && !s.held && down === 0 && s.leash.state === "free" && p.crouch < 0.05);
         p.crouch = lerp(p.crouch, down, 1 - Math.exp(-dt * (down > p.crouch ? 3 : 4)));
@@ -760,6 +777,8 @@
         speed = p.speed;
         p.ball = false;
         p.throwK = 0;
+        // Walking in or away, they stand up straight (the leash just clipped on, #609).
+        p.crouch = lerp(p.crouch, options.crouchGate ? options.crouchGate(p, 0) : 0, 1 - Math.exp(-dt * 4));
       }
       return speed;
     }
