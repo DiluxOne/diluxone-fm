@@ -190,3 +190,28 @@ test("C5: through the check, a satellite that throws or does not answer in time 
   const aborted = AbortSignal.abort();
   assert.deepEqual(await checkSatellite(async (_u, init) => { init?.signal?.throwIfAborted(); return new Response(""); }, now, aborted), { ok: false, reason: "timeout" });
 });
+
+test("C6: a reading a minute for 60 minutes asks the satellite never with no storm, and at most 12 times in one", async () => {
+  const fetcher = async () => new Response(JSON.stringify(sixDry()), { status: 200 });
+  for (const [reading, most, label] of [[rainyDefault, 0, "no storm"], [stormDefault, 12, "storm"]] as const) {
+    let clock = Date.parse("2026-12-25T23:00:00Z");
+    let asked = 0;
+    const { check, satelliteAsks } = createWeatherCheck({
+      fetch: fetcher,
+      now: () => clock,
+      satellite: async (at) => {
+        asked += 1;
+        // Every other ask fails: a failed ask counts as an ask all the same.
+        return asked % 2 ? { ok: true, flashes: 0, newestEnd: at - 60_000 } : { ok: false, reason: "http" };
+      },
+    });
+    for (let minute = 0; minute < 60; minute++) {
+      await check(reading);
+      clock += 60_000;
+    }
+    assert.ok(asked <= most, `${label}: asked ${asked} times`);
+    assert.equal(satelliteAsks(), asked);
+    if (most) assert.equal(asked, 12, "once every 5 minutes");
+    else assert.equal(asked, 0);
+  }
+});
