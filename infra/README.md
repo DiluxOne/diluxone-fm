@@ -431,7 +431,7 @@ Administración > Transmisión > Monitor's local view frames the scene from the 
 
 The scene and its socket answer any device of the tailnet without the admin's login: what they show is what goes on air publicly, never admin data. The socket still refuses with 403 any web page whose origin is not the scene's or the control center's (`controller/ws.ts`); a program on a tailnet device (no browser `Origin`) can read the scene's state, as a local process can.
 
-The control center refuses to start, and says why, when `FM_ADMIN_IDENTITY` is neither `cloudflare` (the default, the VM's) nor `tailscale`, when Tailscale has an empty allow-list, or when it is set together with the Cloudflare Access variables. At start it logs only how many logins are allowed, never which.
+The control center refuses to start, and says why, when `FM_ADMIN_IDENTITY` is not `cloudflare` (the default, the VM's), `tailscale` or `entra`, when Tailscale has an empty allow-list, or when it is set together with the Cloudflare Access variables. At start it logs only how many logins are allowed, never which.
 
 ### Add or remove a person
 
@@ -451,6 +451,22 @@ bash infra/verify.sh tailscale
 Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login, and Administración > Transmisión > Monitor shows the on-air picture "En vivo", and its "Vista local" shows the scene moving (its clock ticking, the waves following the live state).
 
 Any process on the same machine (Windows host or WSL) can reach loopback and set the header: the same trust Tailscale's own model places on the serve host.
+
+## The control center behind Entra ID (Azure App Service)
+
+When the admin runs as an Azure App Service, it can sign in with a Microsoft account instead of Cloudflare Access or Tailscale: App Service Authentication (Easy Auth) signs the admin in and forwards each request with the user's ID token, and the guard verifies that token on every request (`controller/entra.ts`, `docs/SPEC.md` 4.7). Creating the Entra app registration and turning Easy Auth on are outside this repository; Easy Auth must keep its token store on, so the `X-MS-TOKEN-AAD-ID-TOKEN` header reaches the app. Its Microsoft provider must issue v2 ID tokens: set its Issuer URL to `https://login.microsoftonline.com/<tenant id>/v2.0` (with `/v2.0`, which the Azure portal's "Add identity provider" uses by default), since the guard accepts only that issuer; a token from the v1 issuer (`https://sts.windows.net/<tenant id>/`) gets 401 with `iss: not this tenant`. The control center still listens on `127.0.0.1` only, so running it inside App Service needs its own change.
+
+The variables, in place of the Cloudflare and Tailscale ones (with any of `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD` or `FM_TS_ALLOWED_LOGINS` set it refuses to start):
+
+```
+FM_ADMIN_IDENTITY=entra
+FM_ENTRA_TENANT_ID=<the tenant's id, a GUID>
+FM_ENTRA_CLIENT_ID=<the app registration's client id, a GUID>
+FM_ENTRA_ALLOWED=<object ids or emails, comma-separated>
+FM_PUBLIC_ORIGIN=https://<the app's host>
+```
+
+`FM_ENTRA_ALLOWED` takes each person's object id (Entra admin center > Users > the user > Object ID) or email, compared without case; it never trusts `preferred_username`. Prefer the object id: it never changes, while Microsoft does not guarantee the `email` claim is verified or stable (a guest account, or a user whose mail an admin of the tenant changes, can carry another person's address), so list an email only for a member of your own tenant whose mail your admins control. To add or remove a person, edit the whole list and restart the control center. At start it logs only how many users are allowed, never which. A request without a valid token gets 401, a valid token of someone not in the list 403, each an `auth_failure` security event in Administración. Switching back is changing `FM_ADMIN_IDENTITY` and its variables.
 
 ## Sitio público (Azure App Service)
 

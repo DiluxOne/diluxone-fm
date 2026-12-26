@@ -2,7 +2,9 @@
 // chosen by FM_ADMIN_IDENTITY (adminIdentityFromEnv), never both at once: on the VM, Cloudflare Tunnel + Access,
 // with a valid Access JWT (controller/access.ts) on every request; on the home target, Tailscale, where
 // `tailscale serve` (HTTPS mode, same machine) forwards to loopback with Tailscale-User-Login, trusted only from a
-// loopback peer with no sign of Cloudflare and only for a login in FM_TS_ALLOWED_LOGINS. The only exception is an
+// loopback peer with no sign of Cloudflare and only for a login in FM_TS_ALLOWED_LOGINS; or, behind Azure App Service
+// Authentication, Entra ID, with a valid ID token (controller/entra.ts) in X-MS-TOKEN-AAD-ID-TOKEN on every request
+// whose oid or email is in FM_ENTRA_ALLOWED (no X-MS-CLIENT-PRINCIPAL-* header is ever read). The only exception is an
 // emergency door for an SSH tunnel (FM_ALLOW_LOCAL_UNTIL, at most 4 hours ahead; straight from loopback, never
 // through Cloudflare), always audited. On top of that, in both modes: security headers on every answer, a body size limit, a rate limit per
 // person, and CSRF protection for state changes (same origin only, and JSON only); in development, only our own
@@ -10,6 +12,7 @@
 // with who made it.
 import type http from "node:http";
 import type { AccessVerifier } from "./access.ts";
+import { GUID, type EntraVerifier } from "./entra.ts";
 import type { Mode } from "./mode.ts";
 import type { Storage } from "./storage.ts";
 import { argentinaDate } from "./usage.ts";
@@ -26,12 +29,16 @@ export type AdminGuard = {
   heldAudits(): number; // audit entries the records refused, held in memory until they are written
   retryAudits(): Promise<void>; // writes the held entries, oldest first
 };
-// Where the production guard learns who is asking: Cloudflare Access (the VM's default) or Tailscale.
-export type AdminIdentitySource = { kind: "cloudflare" } | { kind: "tailscale"; allowedLogins: string[] };
+// Where the production guard learns who is asking: Cloudflare Access (the VM's default), Tailscale or Entra ID.
+export type AdminIdentitySource =
+  | { kind: "cloudflare" }
+  | { kind: "tailscale"; allowedLogins: string[] }
+  | { kind: "entra"; tenantId: string; clientId: string; allowed: string[] };
 export type AdminGuardOptions = {
   mode: Mode;
   identity?: AdminIdentitySource; // cloudflare when missing
   verifier?: AccessVerifier; // production; without it only the emergency door can open
+  entraVerifier?: EntraVerifier; // entra mode; without it only the emergency door can open
   storage?: Storage;
   localUntil?: number; // the emergency door is open until then (localDoorUntil of FM_ALLOW_LOCAL_UNTIL)
   publicOrigin?: string; // FM_PUBLIC_ORIGIN, e.g. https://fm.example.com
@@ -45,7 +52,8 @@ const CHANGES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const MAX_BODY = 64 * 1024;
 const TS_LOGIN = "tailscale-user-login"; // set by `tailscale serve` in HTTPS mode, overwriting a client's copy
-const FAILURE_LOG_MS = 60_000; // at most one auth_failure event per address per minute
+const ENTRA_TOKEN = "x-ms-token-aad-id-token"; // set by App Service Authentication; checked, never trusted alone
+const FAILURE_LOG_MS = 60_000; // at most one auth_failure event per address (and, in Entra mode, kind) per minute
 const LOCAL_LOG_MS = 3_600_000; // the emergency door is audited at most once an hour
 // An audit entry the records refuse is held and retried (every AUDIT_RETRY_MS and before each new one); with
 // MAX_HELD_AUDITS held, the guard refuses every change with 503 until they are written: no change goes unaudited.
@@ -67,18 +75,47 @@ export function localDoorUntil(value: string | undefined, now: number, why: (rea
   return until;
 }
 
-// FM_ADMIN_IDENTITY (cloudflare, the default, or tailscale) with FM_TS_ALLOWED_LOGINS (comma-separated, trimmed,
-// compared case-insensitively). A bad configuration throws, so the control center does not start: an unknown
-// source, tailscale with no login allowed (which could read as "anyone"), or tailscale together with Cloudflare
-// Access's variables (never both at once).
+const list = (value: string | undefined) => [...new Set((value || "").split(",").map((l) => l.trim().toLowerCase()).filter(Boolean))];
+
+// FM_ADMIN_IDENTITY (cloudflare, the default, tailscale or entra) with FM_TS_ALLOWED_LOGINS or FM_ENTRA_ALLOWED
+// (comma-separated, trimmed, compared case-insensitively). A bad configuration throws, so the control center does
+// not start: an unknown source, a source with nobody allowed (which could read as "anyone"), or two sources' variables
+// at once. Entra also needs its tenant and client ids as GUIDs and FM_PUBLIC_ORIGIN as a bare https:// origin (the
+// CSRF check's origin, the App Service's public address).
 export function adminIdentityFromEnv(env: Record<string, string | undefined>): AdminIdentitySource {
   const kind = (env.FM_ADMIN_IDENTITY || "cloudflare").trim().toLowerCase();
   if (kind === "cloudflare") return { kind };
-  if (kind !== "tailscale") throw new Error("FM_ADMIN_IDENTITY must be cloudflare or tailscale");
+  if (kind === "entra") return entraFromEnv(env);
+  if (kind !== "tailscale") throw new Error("FM_ADMIN_IDENTITY must be cloudflare or tailscale or entra");
   if (env.FM_CF_ACCESS_TEAM_DOMAIN || env.FM_CF_ACCESS_AUD) throw new Error("FM_ADMIN_IDENTITY=tailscale cannot be set together with FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD: one identity source only");
-  const allowedLogins = [...new Set((env.FM_TS_ALLOWED_LOGINS || "").split(",").map((l) => l.trim().toLowerCase()).filter(Boolean))];
+  const allowedLogins = list(env.FM_TS_ALLOWED_LOGINS);
   if (!allowedLogins.length) throw new Error("FM_ADMIN_IDENTITY=tailscale needs at least one login in FM_TS_ALLOWED_LOGINS");
   return { kind, allowedLogins };
+}
+
+function entraFromEnv(env: Record<string, string | undefined>): AdminIdentitySource {
+  if (env.FM_CF_ACCESS_TEAM_DOMAIN || env.FM_CF_ACCESS_AUD || env.FM_TS_ALLOWED_LOGINS) {
+    throw new Error("FM_ADMIN_IDENTITY=entra cannot be set together with FM_CF_ACCESS_TEAM_DOMAIN, FM_CF_ACCESS_AUD or FM_TS_ALLOWED_LOGINS: one identity source only");
+  }
+  const tenantId = (env.FM_ENTRA_TENANT_ID || "").trim();
+  const clientId = (env.FM_ENTRA_CLIENT_ID || "").trim();
+  if (!GUID.test(tenantId)) throw new Error("FM_ADMIN_IDENTITY=entra needs FM_ENTRA_TENANT_ID, the tenant's id as a GUID");
+  if (!GUID.test(clientId)) throw new Error("FM_ADMIN_IDENTITY=entra needs FM_ENTRA_CLIENT_ID, the app registration's client id as a GUID");
+  const allowed = list(env.FM_ENTRA_ALLOWED);
+  if (!allowed.length) throw new Error("FM_ADMIN_IDENTITY=entra needs at least one object id or email in FM_ENTRA_ALLOWED");
+  if (!bareHttpsOrigin(env.FM_PUBLIC_ORIGIN)) throw new Error("FM_ADMIN_IDENTITY=entra needs FM_PUBLIC_ORIGIN, the admin's public https:// origin");
+  return { kind: "entra", tenantId: tenantId.toLowerCase(), clientId: clientId.toLowerCase(), allowed };
+}
+
+// A bare https:// origin: no path, query, fragment or credentials, the form a browser sends as Origin.
+function bareHttpsOrigin(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && u.origin === value;
+  } catch {
+    return false;
+  }
 }
 
 export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
@@ -93,6 +130,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
   const sceneWindows = new Map<string, { start: number; count: number }>(); // the scene files' own budget
   const production = o.mode === "production";
   const tailscale = o.identity?.kind === "tailscale" ? new Set(o.identity.allowedLogins.map((l) => l.trim().toLowerCase())) : null;
+  const entra = o.identity?.kind === "entra" ? new Set(o.identity.allowed.map((l) => l.trim().toLowerCase())) : null;
 
   const csp = [
     "default-src 'self'",
@@ -178,6 +216,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     const ip = String(req.headers["cf-connecting-ip"] || remote);
     if (!production) return { actor: "dev-local", ip, local: true };
     if (tailscale) return identifyTailscale(req, res, remote);
+    if (entra) return identifyEntra(req, res, remote);
 
     const token = req.headers["cf-access-jwt-assertion"];
     if (typeof token === "string" && token) {
@@ -209,6 +248,21 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     return emergencyDoor(req, remote, false) ?? deny(res, remote, req, "missing Tailscale login");
   }
 
+  // Entra mode: only App Service Authentication's ID token, verified on every request; the X-MS-CLIENT-PRINCIPAL-*
+  // headers, Cloudflare's JWT and Tailscale's login are never read. A missing or invalid token is 401, a valid one
+  // for someone not allowed 403. The address is the socket's peer, never a forwarded header a client could forge.
+  async function identifyEntra(req: http.IncomingMessage, res: http.ServerResponse, remote: string): Promise<AdminIdentity | null> {
+    const token = req.headers[ENTRA_TOKEN];
+    if (typeof token === "string" && token) {
+      const result = o.entraVerifier ? await o.entraVerifier.verify(token) : { ok: false as const, reason: "Entra ID is not configured" };
+      if (!result.ok) return deny(res, remote, req, result.reason, 401, true);
+      if (!entra!.has(result.oid) && !(result.email && entra!.has(result.email))) return deny(res, remote, req, "Entra user not allowed", 403, true);
+      return loggedIn({ actor: result.email || result.oid, ip: remote, local: false });
+    }
+    const door = emergencyDoor(req, remote, Boolean(req.headers["cf-ray"] || req.headers["cf-connecting-ip"]));
+    return door ?? deny(res, remote, req, "missing Entra ID token", 401, true);
+  }
+
   // The first request of each Argentina day is audited as a login, with its security event.
   function loggedIn(who: AdminIdentity): AdminIdentity {
     const today = argentinaDate(now());
@@ -232,13 +286,17 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     return who;
   }
 
-  function deny(res: http.ServerResponse, ip: string, req: http.IncomingMessage, reason: string) {
-    const last = lastFailure.get(ip) ?? -Infinity;
+  // At most one auth_failure a minute per address. Behind App Service every request comes from the platform's front
+  // end, so with byKind the limit goes by address and kind of failure (the reason up to its colon, a fixed set,
+  // never a value from the token): one failing source then never hides another kind of failure for that minute.
+  function deny(res: http.ServerResponse, ip: string, req: http.IncomingMessage, reason: string, status = 403, byKind = false) {
+    const key = byKind ? `${ip}|${reason.split(":")[0]}` : ip;
+    const last = lastFailure.get(key) ?? -Infinity;
     if (now() - last > FAILURE_LOG_MS) {
-      lastFailure.set(ip, now());
+      lastFailure.set(key, now());
       event("auth_failure", { details: { ip, reason, path: (req.url || "").slice(0, 200) } });
     }
-    return refuse(res, 403, "forbidden");
+    return refuse(res, status, status === 401 ? "unauthorized" : "forbidden");
   }
 
   function limited(who: AdminIdentity, change: boolean, sceneFile: boolean): boolean {
