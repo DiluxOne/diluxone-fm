@@ -1428,6 +1428,43 @@ test("#631 C3: in a storm 4 visits in line keep her out 90 s at most plus the vi
   assert.equal(outOfShadeResting, false, "rested in the shade");
 });
 
+// Her place in the shade is measured as #618 measured it (tests/estelita.test.js C5): under the canopy, or within
+// 0.5 m of her spot beside the pole, where her small moments (turning over) take her.
+test("#631 C5: in a storm with nobody asking for 10 minutes she never leaves the shade", () => {
+  for (const [seed, estelita] of [[840, "trotting"], [841, "chasing_foam"], [842, "sitting"], [843, "sleeping"]]) {
+    const b = rainBeach(seed, STORM, estelita);
+    const pole = b.FM.space.toGround(1080, 548);
+    const spot = { X: pole.X - 0.25, Z: Math.max(1, pole.Z - 0.45) };
+    const inPlace = () => {
+      const me = b.FM.space.toGround(b.dog.info().x, b.dog.info().y);
+      return b.inShade() || Math.hypot(me.X - spot.X, me.Z - spot.Z) < 0.5;
+    };
+    let out = 0;
+    let opened = false;
+    let sampled = 0;
+    let next = b.now();
+    b.run(600, (t) => {
+      if (b.life.outingState.open) opened = true;
+      if (t < next) return;
+      next += 1000; // sampled every second
+      sampled++;
+      if (!inPlace()) out++;
+    });
+    assert.ok(sampled >= 599, `${estelita}: sampled ${sampled} s`);
+    assert.equal(out, 0, `${estelita}: out of the shade ${out} s of 600`);
+    assert.equal(opened, false, `${estelita}: no outing on her own`);
+    assert.ok(b.life.sheltering, `${estelita}: sheltering`);
+    // What kept her in was that nobody asked, never the storm: asked now, she goes out (#631).
+    b.env.estelita = "trotting";
+    b.FM.life.outing("trotting");
+    let left = false;
+    b.run(5, () => {
+      if (!inPlace()) left = true;
+    });
+    assert.ok(left && b.life.outingState.open, `${estelita}: asked after 10 minutes, she goes out`);
+  }
+});
+
 test("C7: an outing in the rain at 30 fps, out, back, the shake and a storm sending her running back, never jumps", () => {
   // Paws swing fast in a lope; a pop or a teleport is far bigger (the same steps as estelita.test.js).
   const limits = { x: 14, y: 6, heading: 0.2, hipH: 5, tilt: 0.12, neck: 0.25, head: 0.25, tail: 0.3, flF: 20, hlF: 20 };
