@@ -11,6 +11,12 @@ const URL_BASE = "https://api.open-meteo.com/v1/forecast";
 const urlBase = () => process.env.FM_WEATHER_API_BASE || URL_BASE;
 const MAR_DE_AJO = { latitude: -36.7167, longitude: -56.6833 };
 const EVERY_MS = 10 * 60 * 1000;
+// The E2E stack polls its fake faster (FM_WEATHER_EVERY_MS), read only next to FM_WEATHER_API_BASE: production keeps
+// its 10 minutes.
+function everyMs(): number {
+  const ms = Number(process.env.FM_WEATHER_EVERY_MS);
+  return process.env.FM_WEATHER_API_BASE && Number.isInteger(ms) && ms >= 500 ? ms : EVERY_MS;
+}
 const TIMEOUT_MS = 10_000;
 
 export type Weather = Extract<SceneMessage, { type: "weather" }>;
@@ -101,7 +107,7 @@ export function startWeather(
     broadcast(reading);
   }
   const ready = poll();
-  const timer = setInterval(poll, options.everyMs ?? EVERY_MS);
+  const timer = setInterval(poll, options.everyMs ?? everyMs());
   return {
     ready,
     last: () => last,

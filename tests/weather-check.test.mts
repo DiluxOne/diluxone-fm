@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 import { decideWeather, median, cloudCode, readModels, fetchModels, createWeatherCheck, MODELS, type ModelsAnswer } from "../controller/weather-check.ts";
 import { startWeather } from "../controller/weather.ts";
@@ -8,6 +9,7 @@ import type { Weather } from "../controller/weather.ts";
 
 const require = createRequire(import.meta.url);
 const weatherModel = require("../scene/weather-model.js");
+const { load, seeded } = require("./helpers/scene-sandbox.js");
 
 // The models' answer as Open-Meteo gives it (minutely_15, the current 15 minutes first).
 const answerOf = (values: (number | null)[]) => ({
@@ -214,4 +216,85 @@ test("C6: a reading a minute for 60 minutes asks the satellite never with no sto
     if (most) assert.equal(asked, 12, "once every 5 minutes");
     else assert.equal(asked, 0);
   }
+});
+
+// ---- C7: the readings recorded on 2026-12-25 at 20:15 ------------------------------------------------------------
+const recorded = (name: string) => JSON.parse(fs.readFileSync(new URL(`./fixtures/weather/${name}`, import.meta.url), "utf8"));
+const glmKey = (end: number) => {
+  const d = new Date(end);
+  const p = (n: number, w = 2) => String(n).padStart(w, "0");
+  const doy = Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86_400_000) + 1;
+  const stamp = (t: Date) => `${t.getUTCFullYear()}${p(doy, 3)}${p(t.getUTCHours())}${p(t.getUTCMinutes())}${p(t.getUTCSeconds())}0`;
+  return `GLM-L2-LCFA/${d.getUTCFullYear()}/${p(doy, 3)}/${p(d.getUTCHours())}/OR_GLM-L2-LCFA_G19_s${stamp(new Date(end - 20_000))}_e${stamp(d)}_c${stamp(d)}.nc`;
+};
+// Open-Meteo's default and models answers as recorded, and a recent satellite file with no flash near the beach.
+function recordedFetch(code: number, now: number, asked: string[]) {
+  return async (url: string | URL | Request) => {
+    const u = String(url);
+    asked.push(u);
+    if (u.includes("list-type=2")) {
+      const keys = [now - 40_000, now - 20_000].map(glmKey).filter((k) => u.includes(k.slice(0, 24)));
+      return new Response(`<ListBucketResult>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join("")}</ListBucketResult>`, { status: 200 });
+    }
+    if (u.includes("noaa-goes19")) return new Response(fs.readFileSync(new URL("./fixtures/weather/glm-no-flash.nc", import.meta.url)), { status: 200 });
+    if (u.includes("models=")) return new Response(JSON.stringify(recorded("open-meteo-2026-12-25-models.json")), { status: 200 });
+    const body = recorded("open-meteo-2026-12-25-default.json");
+    body.current.weather_code = code;
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+}
+
+// Estelita's shelter as the scene decides it: life.js over the weather the scene draws (sky-weather's view).
+function shelters(reading: Weather): boolean {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  FM.beach.UMBRELLA = [1080, 548];
+  const life = FM.life.create({ random: seeded(61) });
+  const dog = FM.estelita.create({ random: seeded(62) });
+  FM.life.setDensity(0);
+  const v = weatherModel.visuals(reading);
+  const weather = { precipitation: v.rain, drizzle: v.drizzle, snow: v.snow, storm: v.storm, temperature: reading.temperature };
+  const env = { estelita: "chasing_foam", waves: 0.6, bpm: 84, light: 0.7, period: "day", life, weather };
+  for (let i = 0; i < 30 * 5; i++) {
+    dog.update(1 / 30, i * (1000 / 30), env);
+    life.update(1 / 30, i * (1000 / 30), env, dog.info());
+  }
+  return life.sheltering;
+}
+
+test("C7: the readings of 2026-12-25 at 20:15 (code 95 and code 80) reach the scene with no rain, no lightning, nublado and no shelter", async () => {
+  const now = Date.parse("2026-12-25T23:15:00Z");
+  for (const code of [95, 80]) {
+    const asked: string[] = [];
+    const fetcher = recordedFetch(code, now, asked);
+    const records: { satellite: string; flashes: number | null }[] = [];
+    const sent: Weather[] = [];
+    const weather = startWeather((m) => sent.push(m), {
+      fetch: fetcher,
+      everyMs: 60_000,
+      check: createWeatherCheck({ fetch: fetcher, now: () => now, record: (r) => records.push(r) }).check,
+    });
+    await weather.ready;
+    weather.stop();
+    assert.equal(sent.length, 1, `${code}: one reading`);
+    const reading = sent[0];
+    const v = weatherModel.visuals(reading);
+    assert.equal(v.rain, 0, `${code}: no rain`);
+    assert.equal(v.drizzle, false);
+    assert.equal(v.storm, false, `${code}: no lightning`);
+    assert.equal(weatherModel.lineText(reading), "22 °C · nublado · Clima: Open-Meteo.com");
+    assert.equal(shelters(reading), false, `${code}: Estelita has no rain shelter`);
+    // The satellite was asked only for the storm, and saw no flash in a recent file.
+    if (code === 95) {
+      assert.deepEqual(records[0], { ...records[0], satellite: "asked", flashes: 0 });
+      assert.ok(asked.some((u) => u.includes("list-type=2")));
+    } else {
+      assert.equal(records[0].satellite, "not asked");
+      assert.ok(!asked.some((u) => u.includes("noaa-goes19")));
+    }
+  }
+  // As Open-Meteo gave it, the storm would have sheltered her: the check is what changes it.
+  const raw = startWeather(() => {}, { fetch: recordedFetch(95, now, []), everyMs: 60_000 });
+  await raw.ready;
+  raw.stop();
+  assert.equal(shelters(raw.last()!), true);
 });
