@@ -332,14 +332,15 @@ export function startFakeYouTube(options = {}) {
 
     // ---- NOAA's GOES-19 lightning mapper (#634) ------------------------------------------------------
     // The bucket's listing names a file ending 20 s and 40 s ago (in the hour asked), and every file is the recorded
-    // one with no flash near the beach: a recent, valid answer with no lightning.
+    // one with no flash near the beach: a recent, valid answer with no lightning. Nothing the request sent is echoed
+    // back (only keys the fake builds from the clock), so the listing carries no reflected markup.
     if (route === "GET /glm/" && url.searchParams.get("list-type") === "2") {
       state.weather.glmListings++;
       const prefix = url.searchParams.get("prefix") || "";
       const now = Date.now();
       const keys = [now - 40_000, now - 20_000].map(glmKey).filter((k) => k.startsWith(prefix));
       res.writeHead(200, { "content-type": "application/xml" });
-      return res.end(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Prefix>${prefix}</Prefix><KeyCount>${keys.length}</KeyCount><IsTruncated>false</IsTruncated>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join("")}</ListBucketResult>`);
+      return res.end(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><KeyCount>${keys.length}</KeyCount><IsTruncated>false</IsTruncated>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join("")}</ListBucketResult>`);
     }
     if (req.method === "GET" && /^\/glm\/GLM-L2-LCFA\/[\w/.-]+\.nc$/.test(url.pathname)) {
       state.weather.glmFiles++;

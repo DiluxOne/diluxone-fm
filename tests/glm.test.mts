@@ -122,3 +122,20 @@ test("C4: a storm with no flash within 30 km in 15 minutes is no storm, and the 
   assert.deepEqual(lightning.reading, storm);
   assert.equal(lightning.record.storm, "lightning");
 });
+
+test("the E2E fake's bucket listing never echoes what the request sent (no reflected markup)", async (t) => {
+  const { startFakeYouTube } = await import("./fake-youtube/server.mjs");
+  const fake = await startFakeYouTube({ port: 0, grpcPort: 0 });
+  t.after(() => fake.close());
+  const evil = "<script>alert(1)</script>";
+  const res = await fetch(`${fake.url}/glm/?list-type=2&prefix=${encodeURIComponent(evil)}`);
+  const body = await res.text();
+  assert.equal(body.includes("<script>"), false);
+  assert.equal(body.includes(evil), false);
+  // A real prefix still lists the files ending in its hour (the newest one ends 20 s before the request).
+  const d = new Date(Date.now() - 25_000);
+  const doy = Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86_400_000) + 1;
+  const prefix = `GLM-L2-LCFA/${d.getUTCFullYear()}/${String(doy).padStart(3, "0")}/${String(d.getUTCHours()).padStart(2, "0")}/`;
+  const listed = await (await fetch(`${fake.url}/glm/?list-type=2&prefix=${encodeURIComponent(prefix)}`)).text();
+  assert.ok(parseListing(listed).length >= 1, "the hour's files are listed");
+});
