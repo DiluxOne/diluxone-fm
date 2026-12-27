@@ -806,7 +806,8 @@
     ],
     "overlay:#weather-line": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
-      "no persistent overlay element covers the sun or the moon without fading out (C2)"
+      "no persistent overlay element covers the sun or the moon without fading out (C2)",
+      "C7: the recorded 2026-12-25 ${label} reaches the scene with no rain, no lightning, nublado and no shelter"
     ],
     "overlay:canvas:life.js:nameTag": [
       "a visitor's name tag is painted at 18 px inside the frame (C2)"

@@ -105,6 +105,7 @@
       friend: FM.life.friend,
       visiting: FM.life.visiting,
       density: FM.life.density,
+      sheltering: life.sheltering, // under the umbrella from the rain (#634's E2E)
       clock: { ...state.clock },
       track: { ...state.track },
       library: state.library ? { ...state.library } : null, // the library track on air (#561), its id alone
