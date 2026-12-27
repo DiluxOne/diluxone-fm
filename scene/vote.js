@@ -1,15 +1,17 @@
 // The chat's vote, live (controller/block.ts): a small panel at the bottom left, in the bottom slot under the band,
 // shown only at its moments (#515, scene/vote-panel.js). Its head carries the one countdown and the music on air
 // ("ahora"); in the closed vote (#486) the options read as options to pick, each a number in a badge, its genre and its
-// count apart ("[1] Cumbia 4 votos"), with "Escribí 1, 2 o 3 en el chat" while the vote is open; in the open vote a
+// count apart ("[1] Cumbia 4 votos"), with "Votá en el chat: el número o el nombre" while the vote is open; in the open vote a
 // line per parameter with what is on air and its values with their counts. After the close it keeps the final counts
 // and says the winner ("Ganó: Pop · empieza en 4:12"), or what stays when nobody voted ("Seguimos con Pop · cambia en
-// 3:04", #587). Counts and labels only,
+// 3:04", #587), or what comes next when nobody voted and the music changes all the same ("Ahora: Pop tranqui · empieza
+// en 3:04", #605). Counts and labels only,
 // never a handle; every text goes in with textContent. The overlay fades it out while it would cover Estelita.
 (function (root) {
   const FM = (root.FM = root.FM || {});
-  const FIELD_LABELS = { "music.genre": "Música", "music.vibe": "Onda", "music.bpm": "Ritmo", "scene.waves": "Olas", "scene.estelita": "Estelita" };
-  const HINT = "Escribí 1, 2 o 3 en el chat";
+  const FIELD_LABELS = { "music.genre": "Música", "music.vibe": "Onda", "music.bpm": "Ritmo", "scene.waves": "Olas" };
+  // An invitation, never an order (#562): the number or the name works, whatever the options (#569: two say the same).
+  const HINT = "Votá en el chat: el número o el nombre";
 
   function create(doc, node) {
     let closesAt = 0;
@@ -35,7 +37,7 @@
     // One countdown (#515): to the vote's close while it is open; after it, to the music's change with the winner.
     function headline(now) {
       if (now < closesAt) return `Votación · cierra en ${clock(closesAt - now)}`;
-      if (result) return decided(result) ? `Ganó: ${result.label} · empieza en ${clock(endsAt - now)}` : FM.stripMessages.keepsText(result, endsAt - now);
+      if (result) return decided(result) ? `Ganó: ${result.label} · empieza en ${clock(endsAt - now)}` : FM.stripMessages.quietText(result, endsAt - now);
       return `Votación cerrada · cambia en ${clock(endsAt - now)}`;
     }
     // The options, each a badge with its number, its genre and its count apart; the winner stands out after the close.

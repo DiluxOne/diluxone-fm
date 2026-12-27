@@ -340,3 +340,45 @@ test("C5: wrestle and bows started from the Laboratorio show the dogs at differe
     }
   });
 });
+
+// #618, #631: in the simulated rain a visit takes her out from under the umbrella, its visitor in a hood; a storm
+// that starts then lets the visit end before she goes back, and in the storm the next visit takes her out again. Read
+// from what the scene says (FM.life), never pixels.
+test("#618, #631: in the simulated rain a visit takes Estelita out with the visitor in a hood, and in a storm she still goes out", async () => {
+  test.setTimeout(240_000);
+  const beach = () => sceneEval(page, () => {
+    const life = (window as any).FM?.life;
+    return life ? { outing: life.outingState, visiting: life.visiting } : null;
+  });
+  await openTool(page, "Hora y clima");
+  const who = page.locator('[data-who="weather"]');
+  try {
+    await sceneStep(page, async () => {
+      await resetStream(page, stack);
+      await page.locator("#w-rain").fill("2");
+      await expect(stage(page)).toHaveAttribute("data-weather", "lluvia", { timeout: 5_000 });
+      await openTool(page, "Estelita y visitas");
+      await page.locator("#visit-name").fill("Ana");
+      await page.locator("#visit-kinds button").nth(VISITS.findIndex(([kind]) => kind === "greet")).click();
+      // She goes out at once for the visit, and the visitor comes in a hood.
+      await expect.poll(async () => (await beach())?.outing?.open, { timeout: 10_000 }).toBe(true);
+      await expect.poll(async () => (await beach())?.visiting?.hood, { timeout: 10_000 }).toBe(true);
+      // A storm starts: the visit under way gets to its end, then the outing closes and she goes back (#631).
+      const since = (await beach())?.outing?.since;
+      await openTool(page, "Hora y clima");
+      await page.locator("#w-storm").check();
+      await expect(stage(page)).toHaveAttribute("data-weather", "tormenta", { timeout: 5_000 });
+      expect((await beach())?.visiting, "the visit goes on in the storm").toBeTruthy();
+      await expect.poll(async () => (await beach())?.outing?.open, { timeout: 60_000 }).toBe(false);
+      // In the storm a visit takes her out again once she has rested (REST_MS) under the umbrella.
+      await openTool(page, "Estelita y visitas");
+      await page.locator("#visit-name").fill("Beto");
+      await page.locator("#visit-kinds button").nth(VISITS.findIndex(([kind]) => kind === "greet")).click();
+      await expect.poll(async () => { const o = (await beach())?.outing; return Boolean(o?.open && o.since !== since); }, { timeout: 60_000 }).toBe(true);
+      await expect.poll(async () => (await beach())?.visiting?.hood, { timeout: 10_000 }).toBe(true);
+    });
+  } finally {
+    await openTool(page, "Hora y clima");
+    await who.locator('[data-mode="auto"]').click();
+  }
+});

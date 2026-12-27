@@ -1,0 +1,54 @@
+{
+  "id": "salsa",
+  "name": "salsa",
+  "libraryOnly": true,
+  "mood": "Salsa con piano, metales y percusión para bailar en la rambla: sólo suena con temas grabados.",
+  "research": "salsa",
+  "tempo": {
+    "range": [
+      86,
+      100
+    ],
+    "sweet": 90,
+    "real": "♩ = 86-100"
+  },
+  "vibes": {
+    "chill": {
+      "bpm": 90,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 100,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 86,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "salsa",
+      "salsa brava",
+      "salsita"
+    ],
+    "en": [
+      "salsa"
+    ],
+    "pt": [
+      "salsa"
+    ],
+    "artists": []
+  },
+  "sources": [
+    "wiki_salsa_structure",
+    "wiki_tumbao",
+    "wiki_clave"
+  ]
+}

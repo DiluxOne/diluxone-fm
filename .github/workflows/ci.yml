@@ -87,7 +87,6 @@ jobs:
           cache: npm
 
       - run: npm ci --ignore-scripts
-      - run: npm rebuild better-sqlite3
 
       # node-web-audio-api 2.3 (a devDependency, the offline render tests) loads PipeWire's client library on Linux.
       # Only the library: the tests render offline and no PipeWire daemon runs.
@@ -121,7 +120,6 @@ jobs:
           cache: npm
 
       - run: npm ci --ignore-scripts
-      - run: npm rebuild better-sqlite3
 
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
@@ -185,7 +183,6 @@ jobs:
           cache: npm
 
       - run: npm ci --ignore-scripts
-      - run: npm rebuild better-sqlite3
 
       - name: Merge both suites' raw coverage
         uses: actions/download-artifact@v8

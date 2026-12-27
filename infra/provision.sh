@@ -86,6 +86,7 @@ main() {
   chromium
   if [[ "$HOME_TARGET" == 1 ]]; then display; fi
   target
+  library_migrate
   units
   echo "changed: $CHANGED"
 }
@@ -237,7 +238,8 @@ secrets() {
     install_text "$(printf '%s\n' \
       "# DiluxOne FM secrets: fill in on the VM, then restart the fm-* services (infra/README.md)." \
       FM_REPO_TOKEN= ANTHROPIC_API_KEY= YT_STREAM_KEY= YT_CLIENT_ID= YT_CLIENT_SECRET= YT_REFRESH_TOKEN= \
-      FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD= FM_SITE_INGEST_URL= FM_PUBLIC_FEED_TOKEN=)" "$SECRETS" 600 root:root
+      FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD= FM_SITE_INGEST_URL= FM_PUBLIC_FEED_TOKEN= \
+      FM_DATABASE_URL= FM_DATABASE_AUTH= FM_DATABASE_HOST= FM_DATABASE_NAME= FM_DATABASE_USER= FM_STATION_ID=)" "$SECRETS" 600 root:root
   fi
   fix_perms "$SECRETS" 600 root:root
 }
@@ -307,7 +309,7 @@ repo() {
   fi
   local stamp="$R$APP/node_modules/.fm-commit"
   if [[ "$(cat "$stamp" 2>/dev/null || true)" != "$want" ]]; then
-    (cd "$R$APP" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund </dev/null && npm rebuild better-sqlite3 </dev/null)
+    (cd "$R$APP" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund </dev/null)
     printf '%s\n' "$want" > "$stamp"
     changed "$APP: npm ci at $want"
   fi
@@ -453,6 +455,17 @@ rundir() {
 
 # The fm-* units from the repo: copied when they differ, enabled and started when they are not, and restarted
 # when their unit or the code changed since the last deploy that went through.
+
+# The library's move to the records (#596): npm run library:migrate as diluxone with the services' secrets, one fixed
+# command, before the services restart, so the radio starts on library rows and flat <sha256>.mp3 files. Once done it
+# changes nothing (and uploads what FM_STORAGE_ACCOUNT's container lacks); a failure of the migration itself fails the
+# provision with library.json as it was, and the deploy rolls back. A migration that succeeded has removed library.json
+# and the bucket folders: if the new commit then fails its on-air proof, the commit before finds no library and
+# composes until the volume's pre-deploy backup (backups/pre-<sha>.tar.gz, infra/README.md) is restored.
+library_migrate() {
+  systemd-run --uid=diluxone --pipe --wait --collect -p EnvironmentFile="$SECRETS" -E FM_MODE=production -E FM_DATA_DIR="$DATA" /usr/bin/npm --prefix "$APP" run --silent library:migrate </dev/null ||
+    fail "npm run library:migrate failed: the library stays as it was; fix what it printed and run this again"
+}
 units() {
   local unit now before
   rundir

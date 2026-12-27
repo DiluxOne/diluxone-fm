@@ -506,6 +506,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #refusedFor: string | null = null; // the ended broadcast already handled (created from, or refused): one event each
   #autoStartTimer: unknown = null;
   #reading: Promise<number> | null = null; // the list read in flight, shared by the tick and the close's read
+  #finding: Promise<void> | null = null; // the broadcast lookup in flight, shared by overlapping ticks
 
   // Its messages carry YouTube's publishedAt: the vote counts them by when they were written (#587).
   readonly publishedTimes = true;
@@ -808,7 +809,14 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     if (had) this.#saveCache(true);
   }
 
-  async #findBroadcast() {
+  // One lookup at a time (liveBroadcasts.list, 100 units): a tick that finds the chat gone while another tick's
+  // lookup is out (the check forgot it during a read) waits for that one instead of running its own.
+  #findBroadcast(): Promise<void> {
+    this.#finding ||= this.#lookUpBroadcast().finally(() => (this.#finding = null));
+    return this.#finding;
+  }
+
+  async #lookUpBroadcast() {
     const out = await this.#api("GET", "/liveBroadcasts?part=snippet,status&broadcastStatus=active&broadcastType=all&maxResults=5", COSTS.broadcasts);
     const live = (out.items || []).find((b: any) => b?.snippet?.liveChatId);
     if (!live) {

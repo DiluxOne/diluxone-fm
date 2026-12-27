@@ -14,10 +14,11 @@ import { createAdminGuard } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
-import { Library, eligibleGenres, libraryBucket } from "../controller/library.ts";
-import { Storage } from "../controller/storage.ts";
+import { eligibleGenres, libraryBucket } from "../controller/library.ts";
 import { UsageLog } from "../controller/usage.ts";
-import { libraryTrack, libraryTracks, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { openTestLibrary, reopen } from "./helpers/library-db.mts";
+import { libraryTrack, libraryTracks } from "./helpers/library-fixtures.mjs";
+import { openTestStorage } from "./helpers/pg.mts";
 
 const TEAM = "diluxone.cloudflareaccess.com";
 const AUD = "a1b2c3d4e5f6";
@@ -37,9 +38,8 @@ type Track = ReturnType<typeof libraryTrack>;
 
 async function production(t: { after: (fn: () => void) => void }, tracks: Track[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-batch-"));
-  writeLibrary(dir, tracks);
-  const library = new Library({ dir });
-  const storage = Storage.open(":memory:");
+  const library = await openTestLibrary(dir, tracks);
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
@@ -73,8 +73,9 @@ async function production(t: { after: (fn: () => void) => void }, tracks: Track[
     return { status: r.status, body: parsed };
   };
   const audits = (action: string) => storage.auditPage({ action, pageSize: 200 } as any, NOW);
-  const manifestText = () => fs.readFileSync(path.join(dir, "library.json"), "utf8");
-  const onDisk = () => JSON.parse(manifestText()).tracks as { id: string; status: string }[];
+  // What the database holds, read afresh (#596: rows instead of library.json).
+  const manifestText = async () => JSON.stringify((await reopen(library)).tracks());
+  const onDisk = async () => (await reopen(library)).tracks();
   return { dir, library, storage, request, post, audits, manifestText, onDisk, signed };
 }
 
@@ -95,15 +96,15 @@ test("C3 #493: one batch request approves 90 pending tracks, answers the new lis
   });
   // The answer is the same listing GET /api/library gives: no prompt, no file path.
   assert.doesNotMatch(JSON.stringify(r.body), /instrumental test track|\.mp3/);
-  assert.ok(p.onDisk().every((x) => x.status === "approved"));
+  assert.ok((await p.onDisk()).every((x) => x.status === "approved"));
 
-  const page = p.audits("library.approve");
+  const page = await p.audits("library.approve");
   assert.equal(page.total, 90);
   assert.ok(page.items.every((a: { actor: string }) => a.actor === "dilo@example.com"));
   const one = page.items.find((a: { target: string }) => a.target === "library rock-arriba-07");
   assert.deepEqual(one?.details, { id: "rock-arriba-07", old: "pending", status: "approved", batch: true });
   // The request itself adds no entry of its own.
-  assert.equal(p.audits("POST /api/library/batch").total, 0);
+  assert.equal((await p.audits("POST /api/library/batch")).total, 0);
 });
 
 test("C3 #493: a batch audits only the tracks whose status really changed", async (t) => {
@@ -112,7 +113,7 @@ test("C3 #493: a batch audits only the tracks whose status really changed", asyn
   assert.equal(r.status, 200);
   assert.equal(r.body.changed, 1);
   assert.equal(r.body.unchanged, 1);
-  assert.equal(p.audits("library.approve").total, 1);
+  assert.equal((await p.audits("library.approve")).total, 1);
 });
 
 test("C5 #493: an approved track sent back to pending, alone or in bulk, is pending on disk, audited library.pending and off the air", async (t) => {
@@ -123,22 +124,22 @@ test("C5 #493: an approved track sent back to pending, alone or in bulk, is pend
   const one = await p.post("/api/library/pending", { id: "rock-arriba-03" });
   assert.equal(one.status, 200, JSON.stringify(one.body));
   assert.equal(one.body.status, "pending");
-  assert.equal(p.onDisk().find((x) => x.id === "rock-arriba-03")?.status, "pending");
-  const audited = p.audits("library.pending");
+  assert.equal((await p.onDisk()).find((x) => x.id === "rock-arriba-03")?.status, "pending");
+  const audited = await p.audits("library.pending");
   assert.equal(audited.total, 1);
   assert.equal(audited.items[0].actor, "dilo@example.com");
   assert.deepEqual(audited.items[0].details, { id: "rock-arriba-03", old: "approved", status: "pending" });
   // Five approved left, under minApproved: the bucket no longer plays and rock leaves the closed vote.
   assert.equal(libraryBucket(p.library, "rock-arriba", 6), null);
   assert.ok(!eligibleGenres(p.library, "upbeat", 6).includes("rock"));
-  assert.equal(p.audits("POST /api/library/pending").total, 0);
+  assert.equal((await p.audits("POST /api/library/pending")).total, 0);
 
   const many = await p.post("/api/library/batch", { action: "pending", ids: ["rock-arriba-01", "rock-arriba-02"] });
   assert.equal(many.status, 200, JSON.stringify(many.body));
   assert.equal(many.body.changed, 2);
   assert.deepEqual(many.body.summary["rock-arriba"], { approved: 3, pending: 3, discarded: 0 });
-  for (const id of ["rock-arriba-01", "rock-arriba-02"]) assert.equal(p.onDisk().find((x) => x.id === id)?.status, "pending");
-  assert.equal(p.audits("library.pending").total, 3);
+  for (const id of ["rock-arriba-01", "rock-arriba-02"]) assert.equal((await p.onDisk()).find((x) => x.id === id)?.status, "pending");
+  assert.equal((await p.audits("library.pending")).total, 3);
   assert.equal(libraryBucket(p.library, "rock-arriba", 3)?.length, 3);
   assert.ok(!libraryBucket(p.library, "rock-arriba", 3)?.some((x) => ["rock-arriba-01", "rock-arriba-02", "rock-arriba-03"].includes(x.id)));
 });
@@ -147,30 +148,30 @@ test("C5 #493: a discarded track goes back to pending too, and an unknown one is
   const p = await production(t, [libraryTrack("cumbia-tranqui-01", { status: "discarded" })]);
   assert.equal((await p.post("/api/library/pending", { id: "cumbia-tranqui-01" })).body.status, "pending");
   assert.equal((await p.post("/api/library/pending", { id: "nope-tranqui-01" })).status, 404);
-  assert.equal(p.audits("library.pending").total, 1);
+  assert.equal((await p.audits("library.pending")).total, 1);
 });
 
 test("C6 #493: the batch route refuses, with no change and nothing audited, without the guard's identity, without CSRF, and with bad ids or action", async (t) => {
   const p = await production(t, [libraryTrack("cumbia-tranqui-01", { status: "pending" }), libraryTrack("cumbia-tranqui-02", { status: "pending" })]);
-  const before = p.manifestText();
+  const before = await p.manifestText();
   const good = { action: "approve", ids: ["cumbia-tranqui-01"] };
-  const unchanged = (label: string) => {
-    assert.equal(p.manifestText(), before, `${label}: the manifest is byte-identical`);
-    for (const action of ["library.approve", "library.discard", "library.pending", "POST /api/library/batch"]) assert.equal(p.audits(action).total, 0, `${label}: nothing audited as ${action}`);
+  const unchanged = async (label: string) => {
+    assert.equal(await p.manifestText(), before, `${label}: the rows are unchanged`);
+    for (const action of ["library.approve", "library.discard", "library.pending", "POST /api/library/batch"]) assert.equal((await p.audits(action)).total, 0, `${label}: nothing audited as ${action}`);
   };
 
   // No Access JWT: the guard answers before the route.
   const { "cf-access-jwt-assertion": _, ...unsigned } = p.signed;
   const noJwt = await p.post("/api/library/batch", good, unsigned);
   assert.ok([401, 403].includes(noJwt.status), `no JWT: ${noJwt.status}`);
-  unchanged("no JWT");
+  await unchanged("no JWT");
   // CSRF: another origin, or a body that is not JSON.
   const crossOrigin = await p.post("/api/library/batch", good, { ...p.signed, origin: "https://evil.example" });
   assert.equal(crossOrigin.status, 403, `cross-origin: ${crossOrigin.status}`);
-  unchanged("cross-origin");
+  await unchanged("cross-origin");
   const notJson = await p.post("/api/library/batch", JSON.stringify(good), { ...p.signed, "content-type": "text/plain" });
   assert.ok(notJson.status >= 400 && notJson.status < 500 && notJson.status !== 404, `not JSON: ${notJson.status}`);
-  unchanged("not JSON");
+  await unchanged("not JSON");
 
   const bad: [string, unknown, RegExp][] = [
     ["an unknown id", { action: "approve", ids: ["cumbia-tranqui-01", "nope-tranqui-01"] }, /no track nope-tranqui-01/],
@@ -188,22 +189,20 @@ test("C6 #493: the batch route refuses, with no change and nothing audited, with
     const r = await p.post("/api/library/batch", body);
     assert.equal(r.status, 400, `${label}: ${r.status}`);
     assert.match(r.body.error, reason, label);
-    unchanged(label);
+    await unchanged(label);
   }
 });
 
-test("C6 #493: setStatusMany is all or nothing: one unknown id among good ones writes nothing", (t) => {
+test("C6 #493: setStatusMany is all or nothing: one unknown id among good ones writes nothing", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-batch-unit-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  writeLibrary(dir, libraryTracks(4));
-  const library = new Library({ dir });
-  const file = path.join(dir, "library.json");
-  const before = fs.readFileSync(file, "utf8");
-  assert.throws(() => library.setStatusMany(["cumbia-tranqui-01", "rock-arriba-01", "nope-tranqui-09"], "approved"), RangeError);
-  assert.throws(() => library.setStatusMany(["cumbia-tranqui-01"], "gone" as never), RangeError);
-  assert.equal(fs.readFileSync(file, "utf8"), before);
-  assert.ok(!fs.existsSync(`${file}.lock`), "the lock is released");
+  const library = await openTestLibrary(dir, libraryTracks(4));
+  const rows = async () => JSON.stringify((await reopen(library)).tracks());
+  const before = await rows();
+  await assert.rejects(library.setStatusMany(["cumbia-tranqui-01", "rock-arriba-01", "nope-tranqui-09"], "approved"), RangeError);
+  await assert.rejects(library.setStatusMany(["cumbia-tranqui-01"], "gone" as never), RangeError);
+  assert.equal(await rows(), before, "the rows are unchanged");
   assert.ok(library.tracks().every((x) => x.status === "pending"));
-  const changed = library.setStatusMany(["cumbia-tranqui-01", "rock-arriba-01"], "discarded");
+  const changed = await library.setStatusMany(["cumbia-tranqui-01", "rock-arriba-01"], "discarded");
   assert.deepEqual(changed.map((c) => [c.track.id, c.old, c.track.status]), [["cumbia-tranqui-01", "pending", "discarded"], ["rock-arriba-01", "pending", "discarded"]]);
 });
