@@ -1,5 +1,6 @@
 # The virtual display the scene is drawn on (docs/SPEC.md 4.3), :99 unless /etc/diluxone/display.env names another
-# (provision.sh --home writes it). No TCP: X clients connect through its socket.
+# (provision.sh --home writes it). No TCP: X clients connect through its socket. 1280x720 unless Administración picked
+# 1080p30 (#597): infra/lib/screen-size.sh reads FM_RUN_DIR/stream.json and sizes the screen 1920x1080 then.
 [Unit]
 Description=DiluxOne FM: virtual display
 After=network.target
@@ -8,7 +9,7 @@ After=network.target
 User=diluxone
 Environment=DISPLAY=:99
 EnvironmentFile=-/etc/diluxone/display.env
-ExecStart=/usr/bin/Xvfb ${DISPLAY} -screen 0 1280x720x24 -nolisten tcp
+ExecStart=/opt/diluxone/fm/infra/lib/screen-size.sh /usr/bin/Xvfb ${DISPLAY} -screen 0 1280x720x24 -nolisten tcp
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes

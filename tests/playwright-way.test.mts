@@ -161,3 +161,15 @@ test("C3: the e2e code that is not a spec (fixtures, stack, helpers, fake brain)
   assert.deepEqual(code.filter((f) => !inNotTests(f)), [], "e2e code that is not a spec is not in test-first.not-tests");
   assert.deepEqual(specs.filter(inNotTests), [], "a spec is in test-first.not-tests");
 });
+
+// The check runs the spec as a user who may write only build/ (DiluxOne/.github scripts/repro-run.sh): Playwright's
+// own output folder, test-results/ at the root, could not be made there, so every spec broke before its first test
+// with EACCES. The config writes it under build/ when the checkout's root is not writable, and keeps test-results/
+// (what CI uploads) everywhere else.
+test("#597: Playwright's output folder goes under build/ when the checkout's root cannot be written", async () => {
+  const { e2eOutputDir } = await import("../playwright.config.ts");
+  assert.equal(typeof e2eOutputDir, "function", "playwright.config.ts exports no e2eOutputDir");
+  assert.equal(e2eOutputDir(() => true), "test-results");
+  assert.equal(e2eOutputDir(() => false), path.join("build", "test-results"));
+  assert.equal(e2eOutputDir(() => { throw new Error("EACCES"); }), path.join("build", "test-results"));
+});

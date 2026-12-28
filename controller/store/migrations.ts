@@ -227,6 +227,15 @@ export const MIGRATIONS: string[] = [
      rated_at bigint,
      PRIMARY KEY (station_id, track_id)
    );`,
+  // #597: each station's settings, one validated document (controller/settings.ts) per radio, in place of settings.json.
+  // `version` counts the saves: a write carries the one it read, so two admins never overwrite each other.
+  `CREATE TABLE station_settings (
+     station_id text PRIMARY KEY REFERENCES stations (id),
+     data jsonb NOT NULL,
+     version integer NOT NULL CHECK (version >= 1),
+     updated_at bigint NOT NULL,
+     updated_by text NOT NULL
+   );`,
 ];
 
 async function ensureLedger(db: Db): Promise<void> {

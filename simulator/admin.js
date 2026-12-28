@@ -4,6 +4,9 @@
 // nothing here emulates anything.
 (function () {
   const ui = window.FMUI;
+  // The quota split and reading's paces: Chat's YouTube card (#513), apart from Al aire's (#597).
+  const QUOTA_SPLIT_KEYS = ["marginUnits", "messagesUnits", "activeSeconds", "quietSeconds", "emptySeconds"];
+  const quotaSplit = (yt) => Object.fromEntries(QUOTA_SPLIT_KEYS.filter((k) => k in (yt || {})).map((k) => [k, yt[k]]));
   const api = window.FMAPI;
   const form = window.FMSettingsForm;
   const { $, el, n, usd } = ui;
@@ -779,8 +782,9 @@
     form.register({
       id: "youtube", root: $("youtube-quota-card"), save: $("yt-save"),
       fields: YT_FIELDS.map(([id, key]) => ({ key, node: $(id) })),
-      saved: settingsOf((s) => (s.youtube ? { ...s.youtube } : null)),
-      defaults: defaultsOf("youtube", (d) => ({ ...d.youtube })),
+      // Only this card's keys: Al aire's YouTube card holds the rest of the section (#597).
+      saved: settingsOf((s) => (s.youtube ? quotaSplit(s.youtube) : null)),
+      defaults: defaultsOf("youtube", (d) => quotaSplit(d.youtube)),
       factory: $("yt-defaults"),
       post: (v) => saveSettings({ youtube: v }),
       onFill: showYouTubeSplit,
@@ -1697,6 +1701,7 @@
     setupClaude();
     window.FMScreenMessages.init(app);
     if (window.FMBeachSettings) window.FMBeachSettings.init(app);
+    if (window.FMOnAirSettings) window.FMOnAirSettings.init(app);
     if (window.FMListening) window.FMListening.init(app);
     setupPedidos();
     setupSecurity();

@@ -509,3 +509,28 @@ test("C4: the late notes the kiosk reports are validated, shown in the health an
   health.report(state() as any);
   assert.equal(health.status().lateNotes, null, "a page with no count clears it");
 });
+
+test("#597: the ladder's interval comes from Monitor > Reconexión y vigilancia, read on every check", () => {
+  let now = 1_000_000;
+  const steps: string[] = [];
+  const timings = { ladderEveryMs: 5 * 60_000 };
+  const health = createMusicHealth({ now: () => now, record: () => {}, requestRestart: (step: RestartStep) => steps.push(step), connected: () => true, timings: () => timings });
+  const silent = (ms: number) => {
+    for (let t = 0; t < ms; t += 5000) {
+      now += 5000;
+      health.report(state({ playing: false, db: null }) as any);
+      health.check();
+    }
+  };
+  silent(95_000);
+  assert.equal(steps.length, 1, "the first restart");
+  silent(5 * 60_000 - 10_000);
+  assert.equal(steps.length, 1, "not before the 5 minutes set");
+  silent(15_000);
+  assert.equal(steps.length, 2, "at the 5 minutes set, not the default 15");
+  timings.ladderEveryMs = 20 * 60_000;
+  silent(15 * 60_000);
+  assert.equal(steps.length, 2, "a longer interval set while it waits holds the next step");
+  silent(6 * 60_000);
+  assert.equal(steps.length, 3);
+});

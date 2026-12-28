@@ -93,7 +93,7 @@ async function production(o: { localUntil?: number | null; rate?: number; now?: 
         res.on("data", (d) => (text += d));
         res.on("end", () => resolve({ status: res.statusCode || 0, headers: res.headers, body: text }));
       });
-      req.end(body);
+      req.end(withRev(method, path, body, controller.store));
     });
   const jwt = { "cf-access-jwt-assertion": sign({}), "cf-connecting-ip": "203.0.113.5", "cf-ray": "abc" };
   return {
@@ -358,6 +358,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { SCENE_FILES } from "../controller/control-server.ts";
+import { withRev } from "./helpers/settings-rev.mts";
 
 const sheets = createRequire(import.meta.url)("../scene/sheet.js");
 
@@ -659,7 +660,7 @@ async function development() {
         res.on("data", (d) => (text += d));
         res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
       });
-      req.end(body);
+      req.end(withRev(method, path, body, controller.store));
     });
   return { storage, guard, port, request, passes: () => passes, close: () => (control.close(), controller.close()) };
 }
