@@ -80,7 +80,7 @@ function testFirst(): { tests: { paths: string[]; way: string }[]; notTests: str
 
 test("C1: repro.ways.playwright declares setup, run with {test}, junit, assertion and minutes; e2e specs map to it", () => {
   const w = way("playwright");
-  assert.deepEqual(w.layer, ["ui"]);
+  assert.deepEqual(w.layer, ["browser"]);
   assert.ok(Array.isArray(w.setup) && w.setup.length > 0, `the playwright way has no setup: ${JSON.stringify(w.setup)}`);
   const setup = (w.setup as string[]).join("\n");
   const node = way("node");
@@ -103,6 +103,43 @@ test("C1: repro.ways.playwright declares setup, run with {test}, junit, assertio
   const { tests } = testFirst();
   assert.ok(tests.some((t) => t.paths.includes("e2e/**/*.spec.*") && t.way === "playwright"), `test-first.tests: ${JSON.stringify(tests)}`);
   assert.ok(tests.some((t) => t.paths.includes("tests/**/*.test.*") && t.way === "node"), `test-first.tests: ${JSON.stringify(tests)}`);
+});
+
+// #641: the engine reads every reproduction setting as not valid when a way's layer is not one of its own.
+test("#641 C1: the playwright way's layer is browser, one of the engine's layers", () => {
+  const w = way("playwright");
+  const layers = Array.isArray(w.layer) ? w.layer : [w.layer];
+  assert.deepEqual(layers, ["browser"], `repro.ways.playwright.layer: ${JSON.stringify(w.layer)}`);
+});
+
+// The names of `repro.ways`: its keys at four spaces, up to the next key at the way's indentation or less.
+function wayNames(): string[] {
+  const lines = policyLines();
+  const repro = lines.findIndex((l) => /^repro:\s*$/.test(l));
+  assert.ok(repro >= 0, "review-policy.yml has no repro");
+  const ways = lines.findIndex((l, i) => i > repro && /^ {2}ways:\s*$/.test(l));
+  assert.ok(ways >= 0, "review-policy.yml has no repro.ways");
+  const names: string[] = [];
+  for (const line of lines.slice(ways + 1)) {
+    if (/^ {0,2}\S/.test(line)) break;
+    const name = /^ {4}([\w-]+):\s*$/.exec(line);
+    if (name) names.push(name[1]);
+  }
+  return names;
+}
+
+// The layers the engine knows (#641).
+const LAYERS = ["logic", "browser", "cli", "api", "workflow"];
+
+test("#641 C2: every way of repro.ways declares at least one layer, each one the engine knows", () => {
+  const names = wayNames();
+  assert.ok(names.includes("node") && names.includes("playwright"), `repro.ways: ${JSON.stringify(names)}`);
+  for (const name of names) {
+    const { layer } = way(name);
+    const layers = Array.isArray(layer) ? layer : layer ? [layer] : [];
+    assert.ok(layers.length > 0, `repro.ways.${name} declares no layer`);
+    for (const l of layers) assert.ok(LAYERS.includes(l), `repro.ways.${name}.layer: ${l} is not one of ${LAYERS.join(", ")}`);
+  }
 });
 
 // The command the check runs for one spec: the way's `run` with `{test}` replaced, split into its environment, the

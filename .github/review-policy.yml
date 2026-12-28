@@ -64,7 +64,7 @@ repro:
         has none). One or two `test(...)` named after the expectation; an `assert` failure is the verdict,
         any other exception is no verdict.
     playwright:
-      layer: [ui]
+      layer: [browser]
       noun: Playwright test
       test: e2e/repro/issue-{n}.spec.ts
       needs: [package.json, playwright.config.ts, e2e/stack.ts]
