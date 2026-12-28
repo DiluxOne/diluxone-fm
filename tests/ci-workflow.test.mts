@@ -169,8 +169,9 @@ test("#495 C1: unit installs the PipeWire client library node-web-audio-api 2.3.
   assert.match(ci, /\npermissions:\s*\n\s+contents: read\s*\n/, "the workflow's permissions stay read-only");
 });
 
-// #547: one `ci` run of this repository at a time, the others queued and never cancelled for waiting. The checks read a
-// workflow's text, so they run on the real ci.yml and on altered copies of it alike.
+// #644 (in place of #547's one lane): runs of different pull requests, merge groups and main go at the same time, each
+// pull request in its own group. The checks read a workflow's text, so they run on the real ci.yml and on altered
+// copies of it alike.
 
 // The top-level `concurrency` block's text (its indented lines), or "" when there is none.
 function topConcurrency(text: string): string {
@@ -181,17 +182,73 @@ function key(block: string, name: string): string | undefined {
   return block.match(new RegExp(`^\\s*${name}:\\s*(.+?)\\s*$`, "m"))?.[1];
 }
 
-// What lets two runs of ci.yml go at once (C1): a group that differs between runs, no queue, a job's own lane, or the
-// suites not gated on the `current` job.
+type Context = Record<string, unknown>;
+
+// One GitHub expression operand: a quoted string, a boolean, a number or a property path.
+function operand(expr: string, ctx: Context): unknown {
+  const s = expr.trim();
+  const quoted = s.match(/^'((?:[^']|'')*)'$/);
+  if (quoted) return quoted[1].replace(/''/g, "'");
+  if (s === "true" || s === "false") return s === "true";
+  if (/^\d+$/.test(s)) return Number(s);
+  assert.match(s, /^[A-Za-z_][\w.-]*$/, `an expression the reader knows: ${s}`);
+  return s.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Context)[k] : undefined), ctx);
+}
+
+// The subset of GitHub's expressions the lane uses: `a || b`, `a == b`, `a != b` and operands.
+function evaluate(expr: string, ctx: Context): unknown {
+  const ors = expr.split("||");
+  if (ors.length > 1) {
+    for (const part of ors) {
+      const v = evaluate(part, ctx);
+      if (v) return v;
+    }
+    return evaluate(ors[ors.length - 1], ctx);
+  }
+  const cmp = expr.match(/^(.*?)(==|!=)(.*)$/);
+  if (cmp) {
+    const equal = String(operand(cmp[1], ctx)) === String(operand(cmp[3], ctx));
+    return cmp[2] === "==" ? equal : !equal;
+  }
+  return operand(expr, ctx);
+}
+
+// A workflow value with its `${{ }}` filled for a context: a whole-expression value keeps its type.
+function fill(value: string, ctx: Context): unknown {
+  const whole = value.match(/^\$\{\{(.*)\}\}$/);
+  if (whole && !whole[1].includes("}}")) return evaluate(whole[1], ctx);
+  return value.replace(/\$\{\{(.*?)\}\}/g, (_, e) => String(evaluate(e, ctx) ?? ""));
+}
+
+const REPO = "DiluxOne/diluxone-fm";
+const RUNS: Record<string, Context> = {
+  "pull request 7": { github: { repository: REPO, event_name: "pull_request", ref: "refs/pull/7/merge", event: { pull_request: { number: 7 } } } },
+  "pull request 8": { github: { repository: REPO, event_name: "pull_request", ref: "refs/pull/8/merge", event: { pull_request: { number: 8 } } } },
+  "a merge group": { github: { repository: REPO, event_name: "merge_group", ref: "refs/heads/gh-readonly-queue/main/pr-7-abc", event: {} } },
+  main: { github: { repository: REPO, event_name: "push", ref: "refs/heads/main", event: {} } },
+};
+
+// The concurrency group a run of this workflow joins.
+function groupOf(text: string, ctx: Context): string {
+  const group = key(topConcurrency(text), "group");
+  assert.ok(group, "ci.yml has a top-level concurrency group");
+  return String(fill(group, ctx));
+}
+
+// What keeps runs of ci.yml from going at once or wrongly grouped (#644 C1): the same group for two different
+// pull requests, a merge group and main, a pull request's runs split, a job's own lane, or the suites not gated on
+// the `current` job.
 function laneProblems(text: string): string[] {
   const problems: string[] = [];
-  const lane = topConcurrency(text);
-  const group = key(lane, "group");
-  if (!group) problems.push("no top-level concurrency group");
-  else if (/github\.(ref|head_ref|run_id|run_number|run_attempt|sha|event|actor|job|workflow_ref)|head_ref|run_id|run_number|\bsha\b/.test(group)) {
-    problems.push(`the group ${group} differs between runs`);
+  if (!key(topConcurrency(text), "group")) return ["no top-level concurrency group"];
+  const groups = Object.entries(RUNS).map(([name, ctx]) => [name, groupOf(text, ctx)] as const);
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      if (groups[i][1] === groups[j][1]) problems.push(`${groups[i][0]} and ${groups[j][0]} share the group ${groups[i][1]}`);
+    }
   }
-  if (key(lane, "queue") !== "max") problems.push("the group has no queue: max");
+  const again = { github: { ...(RUNS["pull request 7"].github as Context), sha: "other", run_id: "999" } };
+  if (groupOf(text, again) !== groupOf(text, RUNS["pull request 7"])) problems.push("two runs of one pull request are in different groups");
   const all = jobs(text);
   for (const [name, block] of all) if (/\n    concurrency:/.test(block)) problems.push(`${name} declares its own concurrency`);
   for (const name of ["unit", "e2e"]) {
@@ -203,9 +260,37 @@ function laneProblems(text: string): string[] {
   return problems;
 }
 
-test("#547 C1: one fixed concurrency group with a queue, no job's own lane, the suites gated on current", () => {
+test("the expression reader fills the values the lane uses", () => {
+  const ctx = { github: { event_name: "push", ref: "refs/heads/main", event: {} }, matrix: { shard: 2 } };
+  assert.equal(fill("${{ github.event_name == 'pull_request' }}", ctx), false);
+  assert.equal(fill("${{ github.event_name != 'pull_request' }}", ctx), true);
+  assert.equal(fill("ci-${{ github.event.pull_request.number || github.ref }}", ctx), "ci-refs/heads/main");
+  assert.equal(fill("${{ matrix.shard }}/3", ctx), "2/3");
+  assert.equal(fill("plain", ctx), "plain");
+});
+
+test("#644 C1: two pull requests, a merge group and main are four concurrency groups, one per pull request", () => {
   assert.deepEqual(laneProblems(ci), []);
-  assert.equal(key(topConcurrency(ci), "group"), "ci-${{ github.repository }}");
+  const groups = Object.values(RUNS).map((ctx) => groupOf(ci, ctx));
+  assert.equal(new Set(groups).size, 4, `four groups: ${groups.join(", ")}`);
+  assert.doesNotMatch(key(topConcurrency(ci), "group") ?? "", /head_ref|github\.sha|run_id|run_number|run_attempt|actor/, "built only from the event, the pull request's number and the ref");
+});
+
+test("#644 C1: altered copies of ci.yml that put runs in one lane or split a pull request's runs fail the check", () => {
+  const group = key(topConcurrency(ci), "group")!;
+  const line = `  group: ${group}\n`;
+  assert.ok(ci.includes(line), "the copies alter the real line");
+  const altered: Record<string, string> = {
+    "the old one lane": ci.replace(line, "  group: ci-${{ github.repository }}\n"),
+    "a group per event only": ci.replace(line, "  group: ci-${{ github.event_name }}\n"),
+    "a group per run": ci.replace(line, "  group: ci-${{ github.run_id }}\n"),
+    "a job with its own lane": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n"),
+    "unit not gated on current": ci.replace(/\n  unit:\n    needs: current\n    if: .*\n/, "\n  unit:\n"),
+  };
+  for (const [name, text] of Object.entries(altered)) {
+    assert.notEqual(text, ci, `${name}: the copy differs`);
+    assert.ok(laneProblems(text).length > 0, `${name}: the check fails it`);
+  }
 });
 
 test("#547 C1: test and coverage need current and stand down only when it says the commit is outdated", () => {
@@ -282,33 +367,6 @@ function waitingProblems(text: string): string[] {
 test("#547 C2: nothing in ci.yml cancels a run that waits, and the group queues them all", () => {
   assert.deepEqual(waitingProblems(ci), []);
   assert.doesNotMatch(ci, /cancel-in-progress/, "no cancel-in-progress at all, at the top level or in a job");
-});
-
-test("#547 C3: altered copies of ci.yml that let two runs go at once or cancel the ones waiting fail the checks", () => {
-  const all = (text: string) => [...laneProblems(text), ...waitingProblems(text)];
-  assert.deepEqual(all(ci), [], "the real ci.yml passes");
-  const group = "  group: ci-${{ github.repository }}\n";
-  const queue = "  queue: max\n";
-  assert.ok(ci.includes(group) && ci.includes(queue), "the copies alter the real lines");
-  const altered: Record<string, string> = {
-    "a per-ref group": ci.replace(group, "  group: ci-${{ github.ref }}\n"),
-    "a per-head-ref group": ci.replace(group, "  group: ci-${{ github.head_ref || github.run_id }}\n"),
-    "cancel-in-progress: true": ci.replace(queue, `${queue}  cancel-in-progress: true\n`),
-    "no queue: max": ci.replace(queue, ""),
-    "a single pending slot": ci.replace(queue, "  queue: single\n"),
-    "a job with its own lane": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n      cancel-in-progress: true\n"),
-    "unit not gated on current": ci.replace(/\n  unit:\n    needs: current\n    if: .*\n/, "\n  unit:\n"),
-    // The base's lane.
-    "the base": ci.replace(`${group}${queue}`, "  group: ci-${{ github.ref }}\n  cancel-in-progress: true\n"),
-  };
-  for (const [name, text] of Object.entries(altered)) {
-    assert.notEqual(text, ci, `${name}: the copy differs`);
-    assert.ok(all(text).length > 0, `${name}: the checks fail it`);
-  }
-  assert.ok(laneProblems(altered["a per-ref group"]).length > 0);
-  assert.ok(waitingProblems(altered["cancel-in-progress: true"]).length > 0);
-  assert.ok(waitingProblems(altered["no queue: max"]).length > 0);
-  assert.ok(laneProblems(altered["the base"]).length > 0 && waitingProblems(altered["the base"]).length > 0);
 });
 
 test("#549 C1: the e2e job runs Playwright on 2 workers, whatever the runner's cores", () => {
