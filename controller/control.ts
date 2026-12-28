@@ -27,7 +27,7 @@ import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
 import { musicFromSettings } from "./music-settings.ts";
 import { publicFeedConfig } from "./public-feed.ts";
-import { SettingsStore, targetDefaults, targetFromEnv, type Target } from "./settings.ts";
+import { SettingsStore, targetDefaults, targetFromEnv, youtubeLive, type Target } from "./settings.ts";
 import { recordSecurityEvent, useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 
@@ -137,6 +137,9 @@ const chat = youTubeOptions
       // (fm-browser-restart.path); the controller never signals fm-stream. Its events are `high`, ids only.
       restartStream: streamRestarter(env, console.log),
       recordSecurityEvent,
+      // Al aire > YouTube (#597): the recovery's times, the privacy of a recreated broadcast, the channel guard and the
+      // quota per day, read at every check.
+      live: () => youtubeLive(settings.get()),
     })
   : new PendingYouTubeChat();
 // Read on every call: the creative controls and the composer model saved in Administración apply to the next track.
@@ -213,6 +216,8 @@ chat.on("status", () => control.push("state", control.state()));
 if (chat instanceof YouTubeChat) setInterval(() => control.push("state", control.state()), 60_000).unref();
 // A new split of the day's quota (Administración > Chat, #513) shows on Inicio at once, not at the next minute.
 if (chat instanceof YouTubeChat) settings.on("change", () => control.push("state", control.state()));
+// New recovery times reach a recovery already waiting at once (#597).
+if (chat instanceof YouTubeChat) settings.on("change", () => chat.liveChanged());
 
 // Every 30 s: a deploy or a rollback deploy.sh reported becomes one `high` event, and a new status reaches Inicio.
 const recordDeploy = deployEvents({ file: deployFile, security: storage.security });

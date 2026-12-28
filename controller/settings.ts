@@ -4,6 +4,7 @@
 import { VOTE_MODES, type VoteMode } from "./vote-options.ts";
 import { EventEmitter } from "node:events";
 import type { Db } from "./store/db.ts";
+import type { BroadcastPrivacy, YouTubeLive } from "./youtube.ts";
 import { SettingsRepo } from "./store/settings-repo.ts";
 import fs from "node:fs";
 import path from "node:path";
@@ -73,7 +74,14 @@ export type Settings = {
   // YouTube's daily quota (controller/youtube.ts, #513): a margin nobody spends and the replies' share, in units of the
   // 10,000 a day (reading gets the rest), and how often reading looks at the chat by how it is: an open vote with recent
   // messages, a quiet chat, nobody watching (never faster than YouTube asks). Applied live.
-  youtube: { marginUnits: number; messagesUnits: number; activeSeconds: number; quietSeconds: number; emptySeconds: number };
+  // Since #597 also the channel a broadcast must belong to ("" for any), the privacy of a recreated broadcast ("copy"
+  // keeps the previous one's), the quota per day (null until an admin saves one: YT_QUOTA_PER_DAY, else 10,000) and the
+  // broadcast recovery's times in minutes, read at every check (controller/youtube.ts).
+  youtube: {
+    marginUnits: number; messagesUnits: number; activeSeconds: number; quietSeconds: number; emptySeconds: number;
+    channelId: string; privacy: BroadcastPrivacy; quotaPerDay: number | null;
+    recoverAfterMin: number; recoverCheckMin: number; recoverIdleMaxMin: number; recreateMinIntervalMin: number;
+  };
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
@@ -124,6 +132,13 @@ export const LIBRARY_SOURCES: readonly LibrarySource[] = ["library", "live"];
 // The quota split's units (their sum at most YOUTUBE_SPLIT_MAX, Google's 10,000 a day) and reading's paces in seconds.
 export const YOUTUBE_RANGES = { marginUnits: [0, 10_000], messagesUnits: [0, 10_000], activeSeconds: [1, 3600], quietSeconds: [1, 3600], emptySeconds: [1, 3600] } as const;
 export const YOUTUBE_SPLIT_MAX = 10_000;
+// The broadcast recovery's times in minutes (#597; the defaults are controller/youtube.ts's constants) and the quota per day.
+export const YOUTUBE_RECOVERY_RANGES = { recoverAfterMin: [2, 30], recoverCheckMin: [1, 10], recoverIdleMaxMin: [5, 120], recreateMinIntervalMin: [30, 240] } as const;
+export const QUOTA_PER_DAY_RANGE = [1_000, 1_000_000] as const;
+export const BROADCAST_PRIVACIES: readonly BroadcastPrivacy[] = ["copy", "public", "unlisted", "private"];
+// A YouTube channel id: UC and 22 characters.
+export const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
+const YOUTUBE_KEYS = [...Object.keys(YOUTUBE_RANGES), ...Object.keys(YOUTUBE_RECOVERY_RANGES), "channelId", "privacy", "quotaPerDay"];
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
@@ -156,7 +171,11 @@ export const DEFAULTS: Settings = Object.freeze({
   vote: { mode: "closed" },
   // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
   beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 },
-  youtube: { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300 },
+  youtube: {
+    marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300,
+    channelId: "", privacy: "copy", quotaPerDay: null,
+    recoverAfterMin: 6, recoverCheckMin: 2, recoverIdleMaxMin: 30, recreateMinIntervalMin: 60,
+  },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,
@@ -203,7 +222,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.library) Object.assign(out.library, pick(p.library, [...Object.keys(LIBRARY_RANGES), "source"]));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
   if (p.beach) Object.assign(out.beach, pick(p.beach, [...BEACH_KEYS]));
-  if (p.youtube) Object.assign(out.youtube, pick(p.youtube, Object.keys(YOUTUBE_RANGES)));
+  if (p.youtube) Object.assign(out.youtube, pick(p.youtube, YOUTUBE_KEYS));
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;
@@ -251,6 +270,33 @@ export function beachErrors(beach: any): string[] {
   if (!isInt(beach.friendPauseMin, BEACH_RANGES.friendPauseMin)) errors.push(`beach.friendPauseMin: whole minutes from ${f0} to ${f1}`);
   for (const key of Object.keys(beach)) if (!(BEACH_KEYS as readonly string[]).includes(key)) errors.push(`beach.${key}: not a setting`);
   return errors;
+}
+
+// What Al aire > YouTube sets (#597): the channel guard, the privacy of recreated broadcasts, the quota and the recovery.
+function youtubeLiveErrors(yt: any): string[] {
+  const errors: string[] = [];
+  if (typeof yt.channelId !== "string" || (yt.channelId !== "" && !CHANNEL_ID.test(yt.channelId))) errors.push("youtube.channelId: empty, or a channel id (UC and 22 characters)");
+  if (!BROADCAST_PRIVACIES.includes(yt.privacy)) errors.push(`youtube.privacy: ${BROADCAST_PRIVACIES.join(", ")}`);
+  if (yt.quotaPerDay !== null && !isInt(yt.quotaPerDay, QUOTA_PER_DAY_RANGE)) errors.push(`youtube.quotaPerDay: null, or whole units from ${QUOTA_PER_DAY_RANGE[0]} to ${QUOTA_PER_DAY_RANGE[1]}`);
+  for (const key of Object.keys(YOUTUBE_RECOVERY_RANGES) as (keyof typeof YOUTUBE_RECOVERY_RANGES)[]) {
+    const [min, max] = YOUTUBE_RECOVERY_RANGES[key];
+    if (!isInt(yt[key], YOUTUBE_RECOVERY_RANGES[key])) errors.push(`youtube.${key}: whole minutes from ${min} to ${max}`);
+  }
+  return errors;
+}
+
+// The YouTube client's live values (#597, controller/youtube.ts `live`) from the settings, in ms.
+export function youtubeLive(s: Settings): YouTubeLive {
+  const yt = s.youtube;
+  return {
+    quotaPerDay: yt.quotaPerDay,
+    recoverAfterMs: yt.recoverAfterMin * 60_000,
+    recoverCheckMs: yt.recoverCheckMin * 60_000,
+    recoverIdleMaxMs: yt.recoverIdleMaxMin * 60_000,
+    recreateMinIntervalMs: yt.recreateMinIntervalMin * 60_000,
+    privacy: yt.privacy,
+    channelId: yt.channelId,
+  };
 }
 
 export function validateSettings(s: any): { ok: true; settings: Settings } | { ok: false; errors: string[] } {
@@ -326,6 +372,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
     if (!isInt(yt[key], YOUTUBE_RANGES[key])) errors.push(`youtube.${key}: ${key.endsWith("Units") ? "whole units" : "whole seconds"} from ${min} to ${max}`);
   }
   if (Number.isInteger(yt.marginUnits) && Number.isInteger(yt.messagesUnits) && yt.marginUnits + yt.messagesUnits > YOUTUBE_SPLIT_MAX) errors.push("youtube: the margin and the messages' share add up to 10,000 units at most");
+  errors.push(...youtubeLiveErrors(yt));
   const infra = s.infra || {};
   if (!Array.isArray(infra.monthly) || infra.monthly.length > 120) errors.push("infra.monthly: up to 120 months");
   else

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULTS, SettingsStore, brainStatus, expireBlocked, factoryDefaults, mergeSettings, validateSettings } from "../controller/settings.ts";
+import { DEFAULTS, SettingsStore, brainStatus, expireBlocked, factoryDefaults, mergeSettings, validateSettings, youtubeLive } from "../controller/settings.ts";
 import { ENGINE_DEFAULTS } from "../controller/engine-settings.ts";
 
 // Argentina is UTC−3: 2026-10-24 is a Saturday (day 6).
@@ -442,7 +442,11 @@ test("C3 (#527): factoryDefaults are DEFAULTS an admin can restore, with the hom
 
 // The YouTube quota's split and reading's paces (#513), in Administración > Chat.
 test("C5 (#513): the quota split is validated: over 10,000 or a negative share is refused, a valid one applies live", () => {
-  assert.deepEqual(DEFAULTS.youtube, { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300 });
+  assert.deepEqual(DEFAULTS.youtube, {
+    marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300,
+    // #597: Al aire > YouTube, today's behaviour by default.
+    channelId: "", privacy: "copy", quotaPerDay: null, recoverAfterMin: 6, recoverCheckMin: 2, recoverIdleMaxMin: 30, recreateMinIntervalMin: 60,
+  });
   const check = (youtube: Record<string, unknown>) => validateSettings(mergeSettings(DEFAULTS, { youtube } as any));
   const refused = (youtube: Record<string, unknown>, reason: RegExp) => {
     const r = check(youtube);
@@ -573,4 +577,31 @@ test("#515 C7: a settings file saved before the panel's moments loads with their
   assert.equal(got.screenMessages.items[0].texts[0], "Música hecha con IA, al instante");
   assert.ok(!logs.some((l) => /ignored/.test(l)), logs.join("\n"));
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).screenMessages.panel, DEFAULTS.screenMessages.panel, "saved with them");
+});
+
+test("#597: Al aire > YouTube's values are checked against their bounds, and reach the client in ms", () => {
+  const check = (youtube: Record<string, unknown>) => validateSettings(mergeSettings(DEFAULTS, { youtube } as any));
+  const refused = (youtube: Record<string, unknown>, reason: RegExp) => {
+    const r = check(youtube);
+    assert.equal(r.ok, false, JSON.stringify(youtube));
+    if (!r.ok) assert.match(r.errors.join("; "), reason);
+  };
+  for (const [key, [min, max]] of Object.entries({ recoverAfterMin: [2, 30], recoverCheckMin: [1, 10], recoverIdleMaxMin: [5, 120], recreateMinIntervalMin: [30, 240] })) {
+    refused({ [key]: min - 1 }, new RegExp(`youtube\\.${key}`));
+    refused({ [key]: max + 1 }, new RegExp(`youtube\\.${key}`));
+    assert.equal(check({ [key]: min }).ok, true);
+    assert.equal(check({ [key]: max }).ok, true);
+  }
+  refused({ quotaPerDay: 999 }, /youtube\.quotaPerDay/);
+  refused({ quotaPerDay: 1_000_001 }, /youtube\.quotaPerDay/);
+  assert.equal(check({ quotaPerDay: 1_000 }).ok, true);
+  assert.equal(check({ quotaPerDay: null }).ok, true);
+  refused({ privacy: "secret" }, /youtube\.privacy/);
+  for (const privacy of ["copy", "public", "unlisted", "private"]) assert.equal(check({ privacy }).ok, true);
+  refused({ channelId: "UCshort" }, /youtube\.channelId/);
+  refused({ channelId: " UCabcdefghijklmnopqrstuv" }, /youtube\.channelId/);
+  assert.equal(check({ channelId: "UCabcdefghijklmnopqrstuv" }).ok, true);
+  assert.deepEqual(youtubeLive(mergeSettings(DEFAULTS, { youtube: { recoverAfterMin: 12, quotaPerDay: 50_000, privacy: "unlisted" } })), {
+    quotaPerDay: 50_000, recoverAfterMs: 12 * 60_000, recoverCheckMs: 2 * 60_000, recoverIdleMaxMs: 30 * 60_000, recreateMinIntervalMs: 60 * 60_000, privacy: "unlisted", channelId: "",
+  });
 });

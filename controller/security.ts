@@ -58,6 +58,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   // from the broadcast recovery (controller/youtube.ts, issue #412)
   broadcast_recreated: { severity: "high", label: "YouTube terminó la transmisión: se creó una nueva" },
   broadcast_recreate_refused: { severity: "high", label: "YouTube terminó la transmisión: no se creó otra (una por hora)" },
+  broadcast_channel_refused: { severity: "high", label: "Una transmisión de otro canal: no se usó (canal de YouTube en Al aire)" },
   // from the deploy (infra/deploy.sh's status, controller/deploy-status.ts, #584): the commits and the time only
   deploy_done: { severity: "high", label: "Salió al aire una versión nueva de la radio" },
   deploy_rolled_back: { severity: "high", label: "Una versión nueva no pasó la prueba al aire y se volvió a la anterior" },

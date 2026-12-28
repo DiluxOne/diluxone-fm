@@ -103,7 +103,7 @@ export type QuotaSnapshot = { day: string; used: number; perDay: number; resetAt
 // Ids only: never a stream key, a title or a description.
 export type BroadcastRecovery = { at: number; outcome: "created" | "refused" | "failed"; previousId: string; newId: string | null; restarted: boolean };
 // What the client records as a security event (controller/store/events.ts recordSecurityEvent).
-export type RecoveryEvent = { type: "broadcast_recreated" | "broadcast_recreate_refused"; severity: "high"; details: Record<string, unknown> };
+export type RecoveryEvent = { type: "broadcast_recreated" | "broadcast_recreate_refused" | "broadcast_channel_refused"; severity: "high"; details: Record<string, unknown> };
 
 // Counts only: never chat text, authors or viewers' channels.
 export type ChatWarning = { at: number; silentMinutes: number; viewers: number; replaced: boolean };
@@ -113,6 +113,11 @@ const READING_SPENT = "readingShareSpent";
 const READING_RECHECK_MS = 60_000; // how often a chat that spent reading's share looks at the share again
 const WATCHDOG_MS = 15 * 60_000; // how often the silence watchdog looks (no API call unless it acts)
 const RECOVER_IDLE_MAX_MS = 30 * 60_000; // the recovery's checks back off up to this while there is nothing to do
+
+// What Administración > Al aire > YouTube sets (#597), read at every check: the recovery's times, the privacy of a
+// recreated broadcast ("copy" keeps the previous one's) and the channel a broadcast must belong to ("" for any).
+export type BroadcastPrivacy = "copy" | "public" | "unlisted" | "private";
+export type YouTubeLive = { quotaPerDay?: number | null; recoverAfterMs?: number; recoverCheckMs?: number; recoverIdleMaxMs?: number; recreateMinIntervalMs?: number; privacy?: BroadcastPrivacy; channelId?: string };
 
 export type YouTubeOptions = {
   clientId: string;
@@ -148,6 +153,8 @@ export type YouTubeOptions = {
   recoverCheckMs?: number; // how often it looks then (backing off to 30 min while there is nothing to do)
   autoStartWaitMs?: number; // after the bind, how long auto-start has before the stream is reconnected
   recreateMinIntervalMs?: number; // at most one broadcast created this often
+  recoverIdleMaxMs?: number; // the ceiling of the recovery's backoff while there is nothing to do
+  live?: () => YouTubeLive; // the admin's values (#597), read at every check; each one missing falls back to the option above
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown; // the client's timers, setTimeout unless a test drives them
   clearTimer?: (timer: unknown) => void; // clearTimeout unless a test drives them
@@ -180,7 +187,12 @@ export type QuotaState = { day: string; used: number; replies: number; messagesU
 const units = (v: unknown, fallback: number) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : fallback);
 
 export class QuotaBudget {
-  #perDay: number;
+  #perDayOf: () => number;
+  // The day's units, read on every use: the quota an admin saved applies at once (#597).
+  get #perDay(): number {
+    const v = this.#perDayOf();
+    return Number.isFinite(v) && v > 0 ? v : QUOTA_PER_DAY;
+  }
   #now: () => number;
   #day = "";
   #used = 0;
@@ -193,8 +205,8 @@ export class QuotaBudget {
   #streamOpenAt: number | null = null;
   #shares: () => QuotaShares;
 
-  constructor(perDay = QUOTA_PER_DAY, now: () => number = Date.now, shares: () => QuotaShares = () => QUOTA_SHARES) {
-    this.#perDay = perDay;
+  constructor(perDay: number | (() => number) = QUOTA_PER_DAY, now: () => number = Date.now, shares: () => QuotaShares = () => QUOTA_SHARES) {
+    this.#perDayOf = typeof perDay === "function" ? perDay : () => perDay;
     this.#now = now;
     this.#shares = shares;
   }
@@ -424,6 +436,8 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
     recoverCheckMs: 2 * 60_000,
     autoStartWaitMs: 2 * 60_000,
     recreateMinIntervalMs: 3600_000,
+    recoverIdleMaxMs: RECOVER_IDLE_MAX_MS,
+    live: () => ({}),
     now: Date.now,
     setTimer: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimer: (timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>),
@@ -498,7 +512,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #silenceActed = false; // the watchdog re-resolved for this silence: not again until a message arrives
   // The broadcast recovery (issue #412).
   #waitingSince: number | null = null; // since when the client waits for a broadcast
-  #recoverNextAt = 0; // the recovery's next look
+  // The recovery's next look, computed from the admin's times at every check (#597): after a look with nothing to do
+  // ("idle", its count), after a failure ("failed") or after a creation or a refusal (the cap); none at first.
+  #recoverPlan: { kind: "none" } | { kind: "idle"; at: number; n: number } | { kind: "failed"; at: number } | { kind: "cap" } = { kind: "none" };
   #recoverIdle = 0; // consecutive looks with nothing to do
   #recoverReason = ""; // the last "nothing to do" reason logged, so it is logged once
   #recovering = false;
@@ -514,7 +530,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   constructor(options: YouTubeOptions) {
     super();
     this.#o = resolveYouTubeOptions(options);
-    this.#quota = new QuotaBudget(this.#o.quotaPerDay, this.#o.now, this.#o.quotaShares);
+    // The quota per day: the admin's saved one (#597), else YT_QUOTA_PER_DAY, else Google's default.
+    this.#quota = new QuotaBudget(() => this.#live().quotaPerDay ?? this.#o.quotaPerDay, this.#o.now, this.#o.quotaShares);
     this.#status = { state: "stopped", transport: this.#o.transport, reading: { transport: this.#o.transport, everyMs: null, reason: null, pace: "quiet" }, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0, chatWarning: null, broadcastRecovery: null };
   }
 
@@ -621,7 +638,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     this.#status = { ...this.#status, state, ...extra };
     if (state === "live") {
       this.#waitingSince = null;
-      this.#recoverNextAt = 0;
+      this.#recoverPlan = { kind: "none" };
       this.#recoverIdle = 0;
       this.#recoverReason = "";
     } else if (state === "waiting-broadcast" && this.#waitingSince === null) {
@@ -818,7 +835,10 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
 
   async #lookUpBroadcast() {
     const out = await this.#api("GET", "/liveBroadcasts?part=snippet,status&broadcastStatus=active&broadcastType=all&maxResults=5", COSTS.broadcasts);
-    const live = (out.items || []).find((b: any) => b?.snippet?.liveChatId);
+    const found = (out.items || []).find((b: any) => b?.snippet?.liveChatId);
+    // The channel guard (#597): with a channel set, a broadcast of another one is refused, its chat never read.
+    const channel = this.#live().channelId;
+    const live = found && channel && found.snippet?.channelId !== channel ? this.#wrongChannel(found, "lookup") : found;
     if (!live) {
       this.#set("waiting-broadcast", { lastError: null });
       return;
@@ -946,15 +966,48 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     return Boolean(this.#o.streamKey) && this.#o.streamKey !== this.#o.testStreamKey;
   }
 
+  // The admin's values (#597) at this moment, each one falling back to the client's option.
+  #live(): Required<YouTubeLive> {
+    let given: YouTubeLive = {};
+    try {
+      given = this.#o.live() || {};
+    } catch {}
+    const ms = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback);
+    return {
+      quotaPerDay: typeof given.quotaPerDay === "number" && Number.isInteger(given.quotaPerDay) && given.quotaPerDay > 0 ? given.quotaPerDay : null,
+      recoverAfterMs: ms(given.recoverAfterMs, this.#o.recoverAfterMs),
+      recoverCheckMs: ms(given.recoverCheckMs, this.#o.recoverCheckMs),
+      recoverIdleMaxMs: ms(given.recoverIdleMaxMs, this.#o.recoverIdleMaxMs),
+      recreateMinIntervalMs: ms(given.recreateMinIntervalMs, this.#o.recreateMinIntervalMs),
+      privacy: given.privacy && ["copy", "public", "unlisted", "private"].includes(given.privacy) ? given.privacy : "copy",
+      channelId: typeof given.channelId === "string" ? given.channelId : "",
+    };
+  }
+
+  // When the recovery looks next, from the admin's times now: a change applies to a recovery already waiting.
+  #recoverNextAt(): number {
+    const live = this.#live();
+    const plan = this.#recoverPlan;
+    if (plan.kind === "idle") return plan.at + Math.min(live.recoverIdleMaxMs, live.recoverCheckMs * 2 ** plan.n);
+    if (plan.kind === "failed") return plan.at + live.recoverCheckMs;
+    if (plan.kind === "cap") return this.#recreatedAt === null ? 0 : this.#recreatedAt + live.recreateMinIntervalMs;
+    return 0;
+  }
+
   // How long until the recovery's next look, for the check timer; Infinity when it has nothing to do.
   #recoverDue(): number {
     if (!this.#recoveryOn() || this.#status.state !== "waiting-broadcast" || this.#waitingSince === null) return Infinity;
-    return Math.max(0, Math.max(this.#waitingSince + this.#o.recoverAfterMs, this.#recoverNextAt) - this.#o.now());
+    return Math.max(0, Math.max(this.#waitingSince + this.#live().recoverAfterMs, this.#recoverNextAt()) - this.#o.now());
+  }
+
+  // The admin saved new YouTube values (#597): the check timer is armed again, so a recovery waiting looks at its new time.
+  liveChanged(): void {
+    if (this.#onMessage && this.#quota.exhaustedUntil() === null) this.#armCheck();
   }
 
   // Nothing to do this time: look again later and later, and log the reason once.
   #recoverLater(reason: string) {
-    this.#recoverNextAt = this.#o.now() + Math.min(RECOVER_IDLE_MAX_MS, this.#o.recoverCheckMs * 2 ** this.#recoverIdle);
+    this.#recoverPlan = { kind: "idle", at: this.#o.now(), n: this.#recoverIdle };
     this.#recoverIdle++;
     if (reason !== this.#recoverReason) this.#o.log(`youtube: broadcast recovery: nothing to do (${reason})`);
     this.#recoverReason = reason;
@@ -980,29 +1033,45 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       // An active broadcast found meanwhile ends the recovery: the read tick takes its chat.
       if (this.#status.state !== "waiting-broadcast") return;
       const now = this.#o.now();
-      if (this.#recreatedAt !== null && now - this.#recreatedAt < this.#o.recreateMinIntervalMs) return this.#refuse(String(previous.id), now - this.#recreatedAt);
+      // The channel guard (#597): a broadcast of another channel is never recreated from.
+      const channel = this.#live().channelId;
+      if (channel && previous.snippet?.channelId !== channel) return this.#wrongChannel(previous, "recover");
+      if (this.#recreatedAt !== null && now - this.#recreatedAt < this.#live().recreateMinIntervalMs) return this.#refuse(String(previous.id), now - this.#recreatedAt);
       const need = COSTS.videos + COSTS.broadcastInsert + COSTS.bind + COSTS.videoUpdate + COSTS.broadcasts;
       if (this.#quota.readingLeft() < need) return this.#recoverLater("not enough quota left today");
       if (!previous.snippet?.title || !previous.status?.privacyStatus) return this.#recoverLater("the previous broadcast has no title or privacy");
       await this.#recreate(previous, String(stream.id));
     } catch (err) {
       if (err instanceof ApiError && err.reason === "quotaExceeded") throw err;
-      this.#recoverNextAt = this.#o.now() + this.#o.recoverCheckMs;
+      this.#recoverPlan = { kind: "failed", at: this.#o.now() };
       this.#o.log(`youtube: broadcast recovery failed: ${(err as Error).message}`);
     } finally {
       this.#recovering = false;
     }
   }
 
+  // A broadcast of a channel other than the one set (#597): refused, one `high` event per broadcast with ids only.
+  #wrongChannelSeen = new Set<string>();
+  #wrongChannel(broadcast: any, where: "lookup" | "recover"): null {
+    const broadcastId = String(broadcast?.id || "").slice(0, 64);
+    if (where === "recover") this.#recoverLater("the previous broadcast belongs to another channel");
+    if (this.#wrongChannelSeen.has(broadcastId)) return null;
+    this.#wrongChannelSeen.add(broadcastId);
+    const channelId = typeof broadcast?.snippet?.channelId === "string" ? broadcast.snippet.channelId.slice(0, 64) : null;
+    this.#o.recordSecurityEvent({ type: "broadcast_channel_refused", severity: "high", details: { broadcastId, channelId, expectedChannelId: this.#live().channelId, where } });
+    this.#o.log(`youtube: broadcast ${broadcastId} refused: not the channel set in Administración`);
+    return null;
+  }
+
   // A creation due within the hour after the last one: no API write, one event for this ended broadcast, and the
   // next look once the hour is over.
   #refuse(previousId: string, sinceLast: number) {
-    this.#recoverNextAt = this.#recreatedAt! + this.#o.recreateMinIntervalMs;
+    this.#recoverPlan = { kind: "cap" };
     if (this.#refusedFor === previousId) return;
     this.#refusedFor = previousId;
     this.#saveCache(true);
     const minutes = Math.floor(sinceLast / 60_000);
-    const limit = Math.round(this.#o.recreateMinIntervalMs / 60_000);
+    const limit = Math.round(this.#live().recreateMinIntervalMs / 60_000);
     this.#o.recordSecurityEvent({ type: "broadcast_recreate_refused", severity: "high", details: { previousId, minutesSinceLast: minutes, limitMinutes: limit, reason: `a broadcast was created ${minutes} min ago; at most one every ${limit} min` } });
     this.#status.broadcastRecovery = { at: this.#o.now(), outcome: "refused", previousId, newId: null, restarted: false };
     this.#o.log(`youtube: broadcast ${previousId} ended; not recreated, one was created ${minutes} min ago`);
@@ -1022,7 +1091,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     }
     const title = String(previous.snippet.title);
     const description = String(previous.snippet.description ?? "");
-    const status: Record<string, unknown> = { privacyStatus: previous.status.privacyStatus };
+    // The previous broadcast's privacy, unless the admin chose one for recreated broadcasts (#597).
+    const privacy = this.#live().privacy;
+    const status: Record<string, unknown> = { privacyStatus: privacy === "copy" ? previous.status.privacyStatus : privacy };
     if (typeof previous.status.selfDeclaredMadeForKids === "boolean") status.selfDeclaredMadeForKids = previous.status.selfDeclaredMadeForKids;
     const body = { snippet: { title, description, scheduledStartTime: new Date(this.#o.now()).toISOString() }, status, contentDetails: { ...details, enableAutoStart: true, enableAutoStop: false } };
     const created = await this.#api("POST", "/liveBroadcasts?part=snippet,status,contentDetails", COSTS.broadcastInsert, body);
@@ -1030,7 +1101,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     // From here the attempt counts against the cap, so a half-made broadcast is not repeated within the hour.
     this.#recreatedAt = this.#o.now();
     this.#refusedFor = previousId;
-    this.#recoverNextAt = this.#recreatedAt + this.#o.recreateMinIntervalMs;
+    this.#recoverPlan = { kind: "cap" };
     this.#saveCache(true);
     try {
       if (!newId) throw new Error("liveBroadcasts.insert answered no id");
