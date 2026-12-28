@@ -1036,5 +1036,5 @@ test("AGENTS.md keeps #414's permanent rules in its Video rules: no kiosk latenc
   const agents = fs.readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
   const video = agents.slice(agents.indexOf("## Video rules"), agents.indexOf("## Scene rules"));
   assert.match(video, /^- The kiosk runs without `PULSE_LATENCY_MSEC` .*#428.*#414.*$/m);
-  assert.match(video, /^- The on-air watchdog climbs a ladder .*#414.*`browser`.*`audio`.*`stack`.*never `fm-scene`.*15 minutes without a break.*`infra\/systemd\/fm-<step>-restart\.\*`.*$/m);
+  assert.match(video, /^- The on-air watchdog climbs a ladder .*#414.*`browser`.*`audio`.*`stack`.*never `fm-scene`.*15 minutes without a break.*`infra\/systemd\/fm-<step>-restart@\.\*`.*$/m);
 });
