@@ -100,6 +100,17 @@
       const genre = FM.catalog.GENRE_LABELS[music.genre];
       return `${genre.charAt(0).toUpperCase()}${genre.slice(1)} ${FM.catalog.VIBE_LABELS[music.vibe]}`;
     }
+    // Whether a title begins with a catalog label, a genre's or style's name and a vibe, capitalized, as a library
+    // track's does ("Pop tranqui · Susurro de las olas", libraryTitle in controller/library.ts): its line then names
+    // that style alone (#636), never the scene's label before it.
+    function styled(title) {
+      const names = FM.genres.ORDER.flatMap((id) => [id, ...(FM.genres.STYLES[id] || []).map((st) => [id, st])]).map((x) => (Array.isArray(x) ? FM.genres.get(x[0], x[1]) : FM.genres.get(x)).name);
+      return names.some((name) => Object.values(FM.catalog.VIBE_LABELS).some((vibe) => {
+        const text = `${name} ${vibe}`;
+        const label = `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+        return title === label || title.startsWith(`${label} · `);
+      }));
+    }
     function color(name) {
       let h = 0;
       for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
@@ -213,7 +224,8 @@
       track(number, title) {
         setTimeout(() => {
           const label = musicLabel();
-          strip.track(label ? `♪ ${label} · ${title}` : `♪ ${title}`, Date.now());
+          // Its forms (#636): with the style once, then the title alone.
+          strip.track(label && !styled(title) ? [`♪ ${label} · ${title}`, `♪ ${title}`] : `♪ ${title}`, Date.now());
         }, TRACK_DELAY_MS);
       },
       // What plays, and a library track's own name (#501) while it is the one playing.
