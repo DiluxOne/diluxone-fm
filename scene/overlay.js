@@ -18,6 +18,10 @@
   // top once it has settled over the panel, whatever its `bottom` transition shows right now.
   const STAGE_HEIGHT = 720;
   const LIFTED_BOTTOM = 127;
+  const REST_BOTTOM = 24; // `.strip`'s bottom while the panel is hidden
+  // #636: a band narrowed to clear a guard ends this far left of it, and is never narrower than this.
+  const GUARD_GAP = 8;
+  const MIN_WIDTH = 160;
 
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
@@ -49,6 +53,44 @@
       el.strip.classList.add(`size-${size}`);
     }
     setSize(FM.stripMessages.SIZE_DEFAULT);
+    let guardsNow = []; // Estelita and her neighbours, as the last update had them
+    let lifted = false;
+
+    // #636: a hidden band with the strip's classes, where a text is laid out before it goes on, so the band chooses a
+    // line (or a narrower layout of it) that clears every guarded box instead of fading one out for its whole turn.
+    const measure = el.overlay ? doc.createElement("div") : null;
+    if (measure) {
+      measure.setAttribute("aria-hidden", "true");
+      measure.style.visibility = "hidden";
+      el.overlay.append(measure);
+    }
+    // The measured band holding `text` at `maxWidth` (px, null for the stylesheet's), at its settled place.
+    function measured(text, maxWidth) {
+      measure.className = el.strip.className;
+      measure.classList.remove("on", "dodge");
+      measure.style.maxWidth = maxWidth ? `${maxWidth}px` : "";
+      measure.style.whiteSpace = oneLine ? "nowrap" : "";
+      measure.style.overflowWrap = "anywhere";
+      setText(measure, text);
+      const left = box(el.strip).x;
+      const bottom = STAGE_HEIGHT - (lifted ? LIFTED_BOTTOM : REST_BOTTOM);
+      return { x: left, y: bottom - measure.offsetHeight, w: measure.offsetWidth, h: measure.offsetHeight, overflow: measure.scrollWidth > measure.clientWidth };
+    }
+    let lineHeight = 0; // one line's band height at the current size, measured with the text
+    function fit(text) {
+      if (!guardsNow.length) return { maxWidth: null };
+      lineHeight = measured("x", null).h;
+      if (!lineHeight) return { maxWidth: null }; // nothing laid out (no stylesheet): the fade still guards her
+      const ok = (b) => !b.overflow && b.h < lineHeight * 2.5 && !guardsNow.some((g) => FM.ticker.overlaps(b, g));
+      const natural = measured(text, null);
+      if (ok(natural)) return { maxWidth: null };
+      const hit = guardsNow.filter((g) => FM.ticker.overlaps(natural, g) && g.x > natural.x);
+      if (!hit.length) return null;
+      const maxWidth = Math.min(...hit.map((g) => g.x)) - GUARD_GAP - natural.x;
+      if (maxWidth < MIN_WIDTH || maxWidth >= natural.w) return null;
+      return ok(measured(text, maxWidth)) ? { maxWidth } : null;
+    }
+    if (measure) strip.setFit(fit);
 
     function setText(node, text) {
       if (node.textContent !== text) node.textContent = text;
@@ -79,6 +121,9 @@
       if (current) {
         // One countdown on air (#515): the vote's, on its own line or in the panel; no other line carries one.
         setText(el.stripText, current.text);
+        // The layout it was chosen in (#636): narrower than the stylesheet's only to clear a guard.
+        const width = current.layout && current.layout.maxWidth ? `${current.layout.maxWidth}px` : "";
+        if (el.strip.style.maxWidth !== width) el.strip.style.maxWidth = width;
         const kind = STRIP_CLASS[current.id] || current.kind;
         if (kind !== shownKind) {
           el.strip.classList.remove(...STRIP_KINDS);
@@ -93,6 +138,7 @@
     // right above it (option A). One step for both, so the panel never shows beside a band still carrying the vote.
     function renderBottom(now) {
       const up = Boolean(vote && vote.has() && panel.visible(now));
+      lifted = up;
       strip.suppress(up ? ["vote"] : [], now);
       renderStrip(now);
       el.strip.classList.toggle("lifted", up);
@@ -235,6 +281,7 @@
       // About five times a second: what shows now, out of the way of the guarded boxes (Estelita and her neighbours),
       // and the pill and the weather line out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
       update(now, guards, sky = []) {
+        guardsNow = guards;
         renderBottom(now);
         renderGreetings(now);
         const covers = (node, boxes = guards) => boxes.some((g) => FM.ticker.overlaps(box(node), g));
@@ -242,7 +289,10 @@
         const onDisc = (el.live && covers(el.live, sky)) || (!el.weatherLine.hidden && covers(el.weatherLine, sky));
         if (el.live) el.live.classList.toggle("dodge", onDisc);
         el.weatherLine.classList.toggle("dodge", onDisc);
-        el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
+        // A line that starts to cover a guard (#636): hidden at once and reported, so one that fits takes its place.
+        const hidden = el.strip.classList.contains("on") && covers(el.strip);
+        el.strip.classList.toggle("dodge", hidden);
+        if (hidden) strip.blocked(now);
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
         if (vote) {
           vote.tick(now);

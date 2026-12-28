@@ -462,3 +462,29 @@ test("C2 (#636): the AI disclosure that fits in no form gives its turn to a line
   const after = shown.filter((s) => s.at >= accept);
   assert.equal(after[0] && after[0].text, AI, after.map((s) => s.text).join(" | "));
 });
+
+test("C3 (#636): a line on screen that starts to cover Estelita is replaced by one that fits within 3 s", () => {
+  const strip = ticker.createStrip({ start: T0, tips });
+  strip.setMessages(stripMessages.defaults(), T0);
+  strip.playing("Suena: Bossa tranqui");
+  strip.vote(voteFn(voteMessage(T0)), T0);
+  let guards = [];
+  if (strip.setFit) strip.setFit(modelFit(() => guards));
+  // The full vote line goes on with nobody near the band.
+  let at = T0;
+  while (!((strip.current(at) || {}).text || "").startsWith("Votación:")) at += 200;
+  const on = strip.current(at);
+  assert.equal(bandBox(on.text, on.layout).lines, 2);
+  // Estelita walks in under it: the overlay hides it and reports it.
+  at += 1000;
+  guards = [ESTELITA];
+  assert.ok(ticker.overlaps(bandBox(strip.current(at).text, strip.current(at).layout), ESTELITA));
+  if (strip.blocked) strip.blocked(at);
+  let replaced = null;
+  for (let t = at; t <= at + 3000 && !replaced; t += 200) {
+    const c = strip.current(t);
+    if (c && !ticker.overlaps(bandBox(c.text, c.layout), ESTELITA)) replaced = { t, c };
+  }
+  assert.ok(replaced, "a line that fits is on within 3 s");
+  assert.ok(replaced.t - at <= 3000);
+});

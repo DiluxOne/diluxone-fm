@@ -78,8 +78,9 @@ test("C6: the strip and the bubbles fade out while they overlap Estelita, the sa
   ];
   let t = now;
   for (const [kind, start] of moments) {
+    // #636: a line hidden over Estelita leaves its place, and the next one comes after a short gap.
+    t += 1000;
     start();
-    t += 50;
     overlay.update(t, [estelitaLeft]);
     assert.ok(doc.nodes.strip.classList.contains("on"), `${kind}: the strip shows`);
     assert.ok(doc.nodes.strip.classList.contains("dodge"), `${kind}: the strip fades over Estelita`);
