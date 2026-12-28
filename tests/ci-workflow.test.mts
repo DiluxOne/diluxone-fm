@@ -1,5 +1,6 @@
-// CI runs the unit tests and the end-to-end suite as two jobs at the same time (issue #483), the coverage job
-// merges both raw coverages, and the check names branch protection expects keep reporting.
+// CI runs the unit tests and the end-to-end suite as two jobs at the same time (issue #483), the end-to-end suite in 3
+// parallel parts (#644), the coverage job merges every raw coverage, and the check names branch protection expects keep
+// reporting. Runs of different pull requests, merge groups and main go at the same time (#644).
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
