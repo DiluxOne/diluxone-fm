@@ -7,7 +7,7 @@ import { createAdminGuard } from "../../controller/admin-guard.ts";
 import { SimulatedChat } from "../../controller/chat.ts";
 import { startControlServer } from "../../controller/control-server.ts";
 import { startController } from "../../controller/controller.ts";
-import { SettingsStore } from "../../controller/settings.ts";
+import { SettingsStore, type SettingsCheck } from "../../controller/settings.ts";
 import { UsageLog } from "../../controller/usage.ts";
 import { openTestStorage } from "./pg.mts";
 
@@ -24,18 +24,18 @@ function sign(email: string) {
   return `${h}.${p}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${p}`), privateKey).toString("base64url")}`;
 }
 
-export type AdminServerOptions = { log?: (line: string) => void; controller?: Record<string, unknown>; env?: Record<string, string | undefined> };
+export type AdminServerOptions = { log?: (line: string) => void; controller?: Record<string, unknown>; check?: SettingsCheck; extraState?: () => Record<string, unknown> };
 
 export async function adminServer(o: AdminServerOptions = {}) {
   const storage = await openTestStorage();
-  const settings = await SettingsStore.open({ db: storage.db, station: storage.station, log: o.log });
+  const settings = await SettingsStore.open({ db: storage.db, station: storage.station, log: o.log, check: o.check });
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: o.log ?? (() => {}), mode: "production", storage, settings, ...(o.controller || {}) } as never);
   const fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
   const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch, now: () => ADMIN_NOW });
   const guard = createAdminGuard({ mode: "production", verifier, storage, publicOrigin: "https://fm.example.com", rateLimit: { perMinute: 600, changesPerMinute: 60 }, now: () => ADMIN_NOW });
-  const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, guard, ...(o.env ? { env: o.env } : {}) } as never);
+  const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, guard, ...(o.extraState ? { extraState: o.extraState } : {}) } as never);
   await new Promise((r) => control.server.once("listening", r));
   const port = (control.server.address() as { port: number }).port;
   const request = (method: string, url: string, body?: unknown, email = "dilo@example.com") =>

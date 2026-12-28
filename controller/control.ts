@@ -208,7 +208,8 @@ const control = startControlServer({
   // On the home target, also the scene's public wss:// socket, which the framed scene is told to use (`?ws=`).
   extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null, sceneWs }),
   // The chat connection's state and the day's quota, for the status tab; the emergency door and the deploy, for Inicio.
-  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null, deploy: readDeployStatus(deployFile) }),
+  // The stream keys as present or missing on this station (#597), never their values.
+  extraState: () => ({ streamKeys: { live: Boolean(env.YT_STREAM_KEY), test: Boolean(env.YT_TEST_STREAM_KEY) }, youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null, deploy: readDeployStatus(deployFile) }),
   guard,
   // Monitor's on-air picture (#392): the JPEG fm-stream writes of what it encodes (fm-stream.service and
   // fm-round.service set the same path). Unset in development, where Monitor says it exists only on air.
