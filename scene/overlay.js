@@ -22,6 +22,7 @@
   // #636: a band narrowed to clear a guard ends this far left of it, and is never narrower than this.
   const GUARD_GAP = 8;
   const MIN_WIDTH = 160;
+  const SLIDE = 10; // `.strip`'s translateY while it fades in: the band comes up from this much lower
 
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
@@ -81,7 +82,7 @@
       if (!guardsNow.length) return { maxWidth: null };
       lineHeight = measured("x", null).h;
       if (!lineHeight) return { maxWidth: null }; // nothing laid out (no stylesheet): the fade still guards her
-      const ok = (b) => !b.overflow && b.h < lineHeight * 2.5 && !guardsNow.some((g) => FM.ticker.overlaps(b, g));
+      const ok = (b) => !b.overflow && b.h < lineHeight * 2.5 && !guardsNow.some((g) => FM.ticker.overlaps({ ...b, h: b.h + SLIDE }, g));
       const natural = measured(text, null);
       if (ok(natural)) return { maxWidth: null };
       const hit = guardsNow.filter((g) => FM.ticker.overlaps(natural, g) && g.x > natural.x);
@@ -302,7 +303,10 @@
         if (el.live) el.live.classList.toggle("dodge", onDisc);
         el.weatherLine.classList.toggle("dodge", onDisc);
         // A line that starts to cover a guard (#636): hidden at once and reported, so one that fits takes its place.
-        const hidden = el.strip.classList.contains("on") && covers(el.strip);
+        // Its settled place counts too, so a band about to move down from over the panel hides before it gets there.
+        const band = box(el.strip);
+        const settled = { ...band, y: STAGE_HEIGHT - (lifted ? LIFTED_BOTTOM : REST_BOTTOM) - band.h };
+        const hidden = el.strip.classList.contains("on") && guards.some((g) => FM.ticker.overlaps(band, g) || (band.h > 0 && FM.ticker.overlaps(settled, g)));
         el.strip.classList.toggle("dodge", hidden);
         if (hidden) strip.blocked(now);
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
