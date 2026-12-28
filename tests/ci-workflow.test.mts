@@ -35,6 +35,13 @@ function job(name: string): string {
   return block;
 }
 
+// The e2e job's step that runs the suite: `npm run e2e`, alone or with its part's --shard.
+const E2E_RUN = /\brun: npm run e2e(?: -- --shard="\$SHARD")?\s*\n/;
+
+function e2eRun(block: string): string | undefined {
+  return steps(block).find((s) => E2E_RUN.test(s));
+}
+
 function uploadStep(block: string, artifact: string): string | undefined {
   return steps(block).find((s) => /uses: actions\/upload-artifact@/.test(s) && new RegExp(`\\n\\s*name: ${artifact}\\s*\\n`).test(s));
 }
@@ -67,7 +74,7 @@ test("unit runs npm test with Node's coverage and not the e2e suite (C1)", () =>
 test("e2e installs Chromium and runs npm run e2e with coverage (C1)", () => {
   const e2e = job("e2e");
   assert.match(e2e, /run: npx playwright install --with-deps chromium/);
-  const run = steps(e2e).find((s) => /run: npm run e2e\s*\n/.test(s));
+  const run = e2eRun(e2e);
   assert.ok(run, "e2e runs npm run e2e");
   assert.match(run, /COVERAGE: "1"/);
   assert.match(run, /NODE_V8_COVERAGE: coverage\/raw\/node/);
@@ -117,10 +124,10 @@ test("every job has a timeout of at most 30 minutes (C2)", () => {
   }
 });
 
-test("npm test and npm run e2e each run once, whole, with nothing skipped (C2)", () => {
+test("npm test and npm run e2e each run once, whole (e2e as its parts), with nothing skipped (C2)", () => {
   assert.equal(ci.match(/\brun: npm test\s*\n/g)?.length, 1, "npm test runs once");
-  assert.equal(ci.match(/\brun: npm run e2e\s*\n/g)?.length, 1, "npm run e2e runs once");
-  assert.doesNotMatch(ci, /--grep|--shard|--test-name-pattern|--test-skip-pattern|continue-on-error|\bskip\b/);
+  assert.equal(ci.match(new RegExp(E2E_RUN.source, "g"))?.length, 1, "npm run e2e is one step (its parts are a matrix)");
+  assert.doesNotMatch(ci, /--grep|--test-name-pattern|--test-skip-pattern|continue-on-error|\bskip\b/);
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(
     pkg.scripts.test,
@@ -402,9 +409,61 @@ test("#644 C2: altered copies of ci.yml that cancel a merge group or main, or ne
 });
 
 test("#549 C1: the e2e job runs Playwright on 2 workers, whatever the runner's cores", () => {
-  const run = steps(job("e2e")).find((s) => /run: npm run e2e\s*\n/.test(s));
+  const run = e2eRun(job("e2e"));
   assert.ok(run, "e2e runs npm run e2e");
   const asked = run.match(/\n\s*FM_E2E_WORKERS:\s*"?(\d+)"?\s*(\n|$)/)?.[1];
   assert.equal(asked, "2", "the End-to-end suite step sets FM_E2E_WORKERS: \"2\"");
   assert.equal(e2eWorkers({ FM_E2E_WORKERS: asked }, 8), 2, "on 8 cores the config resolves to 2 workers");
+});
+
+// The e2e job's parts (#644 C3): the --shard value each matrix entry passes to Playwright.
+function shardsOf(text: string): string[] {
+  const e2e = jobs(text).get("e2e") ?? "";
+  const list = e2e.match(/\n    strategy:\s*\n(?:      .*\n)*?      matrix:\s*\n        shard:\s*\[([^\]]*)\]\s*\n/)?.[1];
+  if (!list) return [];
+  const run = e2eRun(e2e) ?? "";
+  if (!/\brun: npm run e2e -- --shard="\$SHARD"\s*\n/.test(run)) return [];
+  const template = key(run, "SHARD");
+  if (!template) return [];
+  return list.split(",").map((v) => String(fill(template, { matrix: { shard: Number(v.trim()) } })));
+}
+
+// What keeps the parts from running every spec exactly once.
+function shardProblems(text: string): string[] {
+  const shards = shardsOf(text);
+  if (shards.length !== 3) return [`${shards.length} parts, not 3`];
+  const problems: string[] = [];
+  const parsed = shards.map((s) => s.match(/^(\d+)\/(\d+)$/));
+  if (parsed.some((m) => !m)) return [`a --shard value is not current/total: ${shards.join(", ")}`];
+  const totals = new Set(parsed.map((m) => m![2]));
+  if (totals.size !== 1 || !totals.has("3")) problems.push(`the parts do not split the suite in 3: ${shards.join(", ")}`);
+  const indexes = parsed.map((m) => Number(m![1])).sort();
+  if (indexes.join(",") !== "1,2,3") problems.push(`the parts are not 1, 2 and 3 of 3 once each: ${shards.join(", ")}`);
+  const e2e = jobs(text).get("e2e") ?? "";
+  if (/--grep|--grep-invert|--project|--last-failed|--only-changed|--test-list|continue-on-error/.test(e2e)) problems.push("a part filters the suite");
+  return problems;
+}
+
+test("#644 C3: the e2e job runs in 3 parts whose --shard values cover the whole suite once, with no other filter", () => {
+  assert.deepEqual(shardProblems(ci), []);
+  assert.deepEqual(shardsOf(ci), ["1/3", "2/3", "3/3"]);
+  const run = e2eRun(job("e2e"))!;
+  assert.match(run, /\n\s*SHARD: \$\{\{ matrix\.shard \}\}\/3\s*\n/, "the shard reaches the shell through env");
+  assert.doesNotMatch(run.match(/run: .*/)![0], /\$\{\{/, "no expression in the shell");
+});
+
+test("#644 C3: altered copies of ci.yml whose parts miss or repeat a spec fail the check", () => {
+  const list = "        shard: [1, 2, 3]\n";
+  assert.ok(ci.includes(list), "the copies alter the real line");
+  const altered: Record<string, string> = {
+    "two parts": ci.replace(list, "        shard: [1, 2]\n"),
+    "a part twice": ci.replace(list, "        shard: [1, 1, 3]\n"),
+    "split in 4": ci.replace("${{ matrix.shard }}/3", "${{ matrix.shard }}/4"),
+    "a filter": ci.replace('--shard="$SHARD"', '--shard="$SHARD" --grep @smoke'),
+    "no shard": ci.replace(' -- --shard="$SHARD"', ""),
+  };
+  for (const [name, text] of Object.entries(altered)) {
+    assert.notEqual(text, ci, `${name}: the copy differs`);
+    assert.ok(shardProblems(text).length > 0, `${name}: the check fails it`);
+  }
 });
