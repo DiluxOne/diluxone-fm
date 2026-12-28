@@ -80,7 +80,7 @@ function testFirst(): { tests: { paths: string[]; way: string }[]; notTests: str
 
 test("C1: repro.ways.playwright declares setup, run with {test}, junit, assertion and minutes; e2e specs map to it", () => {
   const w = way("playwright");
-  assert.deepEqual(w.layer, ["ui"]);
+  assert.deepEqual(w.layer, ["browser"]);
   assert.ok(Array.isArray(w.setup) && w.setup.length > 0, `the playwright way has no setup: ${JSON.stringify(w.setup)}`);
   const setup = (w.setup as string[]).join("\n");
   const node = way("node");
@@ -103,6 +103,13 @@ test("C1: repro.ways.playwright declares setup, run with {test}, junit, assertio
   const { tests } = testFirst();
   assert.ok(tests.some((t) => t.paths.includes("e2e/**/*.spec.*") && t.way === "playwright"), `test-first.tests: ${JSON.stringify(tests)}`);
   assert.ok(tests.some((t) => t.paths.includes("tests/**/*.test.*") && t.way === "node"), `test-first.tests: ${JSON.stringify(tests)}`);
+});
+
+// #641: the engine reads every reproduction setting as not valid when a way's layer is not one of its own.
+test("#641 C1: the playwright way's layer is browser, one of the engine's layers", () => {
+  const w = way("playwright");
+  const layers = Array.isArray(w.layer) ? w.layer : [w.layer];
+  assert.deepEqual(layers, ["browser"], `repro.ways.playwright.layer: ${JSON.stringify(w.layer)}`);
 });
 
 // The command the check runs for one spec: the way's `run` with `{test}` replaced, split into its environment, the
