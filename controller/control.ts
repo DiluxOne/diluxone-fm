@@ -22,12 +22,13 @@ import { offsiteUpload } from "./offsite-backup.ts";
 import { deployStatusFile, restartFiles, streamRestarter } from "./paths.ts";
 import { deployEvents, readDeployStatus } from "./deploy-status.ts";
 import { startDataDir, startDatabase } from "./data-dir.ts";
+import { streamKeyCheck, watchTransmission } from "./stream-config.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
 import { musicFromSettings } from "./music-settings.ts";
 import { publicFeedConfig } from "./public-feed.ts";
-import { SettingsStore, targetDefaults, targetFromEnv, type Target } from "./settings.ts";
+import { SettingsStore, targetDefaults, targetFromEnv, youtubeLive, type Target } from "./settings.ts";
 import { recordSecurityEvent, useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 
@@ -93,7 +94,6 @@ const brain = createConfiguredBrain({
   mode,
   config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
 });
-const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log });
 // Records in PostgreSQL (controller/storage.ts, FM_DATABASE_URL's database, the station FM_STATION_ID): checked and
 // migrated before anything else uses them (#594); the daily summary's older JSON files are imported once.
 const records = await startDatabase(env);
@@ -102,6 +102,12 @@ if (records.line) {
   process.exit(1);
 }
 const storage = records.storage!;
+// The station's settings live in station_settings (#597): the old settings.json is imported once when the table has no
+// row for the station, and never read again.
+const settings = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log, check: streamKeyCheck(env) });
+// What fm-stream sends (#597): FM_RUN_DIR/stream.json now and after every transmission change, which restarts the stream
+// through the watchdog's trigger files (the browser step, or the stack step for a new resolution).
+watchTransmission(settings, env, { log: console.log });
 await storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
 await usage.preload();
@@ -135,6 +141,9 @@ const chat = youTubeOptions
       // (fm-browser-restart.path); the controller never signals fm-stream. Its events are `high`, ids only.
       restartStream: streamRestarter(env, console.log),
       recordSecurityEvent,
+      // Al aire > YouTube (#597): the recovery's times, the privacy of a recreated broadcast, the channel guard and the
+      // quota per day, read at every check.
+      live: () => youtubeLive(settings.get()),
     })
   : new PendingYouTubeChat();
 // Read on every call: the creative controls and the composer model saved in Administración apply to the next track.
@@ -156,7 +165,7 @@ try {
   process.exit(1);
 }
 console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or FM_PUBLIC_FEED_TOKEN missing)");
-const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, backupDir: path.join(dataDir, "backups"), backupUpload: blobs ? offsiteUpload({ blobs, settingsFile: path.join(dataDir, "settings.json") }) : undefined, mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
+const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, backupDir: path.join(dataDir, "backups"), backupUpload: blobs ? offsiteUpload({ blobs, settings: () => settings.get() }) : undefined, mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
@@ -199,7 +208,8 @@ const control = startControlServer({
   // On the home target, also the scene's public wss:// socket, which the framed scene is told to use (`?ws=`).
   extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null, sceneWs }),
   // The chat connection's state and the day's quota, for the status tab; the emergency door and the deploy, for Inicio.
-  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null, deploy: readDeployStatus(deployFile) }),
+  // The stream keys as present or missing on this station (#597), never their values.
+  extraState: () => ({ streamKeys: { live: Boolean(env.YT_STREAM_KEY), test: Boolean(env.YT_TEST_STREAM_KEY) }, youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null, deploy: readDeployStatus(deployFile) }),
   guard,
   // Monitor's on-air picture (#392): the JPEG fm-stream writes of what it encodes (fm-stream.service and
   // fm-round.service set the same path). Unset in development, where Monitor says it exists only on air.
@@ -211,6 +221,8 @@ chat.on("status", () => control.push("state", control.state()));
 if (chat instanceof YouTubeChat) setInterval(() => control.push("state", control.state()), 60_000).unref();
 // A new split of the day's quota (Administración > Chat, #513) shows on Inicio at once, not at the next minute.
 if (chat instanceof YouTubeChat) settings.on("change", () => control.push("state", control.state()));
+// New recovery times reach a recovery already waiting at once (#597).
+if (chat instanceof YouTubeChat) settings.on("change", () => chat.liveChanged());
 
 // Every 30 s: a deploy or a rollback deploy.sh reported becomes one `high` event, and a new status reaches Inicio.
 const recordDeploy = deployEvents({ file: deployFile, security: storage.security });

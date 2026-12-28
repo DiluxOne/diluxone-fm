@@ -1,0 +1,12 @@
+# Findings of the security gate and the review rules this repository accepts, each with its reason:
+# {rule, file, fingerprint, reason}. An entry with no reason suppresses nothing.
+suppressions:
+  # #597: the transmission test's stream keys are made up.
+  - rule: gitleaks.generic-api-key
+    file: tests/stream-config.test.mts
+    fingerprint: 3f0490f84aad
+    reason: "LIVE_KEY is a made-up value (\"live-key-1234-abcd\") the test hands to infra/stream.sh in a throwaway environment, to check that --print-command masks it and that the chosen key is the live one (#597 C4). It is not a key to any service and never leaves the test."
+  - rule: gitleaks.generic-api-key
+    file: tests/stream-config.test.mts
+    fingerprint: e1c379ba8bd9
+    reason: "TEST_KEY is a made-up value (\"test-key-9876-wxyz\") the test hands to infra/stream.sh in a throwaway environment, to check that --print-command masks it and that streamKey test picks it (#597 C4). It is not a key to any service and never leaves the test."

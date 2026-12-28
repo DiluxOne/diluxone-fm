@@ -134,11 +134,12 @@ export async function openNaming(env: Record<string, string | undefined>, o: { o
   const mode = modeFrom(env);
   const dir = libraryDir(env);
   const dataDir = path.dirname(dir);
-  const store = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: targetDefaults(env) });
-  const settings = store.get();
-  const engine: EngineSettings = (mode === "development" && settings.engine) || engineDefaults(env, mode);
   fs.mkdirSync(dataDir, { recursive: true });
   const storage = await Storage.connect(env, { open: o.openDb });
+  // The station's settings from the records' database (#597; settings.json is imported once when the table is empty).
+  const store = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataDir, "settings.json"), defaults: targetDefaults(env) });
+  const settings = store.get();
+  const engine: EngineSettings = (mode === "development" && settings.engine) || engineDefaults(env, mode);
   const blobs = await blobStoreFromEnv(env);
   const library = await Library.open({ dir, db: storage.db, station: storage.station, sync: new LibrarySync({ dir, blobs }) });
   const brain = createConfiguredBrain({

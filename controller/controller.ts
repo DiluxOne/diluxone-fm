@@ -325,6 +325,11 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     requestRebuild: () => socket.sendToKiosk({ type: "music_rebuild" }),
     connected: () => socket.clients() > 0,
     log,
+    // Monitor > Reconexión y vigilancia (#597): read on every check.
+    timings: () => {
+      const w = store.get().watchdog;
+      return { rebuildGraceMs: w.rebuildGraceSec * 1000, ladderEveryMs: w.ladderEveryMin * 60_000, recoveredMs: w.recoveredMin * 60_000 };
+    },
   });
   // The beach watchdog's count (scene/life.js, #368), from the same report: one log line each time it grows.
   const logStuck = createStuckLog(log);

@@ -13,6 +13,7 @@ import { SettingsStore } from "../controller/settings.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { openTestStorage } from "./helpers/pg.mts";
 import { sourceRadio } from "./helpers/music-source-radio.mts";
+import { withRev } from "./helpers/settings-rev.mts";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
@@ -47,7 +48,7 @@ async function admin(t: { after: (fn: () => void) => void }, settings?: Settings
         res.on("data", (d) => (text += d));
         res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
       });
-      req.end(body === undefined ? undefined : JSON.stringify(body));
+      req.end(body === undefined ? undefined : JSON.stringify(withRev(method, url, body, radio.controller.store)));
     });
   const status = async () => JSON.parse((await request("GET", "/api/config")).body).health.musicSource;
   const audits = async () => (await storage.auditPage({ action: "settings.update" }, NOW + 60_000)).items;

@@ -18,6 +18,9 @@ import { PROBE_PREFIX, checkDataDir } from "./data-dir.ts";
 import type { Storage } from "./storage.ts";
 import { assertEmpty, dumpRows, loadRows, type DumpLine } from "./store/dump.ts";
 import { RECORD_TABLES } from "./store/migrations.ts";
+import { SettingsRepo } from "./store/settings-repo.ts";
+
+const SETTINGS_FILE = "settings.json";
 
 export const ARCHIVE_VERSION = 1;
 export const MANIFEST = "MANIFEST.json";
@@ -313,7 +316,12 @@ export async function exportData(dir: string, archive: string, env: Record<strin
       dirs.push(DATABASE_DIR);
       for (const table of RECORD_TABLES) sources.push({ name: `${DATABASE_DIR}/${table}.jsonl`, file: path.join(staging, DATABASE_DIR, `${table}.jsonl`) });
     }
-    for (const rel of files) sources.push({ name: rel, file: path.join(volume, rel) });
+    // The station's settings (#597) live in station_settings: the archive's settings.json is the row's document, so a
+    // new host's first start imports what is saved now, never an old file left on the volume.
+    const row = o.storage ? await new SettingsRepo(o.storage.db, o.storage.station).read() : null;
+    if (row) fs.writeFileSync(path.join(staging, SETTINGS_FILE), JSON.stringify(row.data, null, 2) + "\n", { mode: 0o600 });
+    for (const rel of files) if (!(row && rel === SETTINGS_FILE)) sources.push({ name: rel, file: path.join(volume, rel) });
+    if (row) sources.push({ name: SETTINGS_FILE, file: path.join(staging, SETTINGS_FILE) });
     sources.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const manifest: ArchiveManifest = { version: ARCHIVE_VERSION, createdAt: new Date().toISOString(), files: {} };
     for (const s of sources) {

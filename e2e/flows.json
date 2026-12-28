@@ -662,6 +662,30 @@
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real",
       "${size.name}: layout, scrolling and accessibility of every page"
     ],
+    "control:tx-audio": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-confirm1080": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-defaults": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-key": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-keyframe": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-resolution": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-save": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-video": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
     "control:ui.js:action:button": [
       "C1: each action and game of Estelita shows its busy label and an Actividad line, and reaches the scene within 5 s",
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene",
@@ -733,6 +757,22 @@
     "control:waves": [
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
     ],
+    "control:wd-defaults": [
+      "C6: Monitor's Reconexión y vigilancia card saves the watchdog's timings and keeps them after a reload"
+    ],
+    "control:wd-grace": [
+      "C6: Monitor's Reconexión y vigilancia card saves the watchdog's timings and keeps them after a reload"
+    ],
+    "control:wd-ladder": [
+      "C6: Monitor's Reconexión y vigilancia card saves the watchdog's timings and keeps them after a reload"
+    ],
+    "control:wd-recovered": [
+      "C6: Monitor's Reconexión y vigilancia card saves the watchdog's timings and keeps them after a reload"
+    ],
+    "control:wd-save": [
+      "C6: Monitor's Reconexión y vigilancia card saves the watchdog's timings and keeps them after a reload",
+      "C6: a page that read an older rev is refused with a plain message when another admin saved first"
+    ],
     "control:window-add": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
@@ -740,11 +780,20 @@
     "control:yt-active": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
     ],
+    "control:yt-channel": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
     "control:yt-defaults": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
     ],
     "control:yt-empty": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-live-defaults": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
+    "control:yt-live-save": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
     ],
     "control:yt-margin": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
@@ -752,8 +801,26 @@
     "control:yt-messages": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
     ],
+    "control:yt-privacy": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
     "control:yt-quiet": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-quota": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
+    "control:yt-recover-after": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
+    "control:yt-recover-check": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
+    "control:yt-recover-idle": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
+    "control:yt-recreate-every": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
     ],
     "control:yt-save": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
