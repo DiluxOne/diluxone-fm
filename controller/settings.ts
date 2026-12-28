@@ -82,6 +82,12 @@ export type Settings = {
     channelId: string; privacy: BroadcastPrivacy; quotaPerDay: number | null;
     recoverAfterMin: number; recoverCheckMin: number; recoverIdleMaxMin: number; recreateMinIntervalMin: number;
   };
+  // What fm-stream sends (#597, controller/stream-config.ts writes it to FM_RUN_DIR/stream.json for infra/stream.sh):
+  // 720p30 unless an admin picks 1080p30 and confirms it, the bitrates, the keyframe interval and which key is live.
+  transmission: Transmission;
+  // The music watchdogs' timings (#597, controller/music-health.ts): the grace after a rebuild before the browser
+  // restart, the on-air ladder's least interval between steps and how long the air must stay audible to start it over.
+  watchdog: { rebuildGraceSec: number; ladderEveryMin: number; recoveredMin: number };
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
@@ -91,6 +97,9 @@ export type Settings = {
   // Production never reads it: its engine is fixed by FM_BRAIN_ENGINE (controller/control.ts).
   engine: EngineSettings | null;
 };
+export type Resolution = "720p30" | "1080p30";
+export type StreamKeyChoice = "live" | "test";
+export type Transmission = { resolution: Resolution; confirm1080: boolean; videoKbps: number; audioKbps: number; keyframeSeconds: number; streamKey: StreamKeyChoice };
 export type BeachSettings = { estelitaEverySec: number; lifeDensity: number; peopleMax: number; friends: boolean; friendPauseMin: number };
 export type SettingsPatch = {
   brain?: Partial<Omit<Settings["brain"], "schedule">> & { schedule?: Partial<Settings["brain"]["schedule"]> };
@@ -111,6 +120,8 @@ export type SettingsPatch = {
   vote?: Partial<Settings["vote"]>;
   beach?: Partial<BeachSettings>;
   youtube?: Partial<Settings["youtube"]>;
+  transmission?: Partial<Transmission>;
+  watchdog?: Partial<Settings["watchdog"]>;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
 
@@ -138,6 +149,14 @@ export const QUOTA_PER_DAY_RANGE = [1_000, 1_000_000] as const;
 export const BROADCAST_PRIVACIES: readonly BroadcastPrivacy[] = ["copy", "public", "unlisted", "private"];
 // A YouTube channel id: UC and 22 characters.
 export const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
+// The transmission's bounds (#597): today's 720p30, 3000 kbps, 128 kbps and 2 s are the defaults.
+export const RESOLUTIONS: readonly Resolution[] = ["720p30", "1080p30"];
+export const STREAM_KEYS: readonly StreamKeyChoice[] = ["live", "test"];
+export const TRANSMISSION_RANGES = { videoKbps: [1_500, 6_000], keyframeSeconds: [1, 4] } as const;
+export const AUDIO_KBPS = [96, 128, 160, 192] as const;
+const TRANSMISSION_KEYS = ["resolution", "confirm1080", "videoKbps", "audioKbps", "keyframeSeconds", "streamKey"];
+// The watchdogs' timings (#597): REBUILD_GRACE_MS in seconds, the ladder's interval and its reset in minutes.
+export const WATCHDOG_RANGES = { rebuildGraceSec: [15, 180], ladderEveryMin: [5, 60], recoveredMin: [5, 60] } as const;
 const YOUTUBE_KEYS = [...Object.keys(YOUTUBE_RANGES), ...Object.keys(YOUTUBE_RECOVERY_RANGES), "channelId", "privacy", "quotaPerDay"];
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
@@ -176,6 +195,8 @@ export const DEFAULTS: Settings = Object.freeze({
     channelId: "", privacy: "copy", quotaPerDay: null,
     recoverAfterMin: 6, recoverCheckMin: 2, recoverIdleMaxMin: 30, recreateMinIntervalMin: 60,
   },
+  transmission: { resolution: "720p30", confirm1080: false, videoKbps: 3_000, audioKbps: 128, keyframeSeconds: 2, streamKey: "live" },
+  watchdog: { rebuildGraceSec: 45, ladderEveryMin: 15, recoveredMin: 15 },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,
@@ -223,6 +244,8 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
   if (p.beach) Object.assign(out.beach, pick(p.beach, [...BEACH_KEYS]));
   if (p.youtube) Object.assign(out.youtube, pick(p.youtube, YOUTUBE_KEYS));
+  if (p.transmission) Object.assign(out.transmission, pick(p.transmission, TRANSMISSION_KEYS));
+  if (p.watchdog) Object.assign(out.watchdog, pick(p.watchdog, Object.keys(WATCHDOG_RANGES)));
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;
@@ -282,6 +305,23 @@ function youtubeLiveErrors(yt: any): string[] {
     const [min, max] = YOUTUBE_RECOVERY_RANGES[key];
     if (!isInt(yt[key], YOUTUBE_RECOVERY_RANGES[key])) errors.push(`youtube.${key}: whole minutes from ${min} to ${max}`);
   }
+  return errors;
+}
+
+// The transmission (#597): every value within its bounds, and 1080p30 only with its explicit confirmation.
+export function transmissionErrors(t: any): string[] {
+  if (!t || typeof t !== "object" || Array.isArray(t)) return ["transmission: an object"];
+  const errors: string[] = [];
+  if (!RESOLUTIONS.includes(t.resolution)) errors.push(`transmission.resolution: ${RESOLUTIONS.join(" or ")}`);
+  if (!isBool(t.confirm1080)) errors.push("transmission.confirm1080: true or false");
+  else if (t.resolution === "1080p30" && t.confirm1080 !== true) errors.push("transmission.confirm1080: 1080p30 needs its explicit confirmation");
+  for (const key of Object.keys(TRANSMISSION_RANGES) as (keyof typeof TRANSMISSION_RANGES)[]) {
+    const [min, max] = TRANSMISSION_RANGES[key];
+    if (!isInt(t[key], TRANSMISSION_RANGES[key])) errors.push(`transmission.${key}: an integer from ${min} to ${max}`);
+  }
+  if (!(AUDIO_KBPS as readonly number[]).includes(t.audioKbps)) errors.push(`transmission.audioKbps: ${AUDIO_KBPS.join(", ")}`);
+  if (!STREAM_KEYS.includes(t.streamKey)) errors.push(`transmission.streamKey: ${STREAM_KEYS.join(" or ")}`);
+  for (const key of Object.keys(t)) if (!TRANSMISSION_KEYS.includes(key)) errors.push(`transmission.${key}: not a setting`);
   return errors;
 }
 
@@ -373,6 +413,12 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   }
   if (Number.isInteger(yt.marginUnits) && Number.isInteger(yt.messagesUnits) && yt.marginUnits + yt.messagesUnits > YOUTUBE_SPLIT_MAX) errors.push("youtube: the margin and the messages' share add up to 10,000 units at most");
   errors.push(...youtubeLiveErrors(yt));
+  errors.push(...transmissionErrors(s.transmission));
+  const wd = s.watchdog || {};
+  for (const key of Object.keys(WATCHDOG_RANGES) as (keyof typeof WATCHDOG_RANGES)[]) {
+    const [min, max] = WATCHDOG_RANGES[key];
+    if (!isInt(wd[key], WATCHDOG_RANGES[key])) errors.push(`watchdog.${key}: whole ${key.endsWith("Sec") ? "seconds" : "minutes"} from ${min} to ${max}`);
+  }
   const infra = s.infra || {};
   if (!Array.isArray(infra.monthly) || infra.monthly.length > 120) errors.push("infra.monthly: up to 120 months");
   else
@@ -508,7 +554,10 @@ const sameRates = (a: Settings["infra"]["rates"], b: Settings["infra"]["rates"])
 
 // ---- the store -----------------------------------------------------------------------------------------
 
-export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; target?: Target; log?: (line: string) => void; now?: () => number };
+// A check of the machine a change needs beyond the document's own validation (#597: a chosen stream key that is not
+// loaded here): the reason in the admin's words, or null. Nothing changes when it answers a reason.
+export type SettingsCheck = (next: Settings, before: Settings) => string | null;
+export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; target?: Target; log?: (line: string) => void; now?: () => number; check?: SettingsCheck };
 // The records' database (#597): the station's row of station_settings, and the old settings.json imported once.
 export type SettingsOpenOptions = Omit<SettingsStoreOptions, "file"> & { db: Db; station: string; legacyFile?: string };
 export type WriteOptions = { rev?: number; by?: string };
@@ -594,6 +643,7 @@ export class SettingsStore extends EventEmitter {
   #now: () => number;
   #shortened: ShortenedText[] = [];
   #log: ((line: string) => void) | undefined;
+  #check: SettingsCheck | undefined;
   #defaults: Settings;
   // The row's revision (station_settings.version, `rev` in the API): 1 for a store with no database.
   #rev = 1;
@@ -611,6 +661,7 @@ export class SettingsStore extends EventEmitter {
     this.#file = options.file;
     this.#now = options.now || Date.now;
     this.#log = options.log;
+    this.#check = options.check;
     this.#defaults = stampBlocked(mergeSettings(DEFAULTS, options.defaults), this.#now());
     this.#current = this.#defaults;
     if (this.#file) {
@@ -627,7 +678,7 @@ export class SettingsStore extends EventEmitter {
   // is loaded the way it always was and written once as the station's row by "system", else the defaults; the file is
   // left on disk and never read again after that.
   static async open(options: SettingsOpenOptions): Promise<SettingsStore> {
-    const store = new SettingsStore({ defaults: options.defaults, target: options.target, log: options.log, now: options.now });
+    const store = new SettingsStore({ defaults: options.defaults, target: options.target, log: options.log, now: options.now, check: options.check });
     const repo = new SettingsRepo(options.db, options.station);
     store.#repo = repo;
     let row = await repo.read();
@@ -674,6 +725,8 @@ export class SettingsStore extends EventEmitter {
     if (options.rev !== undefined && options.rev !== this.#rev) throw new StaleRevision(this.#rev);
     const check = validateSettings(stampBlocked(mergeSettings(this.#current, patch), this.#now()));
     if (!check.ok) throw new RangeError(check.errors.join("; "));
+    const problem = this.#check?.(check.settings, this.#current);
+    if (problem) throw new RangeError(problem);
     this.#current = check.settings;
     this.#last = this.#persist(options.by || "system");
     this.emit("change", this.get());

@@ -468,7 +468,7 @@ test("provision.sh --home moves the radio off a display another process holds: d
     assert.match(text, /^EnvironmentFile=-\/etc\/diluxone\/display\.env$/m, unit);
     assert.equal(env.DISPLAY, ":100", unit);
   }
-  assert.match(unitEnv(s.root, "fm-xvfb").text, /^ExecStart=\/usr\/bin\/Xvfb \$\{DISPLAY\} -screen 0 1280x720x24 -nolisten tcp$/m);
+  assert.match(unitEnv(s.root, "fm-xvfb").text, /^ExecStart=\/opt\/diluxone\/fm\/infra\/lib\/screen-size\.sh \/usr\/bin\/Xvfb \$\{DISPLAY\} -screen 0 1280x720x24 -nolisten tcp$/m);
   // The stream grabs the radio's display, not the other app's.
   const grab = streamArgs(s.dir, { DISPLAY: unitEnv(s.root, "fm-stream").env.DISPLAY });
   assert.equal(grab[grab.indexOf("-i", grab.indexOf("x11grab")) + 1], ":100");

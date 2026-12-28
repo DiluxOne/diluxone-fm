@@ -533,7 +533,7 @@ test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", ()
 const read = (rel: string) => fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 
 test("the services listen on 127.0.0.1 only: Xvfb without TCP, PulseAudio without network modules (C4)", () => {
-  assert.match(unitFile("fm-xvfb").keys.ExecStart[0], /^\/usr\/bin\/Xvfb \$\{DISPLAY\} -screen 0 1280x720x24 -nolisten tcp$/);
+  assert.match(unitFile("fm-xvfb").keys.ExecStart[0], /^\/opt\/diluxone\/fm\/infra\/lib\/screen-size\.sh \/usr\/bin\/Xvfb \$\{DISPLAY\} -screen 0 1280x720x24 -nolisten tcp$/);
   assert.deepEqual(unitFile("fm-xvfb").keys.Environment, ["DISPLAY=:99"]);
   const pulse = unitFile("fm-audio").keys.ExecStart[0];
   assert.match(pulse, / -n /, "no default.pa: only the modules named here");

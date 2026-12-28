@@ -22,6 +22,7 @@ import { offsiteUpload } from "./offsite-backup.ts";
 import { deployStatusFile, restartFiles, streamRestarter } from "./paths.ts";
 import { deployEvents, readDeployStatus } from "./deploy-status.ts";
 import { startDataDir, startDatabase } from "./data-dir.ts";
+import { streamKeyCheck, watchTransmission } from "./stream-config.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
@@ -103,7 +104,10 @@ if (records.line) {
 const storage = records.storage!;
 // The station's settings live in station_settings (#597): the old settings.json is imported once when the table has no
 // row for the station, and never read again.
-const settings = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log });
+const settings = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log, check: streamKeyCheck(env) });
+// What fm-stream sends (#597): FM_RUN_DIR/stream.json now and after every transmission change, which restarts the stream
+// through the watchdog's trigger files (the browser step, or the stack step for a new resolution).
+watchTransmission(settings, env, { log: console.log });
 await storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
 await usage.preload();

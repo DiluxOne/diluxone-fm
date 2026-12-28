@@ -27,6 +27,12 @@ export function deployStatusFile(env: Record<string, string | undefined>): strin
   return path.join(runDir(env), "deploy-status.json");
 }
 
+// What fm-stream sends (#597): FM_RUN_DIR/stream.json, written by the controller (controller/stream-config.ts) and
+// read by infra/stream.sh and infra/lib/screen-size.sh at their start.
+export function streamConfigFile(env: Record<string, string | undefined>): string {
+  return path.join(runDir(env), "stream.json");
+}
+
 // The on-air watchdog's trigger files (#414): FM_RUN_DIR/<step>-restart, each watched by fm-<step>-restart.path.
 export function restartFiles(env: Record<string, string | undefined>): Record<RestartStep, string> {
   const dir = runDir(env);
