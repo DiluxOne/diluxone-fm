@@ -5,7 +5,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { dataDir, dataDirIsExplicit } from "./paths.ts";
+import { dataDir, dataDirIsExplicit, stationDataDir } from "./paths.ts";
 import { Storage } from "./storage.ts";
 import type { Db } from "./store/db.ts";
 import { describeTarget, openDatabase, stationId, type ConnectOptions } from "./store/connect.ts";
@@ -61,8 +61,17 @@ export function checkDataDir(dir: string, options: CheckOptions = {}): DataDirCh
 // default (FM_DATA_DIR unset: data/ or data/dev/ in a checkout) is created first, so a fresh checkout still starts; a
 // folder the environment names is never created, only checked. A refusal is one log line with the folder and the
 // reason, never a secret.
+// The folder is the station's own (#599, stationDataDir): the volume itself for mar-de-ajo, FM_DATA_DIR/stations/<id>/
+// for another, so the write probe runs where the station writes. An FM_STATION_ID that is not an id is refused here.
 export function startDataDir(env: Record<string, string | undefined>, fallback: string, options: CheckOptions = {}): { dir: string; check: DataDirCheck; line?: string } {
-  const dir = dataDir(env, fallback);
+  let dir: string;
+  try {
+    dir = stationDataDir(env, fallback);
+  } catch (err) {
+    const where = dataDir(env, fallback);
+    const check: DataDirCheck = { ok: false, reason: (err as Error).message };
+    return { dir: where, check, line: JSON.stringify({ dataDir: "refused", path: where, reason: (err as Error).message }) };
+  }
   if (!dataDirIsExplicit(env)) fs.mkdirSync(dir, { recursive: true });
   const check = checkDataDir(dir, options);
   return check.ok ? { dir, check } : { dir, check, line: JSON.stringify({ dataDir: "refused", path: dir, reason: check.reason }) };

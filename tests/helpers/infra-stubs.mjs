@@ -474,6 +474,8 @@ function stub(name, args) {
       if (args[0] === "is-active") return units.every((u) => unit(u).active) ? 0 : 3;
       if (args[0] === "enable") for (const u of units) Object.assign(unit(u), { enabled: true, active: args.includes("--now") || unit(u).active });
       if (args[0] === "restart" || args[0] === "start") for (const u of units) unit(u).active = true;
+      if (args[0] === "stop") for (const u of units) unit(u).active = false;
+      if (args[0] === "disable") for (const u of units) Object.assign(unit(u), { enabled: false, active: args.includes("--now") ? false : unit(u).active });
       save();
       return 0;
     }

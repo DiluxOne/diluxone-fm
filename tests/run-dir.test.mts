@@ -53,24 +53,26 @@ test("control.ts builds its restart files and restartStream from FM_RUN_DIR, nev
   assert.match(source, /restartStream: streamRestarter\(env/);
 });
 
-test("fm-*-restart.path watch FM_RUN_DIR's default", () => {
+test("fm-*-restart@.path watch their own station's folder under FM_RUN_DIR's default (#599)", () => {
   for (const step of RESTART_STEPS) {
-    const unit = fs.readFileSync(path.join(ROOT, "infra/systemd", `fm-${step}-restart.path`), "utf8");
+    const unit = fs.readFileSync(path.join(ROOT, "infra/systemd", `fm-${step}-restart@.path`), "utf8");
     const watched = unit.split("\n").filter((l) => l.startsWith("PathModified="));
-    assert.deepEqual(watched, [`PathModified=/run/diluxone/${step}-restart`], step);
+    assert.deepEqual(watched, [`PathModified=/run/diluxone/%i/${step}-restart`], step);
     assert.doesNotMatch(unit, /\/var\/lib\/diluxone/, step);
   }
 });
 
-test("/run/diluxone is a tmpfiles.d folder only diluxone writes, and fm-round and fm-stream use it", () => {
+test("/run/diluxone is a tmpfiles.d folder only diluxone writes, and each station's fm-round and fm-stream use it", () => {
   const conf = fs.readFileSync(path.join(ROOT, "infra/tmpfiles/diluxone.conf"), "utf8");
   assert.deepEqual(conf.split("\n").filter((l) => l && !l.startsWith("#")), ["d /run/diluxone 0750 diluxone diluxone -"]);
-  const round = fs.readFileSync(path.join(ROOT, "infra/systemd/fm-round.service"), "utf8");
-  assert.match(round, /^Environment=FM_RUN_DIR=\/run\/diluxone$/m);
-  assert.match(round, /^Environment=FM_ONAIR_FRAME=\/run\/diluxone\/onair\/frame\.jpg$/m);
-  const stream = fs.readFileSync(path.join(ROOT, "infra/systemd/fm-stream.service"), "utf8");
-  assert.match(stream, /^RuntimeDirectory=diluxone\/onair$/m);
+  // FM_RUN_DIR and FM_ONAIR_FRAME come from the station's env file (#599), which both units read.
+  for (const name of ["fm-round", "fm-stream"]) {
+    assert.match(fs.readFileSync(path.join(ROOT, "infra/systemd", `${name}@.service`), "utf8"), /^EnvironmentFile=\/etc\/diluxone\/stations\/%i\.env$/m, name);
+  }
   const provision = fs.readFileSync(path.join(ROOT, "infra/provision.sh"), "utf8");
+  assert.match(provision, /"FM_RUN_DIR=\$RUN"/);
+  assert.match(provision, /frame="\$RUN\/onair\/frame\.jpg"/, "mar-de-ajo's frame where it was");
+  assert.match(provision, /frame="\$RUN\/\$id\/onair\/frame\.jpg"/, "another station's in its own folder");
   // The repo's entry, then one run folder per station (#599).
   assert.match(provision, /install_text "\$\(cat "\$R\$APP\/infra\/tmpfiles\/diluxone\.conf";.*"\$TMPFILES" 644 root:root/);
 });

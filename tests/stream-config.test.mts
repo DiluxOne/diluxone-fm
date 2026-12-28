@@ -20,6 +20,8 @@ const TEST_KEY = "test-key-9876-wxyz";
 function runDir(t: { after: (fn: () => void) => void }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-stream-config-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // The station's own folder (#599): FM_RUN_DIR/mar-de-ajo when FM_STATION_ID is unset.
+  fs.mkdirSync(path.join(dir, "mar-de-ajo"));
   return dir;
 }
 
@@ -86,11 +88,11 @@ test("C4: a missing or invalid stream.json keeps today's 720p30, 3000k and 2 s k
   const dir = runDir(t);
   const today = /-thread_queue_size 128 -f x11grab -draw_mouse 0 -framerate 30 -video_size 1280x720 .*-b:v 3000k -maxrate 3000k -bufsize 6000k -pix_fmt yuv420p -g 60 .*-b:a 128k/;
   assert.match(printCommand(dir), today, "no file");
-  fs.writeFileSync(path.join(dir, "stream.json"), "{ not json");
+  fs.writeFileSync(path.join(dir, "mar-de-ajo", "stream.json"), "{ not json");
   assert.match(printCommand(dir), today, "broken file");
-  fs.writeFileSync(path.join(dir, "stream.json"), JSON.stringify({ width: 640, height: 480, fps: 60, videoKbps: 99_999, audioKbps: 100, keyframeSeconds: "$(touch /tmp/x)", streamKey: "other" }));
+  fs.writeFileSync(path.join(dir, "mar-de-ajo", "stream.json"), JSON.stringify({ width: 640, height: 480, fps: 60, videoKbps: 99_999, audioKbps: 100, keyframeSeconds: "$(touch /tmp/x)", streamKey: "other" }));
   assert.match(printCommand(dir), today, "every value out of bounds");
-  fs.writeFileSync(path.join(dir, "stream.json"), JSON.stringify({ videoKbps: 2000 }));
+  fs.writeFileSync(path.join(dir, "mar-de-ajo", "stream.json"), JSON.stringify({ videoKbps: 2000 }));
   assert.match(printCommand(dir), /-video_size 1280x720 .*-b:v 2000k .*-g 60 /, "a good value alone is taken");
   const sized = spawnSync("bash", [SCREEN_SH, "/usr/bin/Xvfb", "1280x720x24"], { env: { PATH: process.env.PATH!, FM_RUN_DIR: dir, FM_SCREEN_SIZE_PRINT: "1" }, encoding: "utf8" }).stdout.trim();
   assert.equal(sized, "/usr/bin/Xvfb 1280x720x24");
@@ -98,7 +100,7 @@ test("C4: a missing or invalid stream.json keeps today's 720p30, 3000k and 2 s k
 
 test("C4: the test key is used only when chosen and loaded; choosing a missing key is refused and the previous choice stays", (t) => {
   const dir = runDir(t);
-  fs.writeFileSync(path.join(dir, "stream.json"), JSON.stringify({ streamKey: "test" }));
+  fs.writeFileSync(path.join(dir, "mar-de-ajo", "stream.json"), JSON.stringify({ streamKey: "test" }));
   const r = spawnSync("bash", [STREAM_SH, "--print-command"], { env: { PATH: process.env.PATH!, FM_RUN_DIR: dir, YT_STREAM_KEY: LIVE_KEY, YT_TEST_STREAM_KEY: TEST_KEY, FM_STREAM_URL_BASE: "rtmp://example.invalid/live2" }, encoding: "utf8" });
   assert.match(r.stdout, /-f flv rtmp:\/\/example\.invalid\/live2\/<stream key>/);
   assert.ok(!r.stdout.includes(TEST_KEY) && !r.stderr.includes(TEST_KEY));

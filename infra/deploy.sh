@@ -5,7 +5,8 @@
 #   - unchanged: main is the commit on air, or the commit a rollback refused: nothing deployed;
 #   - otherwise it deploys main's newest commit: a backup of the data volume (npm run data:backup, as diluxone), then
 #     that commit's own provision.sh with the machine's target flag, then 10 minutes for the radio to prove it is on
-#     air (the fm-* services active, the on-air frame younger than 30 s, the music on the fm sink not silent), read
+#     air (every station's fm-*@<id> services active, its on-air frame younger than 30 s, the music on its sink not
+#     silent; #599, each station from /etc/diluxone/stations/<id>.env, read as data), read
 #     every 30 s: it passes once all three hold for 5 readings in a row, and else it provisions the commit that was on
 #     air again and refuses the new one until main moves past it.
 # Root never reads what the controller wrote: it reads only its own files in /etc/diluxone, the root-owned repo,
@@ -31,7 +32,8 @@ main() {
   DEPLOYED=/opt/diluxone/.fm-deployed
   RUN=/run/diluxone
   STATUS="$RUN/deploy-status.json"
-  FRAME="$RUN/onair/frame.jpg"
+  # The stations (#599): root's own files, read as data. None (a commit from before them) is the old units.
+  STATIONS_DIR=/etc/diluxone/stations
   LOCK=/run/fm-deploy.lock
   SERVICES=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
   # 20 readings, one every 30 s (a 20 s pause and the 10 s sound read): the 10 minutes, counted, not timed.
@@ -200,11 +202,36 @@ provision() {
   fi
 }
 
-# The six fm-* services, each active.
+# The stations' ids, one per line: each <id>.env in STATIONS_DIR named like a station id; "-" when there is none (the
+# units from before the stations, after a rollback to such a commit).
+station_ids() {
+  local f id found=0
+  for f in "$R$STATIONS_DIR"/*.env; do
+    [[ -f "$f" && "$f" != *.secrets.env ]] || continue
+    id="${f##*/}"
+    id="${id%.env}"
+    [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || continue
+    printf '%s\n' "$id"
+    found=1
+  done
+  [[ "$found" == 1 ]] || printf -- '-\n'
+}
+
+# One value of a station's env file, read as data, kept only when it matches $3; else $4 (the value before the stations).
+station_value() {
+  local v=""
+  [[ "$1" == - ]] || v="$(sed -n "s/^$2=//p" "$R$STATIONS_DIR/$1.env" 2>/dev/null | tail -n 1 | tr -d '\r' || true)"
+  if [[ "$v" =~ $3 ]]; then printf '%s' "$v"; else printf '%s' "$4"; fi
+}
+
+# The six fm-* services of every station, each active.
 check_services() {
-  local unit down=()
-  for unit in "${SERVICES[@]}"; do
-    systemctl is-active --quiet "$unit" || down+=("$unit")
+  local unit down=() id
+  for id in $(station_ids); do
+    for unit in "${SERVICES[@]}"; do
+      [[ "$id" == - ]] || unit="$unit@$id"
+      systemctl is-active --quiet "$unit" || down+=("$unit")
+    done
   done
   if [[ ${#down[@]} -gt 0 ]]; then
     SAID+=("services: ${down[*]} not active")
@@ -213,41 +240,59 @@ check_services() {
   SAID+=("services: active")
 }
 
-# The on-air frame fm-stream's ffmpeg writes every 2 s: younger than 30 s. stat reads the path itself, never a link's
-# target.
+# Each station's on-air frame, which its fm-stream's ffmpeg writes every 2 s: younger than 30 s. stat reads the path
+# itself, never a link's target.
 check_frame() {
-  local mtime age
-  mtime="$(stat -c %Y "$R$FRAME" 2>/dev/null || true)"
-  if [[ ! "$mtime" =~ ^[0-9]+$ ]]; then
-    SAID+=("frame: none")
-    return 1
-  fi
-  age=$(($(date +%s) - mtime))
-  if ((age >= FRAME_MAX_AGE)); then
-    SAID+=("frame: ${age} s old")
-    return 1
-  fi
-  SAID+=("frame: fresh")
+  local mtime age id frame label status=0
+  for id in $(station_ids); do
+    frame="$(station_value "$id" FM_ONAIR_FRAME '^/run/diluxone/([a-z0-9-]+/)?onair/frame\.jpg$' "$RUN/onair/frame.jpg")"
+    label="frame"
+    [[ "$id" == - || "$id" == mar-de-ajo ]] || label="frame $id"
+    mtime="$(stat -c %Y "$R$frame" 2>/dev/null || true)"
+    if [[ ! "$mtime" =~ ^[0-9]+$ ]]; then
+      SAID+=("$label: none")
+      status=1
+      continue
+    fi
+    age=$(($(date +%s) - mtime))
+    if ((age >= FRAME_MAX_AGE)); then
+      SAID+=("$label: ${age} s old")
+      status=1
+      continue
+    fi
+    SAID+=("$label: fresh")
+  done
+  return "$status"
 }
 
-# 10 s of what goes on air (the fm sink's monitor, fm-stream's own source), read as diluxone, who owns the PulseAudio
-# socket: silent when its peak stays under -60 dBFS, or when the read fails. Only a plain number is read.
+# 10 s of what goes on air on each station (its sink's monitor, its fm-stream's own source), read as diluxone, who owns
+# the PulseAudio socket: silent when its peak stays under -60 dBFS, or when the read fails. Only a plain number is read.
 check_music() {
-  local out peak
-  if ! out="$(timeout 20 runuser -u diluxone -- env PULSE_SERVER=unix:/run/diluxone-pulse/native ffmpeg -hide_banner -nostats -f pulse -i fm.monitor -t 10 -af volumedetect -f null - 2>&1 </dev/null)"; then
-    SAID+=("music: no reading")
-    return 1
-  fi
-  peak="$(sed -n 's/.*max_volume: \(.*\) dB$/\1/p' <<<"$out" | tail -n 1)"
-  if [[ ! "$peak" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; then
-    SAID+=("music: silent")
-    return 1
-  fi
-  if ! awk -v p="$peak" -v t="$SILENT_DB" 'BEGIN { exit !(p + 0 >= t + 0) }'; then
-    SAID+=("music: silent (${peak} dB)")
-    return 1
-  fi
-  SAID+=("music: ${peak} dB")
+  local out peak id server sink label status=0
+  for id in $(station_ids); do
+    server="$(station_value "$id" PULSE_SERVER '^unix:/run/diluxone-pulse(-[a-z0-9-]+)?/native$' unix:/run/diluxone-pulse/native)"
+    sink="$(station_value "$id" FM_PULSE_SINK '^fm(-[a-z0-9-]+)?$' fm)"
+    label="music"
+    [[ "$id" == - || "$id" == mar-de-ajo ]] || label="music $id"
+    if ! out="$(timeout 20 runuser -u diluxone -- env PULSE_SERVER="$server" ffmpeg -hide_banner -nostats -f pulse -i "$sink.monitor" -t 10 -af volumedetect -f null - 2>&1 </dev/null)"; then
+      SAID+=("$label: no reading")
+      status=1
+      continue
+    fi
+    peak="$(sed -n 's/.*max_volume: \(.*\) dB$/\1/p' <<<"$out" | tail -n 1)"
+    if [[ ! "$peak" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; then
+      SAID+=("$label: silent")
+      status=1
+      continue
+    fi
+    if ! awk -v p="$peak" -v t="$SILENT_DB" 'BEGIN { exit !(p + 0 >= t + 0) }'; then
+      SAID+=("$label: silent (${peak} dB)")
+      status=1
+      continue
+    fi
+    SAID+=("$label: ${peak} dB")
+  done
+  return "$status"
 }
 
 # The 10 minutes: passes once every check holds for IN_A_ROW readings in a row; fails when the readings end first.

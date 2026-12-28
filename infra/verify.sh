@@ -15,6 +15,9 @@
 # the live's key, only while fm-stream is stopped and only once bindings passed in the same run.
 # restart kills each fm-* service's main process, so the stream drops for a few seconds: run it before going live.
 # It prints one "ok:" or "FAIL:" line per check and exits 1 when any failed.
+# Every station (#599) is checked: each <id>.env in STATIONS_DIR (/etc/diluxone/stations under the root) names one, and
+# the unit checks run on its fm-*@<id> instances with its own display, frame and sink. SYSTEMCTL names another systemctl
+# (tests).
 # FM_PROVISION_ROOT points it at another root, FM_DISPLAY_WAIT at another wait for the page (seconds), and FM_YOUTUBE_TOKEN_URL and FM_YOUTUBE_API_BASE at another Google
 # (tests, from the environment only, never secrets.env); every command comes from PATH, but cmd.exe and powercfg.exe
 # fall back to Windows' System32 under FM_WINDIR (/mnt/c/Windows by default): sudo's secure_path drops the Windows
@@ -24,6 +27,10 @@ set -euo pipefail
 R="${FM_PROVISION_ROOT:-}"
 R="${R%/}"
 UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
+STATIONS_DIR="${STATIONS_DIR:-$R/etc/diluxone/stations}"
+STATIONS_DIR="${STATIONS_DIR%/}"
+SYSTEMCTL="${SYSTEMCTL:-systemctl}"
+FIRST_STATION=mar-de-ajo
 INGEST=rtmp://a.rtmp.youtube.com/live2
 FAILED=0
 HOME_TARGET=0
@@ -43,19 +50,51 @@ bad() {
   FAILED=$((FAILED + 1))
 }
 
+# Every systemctl call goes to SYSTEMCTL (a command, never this function again).
+systemctl() {
+  command "$SYSTEMCTL" "$@"
+}
+
 main_pid() {
   systemctl show -p MainPID --value "$1"
+}
+
+# The stations on this machine (#599), one id per line, sorted: each <id>.env in STATIONS_DIR whose name is a station
+# id. None (a machine not provisioned since the stations) is mar-de-ajo alone, with its defaults.
+station_ids() {
+  local f id
+  for f in "$STATIONS_DIR"/*.env; do
+    [[ -f "$f" && "$f" != *.secrets.env ]] || continue
+    id="${f##*/}"
+    id="${id%.env}"
+    [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || continue
+    printf '%s\n' "$id"
+  done | sort
+}
+stations() {
+  local ids
+  ids="$(station_ids)"
+  printf '%s\n' "${ids:-$FIRST_STATION}"
+}
+
+# One value of a station's env file, read as data (never sourced), the last line winning; $3 when it has none.
+station_value() {
+  local value
+  value="$(sed -n "s/^$2=//p" "$STATIONS_DIR/$1.env" 2>/dev/null | tail -n 1 | tr -d '\r' || true)"
+  printf '%s' "${value:-$3}"
 }
 
 now_ms() {
   echo $(($(date +%s%N) / 1000000))
 }
 
-# Every fm-* unit active (systemctl is-active with several units succeeds when any one is).
+# Every station's fm-* units active (systemctl is-active with several units succeeds when any one is).
 all_active() {
-  local unit
-  for unit in "${UNITS[@]}"; do
-    systemctl is-active --quiet "$unit" || return 1
+  local unit id
+  for id in $(stations); do
+    for unit in "${UNITS[@]}"; do
+      systemctl is-active --quiet "$unit@$id" || return 1
+    done
   done
 }
 
@@ -70,9 +109,10 @@ settle() {
 
 # C3: each main process, killed, is back within 10 s (RestartSec=5).
 check_restart() {
-  local unit pid now start elapsed back
+  local unit pid now start elapsed back id
   settle || bad "not every fm-* service is active before the kill test"
-  for unit in "${UNITS[@]}"; do
+  for id in $(stations); do
+  for unit in "${UNITS[@]/%/@$id}"; do
     pid="$(main_pid "$unit")"
     if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
       bad "$unit: not running"
@@ -91,6 +131,7 @@ check_restart() {
     done
     if [[ "$back" == 1 ]]; then ok "$unit: killed (pid $pid), back in ${elapsed} ms (pid $now)"; else bad "$unit: killed (pid $pid), not back within 10 s"; fi
     settle || bad "$unit: the fm-* services did not all come back after its kill"
+  done
   done
 }
 
@@ -133,11 +174,10 @@ check_secrets() {
   fi
 }
 
-# The display the radio draws on: DISPLAY in display.env (provision.sh --home moves it off a held :99), else :99.
+# The display station $1 draws on: DISPLAY in its env file (provision.sh --home may move mar-de-ajo off a held :99),
+# else :99.
 radio_display() {
-  local display
-  display="$(sed -n 's/^DISPLAY=//p' "$R/etc/diluxone/display.env" 2>/dev/null | tail -n 1 | tr -d '\r' || true)"
-  printf '%s' "${display:-:99}"
+  station_value "$1" DISPLAY :99
 }
 
 # The last crop=W:H:X:Y one named cropdetect (cropdetect@<name>) printed in $2, negative values included.
@@ -172,24 +212,29 @@ grab_crop() {
 # is pure black and the scene's night sky is not, so cropdetect with a low limit finds the page. It grabs again for
 # up to FM_DISPLAY_WAIT seconds (20) while the page loads after a restart.
 check_display() {
-  local display until grabbed w h x y bars=() wait="${FM_DISPLAY_WAIT:-20}"
+  local id
+  for id in $(stations); do check_station_display "$id"; done
+}
+check_station_display() {
+  local display until grabbed w h x y bars=() wait="${FM_DISPLAY_WAIT:-20}" label=""
   [[ "$wait" =~ ^[0-9]+$ ]] || wait=20
-  display="$(radio_display)"
+  display="$(radio_display "$1")"
+  [[ "$1" == "$FIRST_STATION" ]] || label=" ($1)"
   until=$(($(now_ms) + wait * 1000))
   while true; do
     grabbed=0
     grab_crop "$display" && grabbed=1
     if [[ "$grabbed" == 1 && "$CROP" == 1280:720:0:0 ]]; then
-      ok "display: the page fills 1280x720"
+      ok "display${label}: the page fills 1280x720"
       return
     fi
     (($(now_ms) < until)) || break
     sleep 2
   done
   if [[ "$grabbed" == 0 ]]; then
-    bad "display: could not grab $display with ffmpeg: ${GRAB_ERROR:-no error printed}"
+    bad "display${label}: could not grab $display with ffmpeg: ${GRAB_ERROR:-no error printed}"
   elif [[ "$CROP" == black ]]; then
-    bad "display: the frame of $display is black: no page on it (is fm-browser up?)"
+    bad "display${label}: the frame of $display is black: no page on it (is fm-browser up?)"
   elif [[ "$CROP" =~ ^([0-9]+):([0-9]+):([0-9]+):([0-9]+)$ ]]; then
     w="${BASH_REMATCH[1]}" h="${BASH_REMATCH[2]}" x="${BASH_REMATCH[3]}" y="${BASH_REMATCH[4]}"
     ((x > 0)) && bars+=(left)
@@ -197,9 +242,9 @@ check_display() {
     ((y > 0)) && bars+=(top)
     ((y + h < 720)) && bars+=(bottom)
     local IFS=/
-    bad "display: the page fills only ${w}x${h} at $x,$y of 1280x720 (black bars: ${bars[*]:-none})"
+    bad "display${label}: the page fills only ${w}x${h} at $x,$y of 1280x720 (black bars: ${bars[*]:-none})"
   else
-    bad "display: could not read the frame of $display: ffmpeg's cropdetect printed no crop"
+    bad "display${label}: could not read the frame of $display: ffmpeg's cropdetect printed no crop"
   fi
 }
 
@@ -223,52 +268,62 @@ grabs_without_pointer() {
 # -draw_mouse 0; stopped, the stream.sh its unit runs must. The command line holds the stream key: it is only tested,
 # never printed.
 check_pointer() {
-  local pid script="$R/opt/diluxone/fm/infra/stream.sh" line words=()
+  local id
+  for id in $(stations); do check_station_pointer "$id"; done
+}
+check_station_pointer() {
+  local pid script="$R/opt/diluxone/fm/infra/stream.sh" line words=() fm_stream="fm-stream@$1"
   local fix="grabs the display with the pointer (no -draw_mouse 0): run provision.sh again"
-  pid="$(main_pid fm-stream 2>/dev/null || true)"
+  pid="$(main_pid "$fm_stream" 2>/dev/null || true)"
   if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
     if [[ ! -r "$script" ]]; then
-      bad "pointer: fm-stream is stopped, and there is no $script to read: run provision.sh again"
+      bad "pointer: $fm_stream is stopped, and there is no $script to read: run provision.sh again"
       return
     fi
     while IFS= read -r line || [[ -n "$line" ]]; do
       [[ "$line" == *"-f x11grab"* ]] || continue
       read -ra words <<<"$line"
       if grabs_without_pointer "${words[@]}"; then
-        ok "pointer: fm-stream is stopped; stream.sh grabs without the pointer"
+        ok "pointer: $fm_stream is stopped; stream.sh grabs without the pointer"
         return
       fi
     done <"$script"
-    bad "pointer: fm-stream is stopped, and stream.sh $fix"
+    bad "pointer: $fm_stream is stopped, and stream.sh $fix"
     return
   fi
   local args=()
   if [[ -r "$R/proc/$pid/cmdline" ]]; then mapfile -d '' -t args <"$R/proc/$pid/cmdline" 2>/dev/null || args=(); fi
   if [[ ${#args[@]} -eq 0 ]]; then
-    bad "pointer: could not read fm-stream's command line (pid $pid): run verify.sh pointer again once it is up"
+    bad "pointer: could not read $fm_stream's command line (pid $pid): run verify.sh pointer again once it is up"
   elif [[ "${args[0]##*/}" != ffmpeg ]]; then
-    bad "pointer: fm-stream's main process (pid $pid) is not ffmpeg: run provision.sh again"
+    bad "pointer: $fm_stream's main process (pid $pid) is not ffmpeg: run provision.sh again"
   elif grabs_without_pointer "${args[@]}"; then
-    ok "pointer: fm-stream's ffmpeg grabs the display without the pointer (-draw_mouse 0)"
+    ok "pointer: $fm_stream's ffmpeg grabs the display without the pointer (-draw_mouse 0)"
   else
-    bad "pointer: fm-stream's ffmpeg $fix"
+    bad "pointer: $fm_stream's ffmpeg $fix"
   fi
 }
 
 # Issue #392: Monitor shows the frame fm-stream's ffmpeg writes of what it encodes. It must exist and be younger than
 # 10 s (one is written every 2 s). Only the file's age is read: never the stream's command line.
 check_onair_frame() {
-  local file="$R/run/diluxone/onair/frame.jpg" mtime age
+  local id
+  for id in $(stations); do check_station_frame "$id"; done
+}
+check_station_frame() {
+  local frame file mtime age
+  frame="$(station_value "$1" FM_ONAIR_FRAME /run/diluxone/onair/frame.jpg)"
+  file="$R$frame"
   if [[ ! -f "$file" ]]; then
-    bad "onair-frame: there is no on-air frame (/run/diluxone/onair/frame.jpg): fm-stream is down or runs without FM_ONAIR_FRAME; run provision.sh again"
+    bad "onair-frame: there is no on-air frame ($frame): fm-stream@$1 is down or runs without FM_ONAIR_FRAME; run provision.sh again"
     return
   fi
   mtime="$(stat -c %Y "$file" 2>/dev/null || echo 0)"
   age=$(($(date +%s) - mtime))
   if ((age <= 10)); then
-    ok "onair-frame: the on-air frame is ${age} s old"
+    ok "onair-frame: $1's on-air frame is ${age} s old"
   else
-    bad "onair-frame: the on-air frame is ${age} s old (more than 10 s): fm-stream's ffmpeg stalled; check journalctl -u fm-stream"
+    bad "onair-frame: the on-air frame is ${age} s old (more than 10 s): fm-stream@$1's ffmpeg stalled; check journalctl -u fm-stream@$1"
   fi
 }
 
@@ -355,10 +410,11 @@ check_keepalive() {
   done
 }
 
-# One key from secrets.env, read as data (never sourced), without quotes around it.
+# One key from secrets.env, then from mar-de-ajo's own secrets file (#599: its stream keys and channel credentials),
+# the later winning, as systemd loads them; read as data (never sourced), without quotes around it.
 secret() {
   local value
-  value="$(sed -n "s/^$1=//p" "$R/etc/diluxone/secrets.env" 2>/dev/null | tail -n 1 | tr -d '\r' || true)"
+  value="$(cat "$R/etc/diluxone/secrets.env" "$STATIONS_DIR/$FIRST_STATION.secrets.env" 2>/dev/null | sed -n "s/^$1=//p" | tail -n 1 | tr -d '\r' || true)"
   value="${value#\"}"
   value="${value%\"}"
   printf '%s' "$value"
@@ -373,8 +429,8 @@ push_blocked() {
     echo "YT_TEST_STREAM_KEY is empty in secrets.env: add a second stream key from YouTube Studio, not the live's"
   elif [[ "$TEST_KEY" == "$live" ]]; then
     echo "YT_TEST_STREAM_KEY is the live's YT_STREAM_KEY, and a push to it would start the broadcast: use a second key"
-  elif systemctl is-active --quiet fm-stream; then
-    echo "fm-stream is active, and its own 3 Mbps would skew the result: systemctl stop fm-stream first"
+  elif systemctl is-active --quiet "fm-stream@$FIRST_STATION"; then
+    echo "fm-stream@$FIRST_STATION is active, and its own 3 Mbps would skew the result: systemctl stop fm-stream@$FIRST_STATION first"
   fi
 }
 
@@ -588,11 +644,13 @@ check_upload() {
 # is off on every port, and a request without Tailscale's login header is refused. Tailscale runs on the Windows
 # host, so its CLI is FM_TAILSCALE_BIN (tailscale.exe, through WSL interop).
 check_tailscale() {
-  local bin="${FM_TAILSCALE_BIN:-tailscale.exe}" control="${FM_CONTROL_PORT:-8083}" status code funnel p
+  # mar-de-ajo's ports (#599), from its env file unless the environment names others.
+  local bin="${FM_TAILSCALE_BIN:-tailscale.exe}" control status code funnel p
+  control="${FM_CONTROL_PORT:-$(station_value "$FIRST_STATION" FM_CONTROL_PORT 8083)}"
   local -a maps=(
     "${FM_TS_SERVE_PORT:-443}|$control|the control center"
-    "${FM_TS_SCENE_PORT:-8444}|${FM_SCENE_PORT:-8080}|the scene"
-    "${FM_TS_WS_PORT:-8445}|${FM_WS_PORT:-8081}|the scene's socket"
+    "${FM_TS_SCENE_PORT:-8444}|${FM_SCENE_PORT:-$(station_value "$FIRST_STATION" FM_SCENE_PORT 8080)}|the scene"
+    "${FM_TS_WS_PORT:-8445}|${FM_WS_PORT:-$(station_value "$FIRST_STATION" FM_WS_PORT 8081)}|the scene's socket"
   )
   if ! status="$("$bin" serve status --json 2>/dev/null)"; then
     bad "tailscale: $bin serve status --json failed, could not check"
@@ -617,41 +675,47 @@ check_tailscale() {
   if [[ "$code" == 403 ]]; then ok "tailscale: a request without the login header gets 403"; else bad "tailscale: a request without the login header got ${code:-no answer}, not 403"; fi
 }
 
-# The music watchdog's restarts (#347), one pair per step of the on-air ladder (#414): each path unit enabled and
-# watching, each service running only its fixed restart within its start limit, and a stream that only Wants= the
-# browser.
+# The music watchdog's restarts (#347), one pair per step of the on-air ladder (#414): each station's path units
+# enabled and watching, each template service running only its fixed restart of its own station's units (#599) within
+# its start limit, and a stream that only Wants= the browser.
 check_music() {
-  local dir="$R/etc/systemd/system" step units what
+  local dir="$R/etc/systemd/system" step units what id sink pulse
   for step in browser audio stack; do
     case "$step" in
-      browser) units="fm-browser.service fm-stream.service" what="fm-browser and then fm-stream" ;;
-      audio) units="fm-audio.service fm-browser.service fm-stream.service" what="fm-audio, fm-browser and then fm-stream" ;;
-      stack) units="fm-xvfb.service fm-audio.service fm-browser.service fm-stream.service" what="fm-xvfb, fm-audio, fm-browser and then fm-stream" ;;
+      browser) units="fm-browser@%i.service fm-stream@%i.service" what="fm-browser and then fm-stream" ;;
+      audio) units="fm-audio@%i.service fm-browser@%i.service fm-stream@%i.service" what="fm-audio, fm-browser and then fm-stream" ;;
+      stack) units="fm-xvfb@%i.service fm-audio@%i.service fm-browser@%i.service fm-stream@%i.service" what="fm-xvfb, fm-audio, fm-browser and then fm-stream" ;;
     esac
-    if systemctl is-enabled --quiet "fm-$step-restart.path" && systemctl is-active --quiet "fm-$step-restart.path"; then
-      ok "music: fm-$step-restart.path is enabled and watching"
+    for id in $(stations); do
+      if systemctl is-enabled --quiet "fm-$step-restart@$id.path" && systemctl is-active --quiet "fm-$step-restart@$id.path"; then
+        ok "music: fm-$step-restart@$id.path is enabled and watching"
+      else
+        bad "music: fm-$step-restart@$id.path is not enabled and active: run provision.sh again"
+      fi
+    done
+    if grep -qx "ExecStart=/usr/bin/systemctl restart $units" "$dir/fm-$step-restart@.service" 2>/dev/null &&
+      grep -qx 'StartLimitBurst=2' "$dir/fm-$step-restart@.service" && grep -qx 'StartLimitIntervalSec=900' "$dir/fm-$step-restart@.service"; then
+      ok "music: fm-$step-restart@.service restarts its station's $what, at most 2 times in 15 minutes"
     else
-      bad "music: fm-$step-restart.path is not enabled and active: run provision.sh again"
-    fi
-    if grep -qx "ExecStart=/usr/bin/systemctl restart $units" "$dir/fm-$step-restart.service" 2>/dev/null &&
-      grep -qx 'StartLimitBurst=2' "$dir/fm-$step-restart.service" && grep -qx 'StartLimitIntervalSec=900' "$dir/fm-$step-restart.service"; then
-      ok "music: fm-$step-restart.service restarts $what, at most 2 times in 15 minutes"
-    else
-      bad "music: fm-$step-restart.service is missing or not the repo's: run provision.sh again"
+      bad "music: fm-$step-restart@.service is missing or not the repo's: run provision.sh again"
     fi
   done
-  if grep -q '^Requires=.*fm-browser' "$dir/fm-stream.service" 2>/dev/null; then
-    bad "music: fm-stream.service Requires= fm-browser, not the repo's Wants=: run provision.sh again"
+  if grep -q '^Requires=.*fm-browser' "$dir/fm-stream@.service" 2>/dev/null; then
+    bad "music: fm-stream@.service Requires= fm-browser, not the repo's Wants=: run provision.sh again"
   else
-    ok "music: fm-stream.service only Wants= the browser"
+    ok "music: fm-stream@.service only Wants= the browser"
   fi
-  # What goes on air (#359): the controller reads the fm sink's monitor through fm-audio's socket.
-  if grep -qx 'Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native' "$dir/fm-round.service" 2>/dev/null &&
-    grep -qx 'Environment=FM_ONAIR_DEVICE=fm.monitor' "$dir/fm-round.service"; then
-    ok "music: fm-round.service reads the on-air level from fm.monitor"
-  else
-    bad "music: fm-round.service does not read the on-air level (PULSE_SERVER, FM_ONAIR_DEVICE): run provision.sh again"
-  fi
+  # What goes on air (#359): each station's controller reads its sink's monitor through its fm-audio's socket.
+  for id in $(stations); do
+    sink="$(station_value "$id" FM_PULSE_SINK)"
+    pulse="$(station_value "$id" FM_PULSE_DIR)"
+    if [[ -n "$sink" && -n "$pulse" ]] && grep -qx "EnvironmentFile=/etc/diluxone/stations/%i.env" "$dir/fm-round@.service" 2>/dev/null &&
+      [[ "$(station_value "$id" PULSE_SERVER)" == "unix:$pulse/native" && "$(station_value "$id" FM_ONAIR_DEVICE)" == "$sink.monitor" ]]; then
+      ok "music: fm-round@$id reads the on-air level from $sink.monitor"
+    else
+      bad "music: fm-round@$id does not read the on-air level (PULSE_SERVER, FM_ONAIR_DEVICE): run provision.sh again"
+    fi
+  done
 }
 
 # The deploy (#584): the timer enabled and active, and its service running only infra/deploy.sh.

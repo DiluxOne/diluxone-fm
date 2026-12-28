@@ -19,7 +19,7 @@ import { startControlServer } from "./control-server.ts";
 import { blobStoreFromEnv } from "./blob-store.ts";
 import { openLibrary } from "./library.ts";
 import { offsiteUpload } from "./offsite-backup.ts";
-import { deployStatusFile, restartFiles, streamRestarter } from "./paths.ts";
+import { deployStatusFile, libraryDir, restartFiles, streamRestarter } from "./paths.ts";
 import { deployEvents, readDeployStatus } from "./deploy-status.ts";
 import { startDataDir, startDatabase } from "./data-dir.ts";
 import { streamKeyCheck, watchTransmission } from "./stream-config.ts";
@@ -71,7 +71,8 @@ const env = process.env;
 const scenePort = Number(env.FM_SCENE_PORT || 8080);
 const wsPort = Number(env.FM_WS_PORT || 8081);
 const controlPort = Number(env.FM_CONTROL_PORT || 8083);
-// The data volume (controller/paths.ts): FM_DATA_DIR on the VM, and the scene runs as its own service (FM_SPAWN_SCENE=0).
+// The station's data folder (controller/paths.ts, #599): FM_DATA_DIR on the VM for mar-de-ajo, FM_DATA_DIR/stations/<id>/
+// for another station; everything below but the library is kept there, and on the VM the scene runs as its own service (FM_SPAWN_SCENE=0).
 // It is checked before anything opens it (#504): a folder that is missing, read-only or where a file cannot be written and read back stops
 // the start with its reason.
 const data = startDataDir(env, path.join(ROOT, "data"));
@@ -115,7 +116,8 @@ await usage.preload();
 // their sha256, brought from the storage's `library` container (FM_STORAGE_ACCOUNT) by the sync and checked before they
 // play. A storage configuration that fails leaves the radio on what is on its disk.
 const blobs = await blobStoreFromEnv(env).catch((err) => (console.log(JSON.stringify({ storage: "refused", reason: (err as Error).message })), null));
-const library = await openLibrary({ dir: path.join(dataDir, "library"), db: storage.db, station: storage.station, blobs });
+// The library's folder is shared by every station on the machine (#599): FM_DATA_DIR/library/, whatever the station.
+const library = await openLibrary({ dir: libraryDir(env, path.join(ROOT, "data")), db: storage.db, station: storage.station, blobs });
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 for (const entry of settings.loadAudit()) await storage.audit(entry); // what loading the settings changed on its own (#373)
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.

@@ -76,18 +76,21 @@ main() {
   # The secrets that belong to one station: its stream keys and its channel's credentials.
   STATION_SECRETS=(YT_STREAM_KEY YT_TEST_STREAM_KEY YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN)
   # The home target's drop-in for fm-round: FM_TARGET=home, so its default infra rates are 0 (#339).
-  TARGET_DROP_IN=/etc/systemd/system/fm-round.service.d/target.conf
+  TARGET_DROP_IN=/etc/systemd/system/fm-round@.service.d/target.conf
+  # Its place before the stations (#599), removed.
+  OLD_TARGET_DROP_IN=/etc/systemd/system/fm-round.service.d/target.conf
   USER_NAME=diluxone
   PACKAGES=(xvfb pulseaudio ffmpeg jq git unattended-upgrades)
+  # The services of a station (#599), each a template run once per station as <unit>@<station>.
   UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
   # The units from before the stations (#599): stopped, disabled and removed by the migration to the templates.
   OLD_UNITS=(fm-xvfb.service fm-audio.service fm-scene.service fm-browser.service fm-stream.service fm-round.service
     fm-browser-restart.path fm-browser-restart.service fm-audio-restart.path fm-audio-restart.service
     fm-stack-restart.path fm-stack-restart.service)
   # The music watchdog's restarts (#347), one pair per step of the on-air ladder (#414): a path unit, enabled, and the
-  # root oneshot it starts.
-  WATCH_PATHS=(fm-browser-restart.path fm-audio-restart.path fm-stack-restart.path)
-  WATCH_UNITS=(fm-browser-restart.path fm-browser-restart.service fm-audio-restart.path fm-audio-restart.service fm-stack-restart.path fm-stack-restart.service)
+  # root oneshot it starts, each a template per station too (#599).
+  WATCH_PATHS=(fm-browser-restart fm-audio-restart fm-stack-restart)
+  WATCH_UNITS=(fm-browser-restart@.path fm-browser-restart@.service fm-audio-restart@.path fm-audio-restart@.service fm-stack-restart@.path fm-stack-restart@.service)
   # The deploy (#584): a timer, enabled, and the root oneshot it starts (infra/deploy.sh).
   DEPLOY_TIMER=fm-deploy.timer
   DEPLOY_UNITS=(fm-deploy.service fm-deploy.timer)
@@ -391,7 +394,7 @@ chromium() {
   fi
 }
 
-# Who holds X display :$1: nothing (free), "ours" (fm-xvfb's main process), or "<pid> <comm>" (another process; pid
+# Who holds X display :$1: nothing (free), "ours" (fm-xvfb@mar-de-ajo's main process, or fm-xvfb's before #599), or "<pid> <comm>" (another process; pid
 # and comm are "?" when only the socket is there). A lock file counts only while its pid is alive.
 display_holder() {
   local n="$1" pid="" comm
@@ -400,7 +403,7 @@ display_holder() {
     [[ -n "$pid" && -d "$R/proc/$pid" ]] || pid=""
   fi
   if [[ -n "$pid" ]]; then
-    if [[ "$pid" == "$(sc show -p MainPID --value fm-xvfb 2>/dev/null || true)" ]]; then
+    if [[ "$pid" == "$(sc show -p MainPID --value "fm-xvfb@$FIRST_STATION" 2>/dev/null || true)" || "$pid" == "$(sc show -p MainPID --value fm-xvfb 2>/dev/null || true)" ]]; then
       echo ours
       return
     fi
@@ -555,6 +558,7 @@ station_env() {
     "FM_PULSE_SINK=$sink" \
     "FM_PULSE_DIR=$pulse" \
     "PULSE_SERVER=unix:$pulse/native" \
+    "PULSE_SINK=$sink" \
     "FM_ONAIR_DEVICE=$sink.monitor" \
     "FM_SCENE_PORT=$base" \
     "FM_WS_PORT=$((base + 1))" \
@@ -579,7 +583,8 @@ station_secrets() {
   fi
 }
 
-# FM_TARGET=home for fm-round on the home target, in a drop-in; on the VM no drop-in (the default, vm).
+# FM_TARGET=home for fm-round@ on the home target, in a drop-in every station's fm-round shares; on the VM no drop-in
+# (the default, vm). The drop-in of fm-round.service, from before the stations (#599), is removed.
 target() {
   if [[ "$HOME_TARGET" == 1 ]]; then
     install_text $'[Service]\nEnvironment=FM_TARGET=home' "$TARGET_DROP_IN" 644 root:root
@@ -587,28 +592,32 @@ target() {
     rm -f "$R$TARGET_DROP_IN"
     changed "$TARGET_DROP_IN: removed"
   fi
+  if [[ -e "$R$OLD_TARGET_DROP_IN" ]]; then
+    rm -f "$R$OLD_TARGET_DROP_IN"
+    rmdir "$R${OLD_TARGET_DROP_IN%/*}" 2>/dev/null || true
+    changed "$OLD_TARGET_DROP_IN: removed"
+  fi
 }
 
-# The deployed state: the commit and each installed unit's checksum, one "<name> <value>" line each. It is written
-# only after systemd reloaded and every service runs it, so a run that fails in between leaves the old one and the
-# next run reloads and restarts again.
+# The deployed state: the commit, each installed unit's checksum and each station's env file's, one "<name> <value>"
+# line each. It is written only after systemd reloaded and every service runs it, so a run that fails in between leaves
+# the old one and the next run reloads and restarts again. A secrets file is never hashed here (the file is readable).
 deployed_state() {
-  local unit
+  local unit id
   printf 'commit %s\n' "$WANT"
   for unit in "${UNITS[@]}"; do
-    printf '%s %s\n' "$unit" "$(sha256sum <"$R/etc/systemd/system/$unit.service" | cut -d' ' -f1)"
+    printf '%s@.service %s\n' "$unit" "$(sha256sum <"$R/etc/systemd/system/$unit@.service" | cut -d' ' -f1)"
   done
   for unit in "${WATCH_UNITS[@]}" "${DEPLOY_UNITS[@]}"; do
     printf '%s %s\n' "$unit" "$(sha256sum <"$R/etc/systemd/system/$unit" | cut -d' ' -f1)"
   done
-  # Only where display.env exists (the home target): the VM's state stays as it was.
-  if [[ -f "$R$DISPLAY_ENV" ]]; then
-    printf 'display %s\n' "$(sha256sum <"$R$DISPLAY_ENV" | cut -d' ' -f1)"
-  fi
-  # Only where the target drop-in exists (the home target), likewise.
+  # Only where the target drop-in exists (the home target): the VM's state stays as it was.
   if [[ -f "$R$TARGET_DROP_IN" ]]; then
     printf 'target %s\n' "$(sha256sum <"$R$TARGET_DROP_IN" | cut -d' ' -f1)"
   fi
+  for id in $(station_ids); do
+    printf 'station:%s %s\n' "$id" "$(sha256sum <"$R$STATIONS_DIR/$id.env" | cut -d' ' -f1)"
+  done
 }
 
 # The runtime folder (#504): a tmpfiles.d entry recreates it at every boot, and it is made now for this one. The
@@ -645,9 +654,6 @@ old_units_present() {
   return 1
 }
 
-# The fm-* units from the repo: copied when they differ, enabled and started when they are not, and restarted
-# when their unit or the code changed since the last deploy that went through.
-
 # The library's move to the records (#596): npm run library:migrate as diluxone with the services' secrets, one fixed
 # command, before the services restart, so the radio starts on library rows and flat <sha256>.mp3 files. Once done it
 # changes nothing (and uploads what FM_STORAGE_ACCOUNT's container lacks); a failure of the migration itself fails the
@@ -658,30 +664,49 @@ library_migrate() {
   systemd-run --uid=diluxone --pipe --wait --collect -p EnvironmentFile="$SECRETS" -E FM_MODE=production -E FM_DATA_DIR="$DATA" /usr/bin/npm --prefix "$APP" run --silent library:migrate </dev/null ||
     fail "npm run library:migrate failed: the library stays as it was; fix what it printed and run this again"
 }
+
+# The migration to the stations (#599): every unit from before them is stopped, disabled and removed, and mar-de-ajo's
+# instances take over in the same run (units()), with the same display, sink, ports, frame and data. Sets MIGRATED.
+migrate_units() {
+  local unit found=()
+  MIGRATED=0
+  for unit in "${OLD_UNITS[@]}"; do
+    [[ -e "$R/etc/systemd/system/$unit" ]] && found+=("$unit")
+  done
+  [[ ${#found[@]} -gt 0 ]] || return 0
+  sc stop "${found[@]}" || true
+  sc disable --quiet "${found[@]}" || true
+  for unit in "${found[@]}"; do
+    rm -f "$R/etc/systemd/system/$unit"
+    changed "$unit: stopped, disabled and removed, $FIRST_STATION runs its template now"
+  done
+  MIGRATED=1
+}
+
+# The fm-* templates from the repo: copied when they differ, each station's instances enabled and started when they
+# are not, and restarted when a template, the station's env file or the code changed since the last deploy
+# that went through.
 units() {
-  local unit now before
+  local unit now before id inst
   rundir
   for unit in "${UNITS[@]}"; do
-    install_file "$R$APP/infra/systemd/$unit.service" "/etc/systemd/system/$unit.service" 644 root:root
+    install_file "$R$APP/infra/systemd/$unit@.service" "/etc/systemd/system/$unit@.service" 644 root:root
   done
   for unit in "${WATCH_UNITS[@]}" "${DEPLOY_UNITS[@]}"; do
     install_file "$R$APP/infra/systemd/$unit" "/etc/systemd/system/$unit" 644 root:root
   done
+  migrate_units
   now="$(deployed_state)"
   before="$(cat "$R$DEPLOYED" 2>/dev/null || true)"
-  local commit_moved=0 reload=0 moved=()
+  local commit_moved=0 reload="$MIGRATED" moved=()
   [[ "$(grep '^commit ' <<<"$before" || true)" == "commit $WANT" ]] || commit_moved=1
-  # A new display restarts the three units that use it.
-  if [[ "$(grep '^display ' <<<"$before" || true)" != "$(grep '^display ' <<<"$now" || true)" ]]; then
-    moved+=(fm-xvfb fm-browser fm-stream)
-  fi
-  # A new, changed or removed target drop-in reloads systemd and restarts fm-round.
+  # A new, changed or removed target drop-in reloads systemd and restarts every fm-round@.
   if [[ "$(grep '^target ' <<<"$before" || true)" != "$(grep '^target ' <<<"$now" || true)" ]]; then
-    moved+=(fm-round)
+    moved+=(fm-round@.service)
     reload=1
   fi
-  for unit in "${UNITS[@]}" "${WATCH_UNITS[@]}" "${DEPLOY_UNITS[@]}"; do
-    if [[ "$(grep "^$unit " <<<"$before" || true)" != "$(grep "^$unit " <<<"$now")" ]]; then
+  for unit in "${UNITS[@]/%/@.service}" "${WATCH_UNITS[@]}" "${DEPLOY_UNITS[@]}"; do
+    if [[ "$(grep -F "$unit " <<<"$before" | head -n 1 || true)" != "$(grep -F "$unit " <<<"$now" | head -n 1)" ]]; then
       moved+=("$unit")
       reload=1
     fi
@@ -690,28 +715,35 @@ units() {
     sc daemon-reload
     echo "systemd: reloaded"
   fi
-  for unit in "${UNITS[@]}"; do
-    if ! sc is-enabled --quiet "$unit" || ! sc is-active --quiet "$unit"; then
-      sc enable --now --quiet "$unit"
-      changed "$unit: enabled and started"
-    elif [[ "$commit_moved" == 1 || " ${moved[*]} " == *" $unit "* ]]; then
-      sc restart "$unit"
-      changed "$unit: restarted"
-    else
-      echo "$unit: running"
-    fi
-  done
-  # The watchers: enabled and started once; a changed path unit is restarted. Their services only run when asked.
-  for unit in "${WATCH_PATHS[@]}"; do
-    if ! sc is-enabled --quiet "$unit" || ! sc is-active --quiet "$unit"; then
-      sc enable --now --quiet "$unit"
-      changed "$unit: enabled and started"
-    elif [[ " ${moved[*]} " == *" $unit "* ]]; then
-      sc restart "$unit"
-      changed "$unit: restarted"
-    else
-      echo "$unit: watching"
-    fi
+  for id in $(station_ids); do
+    # A station whose env file changed restarts all its services.
+    local station_moved=0
+    if [[ "$(grep -F "station:$id " <<<"$before" || true)" != "$(grep -F "station:$id " <<<"$now")" ]]; then station_moved=1; fi
+    for unit in "${UNITS[@]}"; do
+      inst="$unit@$id"
+      if ! sc is-enabled --quiet "$inst" || ! sc is-active --quiet "$inst"; then
+        sc enable --now --quiet "$inst"
+        changed "$inst: enabled and started"
+      elif [[ "$commit_moved" == 1 || "$station_moved" == 1 || " ${moved[*]} " == *" $unit@.service "* ]]; then
+        sc restart "$inst"
+        changed "$inst: restarted"
+      else
+        echo "$inst: running"
+      fi
+    done
+    # The watchers: enabled and started once; a changed path unit is restarted. Their services only run when asked.
+    for unit in "${WATCH_PATHS[@]}"; do
+      inst="$unit@$id.path"
+      if ! sc is-enabled --quiet "$inst" || ! sc is-active --quiet "$inst"; then
+        sc enable --now --quiet "$inst"
+        changed "$inst: enabled and started"
+      elif [[ " ${moved[*]} " == *" $unit@.path "* ]]; then
+        sc restart "$inst"
+        changed "$inst: restarted"
+      else
+        echo "$inst: watching"
+      fi
+    done
   done
   # The deploy's timer: enabled and started once, restarted when it changed. Its service only runs when the timer
   # fires: provision.sh never starts a deploy (deploy.sh runs provision.sh).
