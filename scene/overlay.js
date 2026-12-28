@@ -82,10 +82,12 @@
       if (!guardsNow.length) return { maxWidth: null };
       lineHeight = measured("x", null).h;
       if (!lineHeight) return { maxWidth: null }; // nothing laid out (no stylesheet): the fade still guards her
-      const ok = (b) => !b.overflow && b.h < lineHeight * 2.5 && !guardsNow.some((g) => FM.ticker.overlaps({ ...b, h: b.h + SLIDE }, g));
+      const slid = (b) => ({ ...b, h: b.h + SLIDE }); // its box on the way in, too
+      const ok = (b) => !b.overflow && b.h < lineHeight * 2.5 && !guardsNow.some((g) => FM.ticker.overlaps(slid(b), g));
       const natural = measured(text, null);
       if (ok(natural)) return { maxWidth: null };
-      const hit = guardsNow.filter((g) => FM.ticker.overlaps(natural, g) && g.x > natural.x);
+      // The guards it meets, the slide counted as in `ok`: lifted right above the panel, the slide alone may reach her.
+      const hit = guardsNow.filter((g) => FM.ticker.overlaps(slid(natural), g) && g.x > natural.x);
       if (!hit.length) return null;
       const maxWidth = Math.min(...hit.map((g) => g.x)) - GUARD_GAP - natural.x;
       if (maxWidth < MIN_WIDTH || maxWidth >= natural.w) return null;

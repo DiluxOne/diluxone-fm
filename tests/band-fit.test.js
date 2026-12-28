@@ -68,14 +68,21 @@ test("C6 (#636): with Estelita near the band and a 3-option vote, the band shows
   const today = layout(full, {});
   assert.ok(today.h === 2 * BAND.linePx && overlaps({ x: BAND.left, y: STAGE - BAND.rest - today.h, w: today.w, h: today.h }, ESTELITA), "today's vote line covers her");
 
+  // She is there before any line starts, as on air: the frame loop's first `update` comes before the controller's lists.
+  overlay.update(start, [ESTELITA]);
   overlay.messages(FM.stripMessages.defaults(), start);
-  overlay.playing({ genre: "bossa", vibe: "chill" });
+  // Electrónica de noche: the playing line, one line long, reaches past her left edge.
+  overlay.playing({ genre: "electronica", vibe: "night" });
   overlay.vote(vote, start);
   const { strip } = doc.nodes;
   const samples = [];
+  let lifted = 0;
   for (let at = start; at <= start + 60_000; at += 200) {
     overlay.update(at, [ESTELITA]);
     const on = strip.classList.contains("on") && !strip.classList.contains("dodge");
+    if (on && strip.classList.contains("lifted")) lifted++;
+    // The band fades in from 10 px lower (`.strip`'s translateY): a line on never reaches her box on its way in either.
+    if (on) assert.ok(!overlaps({ x: strip.offsetLeft, y: strip.offsetTop, w: strip.offsetWidth, h: strip.offsetHeight + 10 }, ESTELITA), `"${doc.nodes["strip-text"].textContent}" slides over her at ${at - start} ms`);
     samples.push({ t: at - start, on, text: doc.nodes["strip-text"].textContent, box: { x: strip.offsetLeft, y: strip.offsetTop, w: strip.offsetWidth, h: strip.offsetHeight } });
   }
   let emptySince = null;
@@ -90,6 +97,7 @@ test("C6 (#636): with Estelita near the band and a 3-option vote, the band shows
     }
   }
   assert.ok(longest <= 3000, `the band was without a visible line for ${longest} ms`);
+  assert.ok(lifted > 0, "a line showed right above the vote panel while it was up");
   const voteLines = samples.filter((s) => s.on && ["[1]", "[2]", "[3]"].every((n) => s.text.includes(n)));
   assert.ok(voteLines.length > 0, `the band showed the options with their numbers: ${[...new Set(samples.filter((s) => s.on).map((s) => s.text))].join(" | ")}`);
 });
