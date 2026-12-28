@@ -498,6 +498,7 @@ station() {
   fix_perms "$env" 644 root:root
   if [[ -e "$R$secrets" ]]; then
     echo "$secrets: exists, left as it is"
+    [[ "$id" != "$FIRST_STATION" ]] || strip_moved_secrets
   else
     station_secrets "$id"
   fi
@@ -577,10 +578,25 @@ station_secrets() {
   done
   install_text "$(printf '%s\n' "# DiloFM station $id's secrets (#599): its stream keys and its channel's credentials. Fill in, then restart its fm-*@$id services." "${lines[@]}")" "$file" 600 root:root
   [[ "$id" == "$FIRST_STATION" ]] || return 0
-  pattern="^($(IFS='|'; echo "${STATION_SECRETS[*]}"))="
-  if grep -Eq "$pattern" "$R$SECRETS"; then
-    install_text "$(grep -Ev "$pattern" "$R$SECRETS" || true)" "$SECRETS" 600 root:root
-  fi
+  strip_moved_secrets
+}
+
+# The first station's keys out of secrets.env, each only where its value is the one in the station's secrets file:
+# after the migration, and again after a rollback to a commit from before the stations copied them back (deploy.sh).
+# A key whose value differs (one Dilo typed there since) stays, and the station's file still wins (read after it).
+strip_moved_secrets() {
+  local file="$STATIONS_DIR/$FIRST_STATION.secrets.env" key keep=() line drop=0
+  [[ -f "$R$file" && -f "$R$SECRETS" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    key="${line%%=*}"
+    if [[ "$line" == *=* && " ${STATION_SECRETS[*]} " == *" $key "* ]] && grep -qxF -- "$line" "$R$file"; then
+      drop=1
+      continue
+    fi
+    keep+=("$line")
+  done <"$R$SECRETS"
+  [[ "$drop" == 1 ]] || return 0
+  install_text "$(printf '%s\n' "${keep[@]}")" "$SECRETS" 600 root:root
 }
 
 # FM_TARGET=home for fm-round@ on the home target, in a drop-in every station's fm-round shares; on the VM no drop-in

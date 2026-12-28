@@ -350,6 +350,13 @@ const DEPENDS: Record<string, string[]> = {
 const WATCH_UNITS = ["browser", "audio", "stack"].flatMap((step) => [`fm-${step}-restart@.path`, `fm-${step}-restart@.service`]);
 const DEPLOY_UNITS = ["fm-deploy.service", "fm-deploy.timer"]; // the deploy (#584, tests/deploy-units.test.mts)
 
+test("fm-audio@ clears what PulseAudio left in its station's folder on every stop, keeping the folder tmpfiles.d made (#599)", () => {
+  const { keys } = unitFile("fm-audio");
+  assert.equal(keys.RuntimeDirectory, undefined, "the folder is tmpfiles.d's, never removed with the service");
+  assert.deepEqual(keys.ExecStopPost, ["-/usr/bin/find ${FM_PULSE_DIR} -mindepth 1 -delete"]);
+  assert.match(keys.ExecStart.join(" "), /PULSE_RUNTIME_PATH=\$\{FM_PULSE_DIR\}/, "the folder it clears is the one PulseAudio runs in");
+});
+
 test("the six fm-* templates restart always after 5 s, run as diluxone and follow SPEC 4.3's dependencies within their station (C3)", () => {
   const files = fs.readdirSync(new URL("../infra/systemd/", import.meta.url)).sort();
   assert.deepEqual(files, [...UNITS.map((u) => `${u}@.service`), ...WATCH_UNITS, ...DEPLOY_UNITS].sort());

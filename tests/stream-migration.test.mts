@@ -103,4 +103,17 @@ test("C2: provision.sh on a machine provisioned as today moves it to the @mar-de
   const again = s.run("provision.sh");
   assert.equal(again.status, 0, again.stderr);
   assert.match(again.stdout, /\nchanged: 0\n$/);
+
+  // A rollback to a commit from before the stations copied the keys back into secrets.env (deploy.sh), and Dilo typed
+  // a new test key there meanwhile: the next run takes out only the keys whose value is the station's own.
+  fs.appendFileSync(secrets, `YT_STREAM_KEY=${GOLDEN.key}\nYT_TEST_STREAM_KEY=typed-after-the-rollback\n`);
+  s.reset();
+  const after = s.run("provision.sh");
+  assert.equal(after.status, 0, after.stderr);
+  const left = fs.readFileSync(secrets, "utf8");
+  assert.doesNotMatch(left, /^YT_STREAM_KEY=/m, "the station's own key leaves secrets.env again");
+  assert.match(left, /^YT_TEST_STREAM_KEY=typed-after-the-rollback$/m, "a key typed since stays");
+  assert.match(left, /^FM_REPO_TOKEN=/m, "the shared secrets stay");
+  assert.equal(fs.statSync(secrets).mode & 0o777, 0o600);
+  assert.ok(!after.stdout.includes(GOLDEN.key) && !after.stderr.includes(GOLDEN.key), "the key is never printed");
 });

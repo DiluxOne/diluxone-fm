@@ -36,6 +36,10 @@ main() {
   STATIONS_DIR=/etc/diluxone/stations
   LOCK=/run/fm-deploy.lock
   SERVICES=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
+  # The first station, which took the machine's units over, and the keys provision.sh moved into its secrets file.
+  FIRST_STATION=mar-de-ajo
+  STATION_SECRETS=(YT_STREAM_KEY YT_TEST_STREAM_KEY YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN)
+  WATCH_PATHS=(fm-browser-restart fm-audio-restart fm-stack-restart)
   # 20 readings, one every 30 s (a 20 s pause and the 10 s sound read): the 10 minutes, counted, not timed.
   READINGS=20
   PAUSE=20
@@ -190,6 +194,7 @@ provision() {
   local sha="$1" file="$WORK/provision-$1.sh" args=()
   git -C "$R$APP" show "$sha:infra/provision.sh" >"$file" || return 1
   chmod 700 "$file"
+  before_stations "$file"
   [[ "$TARGET" != home ]] || args+=(--home)
   if grep -q -e '--deploy' "$file"; then args+=(--deploy "$sha"); else args+=("$sha"); fi
   local start
@@ -200,6 +205,37 @@ provision() {
     log "provision.sh ${sha:0:7}: failed after $(($(date +%s) - start)) s"
     return 1
   fi
+}
+
+# A commit from before the stations (#599), whose provision.sh installs no template (a rollback over the migration):
+# its own fm-* units need the display, the sink and the ports the stations' instances hold, and its fm-stream and
+# fm-round read only secrets.env. So every station's instances are stopped and disabled first (their env and secrets
+# files stay, and main's provision.sh brings them back when main moves), and the keys the migration moved into the
+# first station's secrets file are copied back into secrets.env where it lacks them, never printed.
+before_stations() {
+  local file="$1" id unit insts=() key value add=() own="$R$STATIONS_DIR/$FIRST_STATION.secrets.env" tmp
+  ! grep -qF '@.service' "$file" || return 0
+  for id in $(station_ids); do
+    [[ "$id" != - ]] || continue
+    for unit in "${WATCH_PATHS[@]}"; do insts+=("$unit@$id.path"); done
+    for unit in "${SERVICES[@]}"; do insts+=("$unit@$id.service"); done
+  done
+  if [[ ${#insts[@]} -gt 0 ]]; then
+    systemctl disable --now --quiet "${insts[@]}" || true
+    log "stations: ${#insts[@]} instances stopped and disabled for a commit from before them"
+  fi
+  [[ -f "$own" ]] || return 0
+  for key in "${STATION_SECRETS[@]}"; do
+    grep -q "^$key=" "$R$SECRETS" 2>/dev/null && continue
+    value="$(sed -n "s/^$key=//p" "$own" | tail -n 1 | tr -d '\r')"
+    [[ -n "$value" ]] && add+=("$key=$value")
+  done
+  [[ ${#add[@]} -gt 0 ]] || return 0
+  tmp="$(mktemp "$R$SECRETS.XXXXXX")"
+  chmod 600 "$tmp"
+  { cat "$R$SECRETS" 2>/dev/null; printf '%s\n' "${add[@]}"; } >"$tmp"
+  mv -f "$tmp" "$R$SECRETS"
+  log "stations: ${#add[@]} keys copied back into $SECRETS for a commit from before them"
 }
 
 # The stations' ids, one per line: each <id>.env in STATIONS_DIR named like a station id; "-" when there is none (the
