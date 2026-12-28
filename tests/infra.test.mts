@@ -420,7 +420,7 @@ test("the browser restart for the music watchdog: a path unit, a rate-limited ro
   assert.equal(bad.stdout.split("\n").filter((l) => l.startsWith("FAIL: music: ")).length, 3, bad.stdout);
   // The default run includes it, on the VM and on the home target.
   const verify = read("infra/verify.sh");
-  assert.match(verify, /checks=\(restart display pointer ports secrets music deploy\)/);
+  assert.match(verify, /checks=\(stations restart display pointer ports secrets music deploy\)/);
   assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music deploy\)/);
 });
 
@@ -677,7 +677,7 @@ test("verify.sh display passes when the page fills 1280x720, and fails naming th
   // The usage line lists it.
   const unknown = s.run("verify.sh", ["nope"]);
   assert.equal(unknown.status, 2);
-  assert.match(unknown.stderr, /\(restart, display, pointer, ports, /);
+  assert.match(unknown.stderr, /\(stations, restart, display, pointer, ports, /);
 });
 
 // #369: the pointer never goes on air. verify.sh pointer reads fm-stream's live command line (NUL-separated, from
@@ -751,11 +751,11 @@ test("verify.sh pointer fails unless fm-stream's x11grab has -draw_mouse 0, and 
 
   // The default run and the home run include it, right after display; the usage line lists it.
   const text = read("infra/verify.sh");
-  assert.match(text, /checks=\(restart display pointer ports secrets music deploy\)/);
+  assert.match(text, /checks=\(stations restart display pointer ports secrets music deploy\)/);
   assert.match(text, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music deploy\)/);
   const unknown = s.run("verify.sh", ["nope"]);
   assert.equal(unknown.status, 2);
-  assert.match(unknown.stderr, /\(restart, display, pointer, ports, /);
+  assert.match(unknown.stderr, /\(stations, restart, display, pointer, ports, /);
 });
 
 test("create-vm.sh opens only port 22: no other port or rule in the script (C4)", () => {
@@ -1029,7 +1029,7 @@ test("verify.sh onair-frame: ok for a fresh frame, FAIL when it is missing or ol
   const stale = s.run("verify.sh", ["onair-frame"]);
   assert.equal(stale.status, 1);
   assert.match(stale.stdout, /^FAIL: onair-frame: the on-air frame is 4[0-9] s old \(more than 10 s\)/m);
-  assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "infra", "verify.sh"), "utf8"), /checks=\(restart display pointer ports secrets music deploy\)/);
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "infra", "verify.sh"), "utf8"), /checks=\(stations restart display pointer ports secrets music deploy\)/);
 });
 
 test("AGENTS.md keeps #414's permanent rules in its Video rules: no kiosk latency (#428) and the on-air restart ladder", () => {

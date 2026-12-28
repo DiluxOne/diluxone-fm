@@ -73,6 +73,6 @@ test("C4: provision.sh installs both units and enables the timer, never starting
   assert.match(bad.stdout, /^FAIL: deploy: fm-deploy\.timer is not enabled and active: run provision\.sh again$/m);
   // It is part of the default run and of the home target's.
   const verify = fs.readFileSync(path.join(REPO, "infra/verify.sh"), "utf8");
-  assert.match(verify, /checks=\(restart display pointer ports secrets music deploy\)/);
+  assert.match(verify, /checks=\(stations restart display pointer ports secrets music deploy\)/);
   assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music deploy\)/);
 });

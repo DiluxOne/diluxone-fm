@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Checks a provisioned VM (issue #217's C3 to C5), as root on the VM:
-#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check: restart display pointer ports secrets music deploy)
-#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, display, pointer, ports, secrets, music, deploy)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check: stations restart display pointer ports secrets music deploy)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: stations, restart, display, pointer, ports, secrets, music, deploy)
+# stations (#599) prints "ok <station>" for each station whose six fm-*@<station> services are active and whose env
+# file holds no secret, else one "FAIL <station>: <what>" line per fault (its ids and states only, never a value).
+# It is not in the home run, whose pushes need fm-stream stopped.
 # display grabs one frame of the radio's display and fails unless the page fills it (issue #336).
 # pointer fails unless fm-stream's ffmpeg (or, while it is stopped, its stream.sh) grabs with -draw_mouse 0 (#369).
 #   sudo bash /opt/diluxone/fm/infra/verify.sh onair-frame (never in the default run) fails unless Monitor's on-air
@@ -132,6 +135,27 @@ check_restart() {
     if [[ "$back" == 1 ]]; then ok "$unit: killed (pid $pid), back in ${elapsed} ms (pid $now)"; else bad "$unit: killed (pid $pid), not back within 10 s"; fi
     settle || bad "$unit: the fm-* services did not all come back after its kill"
   done
+  done
+}
+
+# #599: each station alone, "ok <station>" or "FAIL <station>: fm-stream not active" (one line per fault), so a
+# stopped stream names its station. Its env file must hold no secret: only a key's name is printed, never its value.
+check_stations() {
+  local id unit fault key
+  for id in $(stations); do
+    fault=0
+    for unit in "${UNITS[@]}"; do
+      if ! systemctl is-active --quiet "$unit@$id"; then
+        echo "FAIL $id: $unit not active"
+        fault=1
+      fi
+    done
+    while IFS= read -r key; do
+      [[ -n "$key" ]] || continue
+      echo "FAIL $id: $key is a secret in $id.env, it belongs in $id.secrets.env"
+      fault=1
+    done < <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$STATIONS_DIR/$id.env" 2>/dev/null | grep -E '^(YT_|ANTHROPIC_|FM_REPO_TOKEN|.*(TOKEN|SECRET|PASSWORD|_KEY)$)' | sort -u || true)
+    if [[ "$fault" == 0 ]]; then echo "ok $id"; else FAILED=$((FAILED + 1)); fi
   done
 }
 
@@ -735,7 +759,7 @@ check_deploy() {
 }
 
 checks=("$@")
-[[ ${#checks[@]} -gt 0 ]] || checks=(restart display pointer ports secrets music deploy)
+[[ ${#checks[@]} -gt 0 ]] || checks=(stations restart display pointer ports secrets music deploy)
 if [[ " ${checks[*]} " == *" home "* ]]; then
   HOME_TARGET=1
   expanded=()
@@ -746,6 +770,7 @@ if [[ " ${checks[*]} " == *" home "* ]]; then
 fi
 for check in "${checks[@]}"; do
   case "$check" in
+    stations) check_stations ;;
     restart) check_restart ;;
     display) check_display ;;
     pointer) check_pointer ;;
@@ -760,7 +785,7 @@ for check in "${checks[@]}"; do
     music) check_music ;;
     deploy) check_deploy ;;
     *)
-      echo "verify.sh: unknown check $check (restart, display, pointer, ports, secrets, music, deploy, keepalive, bindings, upload, ingest, tailscale, onair-frame, or home)" >&2
+      echo "verify.sh: unknown check $check (stations, restart, display, pointer, ports, secrets, music, deploy, keepalive, bindings, upload, ingest, tailscale, onair-frame, or home)" >&2
       exit 2
       ;;
   esac
