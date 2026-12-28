@@ -70,3 +70,19 @@ test("C1: an internal write (no rev) is kept in the database at the next version
   assert.equal(row!.version, 2);
   assert.deepEqual((row!.data as any).moderation.blockedWords, ["spam"]);
 });
+
+test("#597: data:export carries the station's saved settings as settings.json, never an old file left on the volume", async () => {
+  const { exportData, readArchive } = await import("../controller/data-archive.ts");
+  const { openTestStorage } = await import("./helpers/pg.mts");
+  const storage = await openTestStorage();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-export-"));
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ version: 1, rounds: { repliesPerDay: 7 } }));
+  const store = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dir, "settings.json") });
+  await store.save({ rounds: { repliesPerDay: 55 } }, { rev: store.rev() });
+  const archive = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-archive-")), "out.tar.gz");
+  await exportData(dir, archive, {}, { storage });
+  const entry = (await readArchive(archive)).find((e) => e.name === "settings.json");
+  assert.ok(entry?.data, "settings.json is in the archive");
+  assert.equal(JSON.parse(entry!.data!.toString("utf8")).rounds.repliesPerDay, 55);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8")).rounds.repliesPerDay, 7, "the volume's file is untouched");
+});
