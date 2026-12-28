@@ -5,7 +5,7 @@
 // Every recovery the page reports is recorded (security_events, `music_recovery`). When the kiosk stays silent for
 // 90 s, or sends nothing for 60 s while a scene is connected, a `high` event is recorded and the browser is
 // restarted: the controller writes a trigger file that a systemd path unit watches (infra/systemd/
-// fm-browser-restart.path), at most once every 15 minutes; that unit restarts the browser and then the stream. The
+// fm-browser-restart@.path), at most once every 15 minutes; that unit restarts the browser and then the stream. The
 // controller itself never restarts or signals the stream.
 // What actually goes on air (#359, controller/on-air-level.ts) comes in through onAir(): when the sink's monitor has
 // been fully silent (no waves either) for 60 s while the page says it plays, the sound is lost between the page and
@@ -20,7 +20,8 @@
 // The on-air path climbs a ladder (#414): a browser restart that leaves the air silent is not repeated; the next
 // restart (still one every 15 minutes) is `audio` (PulseAudio, the browser and the stream), then `stack` (the display,
 // PulseAudio, the browser and the stream, never fm-scene, whose restart would restart this controller), which
-// repeats. Each step has its own trigger file and root unit (infra/systemd/fm-<step>-restart.*).
+// repeats. Each step has its own trigger file and root unit (infra/systemd/fm-<step>-restart@.*), per station (#599):
+// the file is FM_RUN_DIR/<station>/<step>-restart and its unit restarts only that station's fm-*@<station> units.
 // The page's own path stays the browser restart and never moves the ladder. The air audible again for 15 minutes
 // without a break (a failed read is no break) starts the ladder over at `browser`.
 // The kiosk also counts its late notes (#370, scene/music-timing.js: notes the audio clock had already passed when

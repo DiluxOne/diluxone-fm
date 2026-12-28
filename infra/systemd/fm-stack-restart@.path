@@ -1,0 +1,11 @@
+# Station %i's the on-air ladder's last step (#414) (controller/music-health.ts, #599): the station's controller (as diluxone) writes
+# /run/diluxone/%i/stack-restart, and this starts fm-stack-restart@%i.service. It watches only its own station's file.
+[Unit]
+Description=DiloFM %i: watch for the music watchdog's stack restart request
+
+[Path]
+PathModified=/run/diluxone/%i/stack-restart
+Unit=fm-stack-restart@%i.service
+
+[Install]
+WantedBy=multi-user.target

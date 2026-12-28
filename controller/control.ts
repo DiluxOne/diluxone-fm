@@ -19,7 +19,7 @@ import { startControlServer } from "./control-server.ts";
 import { blobStoreFromEnv } from "./blob-store.ts";
 import { openLibrary } from "./library.ts";
 import { offsiteUpload } from "./offsite-backup.ts";
-import { deployStatusFile, restartFiles, streamRestarter } from "./paths.ts";
+import { deployStatusFile, libraryDir, restartFiles, streamRestarter } from "./paths.ts";
 import { deployEvents, readDeployStatus } from "./deploy-status.ts";
 import { startDataDir, startDatabase } from "./data-dir.ts";
 import { streamKeyCheck, watchTransmission } from "./stream-config.ts";
@@ -71,7 +71,8 @@ const env = process.env;
 const scenePort = Number(env.FM_SCENE_PORT || 8080);
 const wsPort = Number(env.FM_WS_PORT || 8081);
 const controlPort = Number(env.FM_CONTROL_PORT || 8083);
-// The data volume (controller/paths.ts): FM_DATA_DIR on the VM, and the scene runs as its own service (FM_SPAWN_SCENE=0).
+// The station's data folder (controller/paths.ts, #599): FM_DATA_DIR on the VM for mar-de-ajo, FM_DATA_DIR/stations/<id>/
+// for another station; everything below but the library is kept there, and on the VM the scene runs as its own service (FM_SPAWN_SCENE=0).
 // It is checked before anything opens it (#504): a folder that is missing, read-only or where a file cannot be written and read back stops
 // the start with its reason.
 const data = startDataDir(env, path.join(ROOT, "data"));
@@ -105,7 +106,7 @@ const storage = records.storage!;
 // The station's settings live in station_settings (#597): the old settings.json is imported once when the table has no
 // row for the station, and never read again.
 const settings = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log, check: streamKeyCheck(env) });
-// What fm-stream sends (#597): FM_RUN_DIR/stream.json now and after every transmission change, which restarts the stream
+// What fm-stream sends (#597): FM_RUN_DIR/<station>/stream.json now and after every transmission change, which restarts the stream
 // through the watchdog's trigger files (the browser step, or the stack step for a new resolution).
 watchTransmission(settings, env, { log: console.log });
 await storage.importStatsDir(path.join(dataDir, "stats"));
@@ -115,7 +116,8 @@ await usage.preload();
 // their sha256, brought from the storage's `library` container (FM_STORAGE_ACCOUNT) by the sync and checked before they
 // play. A storage configuration that fails leaves the radio on what is on its disk.
 const blobs = await blobStoreFromEnv(env).catch((err) => (console.log(JSON.stringify({ storage: "refused", reason: (err as Error).message })), null));
-const library = await openLibrary({ dir: path.join(dataDir, "library"), db: storage.db, station: storage.station, blobs });
+// The library's folder is shared by every station on the machine (#599): FM_DATA_DIR/library/, whatever the station.
+const library = await openLibrary({ dir: libraryDir(env, path.join(ROOT, "data")), db: storage.db, station: storage.station, blobs });
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 for (const entry of settings.loadAudit()) await storage.audit(entry); // what loading the settings changed on its own (#373)
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
@@ -138,7 +140,7 @@ const chat = youTubeOptions
       },
       // The broadcast recovery (issue #412): an ended broadcast with the stream still pushing is recreated, and when
       // auto-start does not fire the stream reconnects through the music watchdog's trigger file
-      // (fm-browser-restart.path); the controller never signals fm-stream. Its events are `high`, ids only.
+      // (fm-browser-restart@<station>.path); the controller never signals fm-stream. Its events are `high`, ids only.
       restartStream: streamRestarter(env, console.log),
       recordSecurityEvent,
       // Al aire > YouTube (#597): the recovery's times, the privacy of a recreated broadcast, the channel guard and the
@@ -153,9 +155,9 @@ const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre,
 const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;
 if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, Monitor's scene connects to 127.0.0.1");
 // The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
-// The music watchdog's last resort writes FM_RUN_DIR/<step>-restart (browser, audio, stack, #414); fm-<step>-restart.path
-// runs that step's restart.
-// FM_ONAIR_DEVICE (fm.monitor on the VM, fm-round.service) turns on the read of what goes on air (#359).
+// The music watchdog's last resort writes FM_RUN_DIR/<station>/<step>-restart (browser, audio, stack, #414, #599);
+// fm-<step>-restart@<station>.path runs that step's restart of the station's own units.
+// FM_ONAIR_DEVICE (the station's sink monitor, fm.monitor for mar-de-ajo, from its env file) turns on the read of what goes on air (#359).
 // The public site's feed (#331): on only with FM_SITE_INGEST_URL (https) and FM_PUBLIC_FEED_TOKEN; a bad value stops the start.
 let publicFeed;
 try {
