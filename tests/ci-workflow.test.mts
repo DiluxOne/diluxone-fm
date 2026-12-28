@@ -521,3 +521,27 @@ test("#644 C4: altered copies of ci.yml with one name for every part or a narrow
     assert.ok(artifactProblems(text).length > 0, `${name}: the check fails it`);
   }
 });
+
+// The `test` gate's step, run in bash for a pair of results (#644 C5).
+function gatePasses(text: string, unit: string, e2e: string): boolean {
+  const gate = jobs(text).get("test") ?? "";
+  const run = gate.match(/\n\s*run: \|\n([\s\S]*)$/)?.[1] ?? "";
+  const script = run.replace(/^ {10}/gm, "");
+  const result = spawnSync("bash", ["-e", "-c", script], { env: { ...process.env, UNIT: unit, E2E: e2e }, encoding: "utf8" });
+  return result.status === 0;
+}
+
+test("#644 C5: a part of e2e that failed or was cancelled fails test, and every part runs to its end", () => {
+  const gate = job("test");
+  assert.ok(needs(gate).includes("e2e"), "test waits for every e2e part");
+  assert.match(gate, /\n\s*E2E: \$\{\{ needs\.e2e\.result \}\}\s*\n/, "test reads the matrix's one result, success only when every part succeeded");
+  assert.doesNotMatch(gate, /matrix|continue-on-error/, "no part is read or let through on its own");
+  assert.match(job("e2e"), /\n    strategy:\s*\n      fail-fast: false\s*\n/, "a failed part does not cancel the others' coverage");
+  assert.doesNotMatch(job("e2e"), /continue-on-error/, "a failed part fails the matrix");
+  // GitHub's result for a matrix job: one part that failed makes it failure, one cancelled makes it cancelled.
+  for (const e2e of ["failure", "cancelled"]) assert.equal(gatePasses(ci, "success", e2e), false, `a part ${e2e}: test fails`);
+  assert.equal(gatePasses(ci, "success", "success"), true, "every part passed: test passes");
+  const lenient = ci.replace('[ "$E2E" != "success" ]', '[ "$E2E" = "failure" ]');
+  assert.notEqual(lenient, ci, "the copy alters the real gate");
+  assert.equal(gatePasses(lenient, "success", "cancelled"), true, "a gate that lets a cancelled part through is caught");
+});
