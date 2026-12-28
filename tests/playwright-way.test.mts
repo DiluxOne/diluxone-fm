@@ -112,6 +112,36 @@ test("#641 C1: the playwright way's layer is browser, one of the engine's layers
   assert.deepEqual(layers, ["browser"], `repro.ways.playwright.layer: ${JSON.stringify(w.layer)}`);
 });
 
+// The names of `repro.ways`: its keys at four spaces, up to the next key at the way's indentation or less.
+function wayNames(): string[] {
+  const lines = policyLines();
+  const repro = lines.findIndex((l) => /^repro:\s*$/.test(l));
+  assert.ok(repro >= 0, "review-policy.yml has no repro");
+  const ways = lines.findIndex((l, i) => i > repro && /^ {2}ways:\s*$/.test(l));
+  assert.ok(ways >= 0, "review-policy.yml has no repro.ways");
+  const names: string[] = [];
+  for (const line of lines.slice(ways + 1)) {
+    if (/^ {0,2}\S/.test(line)) break;
+    const name = /^ {4}([\w-]+):\s*$/.exec(line);
+    if (name) names.push(name[1]);
+  }
+  return names;
+}
+
+// The layers the engine knows (#641).
+const LAYERS = ["logic", "browser", "cli", "api", "workflow"];
+
+test("#641 C2: every way of repro.ways declares at least one layer, each one the engine knows", () => {
+  const names = wayNames();
+  assert.ok(names.includes("node") && names.includes("playwright"), `repro.ways: ${JSON.stringify(names)}`);
+  for (const name of names) {
+    const { layer } = way(name);
+    const layers = Array.isArray(layer) ? layer : layer ? [layer] : [];
+    assert.ok(layers.length > 0, `repro.ways.${name} declares no layer`);
+    for (const l of layers) assert.ok(LAYERS.includes(l), `repro.ways.${name}.layer: ${l} is not one of ${LAYERS.join(", ")}`);
+  }
+});
+
 // The command the check runs for one spec: the way's `run` with `{test}` replaced, split into its environment, the
 // program and its arguments (no quoting beyond the PATH assignment's double quotes).
 function command(run: string, spec: string) {
