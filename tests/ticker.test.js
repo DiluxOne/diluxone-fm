@@ -434,3 +434,31 @@ test("C1 (#636): with Estelita where the vote line would cover her, the band sho
   for (const n of ["[1]", "[2]", "[3]"]) assert.ok(seen.text.includes(n), seen.text);
   assert.ok(!ticker.overlaps(bandBox(seen.text, seen.layout), ESTELITA), `${seen.text} covers her`);
 });
+
+test("C2 (#636): the AI disclosure that fits in no form gives its turn to a line that fits, and is the next shown once it fits", () => {
+  const AI = "Esta música es creada con inteligencia artificial en tiempo real";
+  const strip = ticker.createStrip({ start: T0, tips });
+  strip.setMessages(stripMessages.defaults(), T0);
+  strip.playing("Suena: Bossa tranqui");
+  strip.vote(voteFn(voteMessage(T0)), T0);
+  let refuse = true;
+  const model = modelFit(() => [ESTELITA]);
+  assert.equal(model(AI), null, "the disclosure fits beside her in no form");
+  if (strip.setFit) strip.setFit((text) => (refuse && text === AI ? null : { maxWidth: null }));
+  const accept = T0 + 200_000;
+  const shown = [];
+  let last = null;
+  let empty = 0;
+  for (let at = T0; at < T0 + 260_000; at += 200) {
+    if (at >= accept) refuse = false;
+    const c = strip.current(at);
+    if (c && c.since !== last) shown.push({ at, text: c.text });
+    last = c ? c.since : null;
+    empty = c ? 0 : empty + 200;
+    if (at < accept) assert.ok(empty <= 3000, `empty ${empty} ms at ${(at - T0) / 1000} s`);
+  }
+  const before = shown.filter((s) => s.at < accept);
+  assert.ok(before.length > 5 && before.every((s) => s.text !== AI), before.map((s) => s.text).join(" | "));
+  const after = shown.filter((s) => s.at >= accept);
+  assert.equal(after[0] && after[0].text, AI, after.map((s) => s.text).join(" | "));
+});
