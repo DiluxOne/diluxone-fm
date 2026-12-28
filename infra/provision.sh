@@ -688,6 +688,9 @@ migrate_units() {
 # that went through.
 units() {
   local unit now before id inst
+  # The old units first: stopping the old fm-audio and fm-stream removes their RuntimeDirectory (/run/diluxone-pulse,
+  # /run/diluxone/onair), so the stations' folders are made after it.
+  migrate_units
   rundir
   for unit in "${UNITS[@]}"; do
     install_file "$R$APP/infra/systemd/$unit@.service" "/etc/systemd/system/$unit@.service" 644 root:root
@@ -695,7 +698,6 @@ units() {
   for unit in "${WATCH_UNITS[@]}" "${DEPLOY_UNITS[@]}"; do
     install_file "$R$APP/infra/systemd/$unit" "/etc/systemd/system/$unit" 644 root:root
   done
-  migrate_units
   now="$(deployed_state)"
   before="$(cat "$R$DEPLOYED" 2>/dev/null || true)"
   local commit_moved=0 reload="$MIGRATED" moved=()
