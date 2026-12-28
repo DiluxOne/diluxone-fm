@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 641,
+  "prd_sha256": "77e99d7d8b0adf380de19fb12ed117f3bb4c3870160f356c4093c9bf07406e18",
+  "prd": "### Problem\n\nNo bug report of this repository can be reproduced by the engine. The `playwright` way that #602 added to `.github/review-policy.yml` declares `layer: [ui]`, which is not one of the engine's layers (logic, browser, cli, api, workflow), so the engine reads all the reproduction settings as not valid and stops with `needs-human` before it writes a test.\n\nSeen on 2026-12-28, in this issue's own reproduction: \"No reproduction can run for this workflow bug: its reproduction settings are not valid (repro.ways.playwright.layer: one of logic, browser, cli, api, workflow, or a list of them)\".\n\n`tests/playwright-way.test.mts` holds the wrong value: its C1 asserts that the layer is `ui`.\n\nThis issue first covered Playwright's results folder too. #639 fixed that in `playwright.config.ts`, and it is on main.\n\n### Scope\n\n- The `layer` of `repro.ways.playwright` in `.github/review-policy.yml` is `browser`.\n- `tests/playwright-way.test.mts` asserts that value in place of `ui`, and that every way's layers are ones the engine knows.\n\n### Out of scope\n\n- Playwright's results folder (#639).\n- The `node` way, the rest of the `playwright` way, the `test-first:` entries and their `check:` (#613).\n- The engine's own check of a repository's policy.\n\n### Acceptance criteria\n\n- C1: Given the `playwright` way in `.github/review-policy.yml`, when its `layer` is read, then it is `browser`; a unit test in `tests/playwright-way.test.mts` checks it, failing before the change.\n- C2: Given every way of `repro.ways` in `.github/review-policy.yml`, when its `layer` is read, then it has at least one value and each one is logic, browser, cli, api or workflow; a unit test in `tests/playwright-way.test.mts` checks it, failing before the change.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-28T22:22:21Z",
+  "policy": "DiluxOne/.github@802bab0fa636",
+  "blocked_by": []
+}
