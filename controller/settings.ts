@@ -3,6 +3,8 @@
 // change, and every change is announced so the controller and the control page apply it at once.
 import { VOTE_MODES, type VoteMode } from "./vote-options.ts";
 import { EventEmitter } from "node:events";
+import type { Db } from "./store/db.ts";
+import { SettingsRepo } from "./store/settings-repo.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withPanel, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
@@ -460,6 +462,19 @@ const sameRates = (a: Settings["infra"]["rates"], b: Settings["infra"]["rates"])
 // ---- the store -----------------------------------------------------------------------------------------
 
 export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; target?: Target; log?: (line: string) => void; now?: () => number };
+// The records' database (#597): the station's row of station_settings, and the old settings.json imported once.
+export type SettingsOpenOptions = Omit<SettingsStoreOptions, "file"> & { db: Db; station: string; legacyFile?: string };
+export type WriteOptions = { rev?: number; by?: string };
+
+// A save that carries a revision the row has moved past: refused, nothing changed (#597, the API's 409).
+export class StaleRevision extends Error {
+  readonly rev: number;
+  constructor(rev: number) {
+    super("settings: stale revision");
+    this.name = "StaleRevision";
+    this.rev = rev;
+  }
+}
 
 // Settings from before backups were capped at 29 copies: more is brought down to 29.
 function olderStorage<T extends SettingsPatch | undefined>(patch: T): T {
@@ -468,71 +483,136 @@ function olderStorage<T extends SettingsPatch | undefined>(patch: T): T {
   return typeof kept === "number" && kept > max ? { ...patch, storage: { ...patch!.storage, backupsKept: max } } : patch;
 }
 
+type Loaded = { settings: Settings; shortened: ShortenedText[]; changed: boolean };
+
+// A saved document (the old file, or the database's row) brought up to today: an older one still loads, its retired
+// keys left behind and the defaults filling in. null when it is not valid (the reasons logged).
+function loadSaved(raw: unknown, defaults: Settings, options: { target?: Target; now: () => number; log?: (line: string) => void; source: string }): Loaded | null {
+  const saved = olderStorage(raw as SettingsPatch & { screenMessages?: unknown; replies?: unknown });
+  const merged = mergeSettings(defaults, saved);
+  // On the home target, rates exactly the VM's built-in defaults were never entered (the whole object is
+  // saved on any change): they become the home's zeros. Any other figure is the admin's and stays.
+  const reset = options.target === "home" && sameRates(merged.infra.rates, DEFAULTS.infra.rates);
+  if (reset) merged.infra.rates = { ...ZERO_RATES };
+  // A strip text saved under an older, longer limit is shortened rather than losing the whole file (#373).
+  // A message of a kind the strip no longer has (#437: the weather) is dropped, never the whole file.
+  const retired = withoutRetired(merged.screenMessages);
+  const short = shortenScreenMessages(retired.value);
+  // A built-in message added since the file was saved comes from the defaults.
+  const built = withBuiltIns(short.value);
+  // A how-to line still holding its old default gets the new one (#486); an admin's text stays.
+  const howto = withHowto(built.value);
+  // A list saved before the vote panel's moments and the band's order (#515) gets their defaults (the merge
+  // above already filled them in; what the saved file lacked is what gets saved).
+  const panel = { value: howto.value, added: withPanel((saved as any)?.screenMessages).added };
+  merged.screenMessages = panel.value;
+  // A reply still holding its default from before #562 (an order: "Para la próxima: escribí …") gets today's.
+  const replies = withCurrentReplies(merged.replies);
+  merged.replies = replies.value;
+  // A reply text the radio no longer writes (#631: `sheltered`) was left out by the merge: the file loses it.
+  const retiredKeys = retiredReplies((saved as any)?.replies);
+  const check = validateSettings(stampBlocked(merged, options.now()));
+  if (!check.ok) {
+    options.log?.(`settings: ${options.source} ignored (${check.errors.join("; ")})`);
+    return null;
+  }
+  const log = options.log;
+  // Authors saved without a date start their days now, and keep that date across restarts.
+  const dated = (x: Settings) => JSON.stringify([x.moderation.blockedSince, x.moderation.blockedChannelsSince]);
+  if (reset) log?.("settings: home target, default VM rates reset to 0");
+  if (short.shortened.length) log?.(`settings: ${short.shortened.length} screen message text(s) shortened to ${SCREEN_LIMITS.textMax} characters`);
+  if (retired.dropped.length) log?.(`settings: screen message(s) dropped: ${retired.dropped.join(", ")}`);
+  if (built.added.length) log?.(`settings: screen message(s) added: ${built.added.join(", ")}`);
+  if (howto.replaced) log?.(`settings: ${howto.replaced} how-to text(s) moved to the new default`);
+  if (panel.added.length) log?.(`settings: screen messages' ${panel.added.join(" and ")} added from the defaults`);
+  if (replies.replaced.length) log?.(`settings: reply text(s) moved to the new default: ${replies.replaced.join(", ")}`);
+  if (retiredKeys.length) log?.(`settings: retired reply text dropped: ${retiredKeys.join(", ")}`);
+  const changed = Boolean(replies.replaced.length || retiredKeys.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged));
+  return { settings: check.settings, shortened: short.shortened, changed };
+}
+
+function readFile(file: string, defaults: Settings, options: { target?: Target; now: () => number; log?: (line: string) => void }): Loaded | null {
+  if (!fs.existsSync(file)) return null;
+  try {
+    return loadSaved(JSON.parse(fs.readFileSync(file, "utf8")), defaults, { ...options, source: file });
+  } catch (err) {
+    options.log?.(`settings: ${file} ignored (${(err as Error).message})`);
+    return null;
+  }
+}
+
 export class SettingsStore extends EventEmitter {
   #file: string | undefined;
   #current: Settings;
   #now: () => number;
   #shortened: ShortenedText[] = [];
+  #log: ((line: string) => void) | undefined;
+  #defaults: Settings;
+  // The row's revision (station_settings.version, `rev` in the API): 1 for a store with no database.
+  #rev = 1;
+  #repo: SettingsRepo | null = null;
+  // The database writes, one after another in the order the changes were made.
+  #queue: Promise<unknown> = Promise.resolve();
   // Where it runs: its factory defaults are the target's (factoryDefaults).
   readonly target: Target;
 
+  // A store over a file (the tests, and controller.ts's in-memory default with no file); the radio opens its
+  // settings from the records' database with SettingsStore.open.
   constructor(options: SettingsStoreOptions = {}) {
     super();
     this.target = options.target || "vm";
     this.#file = options.file;
     this.#now = options.now || Date.now;
-    const defaults = stampBlocked(mergeSettings(DEFAULTS, options.defaults), this.#now());
-    this.#current = defaults;
-    if (this.#file && fs.existsSync(this.#file)) {
-      try {
-        // A file from before blocks still loads: its retired round keys are left behind, the defaults fill in.
-        const saved = olderStorage(JSON.parse(fs.readFileSync(this.#file, "utf8")));
-        const merged = mergeSettings(defaults, saved);
-        // On the home target, rates exactly the VM's built-in defaults were never entered (the whole object is
-        // saved on any change): they become the home's zeros. Any other figure is the admin's and stays.
-        const reset = options.target === "home" && sameRates(merged.infra.rates, DEFAULTS.infra.rates);
-        if (reset) merged.infra.rates = { ...ZERO_RATES };
-        // A strip text saved under an older, longer limit is shortened rather than losing the whole file (#373).
-        // A message of a kind the strip no longer has (#437: the weather) is dropped, never the whole file.
-        const retired = withoutRetired(merged.screenMessages);
-        const short = shortenScreenMessages(retired.value);
-        // A built-in message added since the file was saved comes from the defaults.
-        const built = withBuiltIns(short.value);
-        // A how-to line still holding its old default gets the new one (#486); an admin's text stays.
-        const howto = withHowto(built.value);
-        // A list saved before the vote panel's moments and the band's order (#515) gets their defaults (the merge
-        // above already filled them in; what the saved file lacked is what gets saved).
-        const panel = { value: howto.value, added: withPanel(saved?.screenMessages).added };
-        merged.screenMessages = panel.value;
-        // A reply still holding its default from before #562 (an order: "Para la próxima: escribí …") gets today's.
-        const replies = withCurrentReplies(merged.replies);
-        merged.replies = replies.value;
-        // A reply text the radio no longer writes (#631: `sheltered`) was left out by the merge: the file loses it.
-        const retiredKeys = retiredReplies(saved?.replies);
-        const check = validateSettings(stampBlocked(merged, this.#now()));
-        if (check.ok) {
-          this.#current = check.settings;
-          // Authors saved without a date start their days now, and keep that date across restarts.
-          const dated = (x: Settings) => JSON.stringify([x.moderation.blockedSince, x.moderation.blockedChannelsSince]);
-          if (reset) options.log?.("settings: home target, default VM rates reset to 0");
-          this.#shortened = short.shortened;
-          if (short.shortened.length) options.log?.(`settings: ${short.shortened.length} screen message text(s) shortened to ${SCREEN_LIMITS.textMax} characters`);
-          if (retired.dropped.length) options.log?.(`settings: screen message(s) dropped: ${retired.dropped.join(", ")}`);
-          if (built.added.length) options.log?.(`settings: screen message(s) added: ${built.added.join(", ")}`);
-          if (howto.replaced) options.log?.(`settings: ${howto.replaced} how-to text(s) moved to the new default`);
-          if (panel.added.length) options.log?.(`settings: screen messages' ${panel.added.join(" and ")} added from the defaults`);
-          if (replies.replaced.length) options.log?.(`settings: reply text(s) moved to the new default: ${replies.replaced.join(", ")}`);
-          if (retiredKeys.length) options.log?.(`settings: retired reply text dropped: ${retiredKeys.join(", ")}`);
-          if (replies.replaced.length || retiredKeys.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged)) this.#save();
-        } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
-      } catch (err) {
-        options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);
+    this.#log = options.log;
+    this.#defaults = stampBlocked(mergeSettings(DEFAULTS, options.defaults), this.#now());
+    this.#current = this.#defaults;
+    if (this.#file) {
+      const loaded = readFile(this.#file, this.#defaults, { target: options.target, now: this.#now, log: options.log });
+      if (loaded) {
+        this.#current = loaded.settings;
+        this.#shortened = loaded.shortened;
+        if (loaded.changed) this.#save();
       }
     }
   }
 
+  // The station's settings from station_settings (#597). With no row yet, the old settings.json (when there is one)
+  // is loaded the way it always was and written once as the station's row by "system", else the defaults; the file is
+  // left on disk and never read again after that.
+  static async open(options: SettingsOpenOptions): Promise<SettingsStore> {
+    const store = new SettingsStore({ defaults: options.defaults, target: options.target, log: options.log, now: options.now });
+    const repo = new SettingsRepo(options.db, options.station);
+    store.#repo = repo;
+    let row = await repo.read();
+    if (!row) {
+      const loaded = options.legacyFile ? readFile(options.legacyFile, store.#defaults, { target: options.target, now: store.#now, log: options.log }) : null;
+      if (loaded) store.#shortened = loaded.shortened;
+      const inserted = await repo.insertIfEmpty(loaded ? loaded.settings : store.#defaults, "system", store.#now());
+      if (inserted) options.log?.(loaded ? "settings: settings.json imported into the database" : "settings: the defaults written to the database");
+      row = await repo.read();
+      if (!row) throw new Error("settings: the station's row could not be read back");
+    }
+    store.#apply(row.data, row.version, false);
+    return store;
+  }
+
+  // A row's document in memory: brought up to today and written back when loading changed it.
+  #apply(data: unknown, version: number, announce: boolean): void {
+    const loaded = loadSaved(data, this.#defaults, { target: this.target, now: this.#now, log: this.#log, source: "the database's settings" });
+    this.#rev = version;
+    if (!loaded) return;
+    this.#current = loaded.settings;
+    if (loaded.changed && this.#repo) this.#persist("system");
+    if (announce) this.emit("change", this.get());
+  }
+
   get(): Settings {
     return clone(this.#current);
+  }
+
+  // The row's revision: every settings answer carries it, and an admin's save sends it back.
+  rev(): number {
+    return this.#rev;
   }
 
   // What loading changed on its own, for the settings audit (controller/control.ts writes it once storage is open).
@@ -540,14 +620,68 @@ export class SettingsStore extends EventEmitter {
     return this.#shortened.map((details) => ({ actor: "system", action: "settings.shorten", target: "screenMessages", details: { ...details } }));
   }
 
-  // Throws with every reason when the result would be invalid; nothing changes then.
-  update(patch: SettingsPatch): Settings {
+  // Throws with every reason when the result would be invalid, and StaleRevision when `rev` is given and is not the
+  // current one; nothing changes then. Applies in memory at once (the radio reads it synchronously) and queues the
+  // database write; `save` waits for it.
+  update(patch: SettingsPatch, options: WriteOptions = {}): Settings {
+    if (options.rev !== undefined && options.rev !== this.#rev) throw new StaleRevision(this.#rev);
     const check = validateSettings(stampBlocked(mergeSettings(this.#current, patch), this.#now()));
     if (!check.ok) throw new RangeError(check.errors.join("; "));
     this.#current = check.settings;
-    this.#save();
+    this.#last = this.#persist(options.by || "system");
     this.emit("change", this.get());
     return this.get();
+  }
+
+  #last: Promise<void> = Promise.resolve();
+
+  // An admin's save: update, then wait until the database holds it. When the database refuses it, memory goes back to
+  // what the database holds and the error is thrown.
+  async save(patch: SettingsPatch, options: WriteOptions = {}): Promise<Settings> {
+    const out = this.update(patch, options);
+    await this.#last;
+    return out;
+  }
+
+  // Waits for every queued database write (the tests, and a clean stop).
+  async flush(): Promise<void> {
+    await this.#queue.catch(() => {});
+  }
+
+  #persist(by: string): Promise<void> {
+    if (!this.#repo) {
+      this.#save();
+      this.#rev++;
+      return Promise.resolve();
+    }
+    const repo = this.#repo;
+    const data = clone(this.#current);
+    const expected = this.#rev;
+    this.#rev++;
+    const write = this.#queue.catch(() => {}).then(async () => {
+      try {
+        const version = await repo.write(data, expected, by, this.#now());
+        if (version !== null) return;
+        // Another process saved this station's settings: what the database holds wins, and this change is lost.
+        this.#log?.("settings: the database moved on; reloaded");
+        await this.#reload();
+        throw new StaleRevision(this.#rev);
+      } catch (err) {
+        if (!(err instanceof StaleRevision)) {
+          this.#log?.(`settings: database write failed (${(err as Error)?.name || "Error"})`);
+          await this.#reload().catch(() => {});
+        }
+        throw err;
+      }
+    });
+    this.#queue = write;
+    write.catch(() => {});
+    return write;
+  }
+
+  async #reload(): Promise<void> {
+    const row = await this.#repo!.read();
+    if (row) this.#apply(row.data, row.version, true);
   }
 
   #save(): void {

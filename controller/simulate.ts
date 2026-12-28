@@ -64,8 +64,17 @@ const scene = spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")
 });
 
 // How Claude is reached (claude-code or api engine, model, effort, billing), changed live from Laboratorio.
-const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { blocks: { passMinutes } }, log: console.log });
-// The choice made by hand survives a restart (settings.json); until then the environment picks.
+// Records in PostgreSQL (controller/storage.ts, FM_DATABASE_URL's database, the station FM_STATION_ID): checked and
+// migrated before anything else uses them (#594); the daily summary's older JSON files are imported once.
+const records = await startDatabase(env);
+if (records.line) {
+  console.log(records.line);
+  process.exit(1);
+}
+const storage = records.storage!;
+// The station's settings live in the records' database (#597): settings.json is imported once when the table is empty.
+const settings = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataDir, "settings.json"), defaults: { blocks: { passMinutes } }, log: console.log });
+// The choice made by hand survives a restart (the station's settings); until then the environment picks.
 let engine: EngineSettings = settings.get().engine ?? engineDefaults(env, mode);
 // The real brain, with a switch to make it fail on purpose and watch the autopilot take over.
 const realBrain = createConfiguredBrain({
@@ -77,14 +86,6 @@ const realBrain = createConfiguredBrain({
 let brainDown = false;
 const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulated failure", usageLimit: false, durationMs: 0 } : realBrain(input));
 
-// Records in PostgreSQL (controller/storage.ts, FM_DATABASE_URL's database, the station FM_STATION_ID): checked and
-// migrated before anything else uses them (#594); the daily summary's older JSON files are imported once.
-const records = await startDatabase(env);
-if (records.line) {
-  console.log(records.line);
-  process.exit(1);
-}
-const storage = records.storage!;
 await storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
 await usage.preload();
