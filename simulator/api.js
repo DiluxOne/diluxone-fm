@@ -31,11 +31,17 @@
    *   credentials: { subscription: { present: boolean, name: string }, api: { present: boolean, name: string } } }} Account
    */
   const PAGE_SIZE = 25;
+  // The settings' revision last read (#597): every settings save sends it back, and the server refuses a stale one.
+  let rev = null;
+  const noteRev = (data) => {
+    if (data && typeof data.rev === "number") rev = data.rev;
+  };
 
   async function get(url) {
     const res = await fetch(url, { headers: { accept: "application/json" } });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `${res.status}`);
+    noteRev(data);
     return data;
   }
   async function post(url, body) {
@@ -46,6 +52,7 @@
       window.FMUI.toast(`No se pudo: ${error}`, "bad");
       return { ...data, error };
     }
+    noteRev(data);
     return data;
   }
   const query = (params) => {
@@ -68,7 +75,10 @@
     post,
     download,
     config: () => get("/api/config"),
-    settings: (patch) => post("/api/settings", patch),
+    settings: (patch) => post("/api/settings", { ...patch, rev }),
+    // The live stream's snapshots and settings pushes carry the revision too (simulator/live-events.js).
+    noteRev,
+    rev: () => rev,
     dev: (command) => post("/api/dev", command),
     /** @returns {Promise<Page>} items: RoundRecord[] */
     rounds: ({ from, to, outcome, q, page = 1, pageSize = PAGE_SIZE } = {}) => get(`/api/rounds${query({ from, to, outcome, q, page, pageSize })}`),

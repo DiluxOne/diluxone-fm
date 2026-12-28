@@ -24,7 +24,10 @@ import { LIBRARY_ACTIONS, LIBRARY_BATCH, handleLibrary } from "./library-api.ts"
 import type { Library } from "./library.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
-import { RANGES, factoryDefaults, type Settings, type SettingsPatch } from "./settings.ts";
+import { RANGES, StaleRevision, factoryDefaults, type Settings, type SettingsPatch } from "./settings.ts";
+
+// What a stale or missing settings revision answers (#597), in the admin's words.
+export const STALE_SETTINGS = "Otro administrador guardó cambios. Recargá la página.";
 import { screenMessageDefaults } from "./screen-messages.ts";
 import type { Storage } from "./storage.ts";
 import type { UsageLog } from "./usage.ts";
@@ -209,6 +212,8 @@ export function startControlServer(o: ControlServerOptions) {
   };
   const state = () => ({
     settings: controller.store.get(),
+    // The settings' revision (#597): every save sends it back, and a stale one answers 409.
+    rev: controller.store.rev(),
     screenMessageDefaults: screenMessageDefaults(),
     // What each setting's factory value is (#527): shown next to a changed setting, filled by "Valores de fábrica".
     settingsDefaults: factoryDefaults(controller.store.target),
@@ -246,7 +251,7 @@ export function startControlServer(o: ControlServerOptions) {
   controller.on("next", (at: number) => push("next", { at, block: controller.block() }));
   controller.on("block", () => push("next", { at: controller.nextAt(), block: controller.block() }));
   controller.on("running", () => push("running", {}));
-  controller.on("settings", (settings) => push("settings", { settings, brain: controller.brainStatus() }));
+  controller.on("settings", (settings) => push("settings", { settings, rev: controller.store.rev(), brain: controller.brainStatus() }));
   controller.on("brain", (brain) => push("brain", brain));
   // The Actividad feed tells the same story as the public site's beach log: consecutive lines of one kind are one
   // group (scene/group-log.js). A line that joins the newest group comes with `extends`, so the page redraws that
@@ -357,13 +362,18 @@ export function startControlServer(o: ControlServerOptions) {
         return json(200, storageState());
 
       case "POST /api/settings": {
-        const patch = await body();
+        // Every save carries the revision it read (#597): a missing or stale one changes nothing and answers 409, so two
+        // admins never overwrite each other.
+        const { rev, ...patch } = ((await body()) || {}) as SettingsPatch & { rev?: unknown };
+        if (typeof rev !== "number" || rev !== controller.store.rev()) return json(409, { error: STALE_SETTINGS, rev: controller.store.rev() });
         const before = controller.store.get();
         let after;
         try {
-          after = controller.store.update(patch);
+          after = await controller.store.save(patch, { rev, by: who.actor });
         } catch (err) {
-          return json(400, { error: (err as Error).message });
+          if (err instanceof StaleRevision) return json(409, { error: STALE_SETTINGS, rev: controller.store.rev() });
+          if (err instanceof RangeError) return json(400, { error: (err as Error).message });
+          return json(503, { error: "No se pudieron guardar los ajustes. Probá de nuevo en un rato.", rev: controller.store.rev() });
         }
         await o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: auditedPatch(patch, before, after) } });
         await o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });

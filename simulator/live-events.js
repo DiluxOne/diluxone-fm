@@ -23,6 +23,12 @@
   // and is counted (the event's name only, never its data).
   function dispatch(name, data) {
     status.events++;
+    // The settings' revision (#597) rides on the snapshots and the settings pushes: the next save sends it back.
+    if ((name === "hello" || name === "state" || name === "settings") && window.FMAPI?.noteRev) {
+      try {
+        window.FMAPI.noteRev(JSON.parse(data));
+      } catch {}
+    }
     for (const fn of handlers[name] || []) {
       try {
         fn({ data });

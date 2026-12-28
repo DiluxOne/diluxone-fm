@@ -191,7 +191,13 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     sceneUrl: `http://127.0.0.1:${ports.scene}/?ws=${encodeURIComponent(`ws://127.0.0.1:${ports.ws}`)}`,
     logs,
     get: (p: string) => api("GET", `${controlUrl}${p}`),
-    post: (p: string, body?: unknown) => api("POST", `${controlUrl}${p}`, body ?? {}),
+    // A settings save carries the revision it read (#597): one with no `rev` reads the current one first.
+    post: async (p: string, body?: unknown) => {
+      const value = (body ?? {}) as Record<string, unknown>;
+      const needsRev = p === "/api/settings" && typeof value === "object" && !Array.isArray(value) && !("rev" in value);
+      const sent = needsRev ? { ...value, rev: (await api("GET", `${controlUrl}/api/config`)).data.rev } : value;
+      return api("POST", `${controlUrl}${p}`, sent);
+    },
     config: async () => (await api("GET", `${controlUrl}/api/config`)).data,
 
     // The first event of the control center's stream: chat history, round reports, activity and state.

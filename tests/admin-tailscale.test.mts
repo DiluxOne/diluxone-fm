@@ -14,6 +14,7 @@ import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
 import { openTestStorage } from "./helpers/pg.mts";
 import { UsageLog } from "../controller/usage.ts";
+import { withRev } from "./helpers/settings-rev.mts";
 
 const NOW = Date.parse("2026-11-23T21:00:00-03:00");
 const ORIGIN = "https://home.tail1234.ts.net:8443";
@@ -37,7 +38,7 @@ async function production(guardOptions: Partial<AdminGuardOptions> = {}) {
         res.on("data", (d) => (text += d));
         res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
       });
-      req.end(body);
+      req.end(withRev(method, path, body, controller.store));
     });
   return {
     storage,

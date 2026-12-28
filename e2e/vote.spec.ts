@@ -415,7 +415,7 @@ test.describe("the closed vote on air", () => {
     await select.selectOption("open");
     await page.locator("#blocks-save").click();
     await expect(page.locator("#vote-note")).toContainText("cualquier género");
-    await expect.poll(() => JSON.parse(fs.readFileSync(path.join(stack.dataDir, "settings.json"), "utf8")).vote).toEqual({ mode: "open" });
+    await expect.poll(async () => (await stack.config()).settings.vote).toEqual({ mode: "open" });
     // The vote already open keeps its options until it closes; the next one is today's open vote.
     await expect(scene.locator("#vote .vote-options")).toHaveCount(1);
     await stack.endBlock();

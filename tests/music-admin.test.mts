@@ -16,6 +16,7 @@ import { ENGINE_DEFAULTS } from "../controller/engine-settings.ts";
 import { MUSIC_DEFAULTS, musicFromSettings } from "../controller/music-settings.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { openTestStorage } from "./helpers/pg.mts";
+import { withRev } from "./helpers/settings-rev.mts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const TEAM = "diluxone.cloudflareaccess.com";
@@ -50,7 +51,7 @@ async function production() {
         res.on("data", (d) => (text += d));
         res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
       });
-      req.end(body === undefined ? undefined : JSON.stringify(body));
+      req.end(body === undefined ? undefined : JSON.stringify(withRev(method, url, body, controller.store)));
     });
   const post = (body: unknown) => request("POST", "/api/settings", body);
   const get = async (url: string) => JSON.parse((await request("GET", url)).body);
