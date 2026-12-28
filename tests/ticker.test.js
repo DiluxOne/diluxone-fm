@@ -488,3 +488,24 @@ test("C3 (#636): a line on screen that starts to cover Estelita is replaced by o
   assert.ok(replaced, "a line that fits is on within 3 s");
   assert.ok(replaced.t - at <= 3000);
 });
+
+test("C4 (#636): ten minutes with Estelita still near the bottom left: never over 3 s without a line, none over her", () => {
+  const strip = ticker.createStrip({ start: T0, tips });
+  strip.setMessages(stripMessages.defaults(), T0);
+  strip.playing(stripMessages.playingForms ? stripMessages.playingForms({ genre: "bossa", vibe: "chill" }, "Susurro de las olas") : "Suena: Bossa tranqui · Susurro de las olas");
+  strip.vote(voteFn(voteMessage(T0)), T0);
+  if (strip.setFit) strip.setFit(modelFit(() => [ESTELITA]));
+  let empty = 0;
+  let longest = 0;
+  const seen = new Set();
+  for (let at = T0; at < T0 + 10 * 60_000; at += 200) {
+    const c = strip.current(at);
+    empty = c ? 0 : empty + 200;
+    longest = Math.max(longest, empty);
+    if (!c) continue;
+    seen.add(c.id || c.kind);
+    assert.ok(!ticker.overlaps(bandBox(c.text, c.layout), ESTELITA), `${c.text} covers her at ${(at - T0) / 1000} s`);
+  }
+  assert.ok(longest <= 3000, `the band was empty for ${longest} ms`);
+  assert.ok(seen.has("vote") && seen.has("playing") && seen.has("howto"), [...seen].join(" "));
+});

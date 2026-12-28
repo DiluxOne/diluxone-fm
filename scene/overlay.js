@@ -219,7 +219,7 @@
       // What plays, and a library track's own name (#501) while it is the one playing.
       playing(next, name) {
         music = { genre: next.genre, style: next.style, vibe: next.vibe };
-        strip.playing(FM.stripMessages.playingText(music, name));
+        strip.playing(FM.stripMessages.playingForms(music, name)); // its forms, longest first (#636)
         if (vote) vote.playing(FM.stripMessages.playingLabel(music)); // the panel's "ahora": the same music (#515)
       },
       round(screen) {
@@ -252,7 +252,7 @@
         // The strip's vote line (#443): labels and counts only, with the time left; none while nobody voted. After the
         // close it carries the result (#515).
         const any = m.fields.some((f) => f.values.length) || Boolean(m.options && m.options.length) || Boolean(m.result);
-        strip.vote(any ? (t) => FM.stripMessages.voteText(m, t) : null, now);
+        strip.vote(any ? (t) => FM.stripMessages.voteForms(m, t) : null, now); // its forms, longest first (#636)
         renderBottom(now);
       },
       // The weather is one fixed line under the pill (#437), with the current reading; hidden with none.
