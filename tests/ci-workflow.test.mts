@@ -83,14 +83,14 @@ test("e2e installs Chromium and runs npm run e2e with coverage (C1)", () => {
 
 test("each suite uploads its raw coverage under its own name, e2e also the Playwright report (C1)", () => {
   const unitUpload = uploadStep(job("unit"), "coverage-raw-unit");
-  const e2eUpload = uploadStep(job("e2e"), "coverage-raw-e2e");
+  const e2eUpload = uploadStep(job("e2e"), "coverage-raw-e2e-\\$\\{\\{ matrix\\.shard \\}\\}");
   assert.ok(unitUpload, "unit uploads coverage-raw-unit");
-  assert.ok(e2eUpload, "e2e uploads coverage-raw-e2e");
+  assert.ok(e2eUpload, "each e2e part uploads coverage-raw-e2e-<part>");
   for (const step of [unitUpload, e2eUpload]) {
     assert.match(step, /path: coverage\/raw\/\s*\n/);
     assert.match(step, /if: \$\{\{ !cancelled\(\) \}\}/);
   }
-  const report = uploadStep(job("e2e"), "playwright-report");
+  const report = uploadStep(job("e2e"), "playwright-report-e2e-\\$\\{\\{ matrix\\.shard \\}\\}");
   assert.ok(report, "e2e uploads playwright-report");
   assert.match(report, /playwright-report\//);
   assert.match(report, /test-results\//);
@@ -465,5 +465,59 @@ test("#644 C3: altered copies of ci.yml whose parts miss or repeat a spec fail t
   for (const [name, text] of Object.entries(altered)) {
     assert.notEqual(text, ci, `${name}: the copy differs`);
     assert.ok(shardProblems(text).length > 0, `${name}: the check fails it`);
+  }
+});
+
+// Every artifact this workflow uploads, each e2e part's names filled for its shard (#644 C4).
+function artifactsOf(text: string): { job: string; name: string; path: string }[] {
+  const found: { job: string; name: string; path: string }[] = [];
+  for (const [name, block] of jobs(text)) {
+    const list = block.match(/\n        shard:\s*\[([^\]]*)\]/)?.[1];
+    const shards = list ? list.split(",").map((v) => Number(v.trim())) : [undefined];
+    for (const step of steps(block).filter((st) => /uses: actions\/upload-artifact@/.test(st))) {
+      const raw = key(step, "name");
+      if (!raw) continue;
+      const path = step.match(/\n\s*path:\s*(.*)/)?.[1] ?? "";
+      for (const shard of shards) found.push({ job: name, name: String(fill(raw, { matrix: { shard } })), path });
+    }
+  }
+  return found;
+}
+
+// What keeps coverage from merging every part (#644 C4): two artifacts with one name, or a raw coverage the download's
+// pattern misses, or anything else it would merge.
+function artifactProblems(text: string): string[] {
+  const problems: string[] = [];
+  const all = artifactsOf(text);
+  const names = all.map((a) => a.name);
+  for (const name of new Set(names)) if (names.filter((n) => n === name).length > 1) problems.push(`two artifacts are named ${name}`);
+  const download = steps(jobs(text).get("coverage") ?? "").find((st) => /uses: actions\/download-artifact@/.test(st)) ?? "";
+  const pattern = key(download, "pattern");
+  if (!pattern || !/merge-multiple: true/.test(download)) return [...problems, "coverage does not download by pattern, merged"];
+  const glob = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
+  const raw = all.filter((a) => a.path.startsWith("coverage/raw/"));
+  const parts = raw.filter((a) => a.job === "e2e");
+  if (parts.length !== 3) problems.push(`${parts.length} e2e raw coverages, not one per part`);
+  if (!raw.some((a) => a.job === "unit")) problems.push("unit keeps no raw coverage");
+  for (const a of raw) if (!glob.test(a.name)) problems.push(`coverage does not download ${a.name}`);
+  for (const a of all) if (!a.path.startsWith("coverage/raw/") && glob.test(a.name)) problems.push(`coverage would merge ${a.name}`);
+  return problems;
+}
+
+test("#644 C4: every e2e part's artifacts have names of their own, and coverage downloads every raw coverage", () => {
+  assert.deepEqual(artifactProblems(ci), []);
+  const raw = artifactsOf(ci).filter((a) => a.path.startsWith("coverage/raw/")).map((a) => a.name).sort();
+  assert.deepEqual(raw, ["coverage-raw-e2e-1", "coverage-raw-e2e-2", "coverage-raw-e2e-3", "coverage-raw-unit"]);
+});
+
+test("#644 C4: altered copies of ci.yml with one name for every part or a narrower download fail the check", () => {
+  const altered: Record<string, string> = {
+    "one raw coverage name": ci.replace("name: coverage-raw-e2e-${{ matrix.shard }}", "name: coverage-raw-e2e"),
+    "one report name": ci.replace("name: playwright-report-e2e-${{ matrix.shard }}", "name: playwright-report"),
+    "a narrower download": ci.replace("pattern: coverage-raw-*", "pattern: coverage-raw-e2e-*"),
+  };
+  for (const [name, text] of Object.entries(altered)) {
+    assert.notEqual(text, ci, `${name}: the copy differs`);
+    assert.ok(artifactProblems(text).length > 0, `${name}: the check fails it`);
   }
 });

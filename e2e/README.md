@@ -1,6 +1,6 @@
 # End-to-end suite
 
-`npm run e2e` boots the whole radio on an emulated YouTube stream and drives it from a real Chromium with Playwright. It runs on every pull request and on `main` (`.github/workflows/ci.yml`), which uploads the HTML report and the screenshots as the `playwright-report` artifact.
+`npm run e2e` boots the whole radio on an emulated YouTube stream and drives it from a real Chromium with Playwright. It runs on every pull request and on `main` (`.github/workflows/ci.yml`), in 3 parallel parts (`--shard`, #644), each uploading its HTML report and screenshots as the `playwright-report-e2e-<part>` artifact.
 
 ## What runs
 
