@@ -19,23 +19,46 @@
 # FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH.
 set -euo pipefail
 
+# A station's id (#599): no slash, no dot, so it can never name another station's files or units.
+STATION_ID='^[a-z0-9][a-z0-9-]{0,31}$'
+# mar-de-ajo, the first station, keeps the machine's values from before the stations: display :99 (or display.env's on the
+# home target), the sink fm, /run/diluxone-pulse, ports 8080, 8081 and 8083, the frame in /run/diluxone/onair and the
+# data volume itself.
+FIRST_STATION=mar-de-ajo
+
 # Everything is in main, so bash has read the whole script before a command can read stdin (bash -s).
 main() {
   R="${FM_PROVISION_ROOT:-}"
   R="${R%/}"
   HOME_TARGET=0
-  if [[ "${1:-}" == --home ]]; then
-    HOME_TARGET=1
-    shift
-  fi
-  # Called by deploy.sh (#584): a full commit only.
   DEPLOY=0
-  if [[ "${1:-}" == --deploy ]]; then
-    DEPLOY=1
+  STATION=
+  NO_SYSTEMCTL=0
+  local commit=
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --home) HOME_TARGET=1 ;;
+      # Called by deploy.sh (#584): a full commit only.
+      --deploy)
+        DEPLOY=1
+        commit="${2:-}"
+        [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "--deploy takes a full commit"
+        shift
+        ;;
+      # One station to add or refresh (#599), after the machine-wide part.
+      --station)
+        STATION="${2:-}"
+        [[ "$STATION" =~ $STATION_ID ]] || fail "not a station id: ${STATION:0:40} (a-z, 0-9 and -, starting with a letter or digit, 32 at most)"
+        shift
+        ;;
+      # Writes every file and calls no systemctl (the tests).
+      --no-systemctl) NO_SYSTEMCTL=1 ;;
+      *) break ;;
+    esac
     shift
-    [[ "${1:-}" =~ ^[0-9a-f]{40}$ ]] || fail "--deploy takes a full commit"
-  fi
+  done
   REF="${1:-main}"
+  if [[ "$DEPLOY" == 1 ]]; then REF="$commit"; fi
   REPO_URL=https://github.com/DiluxOne/diluxone-fm
   APP=/opt/diluxone/fm
   BROWSERS=/opt/diluxone/browsers
@@ -44,12 +67,23 @@ main() {
   RUN=/run/diluxone
   TMPFILES=/etc/tmpfiles.d/diluxone.conf
   SECRETS=/etc/diluxone/secrets.env
+  # The display the home target picked before the stations (#599): folded into mar-de-ajo's env file, then removed.
   DISPLAY_ENV=/etc/diluxone/display.env
+  # The stations (#599): one <id>.env (no secret, root's, 644) and one <id>.secrets.env (600) each, under the root.
+  STATIONS_DIR="${STATIONS_DIR:-/etc/diluxone/stations}"
+  STATIONS_DIR="/${STATIONS_DIR#/}"
+  STATIONS_DIR="${STATIONS_DIR%/}"
+  # The secrets that belong to one station: its stream keys and its channel's credentials.
+  STATION_SECRETS=(YT_STREAM_KEY YT_TEST_STREAM_KEY YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN)
   # The home target's drop-in for fm-round: FM_TARGET=home, so its default infra rates are 0 (#339).
   TARGET_DROP_IN=/etc/systemd/system/fm-round.service.d/target.conf
   USER_NAME=diluxone
   PACKAGES=(xvfb pulseaudio ffmpeg jq git unattended-upgrades)
   UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
+  # The units from before the stations (#599): stopped, disabled and removed by the migration to the templates.
+  OLD_UNITS=(fm-xvfb.service fm-audio.service fm-scene.service fm-browser.service fm-stream.service fm-round.service
+    fm-browser-restart.path fm-browser-restart.service fm-audio-restart.path fm-audio-restart.service
+    fm-stack-restart.path fm-stack-restart.service)
   # The music watchdog's restarts (#347), one pair per step of the on-air ladder (#414): a path unit, enabled, and the
   # root oneshot it starts.
   WATCH_PATHS=(fm-browser-restart.path fm-audio-restart.path fm-stack-restart.path)
@@ -84,9 +118,9 @@ main() {
   deploy_files
   repo
   chromium
-  if [[ "$HOME_TARGET" == 1 ]]; then display; fi
   target
   library_migrate
+  stations
   units
   echo "changed: $CHANGED"
 }
@@ -94,6 +128,12 @@ main() {
 fail() {
   echo "provision.sh: $*" >&2
   exit 1
+}
+
+# systemctl, or nothing with --no-systemctl (the tests): every check then reads as enabled and active.
+sc() {
+  [[ "$NO_SYSTEMCTL" == 1 ]] && return 0
+  systemctl "$@"
 }
 
 changed() {
@@ -163,7 +203,7 @@ install_text() {
 journald() {
   install_text $'[Journal]\nMaxRetentionSec=30day\nSystemMaxUse=1G' /etc/systemd/journald.conf.d/diluxone.conf 644 root:root
   if [[ "$INSTALLED" == 1 ]]; then
-    apply_or_undo /etc/systemd/journald.conf.d/diluxone.conf systemctl restart systemd-journald
+    apply_or_undo /etc/systemd/journald.conf.d/diluxone.conf sc restart systemd-journald
     echo "journald: restarted"
   fi
 }
@@ -237,9 +277,9 @@ secrets() {
   else
     install_text "$(printf '%s\n' \
       "# DiluxOne FM secrets: fill in on the VM, then restart the fm-* services (infra/README.md)." \
-      FM_REPO_TOKEN= ANTHROPIC_API_KEY= YT_STREAM_KEY= YT_CLIENT_ID= YT_CLIENT_SECRET= YT_REFRESH_TOKEN= \
+      FM_REPO_TOKEN= ANTHROPIC_API_KEY= \
       FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD= FM_SITE_INGEST_URL= FM_PUBLIC_FEED_TOKEN= \
-      FM_DATABASE_URL= FM_DATABASE_AUTH= FM_DATABASE_HOST= FM_DATABASE_NAME= FM_DATABASE_USER= FM_STATION_ID=)" "$SECRETS" 600 root:root
+      FM_DATABASE_URL= FM_DATABASE_AUTH= FM_DATABASE_HOST= FM_DATABASE_NAME= FM_DATABASE_USER=)" "$SECRETS" 600 root:root
   fi
   fix_perms "$SECRETS" 600 root:root
 }
@@ -360,7 +400,7 @@ display_holder() {
     [[ -n "$pid" && -d "$R/proc/$pid" ]] || pid=""
   fi
   if [[ -n "$pid" ]]; then
-    if [[ "$pid" == "$(systemctl show -p MainPID --value fm-xvfb 2>/dev/null || true)" ]]; then
+    if [[ "$pid" == "$(sc show -p MainPID --value fm-xvfb 2>/dev/null || true)" ]]; then
       echo ours
       return
     fi
@@ -377,15 +417,16 @@ holder_name() {
   echo "$comm (pid $pid)"
 }
 
-# The home target's X display, in display.env (read by fm-xvfb, fm-browser and fm-stream, :99 when it is missing):
-# the one it names while that one is free or the radio's own, else the first free from :99 up to :199.
+# The home target's X display for mar-de-ajo when its env file is first written: the one display.env names (the
+# display the radio used before the stations) while that one is free or the radio's own, else the first free from :99
+# up to :199. Sets DISPLAY_N.
 display() {
   local current n holder first
   current="$(sed -n 's/^DISPLAY=:\([0-9][0-9]*\)$/\1/p' "$R$DISPLAY_ENV" 2>/dev/null | tail -n 1 || true)"
   if [[ -n "$current" ]]; then
     holder="$(display_holder "$current")"
     if [[ -z "$holder" || "$holder" == ours ]]; then
-      write_display "$current"
+      DISPLAY_N="$current"
       return
     fi
   fi
@@ -394,17 +435,148 @@ display() {
     holder="$(display_holder "$n")"
     if [[ -z "$holder" || "$holder" == ours ]]; then
       [[ "$n" == 99 ]] || echo "display: :99 is held by $(holder_name "$first"), the radio uses :$n"
-      write_display "$n"
+      DISPLAY_N="$n"
       return
     fi
   done
   fail "no free display from :99 to :199, and :99 is held by $(holder_name "$first"): stop it, or free a display, then run this again"
 }
 
-write_display() {
-  [[ "$1" =~ ^[0-9]+$ ]] || fail "not a display number: $1"
-  install_text "DISPLAY=:$1" "$DISPLAY_ENV" 644 root:root
-  echo "display: :$1"
+# The stations' env files, one path per line, sorted.
+station_files() {
+  local f
+  for f in "$R$STATIONS_DIR"/*.env; do
+    [[ -f "$f" && "$f" != *.secrets.env ]] || continue
+    printf '%s\n' "$f"
+  done | sort
+}
+
+# The station ids on this machine.
+station_ids() {
+  local f id
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    id="${f##*/}"
+    id="${id%.env}"
+    [[ "$id" =~ $STATION_ID ]] && printf '%s\n' "$id"
+  done < <(station_files)
+}
+
+# One value of a station's env file, read as data, the last line winning.
+station_value() {
+  sed -n "s/^$2=//p" "$R$STATIONS_DIR/$1.env" 2>/dev/null | tail -n 1 | tr -d '\r'
+}
+
+# The stations to provision now (#599): the one --station names, or mar-de-ajo. mar-de-ajo is also written when the
+# machine still runs the units from before the stations, so the migration has its env file.
+stations() {
+  ensure_dir "${STATIONS_DIR%/*}" 755 root:root
+  ensure_dir "$STATIONS_DIR" 755 root:root
+  if [[ -z "$STATION" ]] || old_units_present; then station "$FIRST_STATION"; fi
+  if [[ -n "$STATION" ]]; then station "$STATION"; fi
+  # display.env is folded into mar-de-ajo's env file.
+  if [[ -e "$R$DISPLAY_ENV" && -e "$R$STATIONS_DIR/$FIRST_STATION.env" ]]; then
+    rm -f "$R$DISPLAY_ENV"
+    changed "$DISPLAY_ENV: removed, the display is in $STATIONS_DIR/$FIRST_STATION.env"
+  fi
+}
+
+# One station's env file, secrets file and data folder. An env file that exists is never rewritten, so a station keeps
+# its slots; a secrets file that exists is never touched.
+station() {
+  local id="$1" env="$STATIONS_DIR/$1.env" secrets="$STATIONS_DIR/$1.secrets.env"
+  [[ "$id" =~ $STATION_ID ]] || fail "not a station id: ${id:0:40}"
+  if [[ -e "$R$env" ]]; then
+    echo "$env: exists, left as it is"
+  else
+    station_env "$id"
+    install_text "$ENV_TEXT" "$env" 644 root:root
+  fi
+  fix_perms "$env" 644 root:root
+  if [[ -e "$R$secrets" ]]; then
+    echo "$secrets: exists, left as it is"
+  else
+    station_secrets "$id"
+  fi
+  fix_perms "$secrets" 600 root:root
+  if [[ "$id" != "$FIRST_STATION" ]]; then
+    ensure_dir "$DATA/stations" 750 "$USER_NAME:$USER_NAME"
+    ensure_dir "$DATA/stations/$id" 750 "$USER_NAME:$USER_NAME"
+  fi
+}
+
+# A new station's env file in ENV_TEXT (set here, never in a subshell, so a failure stops the run): its slots, none
+# another station holds. No secret ever goes in it.
+station_env() {
+  local id="$1" display sink pulse base frame url used other n port
+  if [[ "$id" == "$FIRST_STATION" ]]; then
+    display=99
+    if [[ "$HOME_TARGET" == 1 ]]; then
+      display
+      display="$DISPLAY_N"
+    elif [[ -f "$R$DISPLAY_ENV" ]]; then
+      display="$(sed -n 's/^DISPLAY=:\([0-9][0-9]*\)$/\1/p' "$R$DISPLAY_ENV" | tail -n 1)"
+      display="${display:-99}"
+    fi
+    sink=fm
+    pulse=/run/diluxone-pulse
+    base=8080
+    frame="$RUN/onair/frame.jpg"
+    url=http://127.0.0.1:8080
+  else
+    # The lowest display from :100 that no station holds (and, at home, nothing else holds).
+    used=" "
+    for other in $(station_ids); do used+="$(station_value "$other" DISPLAY | tr -dc '0-9') "; done
+    for ((n = 100; n <= 199; n++)); do
+      [[ "$used" == *" $n "* ]] && continue
+      if [[ "$HOME_TARGET" == 1 && -n "$(display_holder "$n")" ]]; then continue; fi
+      display="$n"
+      break
+    done
+    [[ -n "${display:-}" ]] || fail "no free display from :100 to :199 for station $id"
+    # Ports in steps of 10 above the highest base in use (mar-de-ajo's 8080 is always taken).
+    base=8080
+    for other in $(station_ids); do
+      port="$(station_value "$other" FM_SCENE_PORT | tr -dc '0-9')"
+      if [[ -n "$port" ]] && ((10#$port > base)); then base=$((10#$port)); fi
+    done
+    base=$((base + 10))
+    ((base + 3 <= 65535)) || fail "no free ports for station $id"
+    sink="fm-$id"
+    pulse="/run/diluxone-pulse-$id"
+    frame="$RUN/$id/onair/frame.jpg"
+    url="http://127.0.0.1:$base/?ws=ws://127.0.0.1:$((base + 1))"
+  fi
+  ENV_TEXT="$(printf '%s\n' \
+    "# DiloFM station $id (#599): written once by infra/provision.sh and never rewritten, so the station keeps its slots." \
+    "# No secret here: they are in $id.secrets.env (600)." \
+    "FM_STATION_ID=$id" \
+    "DISPLAY=:$display" \
+    "FM_PULSE_SINK=$sink" \
+    "FM_PULSE_DIR=$pulse" \
+    "PULSE_SERVER=unix:$pulse/native" \
+    "FM_ONAIR_DEVICE=$sink.monitor" \
+    "FM_SCENE_PORT=$base" \
+    "FM_WS_PORT=$((base + 1))" \
+    "FM_CONTROL_PORT=$((base + 3))" \
+    "FM_SCENE_URL=$url" \
+    "FM_RUN_DIR=$RUN" \
+    "FM_ONAIR_FRAME=$frame")"
+}
+
+# A new station's secrets file, 600: mar-de-ajo's takes its keys out of secrets.env (moved, one write each, never
+# printed); any other starts with every key empty, so it never inherits another station's stream key.
+station_secrets() {
+  local id="$1" file="$STATIONS_DIR/$1.secrets.env" key lines=() pattern
+  for key in "${STATION_SECRETS[@]}"; do
+    if [[ "$id" == "$FIRST_STATION" ]]; then lines+=("$key=$(secret_value "$key")"); else lines+=("$key="); fi
+  done
+  install_text "$(printf '%s\n' "# DiloFM station $id's secrets (#599): its stream keys and its channel's credentials. Fill in, then restart its fm-*@$id services." "${lines[@]}")" "$file" 600 root:root
+  [[ "$id" == "$FIRST_STATION" ]] || return 0
+  pattern="^($(IFS='|'; echo "${STATION_SECRETS[*]}"))="
+  if grep -Eq "$pattern" "$R$SECRETS"; then
+    install_text "$(grep -Ev "$pattern" "$R$SECRETS" || true)" "$SECRETS" 600 root:root
+  fi
 }
 
 # FM_TARGET=home for fm-round on the home target, in a drop-in; on the VM no drop-in (the default, vm).
@@ -440,10 +612,21 @@ deployed_state() {
 }
 
 # The runtime folder (#504): a tmpfiles.d entry recreates it at every boot, and it is made now for this one. The
-# watchdog's trigger files the controller wrote on the data volume before are removed.
+# watchdog's trigger files the controller wrote on the data volume before are removed. Each station (#599) adds its own
+# run folder (its trigger files and stream.json) and its PulseAudio folder, one line each.
 rundir() {
-  install_file "$R$APP/infra/tmpfiles/diluxone.conf" "$TMPFILES" 644 root:root
+  local id lines=() pulse
+  for id in $(station_ids); do
+    pulse="$(station_value "$id" FM_PULSE_DIR)"
+    [[ "$pulse" =~ ^/run/diluxone-pulse(-[a-z0-9-]+)?$ ]] || fail "$STATIONS_DIR/$id.env: FM_PULSE_DIR is not a /run/diluxone-pulse folder"
+    lines+=("d $RUN/$id 0750 $USER_NAME $USER_NAME -" "d $pulse 0700 $USER_NAME $USER_NAME -")
+  done
+  install_text "$(cat "$R$APP/infra/tmpfiles/diluxone.conf"; [[ ${#lines[@]} -eq 0 ]] || printf '%s\n' "${lines[@]}")" "$TMPFILES" 644 root:root
   ensure_dir "$RUN" 750 "$USER_NAME:$USER_NAME"
+  for id in $(station_ids); do
+    ensure_dir "$RUN/$id" 750 "$USER_NAME:$USER_NAME"
+    ensure_dir "$(station_value "$id" FM_PULSE_DIR)" 700 "$USER_NAME:$USER_NAME"
+  done
   local step
   for step in browser audio stack; do
     if [[ -e "$R$DATA/$step-restart" ]]; then
@@ -451,6 +634,15 @@ rundir() {
       changed "$DATA/$step-restart: removed, the trigger is in $RUN now"
     fi
   done
+}
+
+# Whether a unit from before the stations (#599) is still installed.
+old_units_present() {
+  local unit
+  for unit in "${OLD_UNITS[@]}"; do
+    [[ -e "$R/etc/systemd/system/$unit" ]] && return 0
+  done
+  return 1
 }
 
 # The fm-* units from the repo: copied when they differ, enabled and started when they are not, and restarted
@@ -495,15 +687,15 @@ units() {
     fi
   done
   if [[ "$reload" == 1 ]]; then
-    systemctl daemon-reload
+    sc daemon-reload
     echo "systemd: reloaded"
   fi
   for unit in "${UNITS[@]}"; do
-    if ! systemctl is-enabled --quiet "$unit" || ! systemctl is-active --quiet "$unit"; then
-      systemctl enable --now --quiet "$unit"
+    if ! sc is-enabled --quiet "$unit" || ! sc is-active --quiet "$unit"; then
+      sc enable --now --quiet "$unit"
       changed "$unit: enabled and started"
     elif [[ "$commit_moved" == 1 || " ${moved[*]} " == *" $unit "* ]]; then
-      systemctl restart "$unit"
+      sc restart "$unit"
       changed "$unit: restarted"
     else
       echo "$unit: running"
@@ -511,11 +703,11 @@ units() {
   done
   # The watchers: enabled and started once; a changed path unit is restarted. Their services only run when asked.
   for unit in "${WATCH_PATHS[@]}"; do
-    if ! systemctl is-enabled --quiet "$unit" || ! systemctl is-active --quiet "$unit"; then
-      systemctl enable --now --quiet "$unit"
+    if ! sc is-enabled --quiet "$unit" || ! sc is-active --quiet "$unit"; then
+      sc enable --now --quiet "$unit"
       changed "$unit: enabled and started"
     elif [[ " ${moved[*]} " == *" $unit "* ]]; then
-      systemctl restart "$unit"
+      sc restart "$unit"
       changed "$unit: restarted"
     else
       echo "$unit: watching"
@@ -523,11 +715,11 @@ units() {
   done
   # The deploy's timer: enabled and started once, restarted when it changed. Its service only runs when the timer
   # fires: provision.sh never starts a deploy (deploy.sh runs provision.sh).
-  if ! systemctl is-enabled --quiet "$DEPLOY_TIMER" || ! systemctl is-active --quiet "$DEPLOY_TIMER"; then
-    systemctl enable --now --quiet "$DEPLOY_TIMER"
+  if ! sc is-enabled --quiet "$DEPLOY_TIMER" || ! sc is-active --quiet "$DEPLOY_TIMER"; then
+    sc enable --now --quiet "$DEPLOY_TIMER"
     changed "$DEPLOY_TIMER: enabled and started"
   elif [[ " ${moved[*]} " == *" $DEPLOY_TIMER "* ]]; then
-    systemctl restart "$DEPLOY_TIMER"
+    sc restart "$DEPLOY_TIMER"
     changed "$DEPLOY_TIMER: restarted"
   else
     echo "$DEPLOY_TIMER: waiting"

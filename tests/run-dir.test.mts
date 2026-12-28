@@ -71,5 +71,6 @@ test("/run/diluxone is a tmpfiles.d folder only diluxone writes, and fm-round an
   const stream = fs.readFileSync(path.join(ROOT, "infra/systemd/fm-stream.service"), "utf8");
   assert.match(stream, /^RuntimeDirectory=diluxone\/onair$/m);
   const provision = fs.readFileSync(path.join(ROOT, "infra/provision.sh"), "utf8");
-  assert.match(provision, /install_file "\$R\$APP\/infra\/tmpfiles\/diluxone\.conf" "\$TMPFILES" 644 root:root/);
+  // The repo's entry, then one run folder per station (#599).
+  assert.match(provision, /install_text "\$\(cat "\$R\$APP\/infra\/tmpfiles\/diluxone\.conf";.*"\$TMPFILES" 644 root:root/);
 });

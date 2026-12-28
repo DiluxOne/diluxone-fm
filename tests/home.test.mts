@@ -453,27 +453,28 @@ function streamArgs(dir: string, env: Record<string, string>) {
   return fs.readFileSync(argsFile, "utf8").trimEnd().split("\n");
 }
 
-test("provision.sh --home moves the radio off a display another process holds: display.env names :100 and the holder, the units take DISPLAY from it, a second run prints changed: 0; the radio's own Xvfb keeps :99; fm-stream and stream.sh grab that display (C1)", { timeout: 180_000 }, (t) => {
+// mar-de-ajo's env file (#599), where the display now lives: display.env is folded into it.
+const STATION_ENV = "etc/diluxone/stations/mar-de-ajo.env";
+function stationDisplay(root: string) {
+  return /^DISPLAY=(.*)$/m.exec(fs.readFileSync(path.join(root, STATION_ENV), "utf8"))?.[1];
+}
+
+test("provision.sh --home moves the radio off a display another process holds: mar-de-ajo's env file names :100, a second run prints changed: 0 and keeps it; the radio's own Xvfb keeps :99; stream.sh grabs that display (C1)", { timeout: 180_000 }, (t) => {
   const s = box(t);
   holdDisplay(s.root, 99, 4242, "Xvfb");
   const r = s.run("provision.sh", ["--home"]);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^display: :99 is held by Xvfb \(pid 4242\), the radio uses :100$/m);
-  const file = path.join(s.root, "etc/diluxone/display.env");
-  assert.equal(fs.readFileSync(file, "utf8"), "DISPLAY=:100\n");
+  const file = path.join(s.root, STATION_ENV);
+  assert.equal(stationDisplay(s.root), ":100");
   assert.equal(fs.statSync(file).mode & 0o777, 0o644);
   assert.equal(s.state().owners[file], "root:root");
-  for (const unit of ["fm-xvfb", "fm-browser", "fm-stream"]) {
-    const { text, env } = unitEnv(s.root, unit);
-    assert.match(text, /^EnvironmentFile=-\/etc\/diluxone\/display\.env$/m, unit);
-    assert.equal(env.DISPLAY, ":100", unit);
-  }
-  assert.match(unitEnv(s.root, "fm-xvfb").text, /^ExecStart=\/opt\/diluxone\/fm\/infra\/lib\/screen-size\.sh \/usr\/bin\/Xvfb \$\{DISPLAY\} -screen 0 1280x720x24 -nolisten tcp$/m);
+  assert.ok(!fs.existsSync(path.join(s.root, "etc/diluxone/display.env")), "no display.env: the display is in the station's env file");
   // The stream grabs the radio's display, not the other app's.
-  const grab = streamArgs(s.dir, { DISPLAY: unitEnv(s.root, "fm-stream").env.DISPLAY });
+  const grab = streamArgs(s.dir, { DISPLAY: stationDisplay(s.root)! });
   assert.equal(grab[grab.indexOf("-i", grab.indexOf("x11grab")) + 1], ":100");
 
-  // The second run keeps :100 and changes nothing.
+  // The second run keeps :100 and changes nothing; the env file is never rewritten, so the station keeps its display.
   const before = snapshot(s.root);
   s.reset();
   const again = s.run("provision.sh", ["--home"]);
@@ -482,14 +483,12 @@ test("provision.sh --home moves the radio off a display another process holds: d
   assert.deepEqual(s.calls().filter((c) => MUTATING.test(c)), []);
   assert.deepEqual(snapshot(s.root), before);
 
-  // Another process takes :100 too: the radio moves to :101, and the three that use the display restart.
-  holdDisplay(s.root, 100, 5050, "Xvfb");
-  s.reset();
-  const moved = s.run("provision.sh", ["--home"]);
-  assert.equal(moved.status, 0, moved.stderr);
-  assert.equal(fs.readFileSync(file, "utf8"), "DISPLAY=:101\n");
-  for (const unit of ["fm-xvfb", "fm-browser", "fm-stream"]) assert.ok(s.calls().includes(`systemctl restart ${unit}`), unit);
-  assert.ok(!s.calls().includes("systemctl restart fm-round"), "fm-round does not use the display");
+  // A display.env from before the stations is folded into the env file, then removed.
+  const old = box(t);
+  fs.writeFileSync(path.join(old.root, "etc/diluxone/display.env"), "DISPLAY=:104\n");
+  assert.equal(old.run("provision.sh", ["--home"]).status, 0);
+  assert.equal(stationDisplay(old.root), ":104");
+  assert.ok(!fs.existsSync(path.join(old.root, "etc/diluxone/display.env")));
 
   // When the holder of :99 is fm-xvfb itself, the radio keeps :99.
   const own = box(t);
@@ -498,9 +497,8 @@ test("provision.sh --home moves the radio off a display another process holds: d
   const kept = own.run("provision.sh", ["--home"]);
   assert.equal(kept.status, 0, kept.stderr);
   assert.doesNotMatch(kept.stdout, /is held by/);
-  assert.equal(fs.readFileSync(path.join(own.root, "etc/diluxone/display.env"), "utf8"), "DISPLAY=:99\n");
-  assert.equal(unitEnv(own.root, "fm-stream").env.DISPLAY, ":99");
-  const ours = streamArgs(own.dir, { DISPLAY: unitEnv(own.root, "fm-stream").env.DISPLAY });
+  assert.equal(stationDisplay(own.root), ":99");
+  const ours = streamArgs(own.dir, { DISPLAY: stationDisplay(own.root)! });
   assert.equal(ours[ours.indexOf("-i", ours.indexOf("x11grab")) + 1], ":99");
 
   // A stale lock (its pid is gone) holds nothing; a socket alone does.
@@ -509,7 +507,7 @@ test("provision.sh --home moves the radio off a display another process holds: d
   fs.writeFileSync(path.join(stale.root, "tmp/.X99-lock"), "      5555\n");
   fs.writeFileSync(path.join(stale.root, "tmp/.X11-unix/X100"), "");
   assert.equal(stale.run("provision.sh", ["--home"]).status, 0);
-  assert.equal(fs.readFileSync(path.join(stale.root, "etc/diluxone/display.env"), "utf8"), "DISPLAY=:99\n");
+  assert.equal(stationDisplay(stale.root), ":99");
 
   // No display free from :99 to :199: it stops and names the holder of :99.
   const full = box(t);

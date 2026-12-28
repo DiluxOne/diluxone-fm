@@ -57,7 +57,11 @@ test("#504: provision.sh installs the tmpfiles entry, creates the run folder and
   fs.writeFileSync(path.join(data, "settings.json"), "{}\n");
   const first = box.run();
   const tmpfiles = path.join(box.root, "etc/tmpfiles.d/diluxone.conf");
-  assert.equal(fs.readFileSync(tmpfiles, "utf8"), fs.readFileSync(path.join(__dirname, "..", "infra", "tmpfiles", "diluxone.conf"), "utf8"));
+  // The repo's entry, then mar-de-ajo's run folder and PulseAudio folder (#599).
+  assert.equal(
+    fs.readFileSync(tmpfiles, "utf8"),
+    fs.readFileSync(path.join(__dirname, "..", "infra", "tmpfiles", "diluxone.conf"), "utf8") + "d /run/diluxone/mar-de-ajo 0750 diluxone diluxone -\nd /run/diluxone-pulse 0700 diluxone diluxone -\n",
+  );
   assert.equal(fs.statSync(tmpfiles).mode & 0o777, 0o644);
   assert.equal(box.state().owners[tmpfiles], "root:root");
   const run = path.join(box.root, "run/diluxone");
