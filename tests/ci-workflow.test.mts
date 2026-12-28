@@ -213,8 +213,9 @@ function evaluate(expr: string, ctx: Context): unknown {
   return operand(expr, ctx);
 }
 
-// A workflow value with its `${{ }}` filled for a context: a whole-expression value keeps its type.
+// A workflow value with its `${{ }}` filled for a context: a whole-expression value or a YAML boolean keeps its type.
 function fill(value: string, ctx: Context): unknown {
+  if (value === "true" || value === "false") return value === "true";
   const whole = value.match(/^\$\{\{(.*)\}\}$/);
   if (whole && !whole[1].includes("}}")) return evaluate(whole[1], ctx);
   return value.replace(/\$\{\{(.*?)\}\}/g, (_, e) => String(evaluate(e, ctx) ?? ""));
@@ -267,6 +268,7 @@ test("the expression reader fills the values the lane uses", () => {
   assert.equal(fill("ci-${{ github.event.pull_request.number || github.ref }}", ctx), "ci-refs/heads/main");
   assert.equal(fill("${{ matrix.shard }}/3", ctx), "2/3");
   assert.equal(fill("plain", ctx), "plain");
+  assert.equal(fill("true", ctx), true);
 });
 
 test("#644 C1: two pull requests, a merge group and main are four concurrency groups, one per pull request", () => {
@@ -353,20 +355,50 @@ test("#547 C1: current says false only when the run's commit is no longer the ti
   assert.match(seen.log, /refs\/pull\/7\/head/, "the log says the ref compared");
 });
 
-// What cancels a run that waits (C2): cancel-in-progress anywhere, or a group without a queue (one pending slot, where
-// a newer run replaces the one waiting).
-function waitingProblems(text: string): string[] {
+// What lets a run be cancelled wrongly (#644 C2): a pull request's newer run not cancelling its older one, a merge
+// group's or main's run cancellable, a job's own cancel-in-progress, or a group without a queue (one pending slot, where
+// a newer run of main or of a merge group would replace the one waiting).
+function cancelProblems(text: string): string[] {
   const problems: string[] = [];
-  for (const line of text.split("\n")) {
-    if (/^\s*cancel-in-progress:\s*(true|\$\{\{)/.test(line)) problems.push(`cancels: ${line.trim()}`);
+  const lane = topConcurrency(text);
+  const rule = key(lane, "cancel-in-progress");
+  for (const [name, ctx] of Object.entries(RUNS)) {
+    const event = (ctx.github as Context).event_name;
+    const cancels = rule === undefined ? false : fill(rule, ctx);
+    assert.equal(typeof cancels, "boolean", `cancel-in-progress is a boolean for ${name}: ${String(cancels)}`);
+    if (event === "pull_request" && cancels !== true) problems.push(`${name}: a newer push does not cancel its older run`);
+    if (event !== "pull_request" && cancels !== false) problems.push(`${name}: its run can be cancelled`);
   }
-  if (key(topConcurrency(text), "queue") !== "max") problems.push("the group keeps a single pending slot, not queue: max");
+  for (const [name, block] of jobs(text)) if (/\n\s+cancel-in-progress:/.test(block)) problems.push(`${name} has its own cancel-in-progress`);
+  if (key(lane, "queue") !== "max") problems.push("the group keeps a single pending slot, not queue: max");
   return problems;
 }
 
-test("#547 C2: nothing in ci.yml cancels a run that waits, and the group queues them all", () => {
-  assert.deepEqual(waitingProblems(ci), []);
-  assert.doesNotMatch(ci, /cancel-in-progress/, "no cancel-in-progress at all, at the top level or in a job");
+test("#644 C2: only a pull request's newer run cancels its older one; a merge group or main is never cancelled", () => {
+  assert.deepEqual(cancelProblems(ci), []);
+  const rule = key(topConcurrency(ci), "cancel-in-progress")!;
+  assert.equal(fill(rule, RUNS["pull request 7"]), true);
+  assert.equal(fill(rule, RUNS["a merge group"]), false);
+  assert.equal(fill(rule, RUNS.main), false);
+});
+
+test("#644 C2: altered copies of ci.yml that cancel a merge group or main, or never a pull request, fail the check", () => {
+  const lane = topConcurrency(ci);
+  const rule = `  cancel-in-progress: ${key(lane, "cancel-in-progress")}\n`;
+  const queue = "  queue: max\n";
+  assert.ok(ci.includes(rule) && ci.includes(queue), "the copies alter the real lines");
+  const altered: Record<string, string> = {
+    "cancel-in-progress: true": ci.replace(rule, "  cancel-in-progress: true\n"),
+    "no cancel-in-progress (the old lane)": ci.replace(rule, ""),
+    "cancel unless a push": ci.replace(rule, "  cancel-in-progress: ${{ github.event_name != 'push' }}\n"),
+    "no queue: max": ci.replace(queue, ""),
+    "a single pending slot": ci.replace(queue, "  queue: single\n"),
+    "a job that cancels": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n      cancel-in-progress: true\n"),
+  };
+  for (const [name, text] of Object.entries(altered)) {
+    assert.notEqual(text, ci, `${name}: the copy differs`);
+    assert.ok(cancelProblems(text).length > 0, `${name}: the check fails it`);
+  }
 });
 
 test("#549 C1: the e2e job runs Playwright on 2 workers, whatever the runner's cores", () => {
