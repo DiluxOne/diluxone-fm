@@ -336,6 +336,7 @@ export function youtubeLive(s: Settings): YouTubeLive {
     recreateMinIntervalMs: yt.recreateMinIntervalMin * 60_000,
     privacy: yt.privacy,
     channelId: yt.channelId,
+    streamKey: s.transmission.streamKey,
   };
 }
 

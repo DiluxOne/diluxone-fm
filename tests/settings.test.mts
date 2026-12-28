@@ -602,6 +602,8 @@ test("#597: Al aire > YouTube's values are checked against their bounds, and rea
   refused({ channelId: " UCabcdefghijklmnopqrstuv" }, /youtube\.channelId/);
   assert.equal(check({ channelId: "UCabcdefghijklmnopqrstuv" }).ok, true);
   assert.deepEqual(youtubeLive(mergeSettings(DEFAULTS, { youtube: { recoverAfterMin: 12, quotaPerDay: 50_000, privacy: "unlisted" } })), {
-    quotaPerDay: 50_000, recoverAfterMs: 12 * 60_000, recoverCheckMs: 2 * 60_000, recoverIdleMaxMs: 30 * 60_000, recreateMinIntervalMs: 60 * 60_000, privacy: "unlisted", channelId: "",
+    quotaPerDay: 50_000, recoverAfterMs: 12 * 60_000, recoverCheckMs: 2 * 60_000, recoverIdleMaxMs: 30 * 60_000, recreateMinIntervalMs: 60 * 60_000, privacy: "unlisted", channelId: "", streamKey: "live",
   });
+  // The chosen stream key reaches the client too: the broadcast recovery stays off while it is the test key.
+  assert.equal(youtubeLive(mergeSettings(DEFAULTS, { transmission: { streamKey: "test" } })).streamKey, "test");
 });

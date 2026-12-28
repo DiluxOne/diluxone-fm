@@ -191,3 +191,23 @@ test("#597: a privacy chosen in the admin is the recreated broadcast's; the quot
   await until(() => control.recovery().inserts.length === 1);
   assert.equal(control.recovery().inserts[0].status.privacyStatus, "unlisted");
 });
+
+test("#597: while the admin has the test key chosen, the recovery never recreates a broadcast; back on the live key it does", { timeout: 30_000 }, async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  const control = fake as unknown as { recovery: () => any };
+  const live: Record<string, unknown> = { streamKey: "test" };
+  const chat = realChat(fake, live, []);
+  t.after(async () => {
+    chat.stop();
+    await fake.close();
+  });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live");
+  fake.endBroadcast();
+  await until(() => chat.status().state === "waiting-broadcast");
+  await new Promise((r) => setTimeout(r, 600));
+  assert.equal(control.recovery().inserts.length, 0, "fm-stream pushes to the test key: nothing is recreated on the live one");
+  live.streamKey = "live";
+  chat.liveChanged();
+  await until(() => control.recovery().inserts.length === 1);
+});

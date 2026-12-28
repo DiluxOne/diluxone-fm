@@ -117,7 +117,7 @@ const RECOVER_IDLE_MAX_MS = 30 * 60_000; // the recovery's checks back off up to
 // What Administración > Al aire > YouTube sets (#597), read at every check: the recovery's times, the privacy of a
 // recreated broadcast ("copy" keeps the previous one's) and the channel a broadcast must belong to ("" for any).
 export type BroadcastPrivacy = "copy" | "public" | "unlisted" | "private";
-export type YouTubeLive = { quotaPerDay?: number | null; recoverAfterMs?: number; recoverCheckMs?: number; recoverIdleMaxMs?: number; recreateMinIntervalMs?: number; privacy?: BroadcastPrivacy; channelId?: string };
+export type YouTubeLive = { quotaPerDay?: number | null; recoverAfterMs?: number; recoverCheckMs?: number; recoverIdleMaxMs?: number; recreateMinIntervalMs?: number; privacy?: BroadcastPrivacy; channelId?: string; streamKey?: "live" | "test" };
 
 export type YouTubeOptions = {
   clientId: string;
@@ -961,9 +961,10 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
 
   // ---- the broadcast recovery (issue #412) ----------------------------------------------------------------
 
-  // Only with a live key that is not the test key's.
+  // Only with a live key that is not the test key's, and only while fm-stream pushes to it: with the test key chosen in
+  // Administración > Al aire > Transmisión (#597) a broadcast bound to the live key's stream would never get data.
   #recoveryOn(): boolean {
-    return Boolean(this.#o.streamKey) && this.#o.streamKey !== this.#o.testStreamKey;
+    return Boolean(this.#o.streamKey) && this.#o.streamKey !== this.#o.testStreamKey && this.#live().streamKey !== "test";
   }
 
   // The admin's values (#597) at this moment, each one falling back to the client's option.
@@ -981,6 +982,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       recreateMinIntervalMs: ms(given.recreateMinIntervalMs, this.#o.recreateMinIntervalMs),
       privacy: given.privacy && ["copy", "public", "unlisted", "private"].includes(given.privacy) ? given.privacy : "copy",
       channelId: typeof given.channelId === "string" ? given.channelId : "",
+      streamKey: given.streamKey === "test" ? "test" : "live",
     };
   }
 
