@@ -1,5 +1,5 @@
 // The transmission's file (#597): the validated transmission settings (Administración > Al aire > Transmisión) written
-// to FM_RUN_DIR/stream.json for infra/stream.sh and infra/lib/screen-size.sh, which read it at their start and fall
+// to FM_RUN_DIR/<station>/stream.json for infra/stream.sh and infra/lib/screen-size.sh, which read it at their start and fall
 // back to today's 720p30, 3000 kbps, 128 kbps and 2 s keyframes when it is missing or invalid, so the video never waits
 // on the controller. It holds numbers and `live|test` only, never a key: the key itself is picked inside stream.sh,
 // which already reads secrets.env. A saved change restarts the stream through the on-air watchdog's trigger files

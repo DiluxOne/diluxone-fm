@@ -1,7 +1,9 @@
 // The one place that reads where the radio keeps its files (#504), as mode.ts is for FM_MODE.
 // FM_DATA_DIR is the data volume: everything the radio must keep across hosts (settings.json, stats/,
-// library/, youtube-chat.json, backups/, bench/, eval/) is joined from it, and nothing else. FM_RUN_DIR holds the
-// files of the running machine (the watchdog's trigger files), never on the data volume. Secrets are on neither:
+// library/, youtube-chat.json, backups/, bench/, eval/) is joined from it, and nothing else; a station other than
+// mar-de-ajo keeps its own under FM_DATA_DIR/stations/<id>/, the library staying shared (#599). FM_RUN_DIR holds the
+// files of the running machine (each station's trigger files and stream.json in FM_RUN_DIR/<station>/), never on the
+// data volume. Secrets are on neither:
 // they come from the environment.
 import path from "node:path";
 import { RESTART_STEPS, writeRestartTrigger, type RestartStep } from "./music-health.ts";
@@ -62,9 +64,10 @@ export function streamConfigFile(env: Record<string, string | undefined>): strin
   return path.join(stationRunDir(env), "stream.json");
 }
 
-// The on-air watchdog's trigger files (#414): FM_RUN_DIR/<step>-restart, each watched by fm-<step>-restart.path.
+// The on-air watchdog's trigger files (#414): FM_RUN_DIR/<station>/<step>-restart (#599), each watched only by its
+// station's fm-<step>-restart@<station>.path, whose oneshot restarts only that station's units.
 export function restartFiles(env: Record<string, string | undefined>): Record<RestartStep, string> {
-  const dir = runDir(env);
+  const dir = stationRunDir(env);
   return Object.fromEntries(RESTART_STEPS.map((step) => [step, path.join(dir, `${step}-restart`)])) as Record<RestartStep, string>;
 }
 

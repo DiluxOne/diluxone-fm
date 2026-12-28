@@ -106,7 +106,7 @@ const storage = records.storage!;
 // The station's settings live in station_settings (#597): the old settings.json is imported once when the table has no
 // row for the station, and never read again.
 const settings = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log, check: streamKeyCheck(env) });
-// What fm-stream sends (#597): FM_RUN_DIR/stream.json now and after every transmission change, which restarts the stream
+// What fm-stream sends (#597): FM_RUN_DIR/<station>/stream.json now and after every transmission change, which restarts the stream
 // through the watchdog's trigger files (the browser step, or the stack step for a new resolution).
 watchTransmission(settings, env, { log: console.log });
 await storage.importStatsDir(path.join(dataDir, "stats"));
@@ -140,7 +140,7 @@ const chat = youTubeOptions
       },
       // The broadcast recovery (issue #412): an ended broadcast with the stream still pushing is recreated, and when
       // auto-start does not fire the stream reconnects through the music watchdog's trigger file
-      // (fm-browser-restart.path); the controller never signals fm-stream. Its events are `high`, ids only.
+      // (fm-browser-restart@<station>.path); the controller never signals fm-stream. Its events are `high`, ids only.
       restartStream: streamRestarter(env, console.log),
       recordSecurityEvent,
       // Al aire > YouTube (#597): the recovery's times, the privacy of a recreated broadcast, the channel guard and the
@@ -155,9 +155,9 @@ const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre,
 const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;
 if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, Monitor's scene connects to 127.0.0.1");
 // The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
-// The music watchdog's last resort writes FM_RUN_DIR/<step>-restart (browser, audio, stack, #414); fm-<step>-restart.path
-// runs that step's restart.
-// FM_ONAIR_DEVICE (fm.monitor on the VM, fm-round.service) turns on the read of what goes on air (#359).
+// The music watchdog's last resort writes FM_RUN_DIR/<station>/<step>-restart (browser, audio, stack, #414, #599);
+// fm-<step>-restart@<station>.path runs that step's restart of the station's own units.
+// FM_ONAIR_DEVICE (the station's sink monitor, fm.monitor for mar-de-ajo, from its env file) turns on the read of what goes on air (#359).
 // The public site's feed (#331): on only with FM_SITE_INGEST_URL (https) and FM_PUBLIC_FEED_TOKEN; a bad value stops the start.
 let publicFeed;
 try {

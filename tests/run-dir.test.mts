@@ -25,25 +25,28 @@ test("each restart step's trigger file is written under FM_RUN_DIR and nothing l
   const files = restartFiles(env);
   assert.deepEqual(Object.keys(files).sort(), [...RESTART_STEPS].sort());
   for (const step of RESTART_STEPS) {
-    assert.equal(files[step], path.join(run, `${step}-restart`));
+    // The station's own folder (#599): mar-de-ajo by default.
+    assert.equal(files[step], path.join(run, "mar-de-ajo", `${step}-restart`));
+    fs.mkdirSync(path.dirname(files[step]), { recursive: true });
     writeRestartTrigger(files[step], Date.now());
   }
-  assert.deepEqual(fs.readdirSync(run).sort(), RESTART_STEPS.map((s) => `${s}-restart`).sort());
+  assert.deepEqual(fs.readdirSync(path.join(run, "mar-de-ajo")).sort(), RESTART_STEPS.map((s) => `${s}-restart`).sort());
   assert.deepEqual(fs.readdirSync(data), []);
 });
 
 test("YouTube's restartStream writes the browser-restart trigger under FM_RUN_DIR", (t) => {
   const { data, run, env } = folders(t);
   const lines: string[] = [];
+  fs.mkdirSync(path.join(run, "mar-de-ajo"));
   streamRestarter(env, (line) => lines.push(line))();
-  assert.deepEqual(fs.readdirSync(run), ["browser-restart"]);
+  assert.deepEqual(fs.readdirSync(path.join(run, "mar-de-ajo")), ["browser-restart"]);
   assert.deepEqual(fs.readdirSync(data), []);
   assert.deepEqual(lines, []);
 });
 
-test("the trigger files default to /run/diluxone", () => {
+test("the trigger files default to the station's folder in /run/diluxone", () => {
   const files = restartFiles({ FM_DATA_DIR: "/mnt/volume" });
-  for (const step of RESTART_STEPS) assert.equal(files[step], `/run/diluxone/${step}-restart`);
+  for (const step of RESTART_STEPS) assert.equal(files[step], `/run/diluxone/mar-de-ajo/${step}-restart`);
 });
 
 test("control.ts builds its restart files and restartStream from FM_RUN_DIR, never from its data folder", () => {
