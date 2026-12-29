@@ -969,10 +969,16 @@
       return false;
     }
 
-    // Is it Estelita that holds it, or its dog on the leash?
+    // Is it Estelita that holds it, or its dog on the leash? One that cannot turn back (a visit, a friend's owner)
+    // held itself by someone else (not her, nor its own dog) is held by that one: its dog's hold on her does not
+    // stop its wait from counting, or a friend's owner on the way out, a walker's dog pressed against them, waited
+    // there for good while their dog was held by her (#554).
     function heldByHer(e) {
       const pet = e.kind === "person" ? dogOf(e) : null;
-      return [e, pet].some((x) => Boolean(x) && Boolean(x.heldWhat) && x.heldWhat.id === "estelita");
+      const by = e.heldWhat ? e.heldWhat.id : null;
+      if (by === "estelita") return true;
+      if (!e.free && by !== null && by !== undefined && !(pet && by === pet.id)) return false;
+      return Boolean(pet && pet.heldWhat && pet.heldWhat.id === "estelita");
     }
 
     // Distance on the ground between two bodies, in meters.
