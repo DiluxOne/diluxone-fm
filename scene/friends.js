@@ -92,6 +92,7 @@
   const BALL_MARGIN_M = 0.6;
   const BALL_WAIT_M = 1.8;
   const BALL_AT_M = 0.9; // the favourite this close to the ball is at it: the turns of #368 may start
+  const BALL_AWAY_M = 0.15; // m past BALL_AT_M: the favourite has left the ball again (#646)
   const DUNE_CLEAR_M = 0.6; // m past the dune's foot the thrown ball lands, at the least
   // The repertoire: how long each routine lasts (s) and the moves in it.
   const ROUTINES = {
@@ -641,10 +642,23 @@
               r.groundFor = s.throws;
               r.groundAt = 0;
               r.onGround = 0;
+              r.nearAt = false;
+              r.restarted = false;
             }
             if (b.state === "ground") {
               if (!r.groundAt) r.groundAt = s.moveT;
-              if (!r.onGround && (dist(favAt, ballAt) < BALL_AT_M || s.moveT - r.groundAt > 2 * BALL_TURN_MS)) r.onGround = s.moveT;
+              // At it as it lands, but still running on past it (#646): the favourite's first turn starts over, once,
+              // so the turn does not run out while it comes back to the ball.
+              if (r.nearAt && !r.restarted && s.moveT - r.onGround < 2 * BALL_TURN_MS && dist(favAt, ballAt) > BALL_AT_M + BALL_AWAY_M) {
+                r.restarted = true;
+                r.nearAt = false;
+                r.onGround = 0;
+                r.groundAt = s.moveT;
+              }
+              if (!r.onGround && dist(favAt, ballAt) < BALL_AT_M) {
+                r.onGround = s.moveT;
+                r.nearAt = true;
+              } else if (!r.onGround && s.moveT - r.groundAt > 2 * BALL_TURN_MS) r.onGround = s.moveT;
             }
             const at = r.onGround ? s.moveT - r.onGround : 0;
             const turn = at < 2 * BALL_TURN_MS ? 0 : 1 + Math.floor((at - 2 * BALL_TURN_MS) / BALL_TURN_MS);
@@ -1218,8 +1232,8 @@
       // Its mouth going to the ball it is nearer to than she is: no stepping back from her then.
       const q = pickup ? ballPose() : null;
       const first = Boolean(q) && dist(G(d.x, d.y), G(q.x, q.sy)) <= dist(G(dogInfo.x, dogInfo.y), G(q.x, q.sy));
-      keepApart(d, dt, dogInfo, first);
       keepOffRear(d, dt, t, env, dogInfo, first);
+      keepApart(d, dt, dogInfo, first);
       moveOn(d, t, g, dogInfo);
     }
 
@@ -1246,7 +1260,8 @@
     // REAR_CLEAR_M of her rear, it sidesteps across her body axis toward the side it is already on, never pushing
     // her and keeping its heading (turned toward her, a running chaser would steer back in behind her). Every frame,
     // so no draw of the random puts it there for long. Not while it takes the ball off the sand nearer to it than
-    // she is, and never off the sand or past the screen's clamp.
+    // she is, never into keepApart's gap round her body (which runs after it), and never off the sand or past the
+    // screen's clamp.
     function keepOffRear(d, dt, t, env, dogInfo, picking) {
       if (s.phase !== "play" || picking || !Number.isFinite(dogInfo.heading)) return;
       const h = dogInfo.heading;
@@ -1266,8 +1281,10 @@
       const across = (nose.X - rear.X) * -az + (nose.Z - rear.Z) * ax;
       const step = Math.min(REAR_CLEAR_M - near, STEP_BACK_MS * dt);
       const me = G(d.x, d.y);
+      const gap = (dogInfo.r || FM.space.FOOTPRINT.estelita) + (d.breed || breed).withers * 0.7;
       for (const side of across >= 0 ? [1, -1] : [-1, 1]) {
         const to = { X: me.X - az * side * step, Z: me.Z + ax * side * step };
+        if (dist(to, her) < Math.min(gap, dist(me, her))) continue; // never onto her body: keepApart's gap
         const kept = onSand(to.X, to.Z, t, env);
         if (dist(kept, to) > 0.01) continue; // off the sand that way: the other side
         const [x, y] = P(to.X, to.Z);
