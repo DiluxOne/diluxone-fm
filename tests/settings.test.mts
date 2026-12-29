@@ -30,7 +30,19 @@ test("rejects bad values with a reason", () => {
 });
 
 test("music: the admin's controls and model, each bad value refused with a reason (C2)", () => {
-  assert.deepEqual(DEFAULTS.music, { creativity: 0.55, repetition: 0.5, complexity: 0.5, model: "haiku", repertoire: { mode: "off", share: 0, minRating: 4, windowHours: 6 } });
+  assert.deepEqual(DEFAULTS.music, {
+    creativity: 0.55,
+    repetition: 0.5,
+    complexity: 0.5,
+    surprises: 0.35,
+    trackMinutes: 5,
+    model: "haiku",
+    composerTimeoutSeconds: 60,
+    maxCompositionsPerHour: 20,
+    claudeOnlyWithChat: true,
+    chatWindowMinutes: 15,
+    repertoire: { mode: "off", share: 0, minRating: 4, windowHours: 6 },
+  });
   const reasons = (music: unknown) => {
     const r = validateSettings(mergeSettings(DEFAULTS, { music } as any));
     assert.equal(r.ok, false, JSON.stringify(music));
@@ -40,8 +52,9 @@ test("music: the admin's controls and model, each bad value refused with a reaso
   assert.match(reasons({ model: "opus" }), /music\.model: one of haiku, sonnet/);
   assert.match(reasons({ complexity: "0.7" }), /music\.complexity: a number from 0 to 1/);
   assert.match(reasons({ repetition: -0.1 }), /music\.repetition/);
-  // Only what Administración tunes: the composer's switches stay at their defaults in production.
-  assert.match(reasons({ surprises: 0.9 }), /music\.surprises: not a setting/);
+  // Only what Administración tunes (#529 added the composer's settings): who composes stays at its default in production.
+  assert.match(reasons({ composer: "procedural" }), /music\.composer: not a setting/);
+  assert.match(reasons({ claudeOnlyWithChat: "yes" }), /music\.claudeOnlyWithChat: true or false/);
   assert.deepEqual(validateSettings({ ...DEFAULTS, music: "loud" }), { ok: false, errors: ["music: an object"] });
   assert.equal(validateSettings(mergeSettings(DEFAULTS, { music: { creativity: 0, complexity: 1, model: "sonnet" } })).ok, true);
 });

@@ -765,7 +765,7 @@ test("Claude: the Música card saves the creative controls and the composer mode
   // An older section without the repertoire shows its defaults, the share off unless the mode is "share".
   assert.equal(p.$("admin-music-repertoire-mode").value, "off");
   assert.equal(p.$("admin-music-repertoire-share").disabled, true);
-  assert.deepEqual(lastBody(p, "/api/settings"), { music: { creativity: 0.8, repetition: 0.3, complexity: 0.9, model: "sonnet", repertoire: { mode: "off", share: 0, minRating: 4, windowHours: 6 } } });
+  assert.deepEqual(lastBody(p, "/api/settings"), { music: { creativity: 0.8, repetition: 0.3, complexity: 0.9, surprises: 0.35, trackMinutes: 5, composerTimeoutSeconds: 60, maxCompositionsPerHour: 20, chatWindowMinutes: 15, claudeOnlyWithChat: true, model: "sonnet", repertoire: { mode: "off", share: 0, minRating: 4, windowHours: 6 } } });
 });
 
 test("Claude › Música: the repertoire's mode, share, rating and window are shown and saved (#333)", async () => {
@@ -1398,4 +1398,31 @@ test("Respuestas del bot: a refused text shows its reason next to its field, and
   assert.equal(p.text("reply-whatElse-error"), "contains a link");
   assert.equal(p.text("reply-held-error"), "missing {pedido}");
   assert.equal(p.$("replies-save").disabled, false, "not saved: still to save");
+});
+
+// Piloto automático (#529): "Agregar franja" adds a row that saves as it is: the first gap of the table when it has
+// one, else the second half of the last slot, which ends where the new one starts. Never a row from a time to itself.
+test("Piloto automático: Agregar franja fills the table's gap, else splits the last slot, and the card saves as is", async () => {
+  const autopilot = {
+    slots: [{ from: "06:00", to: "12:00", genres: ["cumbia"], vibe: "chill" }, { from: "12:00", to: "06:00", genres: ["rock"], vibe: "chill" }],
+    waves: { dawn: 0.35, day: 0.55, dusk: 0.45, night: 0.3 },
+  };
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { settings: { ...settings(), autopilot }, config: { mode: "development", scenePort: 8081, wsPort: 8082, catalog: { ...catalog, vibes: ["chill", "upbeat", "night"] } } } });
+  const rows = () => [...p.$("admin-autopilot-slots").querySelectorAll("li")].map((li) => [...li.querySelectorAll("input")].map((i) => i.value));
+  assert.deepEqual(rows(), [["06:00", "12:00"], ["12:00", "06:00"]]);
+  // No gap: the last slot (12:00 to 06:00, past midnight) splits at its middle, 21:00.
+  p.click(p.$("admin-autopilot-add"));
+  assert.deepEqual(rows(), [["06:00", "12:00"], ["12:00", "21:00"], ["21:00", "06:00"]]);
+  assert.equal(p.$("admin-autopilot-save").disabled, false, "a new row is a change to save");
+  // A gap (the 12:00 row now ends at 18:00): the new row covers 18:00 to 21:00.
+  const to = p.$("admin-autopilot-slots").querySelectorAll("li")[1].querySelectorAll("input")[1];
+  to.value = "18:00";
+  p.fire(to, "change");
+  p.click(p.$("admin-autopilot-add"));
+  assert.deepEqual(rows().at(-1), ["18:00", "21:00"]);
+  p.click(p.$("admin-autopilot-save"));
+  await settle();
+  const sent = lastBody(p, "/api/settings").autopilot.slots;
+  assert.deepEqual(sent.map((s) => [s.from, s.to]), [["06:00", "12:00"], ["12:00", "18:00"], ["21:00", "06:00"], ["18:00", "21:00"]]);
+  assert.ok(sent.every((s) => s.from !== s.to));
 });
