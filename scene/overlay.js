@@ -1,4 +1,4 @@
-// On-air text, kept quiet: the logo with "Radio con IA" under it at the top left and one small "En vivo · Mar de Ajó ·
+// On-air text, kept quiet: the logo with "Música y Contenido con IA" under it at the top left and one small "En vivo · Mar de Ajó ·
 // time" pill against the top edge at the top right stay, the logo as far from the top as the pill (#435), and, while
 // there is a reading, the weather in one small fixed line right under the pill with its Open-Meteo attribution (#437);
 // the pill and that line fade out together while either would cover the moon or the sun (#430). The bottom carries the

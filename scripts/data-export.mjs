@@ -2,7 +2,7 @@
 // `npm run data:export -- <file>` (#504): one archive (.tar.gz) of the data volume, FM_DATA_DIR (data/dev in
 // development), with a consistent copy of the database taken while the radio writes. It never holds a secret: secret
 // files are left out, and a file holding a secret's value stops it with no archive written. infra/README.md, "Moving
-// DiloFM to another host".
+// Dilo Radio to another host".
 import path from "node:path";
 import { exportData } from "../controller/data-archive.ts";
 import { dataDir } from "../controller/paths.ts";
