@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { voterKey } from "./chat.ts";
-import { ANNOUNCEMENT_KINDS, announcementCounts, type AnnouncementCounts, type AnnouncementKind } from "./announcements.ts";
+import { ANNOUNCEMENT_KINDS, type AnnouncementCounts, type AnnouncementKind } from "./announcements.ts";
 
 export type Usage = {
   inputTokens: number;
@@ -89,7 +89,7 @@ export type UsageReport = {
   errors?: string[];
   brainMs?: number;
   usage?: Usage;
-  announcements?: AnnouncementCounts;
+  announcements?: AnnouncementCounts; // the pass log's and record's; the day counts each one as it goes (announcement())
 };
 
 // What plays and who decides, sampled once a minute by the controller.
@@ -205,19 +205,21 @@ export class UsageLog {
       day.costUsd = Math.round((day.costUsd + report.usage.costUsd) * 1e6) / 1e6;
       day.normalizations = (day.normalizations || 0) + (report.usage.normalizations || 0);
     }
-    if (report.announcements) {
-      const counted = announcementCounts(report.announcements);
-      for (const kind of ANNOUNCEMENT_KINDS) {
-        day.announcementsSent[kind] += counted.sent[kind];
-        day.announcementsSkipped[kind] += counted.skipped[kind];
-      }
-    }
     if (report.replyDropped) {
       day.repliesDropped = (day.repliesDropped || 0) + 1;
       day.normalizations = (day.normalizations || 0) + 1;
     }
     this.#save(day);
     return { ...day };
+  }
+
+  // A vote announcement (#518), sent or skipped, on the Argentina day it happened: the pass that reports it may come
+  // after midnight. Counts only, never its text.
+  announcement(at: number, kind: AnnouncementKind, sent: boolean): void {
+    if (!(ANNOUNCEMENT_KINDS as readonly string[]).includes(kind)) return;
+    const day = this.day(argentinaDate(at));
+    (sent ? day.announcementsSent : day.announcementsSkipped)[kind]++;
+    this.#save(day);
   }
 
   // A track sheet: who wrote it, how long Claude took and what it cost (added to the day's tokens).

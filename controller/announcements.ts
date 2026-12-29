@@ -203,13 +203,14 @@ export class Announcer {
   }
 
   // A vote opens now and closes at closesAt: its opening, then the reminders. `afterResult`: it follows the result
-  // at the same close, so the spacing does not hold it back.
-  opened(closesAt: number, afterResult = false): void {
+  // at the same close, so the spacing does not hold it back. `announce` false (Claude off or on autopilot): no
+  // opening, nothing counted, and the reminders wait for `active`, so they go if Claude comes back during the vote.
+  opened(closesAt: number, afterResult = false, announce = true): void {
     const now = this.#deps.timers.now();
     this.#vote = { openedAt: now, closesAt };
     const s = this.#deps.settings();
-    if (!s.opening.enabled) this.#deps.skip("opening", "off");
-    else if (this.#room("opening", afterResult)) this.#deps.post("opening", openingText(s, this.#deps.vote(), closesAt, now));
+    if (announce && !s.opening.enabled) this.#deps.skip("opening", "off");
+    else if (announce && this.#room("opening", afterResult)) this.#deps.post("opening", openingText(s, this.#deps.vote(), closesAt, now));
     this.reschedule();
   }
 
@@ -236,7 +237,8 @@ export class Announcer {
       const last = v.closesAt - r.lastCallMinutes * MINUTE_MS;
       if (last > v.openedAt) times.add(last);
     }
-    this.#due = [...times].filter((t) => t > now).sort((a, b) => a - b);
+    // None in the vote's last minute: a reminder always has whole minutes left to tell.
+    this.#due = [...times].filter((t) => t > now && t <= v.closesAt - MINUTE_MS).sort((a, b) => a - b);
     this.#next();
   }
 
@@ -257,7 +259,7 @@ export class Announcer {
   }
 
   // A reminder is due: it goes unless it is off, short of room, or too close to the last bot message; then it waits
-  // for the gap to end, or is skipped when that is past the next reminder or the close.
+  // for the gap to end, or is skipped when that is past the next reminder or inside the vote's last minute.
   #remind(): void {
     this.#timer = null;
     const v = this.#vote;
@@ -272,8 +274,8 @@ export class Announcer {
     }
     const free = this.#deps.lastBotAt() + this.#deps.passMinutes() * MINUTE_MS;
     if (free > now) {
-      const limit = Math.min(this.#due[0] ?? Infinity, v.closesAt);
-      if (free >= limit) {
+      // Held back past the next reminder or into the vote's last minute, it is skipped ("Faltan 0 min" says nothing).
+      if (free >= (this.#due[0] ?? Infinity) || free > v.closesAt - MINUTE_MS) {
         this.#deps.skip("reminder", "spacing");
         return this.#next();
       }

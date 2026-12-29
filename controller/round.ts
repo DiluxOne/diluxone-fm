@@ -1205,6 +1205,7 @@ export class RoundRunner extends EventEmitter {
     const sent = (await this.#deps.reply(text, { announcement: true })) === true;
     if (sent) {
       this.#announcements.sent[kind]++;
+      this.emit("announcement", { kind, sent: true });
       this.#deps.broadcast({ type: "chat_replied" });
     } else this.announcementSkipped(kind, room > 0 ? "post" : "quota");
     return sent;
@@ -1213,6 +1214,7 @@ export class RoundRunner extends EventEmitter {
   announcementSkipped(kind: AnnouncementKind, reason: SkipReason): void {
     this.#announcements.skipped[kind]++;
     this.#announcements.reasons[reason]++;
+    this.emit("announcement", { kind, sent: false });
   }
 
   async #replyInChat(text: string): Promise<void> {

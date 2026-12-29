@@ -90,7 +90,7 @@ function fakeTimers(start = 0) {
   };
 }
 
-function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number; remaining?: number } = {}) {
+function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number; remaining?: number; active?: () => boolean } = {}) {
   const timers = fakeTimers();
   const sent: { kind: string; text: string; at: number }[] = [];
   const skipped: { kind: string; reason: string }[] = [];
@@ -113,6 +113,7 @@ function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number;
       sent.push({ kind, text, at: timers.now() });
     },
     skip: (kind, reason) => skipped.push({ kind, reason }),
+    ...(patch.active && { active: patch.active }),
   });
   const reply = () => {
     remaining--;
@@ -164,6 +165,53 @@ test("C2: a new reminder cadence applies to the vote open now; a reminder turned
   a.timers.run(60 * MIN);
   // The vote opened at 30 min closes at 60: one reminder due (45 min), turned off.
   assert.deepEqual(a.skipped, [{ kind: "reminder", reason: "off" }]);
+});
+
+test("C2: a reminder never says \"Faltan 0 min\": none is due in the vote's last minute, and one held back past it is skipped", () => {
+  // A vote that closes at 25.4 min: the reminder that would be due at 25 is left out.
+  const a = announcerWith({ everyMinutes: 5 });
+  a.announcer.opened(25.4 * MIN);
+  a.timers.run(25.4 * MIN);
+  assert.deepEqual(a.sent.map((s) => [s.kind, s.at / MIN]), [["opening", 0], ["reminder", 5], ["reminder", 10], ["reminder", 15], ["reminder", 20]]);
+  // A pass reply at 19.5 min holds the reminder due at 20 until 24.5, inside the last minute: skipped, counted.
+  const b = announcerWith({ everyMinutes: 10 });
+  b.announcer.opened(25 * MIN);
+  b.timers.run(25 * MIN, { [19.5 * MIN]: b.reply });
+  assert.deepEqual(b.sent.map((s) => [s.kind, s.at / MIN]), [["opening", 0], ["reminder", 10]]);
+  assert.deepEqual(b.skipped, [{ kind: "reminder", reason: "spacing" }]);
+  for (const s of [...a.sent, ...b.sent]) assert.doesNotMatch(s.text, /Faltan 0 min/);
+});
+
+test("C2: a vote opened while Claude is off announces nothing, and its reminders go once Claude is back", () => {
+  let on = false;
+  const a = announcerWith({ everyMinutes: 5, active: () => on });
+  a.announcer.opened(25 * MIN, false, false);
+  a.timers.run(7 * MIN);
+  assert.deepEqual(a.sent, [], "no opening and no reminder while off");
+  assert.deepEqual(a.skipped, [], "nothing counted while off");
+  on = true;
+  a.timers.run(25 * MIN);
+  assert.deepEqual(a.sent.map((s) => [s.kind, s.at / MIN]), [["reminder", 10], ["reminder", 15], ["reminder", 20]]);
+});
+
+test("C2: on the radio, Claude switched back on during an open vote brings its reminders back", async (t) => {
+  const { lines, clock, settings } = await radio(t, { brain: { enabled: false }, announcements: { reminder: { everyMinutes: 5, lastCallMinutes: 0 } } });
+  await clock.advance(6 * MIN);
+  assert.deepEqual(lines, [], "nothing while Claude is off");
+  settings.update({ brain: { enabled: true } });
+  await clock.advance(5 * MIN);
+  assert.deepEqual(lines, [`${BOT_PREFIX}Faltan 15 min: 1 Cumbia 0 · 2 Rock 0 · 3 Pop 0. Escribí el número`]);
+});
+
+test("C4: each announcement counts on the radio's daily summary as it goes", async (t) => {
+  const { UsageLog } = await import("../controller/usage.ts");
+  const usage = new UsageLog({ now: () => START });
+  const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 }, announcements: { reminder: { everyMinutes: 10, lastCallMinutes: 0 } } } });
+  const { clock } = await radioWith(t, ["cumbia", "rock", "pop"], settings, { start: START, usage });
+  await clock.advance(1_000); // the post goes out through the sink
+  assert.deepEqual(usage.today().announcementsSent, { opening: 1, reminder: 0, result: 0 }, "the opening at start, before any pass");
+  await clock.advance(10 * MIN + 1_000);
+  assert.equal(usage.today().announcementsSent.reminder, 1);
 });
 
 // ---- the result (C3) ----------------------------------------------------------------------------------------
@@ -278,7 +326,9 @@ test("C4: the daily summary and the stored pass keep the announcements' counts b
   const usage = new UsageLog({ now: () => START });
   const counts = { sent: { opening: 1, reminder: 2, result: 1 }, skipped: { opening: 1, reminder: 1, result: 0 }, reasons: { quota: 1, post: 0, spacing: 1, text: 0, off: 0 }, text: "Ganó Pop" };
   const report = { at: START, kind: "pass", accepted: [], dropped: [], greetings: [], mode: "normal", skipped: "no-requests", announcements: counts } as any;
-  const day = usage.record(report);
+  for (const kind of ["opening", "reminder", "reminder", "result"] as const) usage.announcement(START, kind, true);
+  for (const kind of ["opening", "reminder"] as const) usage.announcement(START, kind, false);
+  const day = usage.today();
   assert.deepEqual(day.announcementsSent, { opening: 1, reminder: 2, result: 1 });
   assert.deepEqual(day.announcementsSkipped, { opening: 1, reminder: 1, result: 0 });
   const storage = await openTestStorage();

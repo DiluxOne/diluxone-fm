@@ -147,17 +147,33 @@ test("the written day keeps overflow as a count, never the overflowed messages' 
   assert.equal(new UsageLog({ dir }).day("2026-10-23").filteredBy.overflow, 0);
 });
 
+test("#518: an announcement counts on the Argentina day it went, even when the pass that reports it comes after midnight", () => {
+  const log = new UsageLog({});
+  const beforeMidnight = Date.parse("2026-12-18T23:58:00-03:00");
+  const afterMidnight = Date.parse("2026-12-19T00:03:00-03:00");
+  log.announcement(beforeMidnight, "result", true);
+  log.announcement(beforeMidnight, "opening", false);
+  log.record({ at: afterMidnight, accepted: [], dropped: [], greetings: [], announcements: { sent: { result: 1 }, skipped: { opening: 1 }, reasons: { spacing: 1 } } } as any);
+  assert.deepEqual(log.day("2026-12-18").announcementsSent, { opening: 0, reminder: 0, result: 1 });
+  assert.deepEqual(log.day("2026-12-18").announcementsSkipped, { opening: 1, reminder: 0, result: 0 });
+  assert.deepEqual(log.day("2026-12-19").announcementsSent, { opening: 0, reminder: 0, result: 0 });
+  assert.deepEqual(log.day("2026-12-19").announcementsSkipped, { opening: 0, reminder: 0, result: 0 });
+});
+
 test("#518: the written day keeps the vote announcements' counts by kind, never their text, and an older day reads with zeros", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-summary-ann-"));
   try {
     const log = new UsageLog({ dir, now: () => AT });
-    const announcements = { sent: { opening: 1, reminder: 2, result: 1 }, skipped: { opening: 0, reminder: 1, result: 0 }, reasons: { quota: 0, post: 0, spacing: 1, text: 0, off: 0 } };
-    log.record({ at: AT, accepted: [], dropped: [], greetings: [], announcements });
+    for (const [kind, sent] of [["opening", true], ["reminder", true], ["reminder", true], ["reminder", false], ["result", true]] as const) log.announcement(AT, kind, sent);
     const file = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
     const day = JSON.parse(file);
     assert.deepEqual(day.announcementsSent, { opening: 1, reminder: 2, result: 1 });
     assert.deepEqual(day.announcementsSkipped, { opening: 0, reminder: 1, result: 0 });
     assert.doesNotMatch(file, /Arrancó|Faltan|Ganó/);
+    // The pass report's own counts (since the previous pass) are for the pass log and its record: the day counts each
+    // announcement once, when it happened.
+    log.record({ at: AT, accepted: [], dropped: [], greetings: [], announcements: { sent: { opening: 5, reminder: 5, result: 5 }, skipped: {}, reasons: {} } } as any);
+    assert.deepEqual(log.today().announcementsSent, { opening: 1, reminder: 2, result: 1 });
     const older = path.join(dir, fs.readdirSync(dir)[0]);
     const { announcementsSent: _, announcementsSkipped: __, ...rest } = day;
     fs.writeFileSync(older, JSON.stringify(rest));

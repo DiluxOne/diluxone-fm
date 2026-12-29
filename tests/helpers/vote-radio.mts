@@ -8,6 +8,7 @@ import { SimulatedChat, type ChatSink, type ChatSource } from "../../controller/
 import { startController } from "../../controller/controller.ts";
 import { openTestLibrary } from "./library-db.mts";
 import { SettingsStore } from "../../controller/settings.ts";
+import type { UsageLog } from "../../controller/usage.ts";
 import { libraryTrack } from "./library-fixtures.mjs";
 function fakeClock(start: number) {
   let now = start;
@@ -48,8 +49,8 @@ async function libraryOf(t: { after: (fn: () => void) => void }, genres: string[
 
 // `source`: where the chat comes from (a YouTube client in #587's tests); the simulated chat by default.
 // `start`: the fake clock's first time, or the extras (#518): `brain`, the Claude stand-in (one that is never needed by
-// default), `start`, and `onReply`, every line the bot posts (with its prefix), from the first one.
-export type RadioExtra = { brain?: (...args: any[]) => Promise<any>; start?: number; onReply?: (text: string) => void };
+// default), `start`, `onReply`, every line the bot posts (with its prefix), from the first one, and `usage`, the daily summary.
+export type RadioExtra = { brain?: (...args: any[]) => Promise<any>; start?: number; onReply?: (text: string) => void; usage?: UsageLog };
 export async function radioWith(
   t: { after: (fn: () => void) => void },
   genres: string[],
@@ -63,7 +64,7 @@ export async function radioWith(
   if (extra.onReply) chat.on("reply", (m: { text: string }) => extra.onReply!(m.text));
   const clock = fakeClock(extra.start ?? Date.now());
   const brain = extra.brain || (async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }));
-  const controller = await startController({ chat: source ?? chat, sink: source ?? chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: await libraryOf(t, genres, vibes) });
+  const controller = await startController({ chat: source ?? chat, sink: source ?? chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: await libraryOf(t, genres, vibes), ...(extra.usage && { usage: extra.usage }) });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   const messages: any[] = [];
   ws.on("message", (data) => messages.push(JSON.parse(String(data))));

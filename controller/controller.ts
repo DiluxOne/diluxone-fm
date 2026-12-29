@@ -34,7 +34,7 @@ import { createDevOverrides } from "./dev-overrides.ts";
 import { bucketForMusic, eligibleGenres, fitToLibrary, libraryBucket, libraryFloor, libraryHealth, type LibraryHealth, libraryPlayable, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay, type Playable } from "./library.ts";
 import { genreValue } from "./decide.ts";
 import { chooseOptions, optionLabel } from "./vote-options.ts";
-import { Announcer, announcementCounts, voteResult, type VoteNow } from "./announcements.ts";
+import { Announcer, announcementCounts, voteResult, type AnnouncementKind, type VoteNow } from "./announcements.ts";
 import type { ReplyLimiter } from "./reply.ts";
 import { expirePreDeployBackups } from "./pre-deploy-backups.ts";
 
@@ -518,6 +518,11 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     fresh.on("revote", (next: ReturnType<RoundRunner["closeBlock"]> & { changed: boolean }) => {
       if (fresh === runner) revote(next);
     });
+    // Each vote announcement counts on the day it went, on the announcer's clock (#518); the pass report carries them
+    // for its log and record.
+    fresh.on("announcement", (a: { kind: AnnouncementKind; sent: boolean }) => {
+      if (fresh === runner) options.usage?.announcement(clock.now(), a.kind, a.sent);
+    });
     fresh.on("status", (status: string) => {
       if (fresh === runner && status === "autopilot") options.usage?.autopilotEntered(Date.now());
       if (fresh === runner) feed?.brain(brain, status);
@@ -786,9 +791,9 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered, fromLibrary ? 1 : undefined), open);
     }
     voteClosesAt = closesAt;
-    // While Claude is off or on autopilot the vote does not choose the music: nothing is announced.
-    if (runner.status === "normal") announcer.opened(closesAt, afterResult);
-    else announcer.stop();
+    // While Claude is off or on autopilot the vote does not choose the music: nothing is announced, and its reminders
+    // wait for Claude to come back during the vote.
+    announcer.opened(closesAt, afterResult, runner.status === "normal");
   }
 
   // ---- the vote's announcements in the chat (#518): from templates, never a Claude call --------------------------
@@ -850,8 +855,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     const next = runner.closeBlock(autopilotState(sceneClock.now(block.endsAt).getTime(), playableNow(), runner.music).music);
     // The result of the vote that closed, then the next vote's opening (#518). The next block's music starts at this
     // block's end; nothing waits on the posts.
-    if (normal) announcer.closed(voteResult(next.votes.genre || {}, next.music.genre, optionLabel(next.music.genre), block.endsAt));
-    else announcer.stop();
+    announcer.closed(normal ? voteResult(next.votes.genre || {}, next.music.genre, optionLabel(next.music.genre), block.endsAt) : null);
     openVote(next.music, block.endsAt + (current.blocks.blockMinutes - current.blocks.closeMinutes) * MINUTE_MS, true);
     voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
     events.emit("block", { ...blockInfo(), next: next.music });
