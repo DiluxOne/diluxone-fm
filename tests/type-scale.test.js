@@ -77,7 +77,7 @@ test("C1: no on-air text in the stylesheet or on the canvas is under 18 px", () 
   const sizes = onAirSizes();
   assert.ok(sizes.length >= 8, "the on-air font sizes");
   for (const [selector, value] of sizes) assert.ok(resolvePx(value) >= FLOOR, `${selector} font-size ${value} is under ${FLOOR}px`);
-  for (const selector of [".weather-line", ".strip .extra", ".bubble", ".live", ".strip", ".ai-note", ".vote", ".vote-head"]) {
+  for (const selector of [".weather-line", ".bubble", ".live", ".strip", ".ai-note", ".vote", ".vote-head"]) {
     assert.ok(resolvePx(declarations(selector)["font-size"]) >= FLOOR, `${selector} is under ${FLOOR}px`);
   }
 
@@ -106,9 +106,13 @@ function sceneContext() {
   };
 }
 
-// Each tag painted with `name`: its font, background and text, from the recording.
+// Each tag painted with `name`: its font, background and text, from the recording. Its background is the one under
+// its text centred on it: a person who steps a little between two recorded frames (#606: the owner's weight shift)
+// leaves the backgrounds of both frames under the same point.
 function tagsOf(rec, name) {
-  return rec.texts.filter((t) => t.text === name).map((t) => ({ ...t, rect: rec.rects.find((r) => t.x > r.x && t.x < r.x + r.w && t.y > r.y && t.y < r.y + r.h) }));
+  const off = (t, r) => Math.abs(r.x + r.w / 2 - (t.x + t.width / 2));
+  const under = (t) => rec.rects.filter((r) => t.x > r.x && t.x < r.x + r.w && t.y > r.y && t.y < r.y + r.h).sort((a, b) => off(t, a) - off(t, b))[0];
+  return rec.texts.filter((t) => t.text === name).map((t) => ({ ...t, rect: under(t) }));
 }
 
 function assertTag(tag, label) {
@@ -218,4 +222,18 @@ test("C6: AGENTS.md's overlay rule says no on-air text is under 18 px at 1280×7
   assert.ok(rule, "the overlay rule");
   assert.match(rule, /No on-air text is under 18 px at 1280×720/, "the 18 px minimum");
   assert.match(rule, /`scene\/styles\.css`[^.]*`scene\/type-scale\.js`/, "where the one type scale lives");
+});
+
+// #564 C5: the band's steps are on the one scale (24, 28 and 32 px), the default 28 px; a capture scaled to 640×360,
+// the size YouTube's player takes with the chat open, still shows the band's text at 14 px or more.
+test("C5: the band's default step is 28 px, 14 px in a capture scaled to 640×360", () => {
+  const { typeScale } = load(["type-scale.js"]);
+  const steps = { "--type-band-normal": "bandNormal", "--type-band": "band", "--type-band-xl": "bandXl" };
+  for (const [prop, key] of Object.entries(steps)) assert.equal(resolvePx(`var(${prop})`), typeScale[key], `${prop} = FM.typeScale.${key}`);
+  assert.deepEqual([typeScale.bandNormal, typeScale.band, typeScale.bandXl], [24, 28, 32]);
+  assert.equal(resolvePx(declarations(".strip")["font-size"]), typeScale.band, "the band's default is the 28 px step");
+  const scaled = (typeScale.band * 640) / W;
+  assert.equal(scaled, 14);
+  assert.ok(scaled >= 14, `${scaled}px at 640×360`);
+  assert.equal((360 / H) * 2, 1, "640×360 is half of 1280×720 both ways");
 });

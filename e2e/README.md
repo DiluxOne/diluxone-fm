@@ -16,6 +16,7 @@
   - Harmful and sexual requests never reach the screen or the reply. A second test, marked `test.fail`, says insults, threats against people and sexual content should be filtered before the brain and recorded (#55).
   - Production refuses every development route, the scene drops its debug panel, and `npm run control` with `FM_MODE=development` refuses to start.
   - An expired token, a stream the server drops and a stream that fails to open don't lose messages; quota exhausted shows in the control center while the scene keeps going.
+- **Greetings to Estelita** (`greetings.spec.ts`, #514): "hola Estelita!" through the fake YouTube shows as a bubble in `#greetings` at the bottom right (production), and in development the scene's `FM.debug.state` reports her reaction while she is awake.
 - **Development** (`development.spec.ts`): `npm run dev`, in Laboratorio (`#/laboratorio`).
   - Emulated chat → round → reply in Laboratorio's chat.
   - Brain down by hand → autopilot and back.
@@ -34,7 +35,7 @@
 - **Public site landing** (`site-landing.spec.ts`): above the fold at 1366×768, the one sentence, the video, the call to action and the 4 live numbers (#477); the theme switch follows the system until a choice that survives a reload; at 360, 390, 768, 1366 and 1908 px the page never scrolls sideways; the dev site's feed changes the 4 live numbers without a reload; the fonts and the link colours are the blog's.
 - **Listening room** (`listening.spec.ts`): Administración > Sala de escucha in both modes, over a seeded track (`helpers/records.mts track`) (#457).
   - Every demo the page lists (its `[data-demo]` buttons) and the track play: the button shows "■ Detener" within 10 s, the page sounds, a second press stops it, and a demo stops by itself at 30 s. "Sounds" is judged over time, never from one early sample (#510): a `Tone.Meter` on the page's output is read every 100 ms with whether the audio has started (the context running, the Transport started and its clock past 0), and `helpers/silence.mts` (`soundVerdict`, unit-tested in `tests/e2e-silence.test.mts`) passes it once a reading after the start is above −70 dB; readings before the start never count, and it fails, naming the button and its loudest level, only after 8 s of silence from the start or when the audio never started within 20 s. The two Reintentar checks use the same check.
-  - A demo whose Transport starts 4 s late (an init script holds every `start()`) is judged playing once it sounds, not silent.
+  - A demo whose Transport start is held back (an init script queues every `start()` until the test releases it, after a first second of readings, #551) is judged playing once it sounds, not silent: `lateStartProblem` (`helpers/silence.mts`) checks the readings were silent and not started before the release and sounded after it, by their order alone, and the button must still say "■ Detener". No time is counted from a moment the machine's load moves. The same flow runs again with the page's CPU slowed 4 times (`Emulation.setCPUThrottlingRate`, rate 4, over a CDP session).
   - With 7 other control-center pages open in the same browser, each with its live state up (`FMLiveEvents.status()`), a demo still plays: the pages share one live stream (`simulator/live-events.js`), so they no longer take every connection the browser allows to the host.
   - An engine script whose request the spec holds (`/scene/genres.js`) gives up within 15 s: the button is back to "▶ Escuchar", the item's alert line names the file, the console gets `[listening] load failed` with its step and file, and "Reintentar" plays once the request goes through.
   - `Tone.start()` that never resolves, with an audio context that never runs (an init script wraps `window.Tone` as the page defines it): within 15 s the alert line says the browser did not let the audio start, with "Reintentar".
@@ -73,6 +74,18 @@
 `stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory and its own fake brain, and stops them after the spec. Every spec starts its stacks in `beforeAll` or in a test and stops them in `afterAll` or that test (`tests/e2e-parallel.test.mts` checks it), so spec files run on several workers at once (`playwright.config.ts`: `FM_E2E_WORKERS`, else three quarters of the cores, 2 to 4) while the tests inside a file stay serial on its one stack. A start that lost a port to another worker (`EADDRINUSE`, `helpers/ports.ts`) is retried once with fresh ports.
 
 The scene mirrors its state on `#stage`'s data attributes (`data-connected`, `data-mode`, `data-estelita`, `data-waves`, `data-genre`, `data-round`, `data-visit`…), and the specs assert on those.
+
+## Reading the scene's frame
+
+A loaded runner may reload the scene while a spec reads it: its music watchdog's last step (`scene/main.js` `reloadPage`, at most once every 10 minutes) reloads the page when the music stays unheard, as it does in a headless browser. So a spec never reads the scene's frame with `contentFrame()`, `page.frames()` or `frameLocator(...).evaluate` itself; it goes through `helpers/lab.ts` (#543), over the tracker in `helpers/scene-ready.mts` (unit-tested in `tests/e2e-scene-ready.test.mts`):
+
+- `watchScene(page)` before the page opens the scene (`openLab` does it; `watchScene(page, "page")` for a page that is the scene itself). Each navigation of the scene's frame starts a new epoch, ready once the controller's `hello` came over a socket that document opened.
+- `sceneEval(page, fn, arg)`, `sceneState(page)`, `sceneReading(page)` and `sceneFrame(page)` wait for the current document's `hello`; a read a reload cuts ("Execution context was destroyed", "Frame was detached") waits for the next `hello` and reads again, until the expect timeout.
+- `resetStream(page, stack)` posts `/api/reset` and resolves once the scene took it: its `dev`/`reset` frame then a `scene_state`, or, had it reloaded meanwhile, its new `hello` and `scene_state`. Never `stack.post("/api/reset")` in a spec that reads the scene.
+- `reloadScene(page)` reloads the scene and resolves on its new document's `hello`.
+- `sceneStep(page, step)` runs a step whose effect lives on the scene's document (a visit walking in, a life kind's line) again on the new document only when the scene reloaded during it; a step that fails with no reload fails as it is.
+
+The specs wait on the event that makes their state true, never a fixed `waitForTimeout`: the audience's batch reports N sent and stopped (`lab-audience.spec.ts` `sendOnce`) before a pass, and a pass reaches the public site's ingest before the page's list is polled (`site-live.spec.ts`). `tests/e2e-flaky-waits.test.mts` scans them.
 
 ## The brain
 

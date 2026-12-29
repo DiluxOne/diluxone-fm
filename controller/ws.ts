@@ -6,6 +6,8 @@
 // whose page said "standalone" (the stream's browser), never Monitor, the preview or the lab (#428).
 // Its HTTP server also serves the library's tracks to the scene (#485): GET /library/<id>, only an approved id of the
 // manifest, by the id alone (never a path from the request), with CORS for those same origins.
+// Held (#623): the controller listens from the top of its start, but greets nobody until the start is done. A scene
+// that connects meanwhile waits, out of every broadcast and with its reports ignored, until `open()` greets it.
 import http from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { sendAudio, type Library } from "./library.ts";
@@ -19,6 +21,7 @@ export type SceneSocket = {
   sendToKiosk(message: SceneMessage): void;
   clients(): number; // scenes connected right now (the stream's browser, a preview)
   port(): number; // the port it listens on (a free one when asked for 0)
+  open(): void; // greets the held scenes still connected, in the order they came, and every later one at once
   close(): void;
 };
 
@@ -48,7 +51,7 @@ export function startSceneSocket(
   onConnect: (send: (message: SceneMessage) => void) => void,
   onReport: (report: SceneReport) => void = () => {},
   origins: string[] = [],
-  options: { library?: Library } = {},
+  options: { library?: Library; held?: boolean } = {},
 ): Promise<SceneSocket> {
   // A plain request is a track or nothing (426, as the socket alone answered before).
   const web = http.createServer((req, res) => {
@@ -64,8 +67,19 @@ export function startSceneSocket(
     },
   });
   const embeds = new WeakMap<WebSocket, string>();
+  // Only a greeted scene gets messages or is heard; one that connects while held waits in `waiting`.
+  const greeted = new WeakSet<WebSocket>();
+  let waiting: WebSocket[] | null = options.held ? [] : null;
+  const live = (client: WebSocket) => client.readyState === WebSocket.OPEN && greeted.has(client);
+  const greet = (socket: WebSocket) => {
+    greeted.add(socket);
+    onConnect((message) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    });
+  };
   server.on("connection", (socket) => {
     socket.on("message", (data) => {
+      if (!greeted.has(socket)) return;
       let parsed: unknown;
       try {
         parsed = JSON.parse(String(data));
@@ -77,7 +91,8 @@ export function startSceneSocket(
       if (report) onReport(report);
     });
     socket.on("error", () => {});
-    onConnect((message) => socket.send(JSON.stringify(message)));
+    if (waiting) waiting.push(socket);
+    else greet(socket);
   });
   return new Promise((resolve, reject) => {
     web.once("error", reject);
@@ -86,19 +101,25 @@ export function startSceneSocket(
       resolve({
         broadcast(message) {
           const text = JSON.stringify(message);
-          for (const client of server.clients) if (client.readyState === WebSocket.OPEN) client.send(text);
+          for (const client of server.clients) if (live(client)) client.send(text);
         },
         sendToKiosk(message) {
           const text = JSON.stringify(message);
-          for (const client of server.clients) if (client.readyState === WebSocket.OPEN && embeds.get(client) === "standalone") client.send(text);
+          for (const client of server.clients) if (live(client) && embeds.get(client) === "standalone") client.send(text);
         },
         clients() {
-          return [...server.clients].filter((c) => c.readyState === WebSocket.OPEN).length;
+          return [...server.clients].filter(live).length;
+        },
+        open() {
+          const held = waiting ?? [];
+          waiting = null;
+          for (const client of held) if (client.readyState === WebSocket.OPEN) greet(client);
         },
         port() {
           return (web.address() as { port: number }).port;
         },
         close() {
+          waiting = null;
           server.close();
           for (const client of server.clients) client.terminate();
           web.close();

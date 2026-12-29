@@ -1,40 +1,31 @@
-// The library (#485): recorded instrumental tracks generated offline (ACE-Step on Dilo's PC), kept outside the
-// repository in FM_DATA_DIR/library/ (data/dev/library/ in development), one folder per <genre>-<vibe> bucket, and
-// described by library.json (schema/library.schema.json). The controller refuses a manifest that fails its schema.
-// Writes are atomic (a temp file and a rename) and locked (library.json.lock): each one re-reads the file under the
-// lock and applies its change to what it finds, so the import CLI and the controller never lose each other's entries.
-// Only approved tracks ever go on air; a discarded file stays on disk and can be approved later. Nothing here deletes.
+// The library (#485, #596): recorded instrumental tracks generated offline (ACE-Step on Dilo's PC). Each track is a
+// library_tracks row in the records' database, shared by every station, and what a station decided (approved,
+// discarded, its rating) is library_station; a track with no row for a station is pending for it. Each file is named
+// by its content, FM_DATA_DIR/library/<sha256>.mp3 (data/dev/library/ in development), one flat folder; the storage's
+// `library` container is the master copy and the sync (controller/library-sync.ts) brings and checks what the
+// station approved. Only approved tracks whose local file was checked ever go on air; a discarded file stays on disk
+// and can be approved later. Nothing here deletes a track.
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type http from "node:http";
 import path from "node:path";
-import Ajv2020 from "ajv/dist/2020.js";
-import schema from "../schema/library.schema.json" with { type: "json" };
+import autopilot from "../scene/autopilot.js";
 import genres from "../scene/genres.js";
 import { artistNamedIn, namesSong } from "./artists.ts";
+import { LIBRARY_CONTAINER, type BlobStore } from "./blob-store.ts";
+import { LibrarySync, type SyncStatus } from "./library-sync.ts";
+import { libraryDir as sharedLibraryDir } from "./paths.ts";
+import type { Db } from "./store/db.ts";
+import { LibraryRepo, type LibraryRow } from "./store/repos.ts";
 import { screenTextProblem } from "./validation.ts";
 
 export type LibraryVibe = "tranqui" | "arriba" | "de noche";
 export type LibraryStatus = "pending" | "approved" | "discarded";
-export type LibraryTrack = {
-  id: string; // <genre>-<vibe>-NN, the vibe slugged ("de-noche")
-  name?: string; // the track's own title (#501), unique in the library; set once, never regenerated
-  genre: string; // a catalog value: "cumbia", or "cumbia/villera" for a style
-  vibe: LibraryVibe;
-  file: string; // <bucket>/<id>.mp3, inside the library folder
-  durationSeconds: number;
-  bpm: number | null;
-  key: string | null;
-  loudnessLufs: number; // integrated loudness measured on import (ffmpeg ebur128)
-  gainDb: number; // −16 − loudnessLufs, applied at playback: the file stays as handed in
-  sha256: string; // the file's identity
-  status: LibraryStatus;
-  rating: number | null; // 1 to 5
-  importedAt: string;
-  provenance: { tool: string; version: string; modelLicense: string; generatedAt: string; prompt: string; seed?: number | null };
-};
-export type LibraryManifest = { version: 1; tracks: LibraryTrack[] };
+// A track as the station sees it (store/repos.ts LibraryRow): its id (<genre>-<vibe>-NN, the friendly id), its
+// own name (#501), genre, vibe, size, duration, bpm, key, loudness and the gain applied at playback, its sha256 (the
+// file's identity and name), the station's status and rating, when it was imported and how it was made.
+export type LibraryTrack = LibraryRow;
 export type BucketSummary = { approved: number; pending: number; discarded: number };
 
 export const VIBES: readonly LibraryVibe[] = ["tranqui", "arriba", "de noche"];
@@ -43,12 +34,6 @@ export const STATUSES: readonly LibraryStatus[] = ["pending", "approved", "disca
 export const TARGET_LUFS = -16;
 const GAIN_MAX_DB = 20;
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const LOCK_STALE_MS = 30_000;
-const LOCK_WAIT_MS = 10_000;
-
-const ajv = new Ajv2020({ allErrors: false });
-const checkManifest = ajv.compile(schema);
-
 const vibeSlug = (vibe: string) => vibe.replace(/ /g, "-");
 // The scene's vibes (scene/catalog.js) ↔ the library's words.
 const SCENE_VIBE: Record<LibraryVibe, string> = { tranqui: "chill", arriba: "upbeat", "de noche": "night" };
@@ -98,20 +83,6 @@ export function trackNameProblem(name: unknown, others: Iterable<string>): strin
   if (screen) return `the name ${screen}`;
   if (artistNamedIn(name)) return "the name names an artist";
   if (namesSong(name)) return "the name is a known song's title";
-  return null;
-}
-
-// The first bad or repeated name in a manifest, or null.
-function namesProblem(manifest: LibraryManifest): string | null {
-  const seen = new Set<string>();
-  for (const t of manifest.tracks) {
-    if (t.name === undefined) continue;
-    const problem = trackNameProblem(t.name, []);
-    if (problem) return `the name of ${t.id}: ${problem}`;
-    const folded = foldTrackName(t.name);
-    if (seen.has(folded)) return `the name of ${t.id}: another track already has that name`;
-    seen.add(folded);
-  }
   return null;
 }
 
@@ -222,175 +193,146 @@ export function measureLoudness(file: string): Promise<number> {
 
 export const gainFor = (lufs: number) => Math.max(-GAIN_MAX_DB, Math.min(GAIN_MAX_DB, Math.round((TARGET_LUFS - lufs) * 10) / 10));
 
-// ---- the manifest ------------------------------------------------------------------------------------------
+// ---- the library: rows in the database, files on this disk (#596) ----------------------------------------------
 
-export type LibraryOptions = { dir: string; log?: (line: string) => void };
+export const RELOAD_EVERY_MS = 30_000;
 
-const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+export type LibraryOptions = {
+  dir: string; // FM_DATA_DIR/library: the flat folder of <sha256>.mp3 files
+  db: Db;
+  station: string;
+  sync?: LibrarySync; // one that only checks local files, by default
+  log?: (line: string) => void;
+  now?: () => number;
+};
 
+// The station's view of the library, cached so the player's reads stay synchronous: loaded at open, reloaded every
+// 30 s (an import from another process shows up) and after every write. Every write goes through one transaction.
+// A database that fails a reload keeps the last view; one that fails the first load is error() until it answers.
 export class Library {
   readonly dir: string;
-  readonly file: string;
+  readonly station: string;
+  readonly sync: LibrarySync;
+  readonly db: Db;
   #tracks: LibraryTrack[] = [];
-  #seen = "";
+  #loaded = false;
   #error: string | null = null;
   #log: (line: string) => void;
+  #now: () => number;
+  #timer: NodeJS.Timeout | null = null;
 
-  // Throws when the manifest is there and fails its schema: the controller refuses it.
-  constructor(options: LibraryOptions) {
-    this.dir = path.resolve(options.dir);
-    this.file = path.join(this.dir, "library.json");
-    this.#log = options.log || (() => {});
-    const loaded = this.#read();
-    this.#tracks = loaded.tracks;
-    this.#seen = this.#stamp();
+  private constructor(o: LibraryOptions) {
+    this.dir = path.resolve(o.dir);
+    this.station = o.station;
+    this.db = o.db;
+    this.#log = o.log || (() => {});
+    this.#now = o.now || Date.now;
+    this.sync = o.sync || new LibrarySync({ dir: this.dir, log: this.#log });
+    this.sync.watch(() => this.#tracks.filter((t) => t.status === "approved"));
   }
 
-  // The manifest as it is on disk; throws with the reason when it fails.
-  #read(): LibraryManifest {
-    if (!fs.existsSync(this.file)) return { version: 1, tracks: [] };
-    let data: unknown;
-    try {
-      data = JSON.parse(fs.readFileSync(this.file, "utf8"));
-    } catch {
-      throw new Error("library.json: not valid JSON");
-    }
-    if (!checkManifest(data)) {
-      const e = checkManifest.errors?.[0];
-      throw new Error(`library.json: ${e?.instancePath || "/"} ${e?.message || "invalid"}`);
-    }
-    const manifest = data as LibraryManifest;
-    const ids = new Set<string>();
-    for (const t of manifest.tracks) {
-      if (ids.has(t.id)) throw new Error(`library.json: the id ${t.id} appears twice`);
-      ids.add(t.id);
-    }
-    const names = namesProblem(manifest);
-    if (names) throw new Error(`library.json: ${names}`);
-    return manifest;
+  static async open(o: LibraryOptions): Promise<Library> {
+    const library = new Library(o);
+    await library.reload();
+    return library;
   }
 
-  #stamp(): string {
+  async reload(): Promise<void> {
     try {
-      const s = fs.statSync(this.file);
-      return `${s.mtimeMs}:${s.size}`;
-    } catch {
-      return "none";
-    }
-  }
-
-  // Picks up a change the import made meanwhile. A manifest that turns bad is refused: no track until it is fixed.
-  #refresh(): void {
-    const stamp = this.#stamp();
-    if (stamp === this.#seen) return;
-    this.#seen = stamp;
-    try {
-      this.#tracks = this.#read().tracks;
+      this.#tracks = await new LibraryRepo(this.db).view(this.station);
+      this.#loaded = true;
       this.#error = null;
     } catch (err) {
-      this.#tracks = [];
-      this.#error = (err as Error).message;
-      this.#log(JSON.stringify({ library: "refused", reason: this.#error }));
+      if (!this.#loaded) this.#error = "the library could not be read from the database";
+      this.#log(JSON.stringify({ library: "reload failed", error: (err as Error).name }));
     }
   }
 
-  // Why the manifest on disk was refused, or null.
+  // Checks every approved track's local file now (and downloads what is missing when storage is set).
+  syncNow(): Promise<SyncStatus> {
+    return this.sync.kick();
+  }
+
+  // The reload and the sync on their timers (the controller).
+  start(): void {
+    this.sync.start();
+    if (this.#timer) return;
+    this.#timer = setInterval(() => void this.reload(), RELOAD_EVERY_MS);
+    this.#timer.unref();
+  }
+
+  stop(): void {
+    this.sync.stop();
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = null;
+  }
+
+  // Why the library could not be read, or null.
   error(): string | null {
-    this.#refresh();
     return this.#error;
   }
 
   tracks(): LibraryTrack[] {
-    this.#refresh();
     return this.#tracks.map((t) => structuredClone(t));
   }
 
   get(id: string): LibraryTrack | null {
-    this.#refresh();
     const t = this.#tracks.find((x) => x.id === id);
     return t ? structuredClone(t) : null;
   }
 
-  // Under the lock: the file re-read, the change applied to it, checked, and written atomically.
-  update<T>(change: (manifest: LibraryManifest) => T): T {
-    fs.mkdirSync(this.dir, { recursive: true });
-    const lock = `${this.file}.lock`;
-    const until = Date.now() + LOCK_WAIT_MS;
-    let fd: number | null = null;
-    while (fd === null) {
-      try {
-        fd = fs.openSync(lock, "wx");
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-        try {
-          if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) fs.rmSync(lock, { force: true }); // a lock its writer left behind
-        } catch {}
-        if (Date.now() > until) throw new Error("library.json: locked by another writer");
-        sleep(20);
-      }
-    }
-    try {
-      const manifest = this.#read();
-      const result = change(manifest);
-      if (!checkManifest(manifest)) {
-        const e = checkManifest.errors?.[0];
-        throw new RangeError(`library.json: ${e?.instancePath || "/"} ${e?.message || "invalid"}`);
-      }
-      const names = namesProblem(manifest);
-      if (names) throw new RangeError(`library.json: ${names}`);
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, `${JSON.stringify(manifest, null, 2)}\n`);
-      fs.renameSync(tmp, this.file);
-      this.#tracks = manifest.tracks;
-      this.#seen = this.#stamp();
-      this.#error = null;
-      return result;
-    } finally {
-      fs.closeSync(fd);
-      fs.rmSync(lock, { force: true });
-    }
+  // In one transaction: the station's view read fresh, the change made, then the cache reloaded.
+  async #write<T>(change: (repo: LibraryRepo, view: LibraryTrack[]) => Promise<T>): Promise<T> {
+    const out = await this.db.tx(async (t) => {
+      const repo = new LibraryRepo(t);
+      return change(repo, await repo.view(this.station));
+    });
+    await this.reload();
+    return out;
+  }
+
+  // What an approval does on this disk: the newly approved files checked now (so they may play at once), and the
+  // sync kicked for what is not here (within a minute, the timer otherwise).
+  async #approved(tracks: LibraryTrack[]): Promise<void> {
+    if (!tracks.length) return;
+    for (const t of tracks) await this.sync.verify(t);
+    void this.sync.kick();
   }
 
   // Curation (Administración > Sala de escucha): the track after the change and what it was, or null for an unknown id.
-  #set(id: unknown, apply: (t: LibraryTrack) => void): LibraryTrack | null {
+  async setStatus(id: unknown, status: LibraryStatus): Promise<{ track: LibraryTrack; old: LibraryStatus } | null> {
     if (typeof id !== "string" || !ID.test(id)) return null;
-    return this.update((m) => {
-      const t = m.tracks.find((x) => x.id === id);
+    if (!(STATUSES as readonly string[]).includes(status)) throw new RangeError("status: pending, approved or discarded");
+    const old = await this.#write(async (repo, view) => {
+      const t = view.find((x) => x.id === id);
       if (!t) return null;
-      apply(t);
-      return structuredClone(t);
+      await repo.setStatus(this.station, [id], status);
+      return t.status;
     });
-  }
-  setStatus(id: unknown, status: LibraryStatus): { track: LibraryTrack; old: LibraryStatus } | null {
-    let old: LibraryStatus = status;
-    const track = this.#set(id, (t) => {
-      old = t.status;
-      t.status = status;
-    });
-    return track && { track, old };
+    if (old === null) return null;
+    const track = this.get(id) as LibraryTrack;
+    if (status === "approved") await this.#approved([track]);
+    return { track, old };
   }
   // Many tracks at once (#493), all or nothing: every id is checked (a track id, no repeat, no more ids than the
-  // library holds, each one in the manifest) under the lock before anything changes; one bad id throws a RangeError
-  // and nothing is written. What it gives: each track whose status really changed, with what it was.
-  setStatusMany(ids: unknown, status: LibraryStatus): { track: LibraryTrack; old: LibraryStatus }[] {
+  // library holds, each one a track) in the transaction before anything changes; one bad id throws a RangeError and
+  // nothing is written. What it gives: each track whose status really changed, with what it was.
+  async setStatusMany(ids: unknown, status: LibraryStatus): Promise<{ track: LibraryTrack; old: LibraryStatus }[]> {
     if (!(STATUSES as readonly string[]).includes(status)) throw new RangeError("status: pending, approved or discarded");
     if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== "string" || id.length > 80 || !ID.test(id))) throw new RangeError("ids: a non-empty list of track ids");
     if (new Set(ids).size !== ids.length) throw new RangeError("ids: an id appears twice");
-    return this.update((m) => {
-      if (ids.length > m.tracks.length) throw new RangeError("ids: more than the library holds");
-      const byId = new Map(m.tracks.map((t) => [t.id, t]));
+    const olds = await this.#write(async (repo, view) => {
+      if (ids.length > view.length) throw new RangeError("ids: more than the library holds");
+      const byId = new Map(view.map((t) => [t.id, t]));
       const unknown = ids.find((id) => !byId.has(id));
       if (unknown !== undefined) throw new RangeError(`ids: no track ${unknown}`);
-      const changed: { track: LibraryTrack; old: LibraryStatus }[] = [];
-      for (const id of ids as string[]) {
-        const t = byId.get(id) as LibraryTrack;
-        if (t.status === status) continue;
-        const old = t.status;
-        t.status = status;
-        changed.push({ track: structuredClone(t), old });
-      }
+      const changed = (ids as string[]).filter((id) => byId.get(id)!.status !== status).map((id) => ({ id, old: byId.get(id)!.status }));
+      await repo.setStatus(this.station, changed.map((c) => c.id), status);
       return changed;
     });
+    const changed = olds.map(({ id, old }) => ({ track: this.get(id) as LibraryTrack, old }));
+    if (status === "approved") await this.#approved(changed.map((c) => c.track));
+    return changed;
   }
   approve(id: unknown) {
     return this.setStatus(id, "approved");
@@ -398,61 +340,102 @@ export class Library {
   discard(id: unknown) {
     return this.setStatus(id, "discarded");
   }
-  // 1 to 5, or null to clear it; anything else throws a RangeError and changes nothing.
-  rate(id: unknown, rating: unknown): { track: LibraryTrack; old: number | null } | null {
+  // 1 to 5, or null to clear it; anything else throws a RangeError and changes nothing. The station's own rating.
+  async rate(id: unknown, rating: unknown): Promise<{ track: LibraryTrack; old: number | null } | null> {
     if (rating !== null && !(Number.isInteger(rating) && (rating as number) >= 1 && (rating as number) <= 5)) throw new RangeError("rating: 1 to 5, or null");
-    let old: number | null = null;
-    const track = this.#set(id, (t) => {
-      old = t.rating;
-      t.rating = rating as number | null;
+    if (typeof id !== "string" || !ID.test(id)) return null;
+    const old = await this.#write(async (repo, view) => {
+      const t = view.find((x) => x.id === id);
+      if (!t) return undefined;
+      await repo.rate(this.station, id, rating as number | null, this.#now());
+      return t.rating;
     });
-    return track && { track, old };
+    return old === undefined ? null : { track: this.get(id) as LibraryTrack, old };
   }
 
   // A track's own name (#501), trimmed: it passes trackNameProblem against every other track's, or a RangeError says
-  // why and nothing changes. It can be changed, never cleared. Null for an unknown id.
-  rename(id: unknown, name: unknown): { track: LibraryTrack; old: string | null } | null {
+  // why and nothing changes. It can be changed, never cleared. Null for an unknown id. Shared by every station.
+  async rename(id: unknown, name: unknown): Promise<{ track: LibraryTrack; old: string | null } | null> {
     if (typeof name !== "string") throw new RangeError("the name must be text");
     const wanted = name.trim();
     const own = trackNameProblem(wanted, []);
     if (own) throw new RangeError(own);
     if (typeof id !== "string" || !ID.test(id)) return null;
-    return this.update((m) => {
-      const t = m.tracks.find((x) => x.id === id);
-      if (!t) return null;
-      const problem = trackNameProblem(wanted, m.tracks.filter((x) => x.id !== id && x.name !== undefined).map((x) => x.name as string));
+    const old = await this.#write(async (repo, view) => {
+      const t = view.find((x) => x.id === id);
+      if (!t) return undefined;
+      const problem = trackNameProblem(wanted, view.filter((x) => x.id !== id && x.name !== undefined).map((x) => x.name as string));
       if (problem) throw new RangeError(problem);
-      const old = t.name ?? null;
-      t.name = wanted;
-      return { track: structuredClone(t), old };
+      await repo.rename(id, wanted, foldTrackName(wanted));
+      return t.name ?? null;
+    });
+    return old === undefined ? null : { track: this.get(id) as LibraryTrack, old };
+  }
+
+  // Names for tracks that have none (#501, library-names.ts), in one transaction: a name only where none is set yet,
+  // never one another track took meanwhile or one that fails trackNameProblem. What was written, and why not the rest.
+  async nameUnnamed(entries: Iterable<[string, string]>): Promise<{ named: { id: string; name: string }[]; refused: Map<string, string> }> {
+    const refused = new Map<string, string>();
+    const named = await this.#write(async (repo, view) => {
+      const used = view.flatMap((t) => (t.name === undefined ? [] : [t.name]));
+      const out: { id: string; name: string }[] = [];
+      for (const [id, name] of entries) {
+        const t = view.find((x) => x.id === id);
+        if (!t || t.name !== undefined) continue;
+        const problem = trackNameProblem(name, used);
+        if (problem) {
+          refused.set(id, problem);
+          continue;
+        }
+        await repo.rename(id, name, foldTrackName(name));
+        used.push(name);
+        out.push({ id, name });
+      }
+      return out;
+    });
+    return { named, refused };
+  }
+
+  // A new track (the import), pending for every station. False when its id or its content is there already.
+  async add(track: LibraryTrack): Promise<boolean> {
+    if (track.name !== undefined && trackNameProblem(track.name, [])) throw new RangeError(`the name of ${track.id}: ${trackNameProblem(track.name, [])}`);
+    return this.#write(async (repo, view) => {
+      if (view.some((t) => t.sha256 === track.sha256 || t.id === track.id)) return false;
+      // A name another writer took meanwhile is left for Claude.
+      const named = track.name !== undefined && !view.some((t) => t.name !== undefined && foldTrackName(t.name) === foldTrackName(track.name as string));
+      const row = { ...track, status: "pending" as const, rating: null };
+      if (!named) delete row.name;
+      await repo.insert(row, named ? foldTrackName(track.name as string) : null);
+      return true;
     });
   }
 
-  // Per bucket, how many tracks are approved, pending and discarded.
+  // Per bucket, how many tracks are approved, pending and discarded (for this station).
   summary(): Record<string, BucketSummary> {
     const out: Record<string, BucketSummary> = {};
-    for (const t of this.tracks()) {
+    for (const t of this.#tracks) {
       const b = (out[bucketOf(t.genre, t.vibe)] ||= { approved: 0, pending: 0, discarded: 0 });
       b[t.status]++;
     }
     return out;
   }
 
-  // The file a track's id names, only for an id in the manifest whose file stays inside the library folder.
+  // The file a track's id names: <sha256>.mp3 in the flat folder, only once the sync has checked it (#596).
   resolve(id: unknown): { track: LibraryTrack; file: string } | null {
     if (typeof id !== "string" || id.length > 80 || !ID.test(id)) return null;
-    const track = this.get(id);
-    if (!track) return null;
-    const file = path.resolve(this.dir, track.file);
-    if (!file.startsWith(this.dir + path.sep)) return null;
-    // A link that leads out of the folder is not the library's.
-    try {
-      const real = fs.realpathSync(file);
-      if (!real.startsWith(fs.realpathSync(this.dir) + path.sep)) return null;
-    } catch {
-      return null;
-    }
-    return { track, file };
+    const track = this.#tracks.find((x) => x.id === id);
+    if (!track || !this.sync.isVerified(track.sha256)) return null;
+    return { track: structuredClone(track), file: this.sync.fileOf(track.sha256) };
+  }
+
+  // The same for the admin's page-only player, which also plays a pending track: its local file checked now when the
+  // sync has not, or brought from storage and checked when it is not here (the sync brings only approved tracks, and a
+  // track must be heard before it is approved); a file that is not its sha256 is deleted and reported, never played.
+  async resolveChecked(id: unknown, o: { timeoutMs?: number } = {}): Promise<{ track: LibraryTrack; file: string } | null> {
+    if (typeof id !== "string" || id.length > 80 || !ID.test(id)) return null;
+    const track = this.#tracks.find((x) => x.id === id);
+    if (!track || !(await this.sync.fetch(track, o.timeoutMs))) return null;
+    return { track: structuredClone(track), file: this.sync.fileOf(track.sha256) };
   }
 }
 
@@ -461,7 +444,9 @@ export class Library {
 export type LibraryPlay = { id: string; at: number; block: number | null };
 
 // Pure. From the bucket's approved tracks, every one not played in this block nor within repeatHours, weighted by
-// its rating (unrated counts as 3). When every one is excluded, the one played longest ago, never one played in this
+// its rating (unrated counts as 3) and, between tracks of the same rating, by how recently it was imported (#569): the
+// latest imported adds up to half a point (0.5 × how many of its rating were imported before it / how many there
+// are), so it never reaches the next rating. When every one is excluded, the one played longest ago, never one played in this
 // block while another is left. Null when the bucket has no approved track.
 export function pickLibraryTrack(bucket: LibraryTrack[], history: LibraryPlay[], now: number, settings: { repeatHours: number; block: number | null }, rng: () => number = Math.random): LibraryTrack | null {
   const approved = bucket.filter((t) => t.status === "approved");
@@ -471,7 +456,14 @@ export function pickLibraryTrack(bucket: LibraryTrack[], history: LibraryPlay[],
   const recent = new Set(history.filter((h) => h.at >= since).map((h) => h.id));
   const free = approved.filter((t) => !inBlock.has(t.id) && !recent.has(t.id));
   if (free.length) {
-    const weight = (t: LibraryTrack) => t.rating ?? 3;
+    const rating = (t: LibraryTrack) => t.rating ?? 3;
+    const imported = (t: LibraryTrack) => Date.parse(t.importedAt) || 0;
+    const recency = (t: LibraryTrack) => {
+      const peers = free.filter((x) => rating(x) === rating(t));
+      return (0.5 * peers.filter((x) => imported(x) < imported(t)).length) / peers.length;
+    };
+    const weights = new Map(free.map((t) => [t, rating(t) + recency(t)]));
+    const weight = (t: LibraryTrack) => weights.get(t) as number;
     const total = free.reduce((sum, t) => sum + weight(t), 0);
     let r = rng() * total;
     for (const t of free) {
@@ -494,11 +486,87 @@ export function libraryBucket(library: Library | undefined, bucket: string | nul
   return tracks.length >= minApproved ? tracks : null;
 }
 
+// The floor of "Temas ya creados" (#569): minApproved while any bucket of the library has that many approved tracks
+// with their file there, so a short bucket does not repeat the same few; when none reaches it, 1, so any bucket with a
+// playable track plays.
+export function libraryFloor(library: Library | undefined, minApproved: number): number {
+  if (!library || library.error()) return 1;
+  const counts = new Map<string, number>();
+  for (const t of library.tracks()) {
+    if (t.status !== "approved" || library.resolve(t.id) === null) continue;
+    const bucket = bucketOf(t.genre, t.vibe);
+    const n = (counts.get(bucket) ?? 0) + 1;
+    if (n >= minApproved) return minApproved;
+    counts.set(bucket, n);
+  }
+  return 1;
+}
+
+// Why "Temas ya creados" has to compose (#569), or null when at least one approved track has its file there: no library
+// or a manifest that failed ("library_error", "La biblioteca no se pudo leer"), no approved track ("no_approved", "No
+// hay temas aprobados"), or approved tracks whose files are all gone ("files_missing", "Faltan los archivos de los
+// temas"). A fixed reason only: never a path, a file name or a prompt.
+export type LibraryHealth = "no_approved" | "files_missing" | "library_error" | null;
+export function libraryHealth(library: Library | undefined): LibraryHealth {
+  if (!library || library.error()) return "library_error";
+  const approved = library.tracks().filter((t) => t.status === "approved");
+  if (!approved.length) return "no_approved";
+  return approved.some((t) => library.resolve(t.id) !== null) ? null : "files_missing";
+}
+
 // The genres the closed vote may offer for a vibe (#486, controller/vote-options.ts): those with a bucket (the genre
 // alone or one of its styles) that libraryBucket would play, in catalog order. The same check the player makes.
 export function eligibleGenres(library: Library | undefined, vibe: string, minApproved: number): string[] {
   if (!library) return [];
   return genres.ORDER.filter((genre: string) => (genres.STYLES[genre] || [null]).some((style: string | null) => libraryBucket(library, bucketForMusic({ genre, style, vibe }), minApproved)));
+}
+
+// What the schedule may play from the library (#561, scene/autopilot.js musicAt): for each scene vibe, the genre
+// values with a bucket libraryBucket would play ("cumbia", or "cumbia/villera" when only a style has one), one per
+// genre (its first style with a bucket), in catalog order. Empty lists for no library or a manifest error.
+export type Playable = { chill: string[]; upbeat: string[]; night: string[] };
+export function libraryPlayable(library: Library | undefined, minApproved: number): Playable {
+  const playable: Playable = { chill: [], upbeat: [], night: [] };
+  if (!library || library.error()) return playable;
+  for (const vibe of Object.keys(playable) as (keyof Playable)[]) {
+    for (const genre of genres.ORDER as string[]) {
+      const styles: (string | null)[] = genres.STYLES[genre] || [null];
+      const i = styles.findIndex((style) => libraryBucket(library, bucketForMusic({ genre, style, vibe }), minApproved));
+      if (i < 0) continue;
+      playable[vibe].push(i === 0 || !styles[i] ? genre : `${genre}/${styles[i]}`);
+    }
+  }
+  return playable;
+}
+
+// "Temas ya creados" (#569): the music that really plays for a decided one (a vote, the schedule). `plays` says whether
+// the library plays a music's bucket now (libraryBucket at the floor); `playable` is libraryPlayable's map. The same
+// music when its bucket plays; else the same genre (its style, or the genre's playable one) in the closest vibe (#561's
+// order, scene/autopilot.js CLOSEST_VIBES); else another playable genre in the first vibe that has one, rotating by
+// `rotate` (the Argentina hour, as the schedule's substitute does). A new vibe or genre takes its preset's bpm. The
+// input untouched when nothing is playable (it composes, never silence).
+type FitMusic = { genre: string; style?: string; vibe: string; bpm: number };
+const CLOSEST_VIBES: Record<string, string[]> = autopilot.CLOSEST_VIBES;
+function musicOfValue(value: string, vibe: string): FitMusic {
+  const [genre, style] = value.split("/");
+  const music: FitMusic = { genre, vibe, bpm: genres.get(genre, style).vibes[vibe].bpm };
+  if (style) music.style = style;
+  return music;
+}
+export function fitToLibrary<M extends FitMusic>(music: M, playable: Playable, plays: (m: FitMusic) => boolean, rotate = 0): M | FitMusic {
+  if (plays(music)) return music;
+  const lists = playable as Record<string, string[]>;
+  const vibes = CLOSEST_VIBES[music.vibe] || [music.vibe];
+  for (const vibe of vibes) {
+    const same = { genre: music.genre, ...(music.style && { style: music.style }), vibe };
+    if (vibe !== music.vibe && plays({ ...same, bpm: music.bpm })) return musicOfValue(music.style && music.style !== genres.STYLES[music.genre]?.[0] ? `${music.genre}/${music.style}` : music.genre, vibe);
+    const style = (lists[vibe] || []).find((v) => v.split("/")[0] === music.genre);
+    if (style) return musicOfValue(style, vibe);
+  }
+  const vibe = vibes.find((v) => (lists[v] || []).length);
+  if (!vibe) return music;
+  const values = lists[vibe];
+  return musicOfValue(values[Math.abs(Math.floor(rotate)) % values.length], vibe);
 }
 
 // ---- serving a track's file ------------------------------------------------------------------------------
@@ -546,11 +614,12 @@ export function sendAudio(req: http.IncomingMessage, res: http.ServerResponse, f
 // ---- import ----------------------------------------------------------------------------------------------
 
 export type ImportResult = { added: string[]; skipped: string[]; refused: { file: string; reason: string }[] };
-export type ImportOptions = { measureLoudness?: (file: string) => Promise<number>; now?: () => number };
+export type ImportOptions = { measureLoudness?: (file: string) => Promise<number>; now?: () => number; blobs?: BlobStore | null };
 
 const text = (v: unknown, max: number, fallback: string) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : fallback);
 
-// Copies every <genre>-<vibe>-NN.mp3 of a folder into the library as pending. The same file twice is a no-op; a
+// Copies every <genre>-<vibe>-NN.mp3 of a folder into the library as pending: its file to <sha256>.mp3, uploaded to
+// the storage (when set) before its row is inserted (#596). The same file twice is a no-op; a
 // refusal says why, never the prompt. It never deletes anything.
 export async function importFolder(folder: string, library: Library, options: ImportOptions = {}): Promise<ImportResult> {
   const measure = options.measureLoudness || measureLoudness;
@@ -608,7 +677,7 @@ export async function importFolder(folder: string, library: Library, options: Im
     // A name the track carries from elsewhere (#501) is kept when it passes the checks here; else Claude names it.
     const carried = typeof sidecar.name === "string" ? sidecar.name.trim() : "";
     const ownName = carried && !trackNameProblem(carried, existing.flatMap((t) => (t.name === undefined ? [] : [t.name]))) ? carried : undefined;
-    const file = `${parsed.bucket}/${parsed.id}.mp3`;
+
     const generated = new Date(fs.statSync(source).mtimeMs).toISOString().slice(0, 10);
     const bpm = typeof sidecar.bpm === "number" && sidecar.bpm >= 20 && sidecar.bpm <= 300 ? sidecar.bpm : null;
     const seed = Number.isInteger(sidecar.seed) ? (sidecar.seed as number) : undefined;
@@ -616,7 +685,7 @@ export async function importFolder(folder: string, library: Library, options: Im
       id: parsed.id,
       genre: parsed.genre,
       vibe: parsed.vibe,
-      file,
+      sizeBytes: bytes.length,
       durationSeconds: Math.round(info.durationSeconds * 1000) / 1000,
       bpm,
       key: text(sidecar.key, 40, "") || null,
@@ -636,29 +705,49 @@ export async function importFolder(folder: string, library: Library, options: Im
         ...(seed !== undefined && { seed }),
       },
     };
-    fs.mkdirSync(path.join(library.dir, parsed.bucket), { recursive: true });
-    fs.copyFileSync(source, path.join(library.dir, file));
-    library.update((m) => {
-      if (m.tracks.some((t) => t.sha256 === sha256 || t.id === track.id)) return;
-      // A name another writer took meanwhile is left for Claude, never a refused manifest.
-      if (track.name !== undefined && m.tracks.some((t) => t.name !== undefined && foldTrackName(t.name) === foldTrackName(track.name as string))) delete track.name;
-      m.tracks.push(track);
-    });
-    result.added.push(name);
+    const dest = path.join(library.dir, `${sha256}.mp3`);
+    fs.mkdirSync(library.dir, { recursive: true });
+    const created = !fs.existsSync(dest);
+    if (created) {
+      const tmp = `${dest}.${process.pid}.tmp`;
+      fs.copyFileSync(source, tmp);
+      fs.renameSync(tmp, dest);
+    }
+    // The master copy first (#596): uploaded unless the container holds that name already, then the row.
+    if (options.blobs) {
+      try {
+        if (!(await options.blobs.exists(LIBRARY_CONTAINER, `${sha256}.mp3`))) await options.blobs.upload(LIBRARY_CONTAINER, `${sha256}.mp3`, dest);
+      } catch {
+        if (created) fs.rmSync(dest, { force: true });
+        refuse("the storage could not take the file; import it again");
+        continue;
+      }
+    }
+    if (await library.add(track)) result.added.push(name);
+    else result.skipped.push(name);
   }
   return result;
 }
 
-// Where the library lives: FM_DATA_DIR/library, or data/dev/library in development.
+// Where the library lives: FM_DATA_DIR/library, shared by every station on the machine (#599, controller/paths.ts), or
+// data/dev/library in development.
 export function libraryDir(env: Record<string, string | undefined>, root = path.join(import.meta.dirname, "..")): string {
-  return env.FM_DATA_DIR ? path.join(env.FM_DATA_DIR, "library") : path.join(root, "data", "dev", "library");
+  return sharedLibraryDir(env, path.join(root, "data", "dev"));
 }
 
-// The controller's library: a manifest that fails its schema is refused (logged with the reason), and the radio plays
-// composed music as before.
-export function openLibrary(dir: string, log: (line: string) => void = console.log): Library | undefined {
+// The controller's library: the station's view loaded from the database, its approved local files checked, then its
+// reload and its sync on their timers (the downloads in the background: until a file is here and checked, its track
+// does not play). A database that cannot be read leaves the radio on composed music, logged with the reason.
+export async function openLibrary(o: { dir: string; db: Db; station: string; blobs?: BlobStore | null; log?: (line: string) => void }): Promise<Library | undefined> {
+  const log = o.log ?? console.log;
   try {
-    return new Library({ dir, log });
+    const sync = new LibrarySync({ dir: o.dir, blobs: o.blobs ?? null, log });
+    const library = await Library.open({ dir: o.dir, db: o.db, station: o.station, sync, log });
+    // The local files of what the station approved are checked before the radio starts, so its first block can play
+    // them; what is missing is brought by the sync, in the background, from the storage.
+    for (const t of library.tracks()) if (t.status === "approved") await sync.verify(t);
+    library.start();
+    return library;
   } catch (err) {
     log(JSON.stringify({ library: "refused", reason: (err as Error).message }));
     return undefined;

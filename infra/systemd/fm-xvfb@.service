@@ -1,0 +1,18 @@
+# Station %i's virtual display (docs/SPEC.md 4.3, #599): DISPLAY from /etc/diluxone/stations/%i.env (:99 for mar-de-ajo,
+# the lowest free from :100 for another station; provision.sh writes it once). No TCP: X clients connect through its
+# socket. 1280x720 unless Administración picked 1080p30 (#597): infra/lib/screen-size.sh reads the station's
+# FM_RUN_DIR/%i/stream.json and sizes the screen 1920x1080 then.
+[Unit]
+Description=DiloFM %i: virtual display
+After=network.target
+
+[Service]
+User=diluxone
+EnvironmentFile=/etc/diluxone/stations/%i.env
+ExecStart=/opt/diluxone/fm/infra/lib/screen-size.sh /usr/bin/Xvfb ${DISPLAY} -screen 0 1280x720x24 -nolisten tcp
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

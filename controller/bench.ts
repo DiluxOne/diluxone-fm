@@ -13,6 +13,7 @@ import type { ChatMessage } from "./chat.ts";
 import { composerInput } from "./composer.ts";
 import { ENGINE_DEFAULTS, type Engine, type EngineSettings } from "./engine-settings.ts";
 import type { Mode } from "./mode.ts";
+import { dataDir } from "./paths.ts";
 import { MUSIC_DEFAULTS } from "./music-settings.ts";
 import { costUsd, modelId, priceFor } from "./pricing.ts";
 import { RoundRunner } from "./round.ts";
@@ -332,8 +333,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   };
   const mode: Mode = "development";
   const { SettingsStore } = await import("./settings.ts");
-  const dataDir = process.env.FM_DATA_DIR || path.join(root, "data", "dev");
-  const blocks = new SettingsStore({ file: path.join(dataDir, "settings.json") }).get().blocks;
+  const dataFolder = dataDir(process.env, path.join(root, "data", "dev"));
+  // The station's settings from the records' database (#597), the defaults when it cannot be reached.
+  const { Storage } = await import("./storage.ts");
+  const blocks = await Storage.connect(process.env)
+    .then(async (storage) => {
+      const store = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataFolder, "settings.json") });
+      await storage.close();
+      return store.get().blocks;
+    })
+    .catch(() => new SettingsStore().get().blocks);
   const result = await runBench({
     root,
     mode,
@@ -345,7 +354,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     blockMinutes: Number(arg("block-minutes", String(blocks.blockMinutes))),
     maxUsd: Number(arg("max-usd", "2")),
     estimate: process.argv.includes("--estimate"),
-    outDir: path.join(dataDir, "bench"),
+    outDir: path.join(dataFolder, "bench"),
     engineSettings: engineDefaults(process.env, mode),
   });
   console.log(fs.readFileSync(result.markdown, "utf8"));
