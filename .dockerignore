@@ -10,7 +10,7 @@
 !presets/
 !prompts/
 !scripts/
-!simulator/
+!admin/
 !infra/stream.sh
 !infra/lib/screen-size.sh
 !infra/container/

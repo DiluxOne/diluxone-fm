@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("jsdom");
 
-const html = fs.readFileSync(path.join(__dirname, "..", "simulator", "index.html"), "utf8");
+const html = fs.readFileSync(path.join(__dirname, "..", "admin", "index.html"), "utf8");
 const doc = new JSDOM(html).window.document;
 // What fits at 390 px: the select spans the card's content (about 300 px there), at about 9 px a character with the
 // arrow's room left.

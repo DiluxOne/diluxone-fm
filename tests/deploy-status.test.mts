@@ -186,13 +186,13 @@ test("C5: the controller sends the status to Inicio in its state, and Inicio pai
   const control = fs.readFileSync(path.join(ROOT, "controller/control.ts"), "utf8");
   assert.match(control, /deploy: readDeployStatus\(deployFile\)/);
   assert.match(control, /deployEvents\(/);
-  const app = fs.readFileSync(path.join(ROOT, "simulator/app.js"), "utf8");
+  const app = fs.readFileSync(path.join(ROOT, "admin/app.js"), "utf8");
   assert.match(app, /"localDoor", "deploy"\]/);
-  // The card's words live in simulator/home-cards.js (#531); admin.js only draws them, with textContent.
-  const cards = fs.readFileSync(path.join(ROOT, "simulator/home-cards.js"), "utf8");
+  // The card's words live in admin/home-cards.js (#531); admin.js only draws them, with textContent.
+  const cards = fs.readFileSync(path.join(ROOT, "admin/home-cards.js"), "utf8");
   const card = cards.slice(cards.indexOf("const DEPLOY_RESULTS"));
   for (const word of ["Desplegado", "Sin cambios", "Revertido", "Retenido", "Fijado en"]) assert.ok(card.includes(word), word);
   assert.doesNotMatch(cards, /innerHTML/);
-  const admin = fs.readFileSync(path.join(ROOT, "simulator/admin.js"), "utf8");
+  const admin = fs.readFileSync(path.join(ROOT, "admin/admin.js"), "utf8");
   assert.match(admin, /if \(s\.deploy\) cards\.push\(homeCard\("deploy", s\.deploy\)\)/);
 });

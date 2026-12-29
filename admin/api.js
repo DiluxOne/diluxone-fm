@@ -78,7 +78,7 @@
     download,
     config: () => get("/api/config"),
     settings: (patch) => post("/api/settings", { ...patch, rev }),
-    // The live stream's snapshots and settings pushes carry the revision too (simulator/live-events.js).
+    // The live stream's snapshots and settings pushes carry the revision too (admin/live-events.js).
     noteRev,
     rev: () => rev,
     dev: (command) => post("/api/dev", command),

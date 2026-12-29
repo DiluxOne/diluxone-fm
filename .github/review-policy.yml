@@ -78,7 +78,7 @@ repro:
       junit: build/dx-repro-junit.xml
       assertion: 'expect\(.*\)\.'
       minutes: 20
-      list: ["e2e/**", "playwright.config.ts", "simulator/**", "scene/**", "site/public/**"]
+      list: ["e2e/**", "playwright.config.ts", "admin/**", "scene/**", "site/public/**"]
       example: e2e/vote.spec.ts
       guide: |
         A Playwright spec (`import { test, expect } from "../fixtures"`, `import { startStack } from "../stack"`),

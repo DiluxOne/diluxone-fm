@@ -197,7 +197,7 @@ test("#531 C6: a confirmation stays as long as the toast preference says; an err
 // A toast is visible content only while it has `.in`; a leaving confirmation is also out of the accessibility tree.
 test("toast: hidden before its frame and while leaving, shown only with .in (C1)", () => {
   const { ui, document, window, timers } = page();
-  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "simulator", "styles.css"), "utf8");
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "admin", "styles.css"), "utf8");
   const style = document.createElement("style");
   style.textContent = css;
   document.head.append(style);

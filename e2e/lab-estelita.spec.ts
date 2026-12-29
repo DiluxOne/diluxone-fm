@@ -282,6 +282,114 @@ test("C6: three visits from the visit buttons: one walks in, the other two wait 
   });
 });
 
+// #589: the tug's stick is a stick held in both mouths. "Tironeo" from the Laboratorio, then, during the pull, the
+// stick the scene drew last and the canvas's pixels of that same frame, read in one task of the scene's page.
+test("C4: during the tug's pull the stick sits between the two mouths at its fixed length, brown on the sand", async ({}, testInfo) => {
+  test.setTimeout(150_000); // the friend walks in, is unclipped, says hello, and both get head to head first
+  await openTool(page, "Estelita y visitas");
+  const seen = await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    const button = page.locator("#actions button", { hasText: "Tironeo" });
+    await button.click();
+    await expect(button).toHaveClass(/busy/);
+    // The scene on screen while they play: Chromium stops animating a frame scrolled out of view.
+    await page.locator("#lab-scene").scrollIntoViewIfNeeded();
+    let frame: any = null;
+    const waits: string[] = [];
+    await expect.poll(async () => {
+      frame = await sceneEval(page, () => {
+        const f = (window as any).FM?.debug?.state()?.friend;
+        const st = f && f.routine === "tug" ? f.stick : null;
+        if (!st || st.mode !== "pull" || st.held !== "between") return { waiting: f ? { phase: f.phase, routine: f.routine, plan: f.plan, stick: f.stick && { held: f.stick.held, mode: f.stick.mode, mouths: f.stick.mouths, ppm: f.stick.ppm } } : null };
+        const canvas = document.getElementById("canvas") as HTMLCanvasElement;
+        const mid = [Math.round((st.a[0] + st.b[0]) / 2), Math.round((st.a[1] + st.b[1]) / 2)];
+        const px = Array.from(canvas.getContext("2d")!.getImageData(mid[0], mid[1], 1, 1).data);
+        return { ...st, mid, px };
+      });
+      if (frame.waiting !== undefined) {
+        waits.push(JSON.stringify(frame.waiting));
+        return false;
+      }
+      return true;
+    }, { timeout: 120_000, intervals: [100], message: "the tug's pull" }).toBe(true).catch((e) => {
+      throw new Error(`${e.message}\nlast: ${waits.slice(-5).join("\n")}`);
+    });
+    return frame;
+  });
+  await testInfo.attach("tug-pull.png", { body: await page.frameLocator("#lab-scene").locator("#canvas").screenshot(), contentType: "image/png" });
+  const dist = (p: number[], q: number[]) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  // Its length is the stick's 0.7 m at their depth, and each end is at a mouth, within the stick's thickness.
+  expect(Math.abs(dist(seen.a, seen.b) - 0.7 * seen.ppm)).toBeLessThanOrEqual(0.05 * 0.7 * seen.ppm);
+  expect(dist(seen.a, seen.mouths.her)).toBeLessThanOrEqual(seen.thick);
+  expect(dist(seen.b, seen.mouths.friend)).toBeLessThanOrEqual(seen.thick);
+  // The pixel at its middle is the stick's brown, not the sand.
+  const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const brown = hex(seen.color);
+  const off = Math.max(...brown.map((v: number, i: number) => Math.abs(v - seen.px[i])));
+  expect(off, `the stick's middle is rgb(${seen.px.slice(0, 3)}), its colour ${seen.color}`).toBeLessThanOrEqual(24);
+});
+
+// #609: nobody is drawn over a person who crouches. A petting visit and walkers sent from the Laboratorio while the
+// visitor walks in; the scene's drawn bodies (FM.life.bodies(), no names) are read about every 150 ms while she is
+// petted and measured with the scene's own measure (FM.bodySpace.overlaps): no person's box overlaps the crouching
+// one's for more than half a second.
+test("C7: a petting visit and a walker sent from the Laboratorio: no person is drawn over the one crouching", async () => {
+  test.setTimeout(150_000); // the visit walks in, waits for her to lie down and pets her about 9 s
+  await openTool(page, "Estelita y visitas");
+  await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    await expect(stage(page)).toHaveAttribute("data-visit", "");
+    await page.locator("#visit-name").fill("Dani");
+    const pet = page.locator("#visit-kinds button").nth(VISITS.findIndex(([kind]) => kind === "pet"));
+    await pet.click();
+    await expect(stage(page)).toHaveAttribute("data-visit", "pet:Dani", { timeout: 5_000 });
+    await openTool(page, "Playa y vida");
+    const walker = page.locator("#kinds button").nth(Object.keys(LIFE).indexOf("person"));
+    await expect(walker.locator("b")).toHaveText(LIFE.person[0]);
+    await walker.click();
+    await expectActivity(page, LIFE.person[1]);
+    // The scene samples itself every 150 ms on its own timer (window.__bodies), so no wait here depends on the runner's
+    // load: the spec waits on what it measured, the petting seen and then the visit over.
+    await sceneEval(page, () => {
+      const w = window as any;
+      const FM = w.FM;
+      const B = FM.bodySpace;
+      const seen = { samples: 0, crouched: 0, walkers: 0, longest: 0, worst: "", run: 0, last: performance.now(), ended: false };
+      clearInterval(w.__bodiesTimer);
+      w.__bodies = seen;
+      w.__bodiesTimer = setInterval(() => {
+        const people = FM.life.bodies().filter((b: any) => b.kind === "person" && b.sit < 0.5 && b.x > -40 && b.x < 1320);
+        const crouching = people.filter((b: any) => b.crouch > B.CROUCHING);
+        const over = crouching.flatMap((c: any) => people.filter((o: any) => o.id !== c.id && B.overlaps(c, o)).map((o: any) => `${c.id}/${o.id}`));
+        const visit = FM.life.visiting && FM.life.visiting.state;
+        const now = performance.now();
+        seen.samples++;
+        if (crouching.length) seen.crouched++;
+        if (crouching.length && people.some((b: any) => b.walking)) seen.walkers++;
+        seen.run = over.length ? seen.run + (now - seen.last) : 0;
+        if (seen.run > seen.longest) {
+          seen.longest = seen.run;
+          seen.worst = over.join(", ");
+        }
+        seen.last = now;
+        if (seen.crouched > 10 && (visit === "bye" || visit === "leaving" || !visit)) {
+          seen.ended = true;
+          clearInterval(w.__bodiesTimer);
+        }
+      }, 150);
+    });
+    const measured = () => sceneEval(page, () => (window as any).__bodies);
+    // Another walker once she is being petted, so one walks by during it.
+    await expect.poll(async () => (await measured()).crouched, { timeout: 60_000 }).toBeGreaterThan(0);
+    await walker.click();
+    await expect.poll(async () => (await measured()).ended, { timeout: 90_000 }).toBe(true);
+    const seen = await measured();
+    expect(seen.crouched, `petting seen in ${seen.samples} samples`).toBeGreaterThan(10);
+    expect(seen.walkers, "a walker on the beach while she was petted").toBeGreaterThan(0);
+    expect(seen.longest, `drawn over the one crouching (${seen.worst})`).toBeLessThanOrEqual(500);
+  });
+});
+
 // The pier at night (#576): with the hour forced to 22 people fish there; the fisherman button brings one more and the
 // catch button gives one of them a bite. The scene's own state shows them fishing, and Actividad tells both lines.
 test("C6 (#576): at night the fisherman and catch buttons show people fishing on the pier, and Actividad says both lines", async () => {
@@ -311,7 +419,8 @@ test("C6 (#576): at night the fisherman and catch buttons show people fishing on
     await expectActivity(page, /Hay pique en el muelle/, 10_000);
     const pier = (await sceneState(page)).pier;
     expect(pier.states.some((s: { state: string }) => s.state === "catch" || s.state === "cast")).toBe(true);
-    await expect(page.locator("#lab-activity")).toContainText("Llega un pescador al muelle");
+    // "Llega un pescador al muelle" was proven right after its click: Actividad keeps its latest 6 lines only, so after
+    // the walk out to the spot (up to 60 s of beach life) it may have scrolled out, and is not read again here.
   });
   // The radio's clock back to the real hour.
   await openTool(page, "Hora y clima");
@@ -351,6 +460,48 @@ test("C5: wrestle and bows started from the Laboratorio show the dogs at differe
       expect(shots.length, `${routine}: frames of the game`).toBeGreaterThan(1);
     }
   });
+});
+
+// #611: a friend's rest read as a frozen scene on air. Started from the Laboratorio's "Descanso", the dogs and the
+// owner keep moving: two captures of the pose signature the scene reports (FM.debug.state().friend.pose), 4 s apart,
+// differ by a visible movement of a dog's body, head, ear, tail or paw, or of the owner's place, facing, crouch or
+// gesture.
+test("C6: Descanso starts a rest with the friend, and the dogs' or the owner's pose differs 4 s apart", async () => {
+  await openTool(page, "Estelita y visitas");
+  const button = page.locator("#actions button", { hasText: "Descanso" });
+  await expect(button).toBeVisible();
+  const turn = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+  const dogMoved = (a: any, b: any) =>
+    Math.hypot(b.x - a.x, b.y - a.y) > 2 || turn(a.heading, b.heading) > 0.12 || turn(a.head, b.head) > 0.12 || Math.abs(b.ears[0] - a.ears[0]) > 0.15
+    || Math.abs(b.ears[1] - a.ears[1]) > 0.15 || Math.abs(b.tail - a.tail) > 0.15 || Math.abs(b.paw - a.paw) > 4 || Math.abs(b.roll - a.roll) > 0.12
+    || (b.fidget !== null && b.fidget !== a.fidget) || b.still !== a.still;
+  const ownerMoved = (a: any, b: any) =>
+    Math.hypot(b.x - a.x, b.y - a.y) > 4 || turn(a.face, b.face) > 0.3 || Math.abs(b.crouch - a.crouch) > 0.2 || b.gesture !== a.gesture;
+  await sceneStep(page, async () => {
+    await button.click();
+    await expect(button).toHaveClass(/busy/);
+    // A friend comes for it (or the one on the beach rests now): the rest starts, with its pose signature.
+    await expect.poll(async () => { const f = (await sceneState(page)).friend; return f ? `${f.phase}:${f.routine}:${Boolean(f.pose)}` : "none"; }, { timeout: 45_000 }).toBe("play:rest:true");
+    const first = (await sceneState(page)).friend;
+    const at = Date.now();
+    // The second capture once 4 s have passed (polled, never a fixed wait), judged once: what moved, or why not.
+    let verdict: string | null = null;
+    await expect.poll(async () => {
+      if (verdict === null && Date.now() - at >= 4_000) {
+        const second = (await sceneState(page)).friend;
+        if (!second || second.routine !== "rest") verdict = `not resting 4 s later: ${second ? second.routine : "no friend"}`;
+        else {
+          const moved = dogMoved(first.pose.her, second.pose.her) || dogMoved(first.pose.friend, second.pose.friend) || ownerMoved(first.pose.owner, second.pose.owner);
+          verdict = moved ? "moved" : `no visible change in 4 s: ${JSON.stringify({ first: first.pose, second: second.pose })}`;
+        }
+      }
+      return verdict ?? "waiting";
+    }, { timeout: 15_000, intervals: [250] }).toBe("moved");
+  });
+  // The friend goes home, so the next tests start on an empty beach.
+  await openTool(page, "Playa y vida");
+  await page.locator("#clear").click();
+  await expect.poll(async () => (await sceneState(page)).friend, { timeout: 5_000 }).toBeNull();
 });
 
 // #618, #631: in the simulated rain a visit takes her out from under the umbrella, its visitor in a hood; a storm

@@ -74,7 +74,7 @@
   }
 
   // ---- routing -------------------------------------------------------------------------------------------
-  // Settings cards with unsaved changes (#527, simulator/settings-form.js): leaving asks first. True when the admin
+  // Settings cards with unsaved changes (#527, admin/settings-form.js): leaving asks first. True when the admin
   // stays; confirming throws the drafts away.
   const unsaved = () => (window.FMSettingsForm ? window.FMSettingsForm.unsaved().length > 0 : false);
   function stays() {

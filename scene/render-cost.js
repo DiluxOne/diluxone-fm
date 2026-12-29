@@ -24,7 +24,7 @@
   });
   const NO_PLAYER = Object.freeze({ hit() {}, note() {} });
 
-  // A genre's (or style's) demo sheet, the way the Listening room makes its demos (simulator/listening.js): the
+  // A genre's (or style's) demo sheet, the way the Listening room makes its demos (admin/listening.js): the
   // procedural generator at the "upbeat" vibe and the preset's tempo, seed 1, the preset's first instruments.
   function demoSheet(genre, style, seconds = DEMO_SECONDS) {
     const preset = FM.genres.get(genre, style);
