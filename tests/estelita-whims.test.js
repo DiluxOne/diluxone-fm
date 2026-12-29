@@ -2,7 +2,16 @@
 // random with weights by the hour, the weather and how tired she is.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const whims = require("../scene/whims.js");
+const fs = require("node:fs");
+const path = require("node:path");
+
+// scene/whims.js, asserted there first: without it every test here fails on that assertion, never on a missing module.
+const WHIMS_FILE = path.join(__dirname, "..", "scene", "whims.js");
+function loadWhims() {
+  assert.ok(fs.existsSync(WHIMS_FILE), "scene/whims.js: Estelita's whims alone are there");
+  return require(WHIMS_FILE);
+}
+const whims = new Proxy({}, { get: (_, key) => loadWhims()[key] });
 
 const CALM_STATES = ["watching_sea", "sitting"];
 
@@ -38,6 +47,7 @@ test("C1: the catalog has the eight things of the list, each with a start, a mid
 
 test("C1: the autopilot's routine alone is at least 60% calm in every period", () => {
   const autopilot = require("../scene/autopilot.js");
+  assert.ok(autopilot.ROUTINE, "the autopilot's routine is shared");
   for (const [period, list] of Object.entries(autopilot.ROUTINE)) {
     const awake = list.filter((s) => s !== "sleeping");
     const calm = awake.filter((s) => CALM_STATES.includes(s));
@@ -83,6 +93,7 @@ test("C2: an hour of rain has none of the lively ones and never leaves the umbre
 
 test("C2: in the rain, on the Estelita model, she only does calm things and stays under the umbrella", () => {
   const { load, seeded } = require("./helpers/scene-sandbox.js");
+  loadWhims();
   const FM = load(["whims.js", "estelita.js"], { beach: true });
   const events = [];
   FM.activity = { emit: (e) => events.push(e) };
