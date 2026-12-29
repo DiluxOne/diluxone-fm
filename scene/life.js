@@ -93,6 +93,10 @@
   // squeezes past whoever holds them for SQUEEZE_MS, as a held visit does: they step aside, only the pole stops it.
   const SHADE_SQUEEZE_MS = 1500;
   const SQUEEZE_MS = 2000;
+  // Boxed in out of the shade too (#554): held again within BOXED_MS of turning back (a friend's owner on one side,
+  // their dog at play on the other), turning back once more gets a walker nowhere: it squeezes past after
+  // SHADE_SQUEEZE_MS, as under the canopy.
+  const BOXED_MS = 20000;
   // Creeping at the edge of a hold (in and out of it frame by frame, held by someone who waits on it in turn), a
   // friend's owner that has not covered FREED_M in CREEP_MS is held for good: it gives up as if held all along,
   // and squeezes past (#368). A free walker creeping so for its give-up time turns back: each small step started its
@@ -764,8 +768,9 @@
       if (!what && underShade(e)) what = umbrella(); // stopped under the canopy: the umbrella is what to go round
       // Still held on its detour: someone stood there, so look again.
       if (what && held > DETOUR_MS && (!e.detour || t - e.detour.at > DETOUR_MS)) e.detour = detourPast(e, what, env, t);
-      // Under the canopy a free walker held by people does not wait them out: it squeezes past (giveWay).
-      if (free && e.kind === "person" && underShade(e) && held > SHADE_SQUEEZE_MS && !(e.squeezeUntil > t)) e.squeezeUntil = t + SQUEEZE_MS;
+      // Under the canopy, or boxed in after turning back, a free walker held by people does not wait them out: it squeezes past (giveWay).
+      const boxed = underShade(e) || t - e.turnedAt < BOXED_MS;
+      if (free && e.kind === "person" && boxed && held > SHADE_SQUEEZE_MS && !(e.squeezeUntil > t)) e.squeezeUntil = t + SQUEEZE_MS;
       // Held by Estelita (or its dog on the leash is) with no free lane round her: a walker never turns back for
       // her, and the wait on her never counts toward giving up on someone else. After DETOUR_MS it squeezes past
       // her (giveWay), as past anyone (#429).

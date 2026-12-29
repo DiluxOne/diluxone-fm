@@ -375,6 +375,28 @@ test("a walker boxed in under the umbrella squeezes past whoever holds it, never
   }
 });
 
+// #554: boxed in out of the shade (a friend's owner on one side, their dog at play on the other), a walker that just
+// turned back and is held again does not turn back once more: after a moment it squeezes past, the others stepping
+// aside, and walks on its way.
+test("a walker held again right after turning back squeezes past, never turns back and forth", () => {
+  for (const seed of [71, 72, 73]) {
+    const { FM, life, dog, env, place } = emptyBeach(seed);
+    const Z0 = 9.4; // the middle of the lane band, far from the umbrella
+    const lane = FM.space.FOOTPRINT.person * 2 + 0.2 + 0.05;
+    for (const Z of [Z0, Z0 - lane, Z0 + lane]) Object.assign(place(1, Z, -1), { speed: 1e-6, vx: 0 }); // standing there
+    const p = place(0.1, Z0, 1);
+    Object.assign(p, { turnedAt: -3000, turnedBack: 1 }); // it turned back 3 s ago, held the other way
+    let past = false;
+    for (let t = 0; t < 10000 && !past && p.dir === 1; t += FRAME) {
+      life.update(1 / 30, t, env, dog);
+      past = FM.space.toGround(p.x, p.y).X > 2;
+    }
+    assert.equal(p.dir, 1, `seed ${seed}: it turned back again`);
+    assert.equal(p.turnedBack, 1, `seed ${seed}: turned back ${p.turnedBack} times`);
+    assert.ok(past, `seed ${seed}: never got past them`);
+  }
+});
+
 // #312 with #315: two bodies pressed together at the swash were pushed apart in depth, the seaward one further
 // into it every frame (with leashes taut, a whole cluster drifted to the sea and the ropes stretched). Stepping
 // apart never takes a person more than STEP_UP_M (0.25 m) seaward of the row they keep: the other one steps aside.
