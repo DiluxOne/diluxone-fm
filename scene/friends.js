@@ -24,6 +24,11 @@
   const EDGE_X = 130; // px: the game's spots stay this far inside the screen's left and right edges
   const PILE_CLEAR_M = 0.9; // m from a pier pile's side to any spot of the game (#368)
   const STEP_BACK_MS = 1.2; // m/s: the friend steps back from her body this fast (#368)
+  // #646: facing her way, the friend's nose (NOSE_AHEAD_M ahead of its middle) never stays this near her rear
+  // (REAR_BACK withers behind hers): it sidesteps across her body, at most STEP_BACK_MS.
+  const REAR_CLEAR_M = 0.45;
+  const NOSE_AHEAD_M = 0.4;
+  const REAR_BACK = 0.56;
   const BALL_TURN_MS = 1500; // the ball on the sand between them: each lets the other have a go this long (#368)
   // Still on the sand after this many turns (neither mouth gets down to it: on the dune's slope by the pier, at the
   // screen's edge): the owner goes over and picks it up themselves, and the game goes on (#391).
@@ -1214,6 +1219,7 @@
       const q = pickup ? ballPose() : null;
       const first = Boolean(q) && dist(G(d.x, d.y), G(q.x, q.sy)) <= dist(G(dogInfo.x, dogInfo.y), G(q.x, q.sy));
       keepApart(d, dt, dogInfo, first);
+      keepOffRear(d, dt, t, env, dogInfo, first);
       moveOn(d, t, g, dogInfo);
     }
 
@@ -1234,6 +1240,42 @@
       const [x, y] = P(back.X, back.Z);
       d.x = clamp(x, 20, W - 20);
       d.y = Math.min(y, FM.life.LANE_BOTTOM);
+    }
+
+    // During play the friend's nose never stays at her rear (#646): facing about her way with its nose within
+    // REAR_CLEAR_M of her rear, it sidesteps across her body axis toward the side it is already on, never pushing
+    // her and keeping its heading (turned toward her, a running chaser would steer back in behind her). Every frame,
+    // so no draw of the random puts it there for long. Not while it takes the ball off the sand nearer to it than
+    // she is, and never off the sand or past the screen's clamp.
+    function keepOffRear(d, dt, t, env, dogInfo, picking) {
+      if (s.phase !== "play" || picking || !Number.isFinite(dogInfo.heading)) return;
+      const h = dogInfo.heading;
+      if (Math.cos(d.heading - h) <= 0.5) return;
+      const U = FM.estelita.UNIT_M;
+      const sh = FM.estelita.scaleAt(dogInfo.y);
+      const sf = FM.estelita.scaleAt(d.y);
+      const back = (REAR_BACK * FM.space.SIZE.estelitaWithers) / U;
+      const rear = G(dogInfo.x - Math.cos(h) * back * sh, dogInfo.y - Math.sin(h) * back * K * sh);
+      const nose = G(d.x + Math.cos(d.heading) * (NOSE_AHEAD_M / U) * sf, d.y + Math.sin(d.heading) * (NOSE_AHEAD_M / U) * K * sf);
+      const near = dist(rear, nose);
+      if (near >= REAR_CLEAR_M) return;
+      const her = G(dogInfo.x, dogInfo.y);
+      const len = dist(rear, her) || 1;
+      const ax = (her.X - rear.X) / len;
+      const az = (her.Z - rear.Z) / len;
+      const across = (nose.X - rear.X) * -az + (nose.Z - rear.Z) * ax;
+      const step = Math.min(REAR_CLEAR_M - near, STEP_BACK_MS * dt);
+      const me = G(d.x, d.y);
+      for (const side of across >= 0 ? [1, -1] : [-1, 1]) {
+        const to = { X: me.X - az * side * step, Z: me.Z + ax * side * step };
+        const kept = onSand(to.X, to.Z, t, env);
+        if (dist(kept, to) > 0.01) continue; // off the sand that way: the other side
+        const [x, y] = P(to.X, to.Z);
+        if (x < 20 || x > W - 20 || y > FM.life.LANE_BOTTOM) continue;
+        d.x = x;
+        d.y = y;
+        return;
+      }
     }
 
     // A spot of the game that one of them cannot reach (a body, a pile or the edge in the way) is given up after
