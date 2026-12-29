@@ -106,6 +106,19 @@ function checkCrouch(label, w) {
   assert.ok(w.crouched, `${label}: never crouched once the space was free`);
 }
 
+// The six-hour runs measure with tests/helpers/body-overlap.js's own copy of the box (so they can measure the base
+// scene too): the copy must stay the scene's measure, or the runs would check a different rule.
+test("the helper's box measure is the scene's own (scene/body-space.js)", () => {
+  const helper = require("./helpers/body-overlap.js");
+  const { bodySpace } = load(["body-space.js"]);
+  assert.equal(helper.BOX_X, bodySpace.HALF_X.person);
+  assert.equal(helper.DOG_X, bodySpace.HALF_X.dog);
+  assert.equal(helper.DOG_X, bodySpace.HALF_X.estelita);
+  assert.equal(helper.BOX_Z, bodySpace.DEPTH_M);
+  for (const k of ["LEAN_M", "CROUCHING", "BEHIND_M", "BEHIND_SIDE_M", "FACING"]) assert.equal(helper[k], bodySpace[k], k);
+  assert.equal(MARGIN_M, bodySpace.MARGIN_M);
+});
+
 test("C2: a petting visit with someone standing right behind waits standing, and crouches once the space is free", () => {
   for (const seed of [3, 5]) {
     let w = null;
