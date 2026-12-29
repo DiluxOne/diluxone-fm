@@ -349,13 +349,14 @@
       const r = s.routine;
       const other = "other";
       if (s.phase === "hello") {
-        // Nose to nose, a sniff, a bow: the only greeting.
-        const meet = toward(her, fr, NOSE_TO_NOSE);
-        return { friend: { at: meet, gait: "trot", still: t - r.t0 > 3500 ? "bow" : "stand", face: other }, her: { at: her, gait: "trot", still: "stand", face: other } };
+        // Nose to nose, a sniff, a bow: the only greeting, out of the umbrella's shade like every game (#554).
+        const spot = clearOfUmbrella(her);
+        const meet = toward(spot, fr, NOSE_TO_NOSE);
+        return { friend: { at: meet, gait: "trot", still: t - r.t0 > 3500 ? "bow" : "stand", face: other }, her: { at: spot, gait: "trot", still: "stand", face: other } };
       }
       if (s.phase === "leaving") {
         const front = toward(owner, fr, 0.8);
-        return { friend: { at: front, gait: "trot", still: "stand", face: null }, her: { at: her, gait: "trot", still: "stand", face: other } };
+        return { friend: { at: front, gait: "trot", still: "stand", face: null }, her: { at: clearOfUmbrella(her), gait: "trot", still: "stand", face: other } };
       }
       const k = (t - r.t0) / 1000;
       switch (r.name) {
