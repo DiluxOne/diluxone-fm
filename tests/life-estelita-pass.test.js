@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load, seeded } = require("./helpers/scene-sandbox.js");
-const { simulate } = require("./helpers/stuck-sim.js");
+const { simulate, place } = require("./helpers/stuck-sim.js");
 
 const FILES = ["estelita.js", "human.js", "pier.js", "ball.js", "friends.js", "life.js"];
 const STEP = 1 / 15;
@@ -196,5 +196,92 @@ test("C3: Estelita lying in the lane band with free lanes beside her: no walker,
       assert.ok(r.people === 200 && r.dogs === 100, `her at ${hx},${hy}, seed ${seed}: ${r.people} people, ${r.dogs} dogs`);
       assert.ok(r.closest >= 0, `her at ${hx},${hy}, seed ${seed}: a ${r.worst.who}'s lane at y ${r.worst.y} ran ${(-r.closest).toFixed(2)} m into her`);
     }
+  }
+});
+
+// #554 C5: the limits the beach already holds hold with walkers going round her, the pier's piles on the sand
+// among them. The leash harness's busy beach (tests/helpers/leash-run.js: max density, three leashed pairs, a loose
+// dog and a person every 15 s, three minutes, Estelita in one state) on the real beach with the pier (its piles
+// are obstacles everyone walks between), people walking and jogging too. The limits as they are: no two bodies
+// (people, dogs, Estelita) overlap past the leash harness's 0.15 m, nobody who wants to walk stands still more
+// than 10 s (the full beach's jam limit: not moving and not turning), and no leash stretches past its length
+// (LEASH_M, with the harness's 0.1 m).
+function busyPier(seed, estelita) {
+  const schedule = [];
+  for (let at = 0; at < 180; at += 15) schedule.push({ at, run: (sim) => ["leash", "leash", "dog", "person", "jogger", "leash"].forEach((k) => sim.FM.life.trigger(k)) });
+  const out = { worst: 0, which: "", pairs: 0, leash: 0, leashed: 0, still: 0, who: "", walkers: new Set(), dogs: new Set(), piles: 0 };
+  const walking = (e) => (e.kind === "person" || (e.kind === "dog" && !e.leashed)) && e.want > 0;
+  const stands = new Map();
+  let before = new Map();
+  let herR = null;
+  const { sim } = simulate({
+    seconds: 180,
+    seed,
+    beach: true,
+    density: 2,
+    estelita,
+    schedule,
+    report: Infinity,
+    onFrame: (sim) => {
+      const { FM, life } = sim;
+      const now = new Map();
+      for (const e of life.entities) {
+        if (e.kind !== "person" && e.kind !== "dog") continue;
+        (e.kind === "person" ? out.walkers : out.dogs).add(e.id);
+        const g = FM.space.toGround(e.x, e.y);
+        now.set(e.id, { X: g.X, Z: g.Z, heading: e.heading });
+        const b = before.get(e.id);
+        if (!b || !walking(e)) stands.delete(e.id);
+        else {
+          const still = Math.hypot(g.X - b.X, g.Z - b.Z) < 0.05 * sim.step && Math.abs(e.heading - b.heading) < 1e-3;
+          const s = still ? (stands.get(e.id) || 0) + sim.step : 0;
+          stands.set(e.id, s);
+          if (s > out.still) {
+            out.still = s;
+            out.who = `${e.kind} at ${Math.round(e.x)},${Math.round(e.y)} t=${Math.round(sim.t / 1000)} s`;
+          }
+        }
+        if (e.kind === "dog" && e.leashed && e.owner) {
+          const o = FM.space.toGround(e.owner.x, e.owner.y);
+          out.leashed++;
+          out.leash = Math.max(out.leash, Math.hypot(g.X - o.X, g.Z - o.Z));
+        }
+      }
+      before = now;
+      const all = life.obstacles().filter((o) => !o.static && o.x > 0 && o.x < W);
+      // Her footprint grows the frame she stands up (lying, then standing): whoever was beside her clear of the
+      // lying one is not walking into her, so she counts with the smaller of this frame's and the last.
+      all.push({ id: "estelita", x: sim.her.x, y: sim.her.y, r: Math.min(sim.her.r, herR === null ? sim.her.r : herR) });
+      herR = sim.her.r;
+      for (let a = 0; a < all.length; a++) {
+        for (let b = a + 1; b < all.length; b++) {
+          const ga = FM.space.toGround(all[a].x, all[a].y);
+          const gb = FM.space.toGround(all[b].x, all[b].y);
+          const o = all[a].r + all[b].r - Math.hypot(ga.X - gb.X, ga.Z - gb.Z);
+          out.pairs++;
+          if (o > out.worst) {
+            out.worst = o;
+            out.which = `${all[a].id} / ${all[b].id} t=${Math.round(sim.t / 1000)} s`;
+          }
+        }
+      }
+    },
+  });
+  out.piles = sim.life.obstacles().filter((o) => String(o.id).startsWith("pier-pile")).length;
+  out.max = sim.FM.life.LEASH_M;
+  return out;
+}
+
+test("C5: many walkers, dogs and the pier: no overlap, nobody still over 10 s, no leash past its length", () => {
+  for (const [seed, estelita] of [[8, "sleeping"], [12, "trotting"], [13, "sitting"]]) {
+    const r = busyPier(seed, estelita);
+    const label = `seed ${seed} (${estelita})`;
+    assert.ok(r.piles > 0, `${label}: no pier piles on the sand`);
+    assert.ok(r.walkers.size >= 40 && r.dogs.size >= 30, `${label}: only ${r.walkers.size} walkers and ${r.dogs.size} dogs`);
+    assert.ok(r.pairs > 1000, `${label}: pairs ${r.pairs}`);
+    assert.ok(r.worst < 0.15, `${label}: ${r.which} ${r.worst.toFixed(2)} m into each other`);
+    assert.ok(r.still <= 10, `${label}: a walker stood still for ${r.still.toFixed(1)} s: ${r.who}`);
+    assert.ok(r.leashed > 1000, `${label}: only ${r.leashed} leash frames to check`);
+    assert.ok(r.leash <= r.max + 0.1, `${label}: a leash stretched to ${r.leash.toFixed(2)} m`);
   }
 });
