@@ -108,6 +108,7 @@
       // Who walks past (#554): where they are on screen and on the ground (m), and where their body faces.
       walkers: (life.entities || []).filter((w) => w.kind === "person" && !w.visit && !w.friendSession).map((w) => ({ id: w.id, style: w.style, dir: w.dir, heading: w.heading, x: w.x, y: w.y, ...ground(w.x, w.y) })),
       friend: FM.life.friend,
+      families: FM.life.families,
       visiting: FM.life.visiting,
       density: FM.life.density,
       sheltering: life.sheltering, // under the umbrella from the rain (#634's E2E)

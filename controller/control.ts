@@ -19,7 +19,7 @@ import { startControlServer } from "./control-server.ts";
 import { blobStoreFromEnv } from "./blob-store.ts";
 import { openLibrary } from "./library.ts";
 import { offsiteUpload } from "./offsite-backup.ts";
-import { deployStatusFile, libraryDir, restartFiles, streamRestarter } from "./paths.ts";
+import { deployStatusFile, libraryDir, restartFiles, runHealthFile, streamRestarter } from "./paths.ts";
 import { deployEvents, readDeployStatus } from "./deploy-status.ts";
 import { startDataDir, startDatabase } from "./data-dir.ts";
 import { streamKeyCheck, watchTransmission } from "./stream-config.ts";
@@ -29,6 +29,7 @@ import { requireMode } from "./mode.ts";
 import { musicFromSettings } from "./music-settings.ts";
 import { publicFeedConfig } from "./public-feed.ts";
 import { SettingsStore, targetDefaults, targetFromEnv, youtubeLive, type Target } from "./settings.ts";
+import { startRunHealth } from "./run-health.ts";
 import { recordSecurityEvent, useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 
@@ -218,6 +219,10 @@ const control = startControlServer({
   onAirFrame: env.FM_ONAIR_FRAME || undefined,
 });
 
+// The container's health (#505): FM_RUN_DIR/<station>/health.json (controller/paths.ts), states only, every 10 s, for the image's HEALTHCHECK.
+const healthFile = runHealthFile(env);
+const health = healthFile ? startRunHealth({ file: healthFile, source: controller, log: console.log }) : null;
+
 chat.on("status", () => control.push("state", control.state()));
 // The day's YouTube quota moves with every call: Inicio gets it fresh every minute.
 if (chat instanceof YouTubeChat) setInterval(() => control.push("state", control.state()), 60_000).unref();
@@ -243,6 +248,7 @@ setInterval(() => {
 console.log(`control center (production) on http://${HOST}:${controlPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
 
 function shutdown() {
+  health?.stop();
   controller.close();
   control.close();
   scene?.kill();
