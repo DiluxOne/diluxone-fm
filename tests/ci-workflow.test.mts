@@ -231,10 +231,10 @@ function fill(value: string, ctx: Context): unknown {
 
 const REPO = "DiluxOne/diluxone-fm";
 const RUNS: Record<string, Context> = {
-  "pull request 7": { github: { repository: REPO, event_name: "pull_request", ref: "refs/pull/7/merge", event: { pull_request: { number: 7 } } } },
-  "pull request 8": { github: { repository: REPO, event_name: "pull_request", ref: "refs/pull/8/merge", event: { pull_request: { number: 8 } } } },
-  "a merge group": { github: { repository: REPO, event_name: "merge_group", ref: "refs/heads/gh-readonly-queue/main/pr-7-abc", event: {} } },
-  main: { github: { repository: REPO, event_name: "push", ref: "refs/heads/main", event: {} } },
+  "pull request 7": { github: { repository: REPO, event_name: "pull_request", ref: "refs/pull/7/merge", sha: "p7", event: { pull_request: { number: 7 } } } },
+  "pull request 8": { github: { repository: REPO, event_name: "pull_request", ref: "refs/pull/8/merge", sha: "p8", event: { pull_request: { number: 8 } } } },
+  "a merge group": { github: { repository: REPO, event_name: "merge_group", ref: "refs/heads/gh-readonly-queue/main/pr-7-abc", sha: "q1", event: {} } },
+  main: { github: { repository: REPO, event_name: "push", ref: "refs/heads/main", sha: "m1", event: {} } },
 };
 
 // The concurrency group a run of this workflow joins.
@@ -258,6 +258,12 @@ function laneProblems(text: string): string[] {
   }
   const again = { github: { ...(RUNS["pull request 7"].github as Context), sha: "other", run_id: "999" } };
   if (groupOf(text, again) !== groupOf(text, RUNS["pull request 7"])) problems.push("two runs of one pull request are in different groups");
+  // With no queue (GitHub refuses it next to cancel-in-progress) a group holds one pending run, so two runs of main or
+  // of the merge queue must never share a group: the newer would replace the one waiting.
+  for (const name of ["main", "a merge group"]) {
+    const next = { github: { ...(RUNS[name].github as Context), sha: "next", run_id: "998" } };
+    if (groupOf(text, next) === groupOf(text, RUNS[name])) problems.push(`two runs of ${name} share a group`);
+  }
   const all = jobs(text);
   for (const [name, block] of all) if (/\n    concurrency:/.test(block)) problems.push(`${name} declares its own concurrency`);
   for (const name of ["unit", "e2e"]) {
@@ -274,6 +280,7 @@ test("the expression reader fills the values the lane uses", () => {
   assert.equal(fill("${{ github.event_name == 'pull_request' }}", ctx), false);
   assert.equal(fill("${{ github.event_name != 'pull_request' }}", ctx), true);
   assert.equal(fill("ci-${{ github.event.pull_request.number || github.ref }}", ctx), "ci-refs/heads/main");
+  assert.equal(fill("ci-${{ github.event.pull_request.number || github.sha }}", { github: { sha: "abc", event: {} } }), "ci-abc");
   assert.equal(fill("${{ matrix.shard }}/3", ctx), "2/3");
   assert.equal(fill("plain", ctx), "plain");
   assert.equal(fill("true", ctx), true);
@@ -283,7 +290,7 @@ test("#644 C1: two pull requests, a merge group and main are four concurrency gr
   assert.deepEqual(laneProblems(ci), []);
   const groups = Object.values(RUNS).map((ctx) => groupOf(ci, ctx));
   assert.equal(new Set(groups).size, 4, `four groups: ${groups.join(", ")}`);
-  assert.doesNotMatch(key(topConcurrency(ci), "group") ?? "", /head_ref|github\.sha|run_id|run_number|run_attempt|actor/, "built only from the event, the pull request's number and the ref");
+  assert.doesNotMatch(key(topConcurrency(ci), "group") ?? "", /head_ref|run_id|run_number|run_attempt|actor/, "built only from the event, the pull request's number and the commit");
 });
 
 test("#644 C1: altered copies of ci.yml that put runs in one lane or split a pull request's runs fail the check", () => {
@@ -294,6 +301,7 @@ test("#644 C1: altered copies of ci.yml that put runs in one lane or split a pul
     "the old one lane": ci.replace(line, "  group: ci-${{ github.repository }}\n"),
     "a group per event only": ci.replace(line, "  group: ci-${{ github.event_name }}\n"),
     "a group per run": ci.replace(line, "  group: ci-${{ github.run_id }}\n"),
+    "a group by ref (main's runs share one)": ci.replace(line, "  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n"),
     "a job with its own lane": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n"),
     "unit not gated on current": ci.replace(/\n  unit:\n    needs: current\n    if: .*\n/, "\n  unit:\n"),
   };
@@ -364,8 +372,8 @@ test("#547 C1: current says false only when the run's commit is no longer the ti
 });
 
 // What lets a run be cancelled wrongly (#644 C2): a pull request's newer run not cancelling its older one, a merge
-// group's or main's run cancellable, a job's own cancel-in-progress, or a group without a queue (one pending slot, where
-// a newer run of main or of a merge group would replace the one waiting).
+// group's or main's run cancellable, a job's own cancel-in-progress, or `queue` next to `cancel-in-progress`, which
+// GitHub refuses: the workflow is rejected and no job starts.
 function cancelProblems(text: string): string[] {
   const problems: string[] = [];
   const lane = topConcurrency(text);
@@ -378,7 +386,8 @@ function cancelProblems(text: string): string[] {
     if (event !== "pull_request" && cancels !== false) problems.push(`${name}: its run can be cancelled`);
   }
   for (const [name, block] of jobs(text)) if (/\n\s+cancel-in-progress:/.test(block)) problems.push(`${name} has its own cancel-in-progress`);
-  if (key(lane, "queue") !== "max") problems.push("the group keeps a single pending slot, not queue: max");
+  if (key(lane, "queue") !== undefined && rule !== undefined) problems.push("queue and cancel-in-progress together: GitHub rejects the workflow");
+  for (const [name, block] of jobs(text)) if (/\n\s+queue:/.test(block) && /\n\s+cancel-in-progress:/.test(block)) problems.push(`${name} sets queue and cancel-in-progress together`);
   return problems;
 }
 
@@ -393,14 +402,14 @@ test("#644 C2: only a pull request's newer run cancels its older one; a merge gr
 test("#644 C2: altered copies of ci.yml that cancel a merge group or main, or never a pull request, fail the check", () => {
   const lane = topConcurrency(ci);
   const rule = `  cancel-in-progress: ${key(lane, "cancel-in-progress")}\n`;
-  const queue = "  queue: max\n";
-  assert.ok(ci.includes(rule) && ci.includes(queue), "the copies alter the real lines");
+  assert.ok(ci.includes(rule), "the copies alter the real line");
+  assert.equal(key(lane, "queue"), undefined, "no queue next to cancel-in-progress");
   const altered: Record<string, string> = {
     "cancel-in-progress: true": ci.replace(rule, "  cancel-in-progress: true\n"),
     "no cancel-in-progress (the old lane)": ci.replace(rule, ""),
     "cancel unless a push": ci.replace(rule, "  cancel-in-progress: ${{ github.event_name != 'push' }}\n"),
-    "no queue: max": ci.replace(queue, ""),
-    "a single pending slot": ci.replace(queue, "  queue: single\n"),
+    "queue: max with cancel-in-progress (GitHub rejects it)": ci.replace(rule, `${rule}  queue: max\n`),
+    "queue: single with cancel-in-progress": ci.replace(rule, `${rule}  queue: single\n`),
     "a job that cancels": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n      cancel-in-progress: true\n"),
   };
   for (const [name, text] of Object.entries(altered)) {
