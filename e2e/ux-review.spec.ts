@@ -19,7 +19,7 @@ const SIZES = [
 ];
 const OUT = path.join(ROOT, "ux-review");
 // Buttons whose click would end the pass's own state (a new stream wipes the chat and the rounds).
-const SKIP_CLICK = /Empezar transmisión nueva|Restaurar valores|Exportar|Simular caída/;
+const SKIP_CLICK = /Empezar transmisión nueva|Exportar|Simular caída/;
 
 type Area = { name: string; hash: string; tab?: string };
 

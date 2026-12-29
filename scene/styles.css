@@ -24,6 +24,10 @@
   --type-pill: 22px;
   --type-bubble: 22px;
   --type-body: 24px;
+  /* #564: the bottom band's own steps, by its setting in Mensajes en pantalla (normal, large: the default, extra large). */
+  --type-band-normal: 24px;
+  --type-band: 28px;
+  --type-band-xl: 32px;
   --type-logo: 50px;
 }
 
@@ -114,12 +118,13 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .live .soft { opacity: 0.8; font-weight: 500; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 
-/* A thin band at the bottom left that carries the radio's activity (#443, #515): what plays, the vote, how to take
-   part, the rotating messages and the moments (scene/ticker.js); it rests only when every activity kind is off. One
-   line at the type scale's smallest on-air size, at most half the old strip's one-line height (50px: a 31px line and 19px of padding); it shows every message
-   whole (#318): never an ellipsis, and a rare text longer than a line wraps rather than being cut. Within the left two
-   thirds of the frame (its right edge at most 853px). At the very bottom while the vote panel is hidden; while the
-   panel is up (`.lifted`, scene/overlay.js) it moves right above it. */
+/* A band at the bottom left that carries the radio's activity (#443, #515): what plays, the vote, how to take part,
+   the rotating messages and the moments (scene/ticker.js); it rests only when every activity kind is off. Its text is
+   its own step of the type scale (#564): 28px by default, 24px or 32px by its setting (`.size-…`, scene/overlay.js),
+   with its line height and padding in proportion (em), so it reads on YouTube's player with the chat open and on a
+   phone. It shows every message whole (#318): never an ellipsis, and a text longer than a line wraps to a second one
+   rather than being cut or shrunk. Within the left two thirds of the frame (its right edge at most 853px). At the very
+   bottom while the vote panel is hidden; while the panel is up (`.lifted`, scene/overlay.js) it moves right above it. */
 .strip {
   position: absolute;
   left: var(--safe);
@@ -128,17 +133,21 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   max-width: calc(853px - var(--safe));
   display: flex;
   align-items: baseline;
-  padding: 1px 12px 1px 10px;
+  padding: 0.15em 0.45em 0.15em 0.4em;
   border-radius: 8px;
   border-left: 4px solid var(--sea);
   background: rgba(10, 20, 24, 0.55);
-  font-size: var(--type-small);
+  font-size: var(--type-band);
   font-weight: 600;
-  line-height: 22px;
+  line-height: 1.25em;
   opacity: 0;
   transform: translateY(10px);
-  transition: opacity 0.6s ease, transform 0.6s ease, bottom 0.6s ease;
+  transition: opacity 0.6s ease, transform 0.6s ease, bottom 0.6s ease, font-size 0.6s ease;
 }
+/* The band's size setting (#564), applied live and interpolated (the transition above). */
+.strip.size-normal { font-size: var(--type-band-normal); }
+.strip.size-large { font-size: var(--type-band); }
+.strip.size-xlarge { font-size: var(--type-band-xl); }
 .strip.lifted { bottom: 127px; /* right above the vote panel's tallest (24px + 97px), 6px apart */ }
 .strip.on { opacity: 1; transform: none; }
 .strip.round { border-left-color: var(--sun); }
@@ -150,6 +159,9 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .strip.howto { font-weight: 500; }
 .strip.visit, .strip.reply { border-left-color: #ffd28a; }
 .strip #strip-text { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+/* #564: lifted over the vote panel, a band whose two lines would reach row 480 keeps to one line until the panel leaves
+   (scene/overlay.js); a line that does not fit it waits, never cut. */
+.strip.one-line #strip-text { white-space: nowrap; }
 
 /* Greetings: small bubbles at the bottom right, like a stream chat, two at most, with a summary for a crowd (#443).
    Never in the frame's middle third (#443 C6): the box starts right of x 853 and its height is capped so its top stays

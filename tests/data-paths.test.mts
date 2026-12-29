@@ -4,8 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { dataDir, runDir } from "../controller/paths.ts";
+import os from "node:os";
+import { dataDir, libraryDir as sharedLibraryDir, runDir, stationDataDir, stationId, stationRunDir } from "../controller/paths.ts";
 import { libraryDir } from "../controller/library.ts";
+import { startDataDir } from "../controller/data-dir.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 
@@ -58,4 +60,32 @@ test("every entry point joins its persistent files from dataDir", () => {
   for (const f of ["controller/control.ts", "controller/simulate.ts"]) {
     assert.match(fs.readFileSync(path.join(ROOT, f), "utf8"), /startDataDir\(env, /, `${f} resolves and checks its data folder`);
   }
+});
+
+// #599: a station's own folders, built here from FM_STATION_ID; only the library is shared.
+test("a station's data and run folders are its own, mar-de-ajo keeps the volume itself, and the library is shared", () => {
+  assert.equal(stationId({}), "mar-de-ajo");
+  assert.equal(stationDataDir({ FM_DATA_DIR: "/mnt/volume" }, "/repo/data"), "/mnt/volume");
+  assert.equal(stationDataDir({ FM_DATA_DIR: "/mnt/volume", FM_STATION_ID: "mar-de-ajo" }, "/repo/data"), "/mnt/volume");
+  assert.equal(stationDataDir({ FM_DATA_DIR: "/mnt/volume", FM_STATION_ID: "costa" }, "/repo/data"), "/mnt/volume/stations/costa");
+  assert.equal(stationRunDir({ FM_STATION_ID: "costa" }), "/run/diluxone/costa");
+  assert.equal(sharedLibraryDir({ FM_DATA_DIR: "/mnt/volume", FM_STATION_ID: "costa" }, "/repo/data"), "/mnt/volume/library");
+  assert.equal(libraryDir({ FM_DATA_DIR: "/mnt/volume", FM_STATION_ID: "costa" }), "/mnt/volume/library");
+  for (const bad of ["../x", "Costa", "a/b", "-a"]) assert.throws(() => stationId({ FM_STATION_ID: bad }), /not a station id/, bad);
+});
+
+test("startDataDir checks the station's own folder, and refuses an FM_STATION_ID that is not an id", (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "fm-station-data-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(base, "stations", "costa"), { recursive: true });
+  const ok = startDataDir({ FM_DATA_DIR: base, FM_STATION_ID: "costa" }, "/unused");
+  assert.equal(ok.line, undefined, ok.line);
+  assert.equal(ok.dir, path.join(base, "stations", "costa"));
+  // A station whose folder is missing is refused, never created: provision.sh makes it.
+  const missing = startDataDir({ FM_DATA_DIR: base, FM_STATION_ID: "otra" }, "/unused");
+  assert.match(missing.line!, /"dataDir":"refused"/);
+  assert.ok(!fs.existsSync(path.join(base, "stations", "otra")));
+  const bad = startDataDir({ FM_DATA_DIR: base, FM_STATION_ID: "../x" }, "/unused");
+  assert.match(bad.line!, /not a station id/);
+  assert.equal(bad.check.ok, false);
 });

@@ -125,7 +125,7 @@ function mainSandbox(options = {}) {
   };
   FM.autopilot = {
     proposal: record("autopilot.proposal", () => JSON.parse(JSON.stringify(proposal))),
-    currentBlock: () => "block",
+    currentBlock: record("autopilot.currentBlock", () => "block"),
   };
   FM.director = {
     watchdog: (o) => ((watchdog.options = o), { hold: record("watchdog.hold"), check: record("watchdog.check", () => (watchdog.silent === true ? "replay" : watchdog.silent)) }),
@@ -169,6 +169,7 @@ function mainSandbox(options = {}) {
     interaction: record("life.interaction"),
     trigger: record("life.trigger"),
     setDensity: record("life.setDensity"),
+    setBeach: record("life.setBeach"),
     clear: record("life.clear"),
     friend: null,
     visiting: null,
