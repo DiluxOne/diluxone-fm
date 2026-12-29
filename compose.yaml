@@ -3,11 +3,29 @@
 # its variables, FM_DATABASE_URL, ANTHROPIC_API_KEY, the YouTube credentials, YT_STREAM_KEY; the database's
 # POSTGRES_* in db.env). The radio's files persist on the named volume fm-data at /data, its records (#594) in the
 # PostgreSQL beside it, on fm-db. No port is published: the database, the control center and the scene listen on
-# 127.0.0.1 of one network namespace (the radio joins the database's), and an admin reaches the control center
-# through the tunnel sidecar (the `tunnel` profile), which shares it too.
+# 127.0.0.1 of one network namespace, and an admin reaches the control center through the tunnel sidecar (the `tunnel`
+# profile), which shares it too. The namespace belongs to `net`, which only sleeps, as a pod's pause container does:
+# the database, the radio and the tunnel join it, so any of them restarting alone (a crash, an OOM kill,
+# `docker restart`) joins it again and still finds the others on loopback. Only `net` itself restarting would leave
+# them on its old namespace: compose restarts them with it (`restart: true`), and by hand it is
+# `docker compose restart` (infra/README.md "Container").
 name: dilofm
 
 services:
+  # The network namespace's holder: it runs nothing but sleep (the database's image, already pinned, so nothing new is
+  # pulled), as nobody, read-only and with no capability, so it has nothing to crash on.
+  net:
+    image: postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    user: "65534:65534"
+    read_only: true
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
   # The records' PostgreSQL, on loopback only: the radio reaches it at 127.0.0.1:5432 (FM_DATABASE_URL), where the
   # controller needs no TLS, and nothing outside the namespace can.
   db:
@@ -16,6 +34,11 @@ services:
     env_file:
       - path: db.env
         required: true
+    network_mode: "service:net"
+    depends_on:
+      net:
+        condition: service_started
+        restart: true
     volumes:
       - fm-db:/var/lib/postgresql/data
     shm_size: 256m
@@ -37,8 +60,11 @@ services:
         required: true
     volumes:
       - fm-data:/data
-    network_mode: "service:db"
+    network_mode: "service:net"
     depends_on:
+      net:
+        condition: service_started
+        restart: true
       db:
         condition: service_healthy
     shm_size: 1g
@@ -57,7 +83,7 @@ services:
         max-size: 10m
         max-file: "5"
 
-  # Cloudflare Tunnel into the radio's loopback (`docker compose --profile tunnel up -d`): it shares the radio's
+  # Cloudflare Tunnel into the radio's loopback (`docker compose --profile tunnel up -d`): it joins the radio's
   # network namespace, so the admin guard still sees loopback, and its token stays out of the radio's image.
   tunnel:
     profiles: ["tunnel"]
@@ -66,9 +92,13 @@ services:
     env_file:
       - path: tunnel.env
         required: true
-    network_mode: "service:radio"
+    network_mode: "service:net"
     depends_on:
-      - radio
+      net:
+        condition: service_started
+        restart: true
+      radio:
+        condition: service_started
     restart: unless-stopped
     cap_drop:
       - ALL

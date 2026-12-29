@@ -1,11 +1,13 @@
 // The container's smoke test (#505, C2 and C4). Always: the Dockerfile, compose.yaml and the fixture data volume
 // exist. Only with FM_CONTAINER_SMOKE=1 are the Docker tests registered at all (the CI `container` job, after `docker build -t diluxone-fm:test .`): the image
 // starts on a volume seeded from tests/fixtures/container-data, next to a PostgreSQL for its records (#594) that
-// listens on the loopback of the network namespace both share (as compose.yaml runs them), in production with
+// listens on the loopback of the network namespace both join, held by a container that only sleeps (as compose.yaml
+// runs them), in production with
 // Tailscale as the admin identity, no YouTube key (the stream encodes to a null sink) and no API key (the autopilot
 // plays), and within 60 s the controller's health is fresh with the scene connected and its music playing, the on-air
 // frame is fresh and the image's HEALTHCHECK passes; stopped and started again on the same volume and database, its
-// settings, records and library are the same as before.
+// settings, records and library are the same as before; and the database restarted alone is on the radio's loopback
+// again, the radio healthy after it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -20,6 +22,7 @@ const LOGIN = "smoke@example.com";
 const START_MS = 60_000;
 const id = `fm-smoke-${process.pid}`;
 const db = `${id}-db`;
+const net = `${id}-net`;
 // The PostgreSQL compose.yaml runs, pinned to the same digest.
 const POSTGRES = "postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8";
 const DB_URL = "postgres://dilofm:smoke-only@127.0.0.1:5432/dilofm";
@@ -32,19 +35,27 @@ function docker(args: string[], o: { check?: boolean } = {}) {
 
 const inContainer = (...cmd: string[]) => docker(["exec", id, ...cmd], { check: false });
 
-// The database first, listening only on its loopback, which the radio shares (--network container:<db>).
+// The namespace's holder first, as compose's `net`: it only sleeps, so the database and the radio, each joining it
+// (--network container:<net>), find each other on loopback whichever of them restarts.
+function runNetwork() {
+  docker(["run", "-d", "--name", net, "--init", "--user", "65534:65534", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--entrypoint", "sleep", POSTGRES, "infinity"]);
+}
+
+const databaseReady = () => docker(["exec", db, "pg_isready", "-h", "127.0.0.1", "-U", "dilofm", "-d", "dilofm"], { check: false }).status === 0;
+
+// The database, listening only on the holder's loopback.
 async function runDatabase() {
-  docker(["run", "-d", "--name", db, "-e", "POSTGRES_USER=dilofm", "-e", "POSTGRES_PASSWORD=smoke-only", "-e", "POSTGRES_DB=dilofm", "-v", `${db}:/var/lib/postgresql/data`, POSTGRES, "postgres", "-c", "listen_addresses=127.0.0.1"]);
+  docker(["run", "-d", "--name", db, "--network", `container:${net}`, "-e", "POSTGRES_USER=dilofm", "-e", "POSTGRES_PASSWORD=smoke-only", "-e", "POSTGRES_DB=dilofm", "-v", `${db}:/var/lib/postgresql/data`, POSTGRES, "postgres", "-c", "listen_addresses=127.0.0.1"]);
   const until = Date.now() + 60_000;
   while (Date.now() < until) {
-    if (docker(["exec", db, "pg_isready", "-h", "127.0.0.1", "-U", "dilofm", "-d", "dilofm"], { check: false }).status === 0) return;
+    if (databaseReady()) return;
     await new Promise((r) => setTimeout(r, 1000));
   }
   assert.fail("the database was not ready within 60 s");
 }
 
 function runContainer() {
-  docker(["run", "-d", "--name", id, "--network", `container:${db}`, "--shm-size", "1g", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--security-opt", `seccomp=${path.join(ROOT, "infra/container/seccomp-chromium.json")}`, "-e", "FM_ADMIN_IDENTITY=tailscale", "-e", `FM_TS_ALLOWED_LOGINS=${LOGIN}`, "-e", `FM_DATABASE_URL=${DB_URL}`, "-v", `${id}:/data`, IMAGE]);
+  docker(["run", "-d", "--name", id, "--network", `container:${net}`, "--shm-size", "1g", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--security-opt", `seccomp=${path.join(ROOT, "infra/container/seccomp-chromium.json")}`, "-e", "FM_ADMIN_IDENTITY=tailscale", "-e", `FM_TS_ALLOWED_LOGINS=${LOGIN}`, "-e", `FM_DATABASE_URL=${DB_URL}`, "-v", `${id}:/data`, IMAGE]);
 }
 
 // What the running container says about itself: health.json, the frame's age, the frame route and the HEALTHCHECK.
@@ -79,7 +90,7 @@ async function waitHealthy(t: test.TestContext) {
 }
 
 function cleanup() {
-  docker(["rm", "-f", id, db], { check: false });
+  docker(["rm", "-f", id, db, net], { check: false });
   docker(["volume", "rm", "-f", id, db], { check: false });
 }
 
@@ -88,6 +99,7 @@ async function seed() {
   cleanup();
   docker(["volume", "create", id]);
   docker(["run", "--rm", "-v", `${id}:/data`, "-v", `${FIXTURE}:/seed:ro`, "--entrypoint", "sh", IMAGE, "-c", "cp -R /seed/. /data/"]);
+  runNetwork();
   await runDatabase();
 }
 
@@ -100,7 +112,15 @@ test("the image, its compose file and the fixture data volume exist", () => {
   assert.doesNotMatch(compose, /^\s*ports:/m, "compose publishes no port: everything listens on 127.0.0.1");
   assert.ok(compose.includes(POSTGRES), "compose runs the PostgreSQL the smoke test runs");
   assert.match(compose, /listen_addresses=127\.0\.0\.1/, "the database listens on loopback only");
-  assert.match(compose, /network_mode: "service:db"/, "the radio shares the database's loopback");
+  // Every service joins the namespace of `net`, which only sleeps: joining the database's or the radio's would leave
+  // the others on a dead namespace when that one restarts alone.
+  const joins = [...compose.matchAll(/network_mode: "([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(joins, ["service:net", "service:net", "service:net"], "the database, the radio and the tunnel join net's namespace");
+  const holder = compose.match(/\n  net:\n([\s\S]*?)\n\n/)?.[1] ?? "";
+  assert.ok(holder.includes(POSTGRES), "net runs the database's pinned image");
+  assert.match(holder, /entrypoint: \["sleep", "infinity"\]/, "net only sleeps");
+  assert.doesNotMatch(holder, /network_mode|env_file|volumes/, "net owns its namespace and holds no secret or data");
+  assert.equal(compose.match(/net:\n\s+condition: service_started\n\s+restart: true/g)?.length, 3, "compose restarts each with net");
   assert.match(compose, /fm-db:\/var\/lib\/postgresql\/data/, "the records persist on their own named volume");
   assert.match(fs.readFileSync(path.join(ROOT, "Dockerfile"), "utf8"), /ENTRYPOINT \[.*"node", "infra\/container\/supervisor\.ts"\]/, "the supervisor is the image's entry point");
 });
@@ -172,4 +192,23 @@ if (SMOKE) test("stopped and started again on the same volume and database, its 
   docker(["stop", "-t", "30", id]);
   assert.deepEqual(settingsRow(), settings, "the station's settings are the same");
   assert.equal(libraryFiles(), library, "the library's files are the same");
+});
+
+// Whether the radio's container reaches the database on its loopback: a TCP connection to 127.0.0.1:5432 from it.
+function radioReachesDatabase(): boolean {
+  const probe = "const s=require('net').connect(5432,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),3000)";
+  return inContainer("node", "-e", probe).status === 0;
+}
+
+if (SMOKE) test("the database restarted alone is on the radio's loopback again, and the radio stays healthy", { timeout: 300_000 }, async (t) => {
+  t.after(cleanup);
+  await seed();
+  runContainer();
+  await waitHealthy(t);
+  assert.ok(radioReachesDatabase(), "the radio reaches the database before");
+  docker(["restart", "-t", "30", db]);
+  const until = Date.now() + 60_000;
+  while (Date.now() < until && !(databaseReady() && radioReachesDatabase())) await new Promise((r) => setTimeout(r, 1000));
+  assert.ok(radioReachesDatabase(), "the radio reaches the restarted database on 127.0.0.1:5432");
+  await waitHealthy(t);
 });
