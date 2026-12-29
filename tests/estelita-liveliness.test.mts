@@ -13,7 +13,8 @@ import { startController } from "../controller/controller.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { createAdminGuard } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
-import { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
+import { withRev } from "./helpers/settings-rev.mts";
 import { UsageLog } from "../controller/usage.ts";
 
 const require = createRequire(import.meta.url);
@@ -50,7 +51,7 @@ test("C4: the scene takes the controller's `liveliness` only as one of the level
 });
 
 test("C4: a change through the settings route is audited with who made it and sent to every scene live", async () => {
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore();
@@ -60,7 +61,7 @@ test("C4: a change through the settings route is audited with who made it and se
   await new Promise((r) => server.server.once("listening", r));
   const base = `http://127.0.0.1:${(server.server.address() as any).port}`;
   const post = async (body: unknown) => {
-    const res = await fetch(`${base}/api/settings`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify(body) });
+    const res = await fetch(`${base}/api/settings`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify(withRev("POST", "/api/settings", body, settings)) });
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
@@ -76,7 +77,7 @@ test("C4: a change through the settings route is audited with who made it and se
     assert.equal(changed.body.settings.estelita.liveliness, "lively");
     await new Promise((r) => setTimeout(r, 80));
     assert.deepEqual(got.filter((m) => m.type === "liveliness"), [{ type: "liveliness", level: "lively" }]);
-    const audit = storage.auditPage({ action: "settings.update" }).items;
+    const audit = (await storage.auditPage({ action: "settings.update" })).items;
     assert.ok(audit.some((a) => a.actor === "dev-local" && JSON.stringify(a.details).includes("lively")), "audited with who made it");
     // Refused: an unknown level changes nothing and goes to no scene.
     got.length = 0;
