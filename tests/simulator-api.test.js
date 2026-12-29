@@ -111,3 +111,23 @@ test("a rejected write toasts the reason and hands the error back instead of thr
   assert.equal((await p.api.dev()).error, "500");
   assert.equal(last(p).body === undefined || Object.keys(last(p).body).length === 0, true, "no body posts an empty object");
 });
+
+test("#597: a settings save sends back the rev last read, from the config, its own answer or a live push; a refused one keeps it", async () => {
+  let saved = 4;
+  const p = page({
+    "GET /api/config": { rev: 3 },
+    "POST /api/settings": (_url, init) => (JSON.parse(init.body).rev === saved - 1 ? { rev: saved++ } : { status: 409, body: { error: "Otro administrador guardó cambios. Recargá la página.", rev: 99 } }),
+  });
+  await p.api.config();
+  await p.api.settings({ rounds: { repliesPerDay: 1 } });
+  assert.equal(last(p).rev, 3);
+  assert.equal(p.api.rev(), 4, "the answer's rev is kept");
+  p.api.noteRev({ rev: 7 });
+  saved = 8;
+  await p.api.settings({ rounds: { repliesPerDay: 2 } });
+  assert.equal(last(p).rev, 7);
+  saved = 50; // another admin saved in between
+  const refused = await p.api.settings({ rounds: { repliesPerDay: 3 } });
+  assert.match(refused.error, /Otro administrador/);
+  assert.equal(p.api.rev(), 8, "a 409 never moves the rev: the admin reloads");
+});

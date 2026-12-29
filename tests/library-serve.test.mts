@@ -1,5 +1,5 @@
 // The controller serves a library track to the scene (#485, C4): GET /library/<id> on the scene socket's own HTTP
-// server (127.0.0.1 only), only for an id in the manifest that is approved; anything else (an unknown or discarded
+// server (127.0.0.1 only), only for a track id the station approved whose file the sync checked (#596); anything else (an unknown or discarded
 // id, anything shaped like a path) is 404, and nothing outside the library folder is ever read.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,24 +7,24 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { Library } from "../controller/library.ts";
 import { startSceneSocket } from "../controller/ws.ts";
-import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
+import { openTestLibrary } from "./helpers/library-db.mts";
+import { libraryTrack } from "./helpers/library-fixtures.mjs";
 
 const SCENE = "http://127.0.0.1:8080";
 
 async function serve(t: { after: (fn: () => void) => void }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-serve-"));
   const dir = path.join(root, "library");
-  writeLibrary(dir, [
+  const tracks = [
     libraryTrack("cumbia-tranqui-01", { status: "approved" }),
     libraryTrack("cumbia-tranqui-02", { status: "pending" }),
     libraryTrack("cumbia-tranqui-03", { status: "discarded" }),
-  ]);
+  ];
   // Files next to the library that must never be served.
   fs.writeFileSync(path.join(root, "secret.mp3"), "outside the library");
   fs.writeFileSync(path.join(root, "settings.json"), "{}");
-  const library = new Library({ dir });
+  const library = await openTestLibrary(dir, tracks);
   const socket = await startSceneSocket(0, () => {}, () => {}, [SCENE], { library });
   t.after(() => {
     socket.close();
@@ -40,12 +40,13 @@ async function serve(t: { after: (fn: () => void) => void }) {
       req.on("error", reject);
       req.end();
     });
-  return { root, dir, request, socket };
+  const fileOf = (id: string) => path.join(dir, `${tracks.find((x) => x.id === id)!.sha256}.mp3`);
+  return { root, dir, request, socket, fileOf };
 }
 
 test("C4: an approved track is served as audio/mpeg, with ranges and CORS for the scene's origin only", async (t) => {
   const s = await serve(t);
-  const file = fs.readFileSync(path.join(s.dir, "cumbia-tranqui", "cumbia-tranqui-01.mp3"));
+  const file = fs.readFileSync(s.fileOf("cumbia-tranqui-01"));
   const ok = await s.request("/library/cumbia-tranqui-01", { origin: SCENE });
   assert.equal(ok.status, 200);
   assert.equal(ok.headers["content-type"], "audio/mpeg");
@@ -108,7 +109,7 @@ test("C4: an id not in the manifest, a pending or discarded one, or anything sha
 
 test("C4: a track whose file leaves the library folder (a link) is 404", async (t) => {
   const s = await serve(t);
-  const file = path.join(s.dir, "cumbia-tranqui", "cumbia-tranqui-01.mp3");
+  const file = s.fileOf("cumbia-tranqui-01");
   fs.rmSync(file);
   fs.symlinkSync(path.join(s.root, "secret.mp3"), file);
   const r = await s.request("/library/cumbia-tranqui-01", { origin: SCENE });

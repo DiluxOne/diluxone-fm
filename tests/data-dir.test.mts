@@ -1,13 +1,16 @@
-// The start-up check of the data volume (#504): a folder that is missing, read-only or where SQLite cannot lock and
-// write its WAL is refused with its reason, and the check leaves nothing behind.
+// The start-up check of the data volume (#504): a folder that is missing, read-only or where a file cannot be written,
+// synced and read back is refused with its reason, and the check leaves nothing behind. And the records' database
+// (#594): one that cannot be reached is refused naming the host only.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import Database from "better-sqlite3";
-import { checkDataDir, type ProbeDb } from "../controller/data-dir.ts";
+import { checkDataDir, checkDatabase, startDatabase } from "../controller/data-dir.ts";
+import type { Storage } from "../controller/storage.ts";
+import { MIGRATIONS } from "../controller/store/migrations.ts";
+import { openTestDb } from "./helpers/pg.mts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 
@@ -22,7 +25,7 @@ function tmp(t: { after: (fn: () => void) => void }) {
 
 const listing = (dir: string) => fs.readdirSync(dir).sort();
 
-test("a writable folder where SQLite locks passes, and the probe leaves no file", (t) => {
+test("a writable folder passes, and the probe leaves no file", (t) => {
   const dir = tmp(t);
   fs.writeFileSync(path.join(dir, "settings.json"), "{}");
   assert.deepEqual(checkDataDir(dir), { ok: true });
@@ -49,50 +52,67 @@ test("a read-only folder is refused as not writable", { skip: process.getuid?.()
   assert.deepEqual(listing(dir), ["settings.json"]);
 });
 
-test("a probe whose SQLite open fails with SQLITE_BUSY is refused with its code, and leaves no file", (t) => {
+test("a probe whose write fails (a full disk) is refused with its code, and leaves no file", (t) => {
   const dir = tmp(t);
   fs.writeFileSync(path.join(dir, "keep"), "x");
-  const open = (file: string): ProbeDb => {
-    fs.writeFileSync(file, ""); // as SQLite would, before it fails
-    throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
+  const write = (file: string) => {
+    fs.writeFileSync(file, ""); // created, as a real write would, before it fails
+    throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
   };
-  assert.deepEqual(checkDataDir(dir, { open }), { ok: false, reason: "sqlite_probe_failed: SQLITE_BUSY" });
+  assert.deepEqual(checkDataDir(dir, { write }), { ok: false, reason: "probe_failed: ENOSPC" });
   assert.deepEqual(listing(dir), ["keep"]);
 });
 
-test("a share whose lock does not hold (a second writer gets in) is refused, and leaves no file", (t) => {
+test("a probe that reads back other bytes than it wrote is refused, and leaves no file", (t) => {
   const dir = tmp(t);
-  fs.writeFileSync(path.join(dir, "keep"), "x");
-  // Each connection is real, but the second one's BEGIN IMMEDIATE is swallowed, as on a share with fake locks.
-  let opened = 0;
-  const open = (file: string): ProbeDb => {
-    const db = new Database(file);
-    opened += 1;
-    if (opened === 1) return db;
-    return {
-      pragma: (s: string, o?: { simple?: boolean }) => db.pragma(s, o),
-      exec: (sql: string) => (/BEGIN IMMEDIATE/i.test(sql) ? undefined : db.exec(sql)),
-      prepare: (sql: string) => db.prepare(sql),
-      close: () => db.close(),
-    } as unknown as ProbeDb;
-  };
-  assert.deepEqual(checkDataDir(dir, { open }), { ok: false, reason: "sqlite_probe_failed: lock_not_held" });
-  assert.deepEqual(listing(dir), ["keep"]);
-});
-
-test("a journal that will not go WAL is refused, and leaves no file", (t) => {
-  const dir = tmp(t);
-  const open = (file: string): ProbeDb => {
-    const db = new Database(file);
-    return {
-      pragma: (s: string, o?: { simple?: boolean }) => (/journal_mode/.test(s) ? "delete" : db.pragma(s, o)),
-      exec: (sql: string) => db.exec(sql),
-      prepare: (sql: string) => db.prepare(sql),
-      close: () => db.close(),
-    } as unknown as ProbeDb;
-  };
-  assert.deepEqual(checkDataDir(dir, { open }), { ok: false, reason: "sqlite_probe_failed: no_wal" });
+  const write = (file: string) => fs.writeFileSync(file, "something else");
+  assert.deepEqual(checkDataDir(dir, { write }), { ok: false, reason: "probe_failed: data_mismatch" });
   assert.deepEqual(listing(dir), []);
+});
+
+// ---- the records' database (#594, C5) ----
+
+test("C5: an unreachable database is refused with a reason naming the host only", async () => {
+  const env = { FM_DATABASE_URL: "postgres://dilofm:s3cret-pass@127.0.0.1:1/dilofm" };
+  const r = await checkDatabase(env);
+  assert.equal(r.ok, false);
+  assert.equal((r as { reason: string }).reason, "database unreachable at 127.0.0.1:1/dilofm: ECONNREFUSED");
+  const line = (await startDatabase(env)).line!;
+  assert.deepEqual(JSON.parse(line), { database: "refused", reason: "database unreachable at 127.0.0.1:1/dilofm: ECONNREFUSED" });
+  assert.doesNotMatch(line, /s3cret|dilofm:s3/);
+});
+
+test("C5: no database configured is refused with what to set", async () => {
+  const r = await checkDatabase({});
+  assert.deepEqual(r, { ok: false, reason: "database unreachable at (no database configured): no database: set FM_DATABASE_URL (a postgres:// URL) in the environment" });
+  const bad = await checkDatabase({ FM_DATABASE_URL: "postgres://a:b@127.0.0.1/d", FM_STATION_ID: "Not A Station" });
+  assert.equal(bad.ok, false);
+  assert.match((bad as { reason: string }).reason, /is not a station id/);
+});
+
+test("C5: a reachable database is migrated and gives the running station's records", async () => {
+  const db = await openTestDb();
+  const r = await checkDatabase({ FM_DATABASE_URL: "postgres://x@127.0.0.1/test", FM_STATION_ID: "villa-gesell" }, { open: () => db });
+  assert.equal(r.ok, true);
+  const storage = (r as { storage: Storage }).storage;
+  assert.equal(storage.station, "villa-gesell");
+  assert.equal(await storage.version(), MIGRATIONS.length);
+  assert.ok(await db.one("SELECT 1 FROM stations WHERE id = 'villa-gesell'"));
+});
+
+test("C5: npm run control with an unreachable database exits 1 with the host only, and listens on nothing", (t) => {
+  const base = tmp(t);
+  const run = spawnSync(process.execPath, [path.join(ROOT, "controller/control.ts")], {
+    cwd: ROOT,
+    env: { PATH: process.env.PATH, FM_DATA_DIR: base, FM_RUN_DIR: path.join(base, "run"), FM_SPAWN_SCENE: "0", FM_CONTROL_PORT: "1", FM_WS_PORT: "1", FM_DATABASE_URL: "postgres://dilofm:s3cret-pass@127.0.0.1:1/dilofm" },
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  assert.equal(run.status, 1, run.stderr);
+  const line = run.stdout.split("\n").find((l) => l.includes('"database"'));
+  assert.ok(line, run.stdout);
+  assert.deepEqual(JSON.parse(line!), { database: "refused", reason: "database unreachable at 127.0.0.1:1/dilofm: ECONNREFUSED" });
+  assert.doesNotMatch(run.stdout + run.stderr, /s3cret/);
 });
 
 test("npm run control with a missing FM_DATA_DIR exits 1 with the reason, and creates nothing", (t) => {

@@ -1,5 +1,6 @@
-// CI runs the unit tests and the end-to-end suite as two jobs at the same time (issue #483), the coverage job
-// merges both raw coverages, and the check names branch protection expects keep reporting.
+// CI runs the unit tests and the end-to-end suite as two jobs at the same time (issue #483), the end-to-end suite in 3
+// parallel parts (#644), the coverage job merges every raw coverage, and the check names branch protection expects keep
+// reporting. Runs of different pull requests, merge groups and main go at the same time (#644).
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -35,6 +36,13 @@ function job(name: string): string {
   return block;
 }
 
+// The e2e job's step that runs the suite: `npm run e2e`, alone or with its part's --shard.
+const E2E_RUN = /\brun: npm run e2e(?: -- --shard="\$SHARD")?\s*\n/;
+
+function e2eRun(block: string): string | undefined {
+  return steps(block).find((s) => E2E_RUN.test(s));
+}
+
 function uploadStep(block: string, artifact: string): string | undefined {
   return steps(block).find((s) => /uses: actions\/upload-artifact@/.test(s) && new RegExp(`\\n\\s*name: ${artifact}\\s*\\n`).test(s));
 }
@@ -67,7 +75,7 @@ test("unit runs npm test with Node's coverage and not the e2e suite (C1)", () =>
 test("e2e installs Chromium and runs npm run e2e with coverage (C1)", () => {
   const e2e = job("e2e");
   assert.match(e2e, /run: npx playwright install --with-deps chromium/);
-  const run = steps(e2e).find((s) => /run: npm run e2e\s*\n/.test(s));
+  const run = e2eRun(e2e);
   assert.ok(run, "e2e runs npm run e2e");
   assert.match(run, /COVERAGE: "1"/);
   assert.match(run, /NODE_V8_COVERAGE: coverage\/raw\/node/);
@@ -76,14 +84,14 @@ test("e2e installs Chromium and runs npm run e2e with coverage (C1)", () => {
 
 test("each suite uploads its raw coverage under its own name, e2e also the Playwright report (C1)", () => {
   const unitUpload = uploadStep(job("unit"), "coverage-raw-unit");
-  const e2eUpload = uploadStep(job("e2e"), "coverage-raw-e2e");
+  const e2eUpload = uploadStep(job("e2e"), "coverage-raw-e2e-\\$\\{\\{ matrix\\.shard \\}\\}");
   assert.ok(unitUpload, "unit uploads coverage-raw-unit");
-  assert.ok(e2eUpload, "e2e uploads coverage-raw-e2e");
+  assert.ok(e2eUpload, "each e2e part uploads coverage-raw-e2e-<part>");
   for (const step of [unitUpload, e2eUpload]) {
     assert.match(step, /path: coverage\/raw\/\s*\n/);
     assert.match(step, /if: \$\{\{ !cancelled\(\) \}\}/);
   }
-  const report = uploadStep(job("e2e"), "playwright-report");
+  const report = uploadStep(job("e2e"), "playwright-report-e2e-\\$\\{\\{ matrix\\.shard \\}\\}");
   assert.ok(report, "e2e uploads playwright-report");
   assert.match(report, /playwright-report\//);
   assert.match(report, /test-results\//);
@@ -150,10 +158,10 @@ test("#580 C2: a job with no limit, or one over its bound, fails the check and i
   assert.deepEqual(timeoutProblems(altered), ["unit has no timeout-minutes"]);
 });
 
-test("npm test and npm run e2e each run once, whole, with nothing skipped (C2)", () => {
+test("npm test and npm run e2e each run once, whole (e2e as its parts), with nothing skipped (C2)", () => {
   assert.equal(ci.match(/\brun: npm test\s*\n/g)?.length, 1, "npm test runs once");
-  assert.equal(ci.match(/\brun: npm run e2e\s*\n/g)?.length, 1, "npm run e2e runs once");
-  assert.doesNotMatch(ci, /--grep|--shard|--test-name-pattern|--test-skip-pattern|continue-on-error|\bskip\b/);
+  assert.equal(ci.match(new RegExp(E2E_RUN.source, "g"))?.length, 1, "npm run e2e is one step (its parts are a matrix)");
+  assert.doesNotMatch(ci, /--grep|--test-name-pattern|--test-skip-pattern|continue-on-error|\bskip\b/);
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(
     pkg.scripts.test,
@@ -202,8 +210,9 @@ test("#495 C1: unit installs the PipeWire client library node-web-audio-api 2.3.
   assert.match(ci, /\npermissions:\s*\n\s+contents: read\s*\n/, "the workflow's permissions stay read-only");
 });
 
-// #547: one `ci` run of this repository at a time, the others queued and never cancelled for waiting. The checks read a
-// workflow's text, so they run on the real ci.yml and on altered copies of it alike.
+// #644 (in place of #547's one lane): runs of different pull requests, merge groups and main go at the same time, each
+// pull request in its own group. The checks read a workflow's text, so they run on the real ci.yml and on altered
+// copies of it alike.
 
 // The top-level `concurrency` block's text (its indented lines), or "" when there is none.
 function topConcurrency(text: string): string {
@@ -214,17 +223,80 @@ function key(block: string, name: string): string | undefined {
   return block.match(new RegExp(`^\\s*${name}:\\s*(.+?)\\s*$`, "m"))?.[1];
 }
 
-// What lets two runs of ci.yml go at once (C1): a group that differs between runs, no queue, a job's own lane, or the
-// suites not gated on the `current` job.
+type Context = Record<string, unknown>;
+
+// One GitHub expression operand: a quoted string, a boolean, a number or a property path.
+function operand(expr: string, ctx: Context): unknown {
+  const s = expr.trim();
+  const quoted = s.match(/^'((?:[^']|'')*)'$/);
+  if (quoted) return quoted[1].replace(/''/g, "'");
+  if (s === "true" || s === "false") return s === "true";
+  if (/^\d+$/.test(s)) return Number(s);
+  assert.match(s, /^[A-Za-z_][\w.-]*$/, `an expression the reader knows: ${s}`);
+  return s.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Context)[k] : undefined), ctx);
+}
+
+// The subset of GitHub's expressions the lane uses: `a || b`, `a == b`, `a != b` and operands.
+function evaluate(expr: string, ctx: Context): unknown {
+  const ors = expr.split("||");
+  if (ors.length > 1) {
+    for (const part of ors) {
+      const v = evaluate(part, ctx);
+      if (v) return v;
+    }
+    return evaluate(ors[ors.length - 1], ctx);
+  }
+  const cmp = expr.match(/^(.*?)(==|!=)(.*)$/);
+  if (cmp) {
+    const equal = String(operand(cmp[1], ctx)) === String(operand(cmp[3], ctx));
+    return cmp[2] === "==" ? equal : !equal;
+  }
+  return operand(expr, ctx);
+}
+
+// A workflow value with its `${{ }}` filled for a context: a whole-expression value or a YAML boolean keeps its type.
+function fill(value: string, ctx: Context): unknown {
+  if (value === "true" || value === "false") return value === "true";
+  const whole = value.match(/^\$\{\{(.*)\}\}$/);
+  if (whole && !whole[1].includes("}}")) return evaluate(whole[1], ctx);
+  return value.replace(/\$\{\{(.*?)\}\}/g, (_, e) => String(evaluate(e, ctx) ?? ""));
+}
+
+const REPO = "DiluxOne/diluxone-fm";
+const RUNS: Record<string, Context> = {
+  "pull request 7": { github: { repository: REPO, event_name: "pull_request", ref: "refs/pull/7/merge", sha: "p7", event: { pull_request: { number: 7 } } } },
+  "pull request 8": { github: { repository: REPO, event_name: "pull_request", ref: "refs/pull/8/merge", sha: "p8", event: { pull_request: { number: 8 } } } },
+  "a merge group": { github: { repository: REPO, event_name: "merge_group", ref: "refs/heads/gh-readonly-queue/main/pr-7-abc", sha: "q1", event: {} } },
+  main: { github: { repository: REPO, event_name: "push", ref: "refs/heads/main", sha: "m1", event: {} } },
+};
+
+// The concurrency group a run of this workflow joins.
+function groupOf(text: string, ctx: Context): string {
+  const group = key(topConcurrency(text), "group");
+  assert.ok(group, "ci.yml has a top-level concurrency group");
+  return String(fill(group, ctx));
+}
+
+// What keeps runs of ci.yml from going at once or wrongly grouped (#644 C1): the same group for two different
+// pull requests, a merge group and main, a pull request's runs split, a job's own lane, or the suites not gated on
+// the `current` job.
 function laneProblems(text: string): string[] {
   const problems: string[] = [];
-  const lane = topConcurrency(text);
-  const group = key(lane, "group");
-  if (!group) problems.push("no top-level concurrency group");
-  else if (/github\.(ref|head_ref|run_id|run_number|run_attempt|sha|event|actor|job|workflow_ref)|head_ref|run_id|run_number|\bsha\b/.test(group)) {
-    problems.push(`the group ${group} differs between runs`);
+  if (!key(topConcurrency(text), "group")) return ["no top-level concurrency group"];
+  const groups = Object.entries(RUNS).map(([name, ctx]) => [name, groupOf(text, ctx)] as const);
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      if (groups[i][1] === groups[j][1]) problems.push(`${groups[i][0]} and ${groups[j][0]} share the group ${groups[i][1]}`);
+    }
   }
-  if (key(lane, "queue") !== "max") problems.push("the group has no queue: max");
+  const again = { github: { ...(RUNS["pull request 7"].github as Context), sha: "other", run_id: "999" } };
+  if (groupOf(text, again) !== groupOf(text, RUNS["pull request 7"])) problems.push("two runs of one pull request are in different groups");
+  // With no queue (GitHub refuses it next to cancel-in-progress) a group holds one pending run, so two runs of main or
+  // of the merge queue must never share a group: the newer would replace the one waiting.
+  for (const name of ["main", "a merge group"]) {
+    const next = { github: { ...(RUNS[name].github as Context), sha: "next", run_id: "998" } };
+    if (groupOf(text, next) === groupOf(text, RUNS[name])) problems.push(`two runs of ${name} share a group`);
+  }
   const all = jobs(text);
   for (const [name, block] of all) if (/\n    concurrency:/.test(block)) problems.push(`${name} declares its own concurrency`);
   for (const name of ["unit", "e2e"]) {
@@ -236,9 +308,40 @@ function laneProblems(text: string): string[] {
   return problems;
 }
 
-test("#547 C1: one fixed concurrency group with a queue, no job's own lane, the suites gated on current", () => {
+test("the expression reader fills the values the lane uses", () => {
+  const ctx = { github: { event_name: "push", ref: "refs/heads/main", event: {} }, matrix: { shard: 2 } };
+  assert.equal(fill("${{ github.event_name == 'pull_request' }}", ctx), false);
+  assert.equal(fill("${{ github.event_name != 'pull_request' }}", ctx), true);
+  assert.equal(fill("ci-${{ github.event.pull_request.number || github.ref }}", ctx), "ci-refs/heads/main");
+  assert.equal(fill("ci-${{ github.event.pull_request.number || github.sha }}", { github: { sha: "abc", event: {} } }), "ci-abc");
+  assert.equal(fill("${{ matrix.shard }}/3", ctx), "2/3");
+  assert.equal(fill("plain", ctx), "plain");
+  assert.equal(fill("true", ctx), true);
+});
+
+test("#644 C1: two pull requests, a merge group and main are four concurrency groups, one per pull request", () => {
   assert.deepEqual(laneProblems(ci), []);
-  assert.equal(key(topConcurrency(ci), "group"), "ci-${{ github.repository }}");
+  const groups = Object.values(RUNS).map((ctx) => groupOf(ci, ctx));
+  assert.equal(new Set(groups).size, 4, `four groups: ${groups.join(", ")}`);
+  assert.doesNotMatch(key(topConcurrency(ci), "group") ?? "", /head_ref|run_id|run_number|run_attempt|actor/, "built only from the event, the pull request's number and the commit");
+});
+
+test("#644 C1: altered copies of ci.yml that put runs in one lane or split a pull request's runs fail the check", () => {
+  const group = key(topConcurrency(ci), "group")!;
+  const line = `  group: ${group}\n`;
+  assert.ok(ci.includes(line), "the copies alter the real line");
+  const altered: Record<string, string> = {
+    "the old one lane": ci.replace(line, "  group: ci-${{ github.repository }}\n"),
+    "a group per event only": ci.replace(line, "  group: ci-${{ github.event_name }}\n"),
+    "a group per run": ci.replace(line, "  group: ci-${{ github.run_id }}\n"),
+    "a group by ref (main's runs share one)": ci.replace(line, "  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n"),
+    "a job with its own lane": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n"),
+    "unit not gated on current": ci.replace(/\n  unit:\n    needs: current\n    if: .*\n/, "\n  unit:\n"),
+  };
+  for (const [name, text] of Object.entries(altered)) {
+    assert.notEqual(text, ci, `${name}: the copy differs`);
+    assert.ok(laneProblems(text).length > 0, `${name}: the check fails it`);
+  }
 });
 
 test("#547 C1: test and coverage need current and stand down only when it says the commit is outdated", () => {
@@ -301,51 +404,55 @@ test("#547 C1: current says false only when the run's commit is no longer the ti
   assert.match(seen.log, /refs\/pull\/7\/head/, "the log says the ref compared");
 });
 
-// What cancels a run that waits (C2): cancel-in-progress anywhere, or a group without a queue (one pending slot, where
-// a newer run replaces the one waiting).
-function waitingProblems(text: string): string[] {
+// What lets a run be cancelled wrongly (#644 C2): a pull request's newer run not cancelling its older one, a merge
+// group's or main's run cancellable, a job's own cancel-in-progress, or `queue` next to `cancel-in-progress`, which
+// GitHub refuses: the workflow is rejected and no job starts.
+function cancelProblems(text: string): string[] {
   const problems: string[] = [];
-  for (const line of text.split("\n")) {
-    if (/^\s*cancel-in-progress:\s*(true|\$\{\{)/.test(line)) problems.push(`cancels: ${line.trim()}`);
+  const lane = topConcurrency(text);
+  const rule = key(lane, "cancel-in-progress");
+  for (const [name, ctx] of Object.entries(RUNS)) {
+    const event = (ctx.github as Context).event_name;
+    const cancels = rule === undefined ? false : fill(rule, ctx);
+    assert.equal(typeof cancels, "boolean", `cancel-in-progress is a boolean for ${name}: ${String(cancels)}`);
+    if (event === "pull_request" && cancels !== true) problems.push(`${name}: a newer push does not cancel its older run`);
+    if (event !== "pull_request" && cancels !== false) problems.push(`${name}: its run can be cancelled`);
   }
-  if (key(topConcurrency(text), "queue") !== "max") problems.push("the group keeps a single pending slot, not queue: max");
+  for (const [name, block] of jobs(text)) if (/\n\s+cancel-in-progress:/.test(block)) problems.push(`${name} has its own cancel-in-progress`);
+  if (key(lane, "queue") !== undefined && rule !== undefined) problems.push("queue and cancel-in-progress together: GitHub rejects the workflow");
+  for (const [name, block] of jobs(text)) if (/\n\s+queue:/.test(block) && /\n\s+cancel-in-progress:/.test(block)) problems.push(`${name} sets queue and cancel-in-progress together`);
   return problems;
 }
 
-test("#547 C2: nothing in ci.yml cancels a run that waits, and the group queues them all", () => {
-  assert.deepEqual(waitingProblems(ci), []);
-  assert.doesNotMatch(ci, /cancel-in-progress/, "no cancel-in-progress at all, at the top level or in a job");
+test("#644 C2: only a pull request's newer run cancels its older one; a merge group or main is never cancelled", () => {
+  assert.deepEqual(cancelProblems(ci), []);
+  const rule = key(topConcurrency(ci), "cancel-in-progress")!;
+  assert.equal(fill(rule, RUNS["pull request 7"]), true);
+  assert.equal(fill(rule, RUNS["a merge group"]), false);
+  assert.equal(fill(rule, RUNS.main), false);
 });
 
-test("#547 C3: altered copies of ci.yml that let two runs go at once or cancel the ones waiting fail the checks", () => {
-  const all = (text: string) => [...laneProblems(text), ...waitingProblems(text)];
-  assert.deepEqual(all(ci), [], "the real ci.yml passes");
-  const group = "  group: ci-${{ github.repository }}\n";
-  const queue = "  queue: max\n";
-  assert.ok(ci.includes(group) && ci.includes(queue), "the copies alter the real lines");
+test("#644 C2: altered copies of ci.yml that cancel a merge group or main, or never a pull request, fail the check", () => {
+  const lane = topConcurrency(ci);
+  const rule = `  cancel-in-progress: ${key(lane, "cancel-in-progress")}\n`;
+  assert.ok(ci.includes(rule), "the copies alter the real line");
+  assert.equal(key(lane, "queue"), undefined, "no queue next to cancel-in-progress");
   const altered: Record<string, string> = {
-    "a per-ref group": ci.replace(group, "  group: ci-${{ github.ref }}\n"),
-    "a per-head-ref group": ci.replace(group, "  group: ci-${{ github.head_ref || github.run_id }}\n"),
-    "cancel-in-progress: true": ci.replace(queue, `${queue}  cancel-in-progress: true\n`),
-    "no queue: max": ci.replace(queue, ""),
-    "a single pending slot": ci.replace(queue, "  queue: single\n"),
-    "a job with its own lane": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n      cancel-in-progress: true\n"),
-    "unit not gated on current": ci.replace(/\n  unit:\n    needs: current\n    if: .*\n/, "\n  unit:\n"),
-    // The base's lane.
-    "the base": ci.replace(`${group}${queue}`, "  group: ci-${{ github.ref }}\n  cancel-in-progress: true\n"),
+    "cancel-in-progress: true": ci.replace(rule, "  cancel-in-progress: true\n"),
+    "no cancel-in-progress (the old lane)": ci.replace(rule, ""),
+    "cancel unless a push": ci.replace(rule, "  cancel-in-progress: ${{ github.event_name != 'push' }}\n"),
+    "queue: max with cancel-in-progress (GitHub rejects it)": ci.replace(rule, `${rule}  queue: max\n`),
+    "queue: single with cancel-in-progress": ci.replace(rule, `${rule}  queue: single\n`),
+    "a job that cancels": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n      cancel-in-progress: true\n"),
   };
   for (const [name, text] of Object.entries(altered)) {
     assert.notEqual(text, ci, `${name}: the copy differs`);
-    assert.ok(all(text).length > 0, `${name}: the checks fail it`);
+    assert.ok(cancelProblems(text).length > 0, `${name}: the check fails it`);
   }
-  assert.ok(laneProblems(altered["a per-ref group"]).length > 0);
-  assert.ok(waitingProblems(altered["cancel-in-progress: true"]).length > 0);
-  assert.ok(waitingProblems(altered["no queue: max"]).length > 0);
-  assert.ok(laneProblems(altered["the base"]).length > 0 && waitingProblems(altered["the base"]).length > 0);
 });
 
 test("#549 C1: the e2e job runs Playwright on 2 workers, whatever the runner's cores", () => {
-  const run = steps(job("e2e")).find((s) => /run: npm run e2e\s*\n/.test(s));
+  const run = e2eRun(job("e2e"));
   assert.ok(run, "e2e runs npm run e2e");
   const asked = run.match(/\n\s*FM_E2E_WORKERS:\s*"?(\d+)"?\s*(\n|$)/)?.[1];
   assert.equal(asked, "2", "the End-to-end suite step sets FM_E2E_WORKERS: \"2\"");
@@ -354,7 +461,7 @@ test("#549 C1: the e2e job runs Playwright on 2 workers, whatever the runner's c
 
 test("#580 C3: only the limits changed: the triggers, permissions, lane, runners and job names stay as they were", () => {
   const header = ci.split(/\njobs:\n/)[0];
-  assert.match(header, /\non:\n  pull_request:\n  merge_group:\n  push:\n    branches: \[main\]\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: ci-\$\{\{ github\.repository \}\}\n  queue: max\n*$/);
+  assert.match(header, /\non:\n  pull_request:\n  merge_group:\n  push:\n    branches: \[main\]\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: ci-\$\{\{ github\.event_name \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.sha \}\}\n  cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n*$/);
   const all = jobs(ci);
   assert.deepEqual([...all.keys()], ["current", "unit", "e2e", "test", "coverage"]);
   for (const [name, block] of all) {
@@ -363,4 +470,134 @@ test("#580 C3: only the limits changed: the triggers, permissions, lane, runners
   assert.deepEqual(Object.fromEntries([...all].map(([name, block]) => [name, timeoutMinutes(block)])), {
     current: 5, unit: 60, e2e: 60, test: 5, coverage: 10,
   });
+});
+
+// The e2e job's parts (#644 C3): the --shard value each matrix entry passes to Playwright.
+function shardsOf(text: string): string[] {
+  const e2e = jobs(text).get("e2e") ?? "";
+  const list = e2e.match(/\n    strategy:\s*\n(?:      .*\n)*?      matrix:\s*\n        shard:\s*\[([^\]]*)\]\s*\n/)?.[1];
+  if (!list) return [];
+  const run = e2eRun(e2e) ?? "";
+  if (!/\brun: npm run e2e -- --shard="\$SHARD"\s*\n/.test(run)) return [];
+  const template = key(run, "SHARD");
+  if (!template) return [];
+  return list.split(",").map((v) => String(fill(template, { matrix: { shard: Number(v.trim()) } })));
+}
+
+// What keeps the parts from running every spec exactly once.
+function shardProblems(text: string): string[] {
+  const shards = shardsOf(text);
+  if (shards.length !== 3) return [`${shards.length} parts, not 3`];
+  const problems: string[] = [];
+  const parsed = shards.map((s) => s.match(/^(\d+)\/(\d+)$/));
+  if (parsed.some((m) => !m)) return [`a --shard value is not current/total: ${shards.join(", ")}`];
+  const totals = new Set(parsed.map((m) => m![2]));
+  if (totals.size !== 1 || !totals.has("3")) problems.push(`the parts do not split the suite in 3: ${shards.join(", ")}`);
+  const indexes = parsed.map((m) => Number(m![1])).sort();
+  if (indexes.join(",") !== "1,2,3") problems.push(`the parts are not 1, 2 and 3 of 3 once each: ${shards.join(", ")}`);
+  const e2e = jobs(text).get("e2e") ?? "";
+  if (/--grep|--grep-invert|--project|--last-failed|--only-changed|--test-list|continue-on-error/.test(e2e)) problems.push("a part filters the suite");
+  return problems;
+}
+
+test("#644 C3: the e2e job runs in 3 parts whose --shard values cover the whole suite once, with no other filter", () => {
+  assert.deepEqual(shardProblems(ci), []);
+  assert.deepEqual(shardsOf(ci), ["1/3", "2/3", "3/3"]);
+  const run = e2eRun(job("e2e"))!;
+  assert.match(run, /\n\s*SHARD: \$\{\{ matrix\.shard \}\}\/3\s*\n/, "the shard reaches the shell through env");
+  assert.doesNotMatch(run.match(/run: .*/)![0], /\$\{\{/, "no expression in the shell");
+});
+
+test("#644 C3: altered copies of ci.yml whose parts miss or repeat a spec fail the check", () => {
+  const list = "        shard: [1, 2, 3]\n";
+  assert.ok(ci.includes(list), "the copies alter the real line");
+  const altered: Record<string, string> = {
+    "two parts": ci.replace(list, "        shard: [1, 2]\n"),
+    "a part twice": ci.replace(list, "        shard: [1, 1, 3]\n"),
+    "split in 4": ci.replace("${{ matrix.shard }}/3", "${{ matrix.shard }}/4"),
+    "a filter": ci.replace('--shard="$SHARD"', '--shard="$SHARD" --grep @smoke'),
+    "no shard": ci.replace(' -- --shard="$SHARD"', ""),
+  };
+  for (const [name, text] of Object.entries(altered)) {
+    assert.notEqual(text, ci, `${name}: the copy differs`);
+    assert.ok(shardProblems(text).length > 0, `${name}: the check fails it`);
+  }
+});
+
+// Every artifact this workflow uploads, each e2e part's names filled for its shard (#644 C4).
+function artifactsOf(text: string): { job: string; name: string; path: string }[] {
+  const found: { job: string; name: string; path: string }[] = [];
+  for (const [name, block] of jobs(text)) {
+    const list = block.match(/\n        shard:\s*\[([^\]]*)\]/)?.[1];
+    const shards = list ? list.split(",").map((v) => Number(v.trim())) : [undefined];
+    for (const step of steps(block).filter((st) => /uses: actions\/upload-artifact@/.test(st))) {
+      const raw = key(step, "name");
+      if (!raw) continue;
+      const path = step.match(/\n\s*path:\s*(.*)/)?.[1] ?? "";
+      for (const shard of shards) found.push({ job: name, name: String(fill(raw, { matrix: { shard } })), path });
+    }
+  }
+  return found;
+}
+
+// What keeps coverage from merging every part (#644 C4): two artifacts with one name, or a raw coverage the download's
+// pattern misses, or anything else it would merge.
+function artifactProblems(text: string): string[] {
+  const problems: string[] = [];
+  const all = artifactsOf(text);
+  const names = all.map((a) => a.name);
+  for (const name of new Set(names)) if (names.filter((n) => n === name).length > 1) problems.push(`two artifacts are named ${name}`);
+  const download = steps(jobs(text).get("coverage") ?? "").find((st) => /uses: actions\/download-artifact@/.test(st)) ?? "";
+  const pattern = key(download, "pattern");
+  if (!pattern || !/merge-multiple: true/.test(download)) return [...problems, "coverage does not download by pattern, merged"];
+  const glob = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
+  const raw = all.filter((a) => a.path.startsWith("coverage/raw/"));
+  const parts = raw.filter((a) => a.job === "e2e");
+  if (parts.length !== 3) problems.push(`${parts.length} e2e raw coverages, not one per part`);
+  if (!raw.some((a) => a.job === "unit")) problems.push("unit keeps no raw coverage");
+  for (const a of raw) if (!glob.test(a.name)) problems.push(`coverage does not download ${a.name}`);
+  for (const a of all) if (!a.path.startsWith("coverage/raw/") && glob.test(a.name)) problems.push(`coverage would merge ${a.name}`);
+  return problems;
+}
+
+test("#644 C4: every e2e part's artifacts have names of their own, and coverage downloads every raw coverage", () => {
+  assert.deepEqual(artifactProblems(ci), []);
+  const raw = artifactsOf(ci).filter((a) => a.path.startsWith("coverage/raw/")).map((a) => a.name).sort();
+  assert.deepEqual(raw, ["coverage-raw-e2e-1", "coverage-raw-e2e-2", "coverage-raw-e2e-3", "coverage-raw-unit"]);
+});
+
+test("#644 C4: altered copies of ci.yml with one name for every part or a narrower download fail the check", () => {
+  const altered: Record<string, string> = {
+    "one raw coverage name": ci.replace("name: coverage-raw-e2e-${{ matrix.shard }}", "name: coverage-raw-e2e"),
+    "one report name": ci.replace("name: playwright-report-e2e-${{ matrix.shard }}", "name: playwright-report"),
+    "a narrower download": ci.replace("pattern: coverage-raw-*", "pattern: coverage-raw-e2e-*"),
+  };
+  for (const [name, text] of Object.entries(altered)) {
+    assert.notEqual(text, ci, `${name}: the copy differs`);
+    assert.ok(artifactProblems(text).length > 0, `${name}: the check fails it`);
+  }
+});
+
+// The `test` gate's step, run in bash for a pair of results (#644 C5).
+function gatePasses(text: string, unit: string, e2e: string): boolean {
+  const gate = jobs(text).get("test") ?? "";
+  const run = gate.match(/\n\s*run: \|\n([\s\S]*)$/)?.[1] ?? "";
+  const script = run.replace(/^ {10}/gm, "");
+  const result = spawnSync("bash", ["-e", "-c", script], { env: { ...process.env, UNIT: unit, E2E: e2e }, encoding: "utf8" });
+  return result.status === 0;
+}
+
+test("#644 C5: a part of e2e that failed or was cancelled fails test, and every part runs to its end", () => {
+  const gate = job("test");
+  assert.ok(needs(gate).includes("e2e"), "test waits for every e2e part");
+  assert.match(gate, /\n\s*E2E: \$\{\{ needs\.e2e\.result \}\}\s*\n/, "test reads the matrix's one result, success only when every part succeeded");
+  assert.doesNotMatch(gate, /matrix|continue-on-error/, "no part is read or let through on its own");
+  assert.match(job("e2e"), /\n    strategy:\s*\n      fail-fast: false\s*\n/, "a failed part does not cancel the others' coverage");
+  assert.doesNotMatch(job("e2e"), /continue-on-error/, "a failed part fails the matrix");
+  // GitHub's result for a matrix job: one part that failed makes it failure, one cancelled makes it cancelled.
+  for (const e2e of ["failure", "cancelled"]) assert.equal(gatePasses(ci, "success", e2e), false, `a part ${e2e}: test fails`);
+  assert.equal(gatePasses(ci, "success", "success"), true, "every part passed: test passes");
+  const lenient = ci.replace('[ "$E2E" != "success" ]', '[ "$E2E" = "failure" ]');
+  assert.notEqual(lenient, ci, "the copy alters the real gate");
+  assert.equal(gatePasses(lenient, "success", "cancelled"), true, "a gate that lets a cancelled part through is caught");
 });

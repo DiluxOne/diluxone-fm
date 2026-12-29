@@ -4,6 +4,9 @@ const Ajv2020 = require("ajv/dist/2020.js").default;
 
 const sheet = require("../scene/sheet.js");
 const catalog = require("../scene/catalog.js");
+const genres = require("../scene/genres.js");
+// The genres the generator writes: a library-only one (#575) is never composed.
+const COMPOSED = catalog.GENRES.filter(genres.composable);
 const schema = require("../schema/track.schema.json");
 
 const checkSchema = new Ajv2020({ allErrors: true }).compile(schema);
@@ -17,7 +20,7 @@ const SETTINGS = [
 
 test("palettes and grooves cover every genre and stay inside the schema", () => {
   const props = schema.properties.instruments.properties;
-  for (const genre of catalog.GENRES) {
+  for (const genre of COMPOSED) {
     const p = sheet.PALETTES[genre];
     assert.ok(p, genre);
     for (const role of ["comp", "lead", "bass"]) {
@@ -40,7 +43,7 @@ test("reads chord symbols", () => {
 });
 
 test("the generator always writes a sheet the schema and the scene accept", () => {
-  for (const genre of catalog.GENRES) {
+  for (const genre of COMPOSED) {
     for (const vibe of catalog.VIBES) {
       for (const settings of SETTINGS) {
         for (let seed = 1; seed <= 6; seed++) {
@@ -122,7 +125,7 @@ test("each genre plays only its own instruments: what is off the list is replace
   // The allow-lists that keep the band in style (no harp in a cumbia, no kalimba in a reggae).
   assert.ok(!sheet.PALETTES.cumbia.comp.includes("harp") && !sheet.PALETTES.cumbia.lead.includes("flute"));
   assert.deepEqual(sheet.PALETTES.reggae, { comp: ["skank", "organ"], lead: ["trumpet", "sax", "melodica"], bass: ["electric", "round"] });
-  for (const genre of catalog.GENRES) {
+  for (const genre of COMPOSED) {
     const good = sheet.generate({ ...base, genre, seed: 3 });
     for (const [role, name] of Object.entries({ comp: "harp", lead: "kalimba", bass: "punch" })) {
       if (sheet.PALETTES[genre][role].includes(name)) continue;
@@ -137,7 +140,7 @@ test("each genre plays only its own instruments: what is off the list is replace
 });
 
 test("each genre has its tempo range: reggae lives at 64-80", () => {
-  for (const genre of catalog.GENRES) {
+  for (const genre of COMPOSED) {
     const [low, high] = sheet.TEMPO[genre];
     assert.ok(low >= catalog.BPM_MIN && high <= catalog.BPM_MAX && low < high, genre);
   }
@@ -241,7 +244,7 @@ test("C3: validate keeps a cumbia villera sheet inside villera's tempo and instr
 test("C4: with no ratings the generator writes today's sheets exactly (pinned), and empty lists change nothing", () => {
   const crypto = require("node:crypto");
   const all = [];
-  for (const genre of catalog.GENRES) for (const vibe of catalog.VIBES) for (let seed = 1; seed <= 5; seed++) all.push(sheet.generate({ genre, vibe, bpm: 84, minutes: 4, seed, settings: { creativity: seed / 5 } }));
+  for (const genre of COMPOSED) for (const vibe of catalog.VIBES) for (let seed = 1; seed <= 5; seed++) all.push(sheet.generate({ genre, vibe, bpm: 84, minutes: 4, seed, settings: { creativity: seed / 5 } }));
   // Re-pinned when the Latin presets got their sampled instruments (#372): only their instrument names changed.
   assert.equal(crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex"), "7766832d5092ddcd7dff6ddc3c961e2902e8809a4107246123e6375db3dc07de");
   for (let seed = 1; seed <= 20; seed++) assert.deepEqual(sheet.generate({ ...base, seed, references: [], avoid: [] }), sheet.generate({ ...base, seed }));
@@ -320,7 +323,7 @@ const cellOnsets = (cell) => [...cell].flatMap((c, i) => (c === "x" ? [i] : []))
 
 test("the generator builds its motif from the preset's melodic cells: one cell, or two joined (C3)", () => {
   const genres = require("../scene/genres.js");
-  for (const genre of catalog.GENRES) {
+  for (const genre of COMPOSED) {
     const cells = genres.get(genre).melody.cells;
     assert.ok(cells.length > 0, `${genre} has cells`);
     const patterns = new Set(cells.map((c) => JSON.stringify(cellOnsets(c))));
