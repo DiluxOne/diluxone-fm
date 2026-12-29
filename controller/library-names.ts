@@ -7,13 +7,16 @@
 // checked before calling. The CLIs (scripts/library-import.mjs, scripts/library-name.mjs) open it with openNaming.
 import fs from "node:fs";
 import path from "node:path";
+import { blobStoreFromEnv, type BlobStore } from "./blob-store.ts";
 import { createConfiguredBrain, type Brain, type BrainResult } from "./brain.ts";
 import { BudgetWatch } from "./costs.ts";
 import { engineDefaults, type EngineSettings } from "./engine-settings.ts";
-import { foldTrackName, Library, libraryDir, libraryTitle, NAME_MAX, trackNameProblem, type LibraryTrack } from "./library.ts";
+import { Library, libraryDir, libraryTitle, NAME_MAX, trackNameProblem, type LibraryTrack } from "./library.ts";
+import { LibrarySync } from "./library-sync.ts";
 import { modeFrom, type Mode } from "./mode.ts";
 import { brainStatus, SettingsStore, targetDefaults, type Settings } from "./settings.ts";
 import { Storage } from "./storage.ts";
+import type { Db } from "./store/db.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 export const NAMING_MAX_TRACKS = 200; // tracks a run asks names for
@@ -41,7 +44,7 @@ export async function nameTracks(library: Library, brain: Brain, options: Naming
   const batch = unnamed.slice(0, NAMING_MAX_TRACKS);
   for (const t of unnamed.slice(NAMING_MAX_TRACKS)) result.unnamed.push({ id: t.id, reason: `more than ${NAMING_MAX_TRACKS} tracks in one run: run it again` });
 
-  const off = claudeOff(options, now());
+  const off = await claudeOff(options, now());
   if (off) {
     for (const t of batch) result.unnamed.push({ id: t.id, reason: off });
     return result;
@@ -54,7 +57,7 @@ export async function nameTracks(library: Library, brain: Brain, options: Naming
   for (let attempt = 0; attempt < 2 && asks.length; attempt++) {
     const answer = await brain({ theme: THEME, language: "es-AR (rioplatense)", max_length: NAME_MAX, taken: [...taken, ...accepted.values()], tracks: asks });
     result.calls++;
-    record(options, answer, now());
+    await record(options, answer, now());
     problems.clear();
     const proposed = new Map<string, unknown>();
     if (answer.ok) {
@@ -84,25 +87,11 @@ export async function nameTracks(library: Library, brain: Brain, options: Naming
     asks = batch.filter((t) => problems.has(t.id)).map((t) => ask(t, problems.get(t.id)));
   }
 
-  // One write, under the lock: a name only where none is set yet, and never one another track took meanwhile.
+  // One write, in one transaction: a name only where none is set yet, and never one another track took meanwhile.
   if (accepted.size) {
-    const written = library.update((m) => {
-      const used = new Set(m.tracks.flatMap((t) => (t.name === undefined ? [] : [foldTrackName(t.name)])));
-      const out: { id: string; name: string }[] = [];
-      for (const [id, name] of accepted) {
-        const t = m.tracks.find((x) => x.id === id);
-        if (!t || t.name !== undefined) continue;
-        if (used.has(foldTrackName(name))) {
-          problems.set(id, "another track already has that name");
-          continue;
-        }
-        t.name = name;
-        used.add(foldTrackName(name));
-        out.push({ id, name });
-      }
-      return out;
-    });
-    result.named.push(...written);
+    const written = await library.nameUnnamed(accepted);
+    for (const [id, reason] of written.refused) problems.set(id, reason);
+    result.named.push(...written.named);
   }
   for (const t of batch) {
     if (result.named.some((n) => n.id === t.id)) continue;
@@ -114,41 +103,45 @@ export async function nameTracks(library: Library, brain: Brain, options: Naming
 const ask = (t: LibraryTrack, problem?: string): Ask => ({ id: t.id, label: libraryTitle(t.genre, t.vibe), vibe: t.vibe, bpm: t.bpm, key: t.key, ...(problem && { problem }) });
 
 // Why Claude may not be called now, or null: switched off (by hand, schedule or exception) or the budget spent.
-function claudeOff(options: NamingOptions, now: number): string | null {
+async function claudeOff(options: NamingOptions, now: number): Promise<string | null> {
   if (!options.settings) return null;
   if (!brainStatus(options.settings, now).on) return "Claude is off";
   if (options.storage) {
-    const stop = new BudgetWatch(options.storage).check(options.settings, now).stopUntil;
+    const stop = (await new BudgetWatch(options.storage).check(options.settings, now)).stopUntil;
     if (stop && stop > now) return "Claude's budget is spent";
   }
   return null;
 }
 
 // Every call that went out is kept for the costs, like the controller's (no call went out: a missing credential).
-function record(options: NamingOptions, answer: BrainResult, at: number): void {
+async function record(options: NamingOptions, answer: BrainResult, at: number): Promise<void> {
   if (!options.storage || (!answer.durationMs && !answer.usage)) return;
   const u = answer.usage;
   const engine = u?.engine || options.engine?.engine || "claude-code";
-  options.storage.recordCall({
+  await options.storage.recordCall({
     at, kind: "naming", model: u?.model || "unknown", engine, billing: engine === "api" ? "api" : options.engine?.billing || "api", durationMs: answer.durationMs,
     inputTokens: u?.inputTokens ?? 0, outputTokens: u?.outputTokens ?? 0, cacheReadTokens: u?.cacheReadTokens ?? 0, cacheCreationTokens: u?.cacheCreationTokens ?? 0,
     costUsd: u?.costUsd ?? 0, ok: answer.ok, usageLimit: !answer.ok && answer.usageLimit,
   });
 }
 
-// What a CLI opens, as its mode's entry point does: the data directory (FM_DATA_DIR, or data/dev), the library, the
-// settings, the engine settings (the environment's, plus the saved `engine` in development only) and diluxone.db.
-export type Naming = { library: Library; storage: Storage; settings: Settings; engine: EngineSettings; mode: Mode; brain: Brain; close: () => void };
-export function openNaming(env: Record<string, string | undefined>): Naming {
+// What a CLI opens, as its mode's entry point does: the data directory (FM_DATA_DIR, or data/dev), the library (its
+// rows in the records' database, its files in FM_DATA_DIR/library, the storage when FM_STORAGE_ACCOUNT is set), the
+// settings, the engine settings (the environment's, plus the saved `engine` in development only) and the records
+// (FM_DATABASE_URL's database, the running station's).
+export type Naming = { library: Library; blobs: BlobStore | null; storage: Storage; settings: Settings; engine: EngineSettings; mode: Mode; brain: Brain; close: () => Promise<void> };
+export async function openNaming(env: Record<string, string | undefined>, o: { openDb?: (env: Record<string, string | undefined>) => Db } = {}): Promise<Naming> {
   const mode = modeFrom(env);
   const dir = libraryDir(env);
   const dataDir = path.dirname(dir);
-  const library = new Library({ dir });
-  const store = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: targetDefaults(env) });
+  fs.mkdirSync(dataDir, { recursive: true });
+  const storage = await Storage.connect(env, { open: o.openDb });
+  // The station's settings from the records' database (#597; settings.json is imported once when the table is empty).
+  const store = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataDir, "settings.json"), defaults: targetDefaults(env) });
   const settings = store.get();
   const engine: EngineSettings = (mode === "development" && settings.engine) || engineDefaults(env, mode);
-  fs.mkdirSync(dataDir, { recursive: true });
-  const storage = Storage.open(path.join(dataDir, "diluxone.db"));
+  const blobs = await blobStoreFromEnv(env);
+  const library = await Library.open({ dir, db: storage.db, station: storage.station, sync: new LibrarySync({ dir, blobs }) });
   const brain = createConfiguredBrain({
     promptFile: path.join(ROOT, "prompts/track-names.md"),
     schemaFile: path.join(ROOT, "schema/track-names.schema.json"),
@@ -157,7 +150,7 @@ export function openNaming(env: Record<string, string | undefined>): Naming {
     env,
     config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
   });
-  return { library, storage, settings, engine, mode, brain, close: () => storage.close() };
+  return { library, blobs, storage, settings, engine, mode, brain, close: () => storage.close() };
 }
 
 // What a CLI prints: ids, names and counts, never a prompt.

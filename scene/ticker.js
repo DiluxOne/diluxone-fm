@@ -31,6 +31,7 @@
       napMs: 10_000,
       napEveryMs: 240_000,
       gapMs: 1500,
+      blockedGapMs: 700, // after a line hidden halfway (#636): the next one that fits comes sooner
       ...options,
     };
     let current = null;
@@ -42,6 +43,9 @@
     let idleIdx = 0;
     let order = IDLE.slice(); // the idle cycle and the due kinds' precedence (#515)
     let suppressed = new Set(); // rotation ids left out while something else shows them (the vote panel, #515)
+    // #636: (text) => the layout the band holding `text` clears every guarded box with ({ maxWidth }, null meaning its
+    // natural width), or null when it would cover Estelita or someone next to her. Without one, every line fits.
+    let fit = null;
     const on = { visits: true, reply: true }; // the kinds with no line of their own in the rotation
     // What rotates when nothing else is on: the tips and, once the control center sends its list (setMessages),
     // the AI disclosure and custom messages. Each one comes every `everyMs` and stays `showMs`.
@@ -51,29 +55,56 @@
     const PICK = { playing: () => playingText, vote: (_, now) => (voteText && voteText(now)) || null };
     const nap = { text: NAP_TEXT, enabled: true, everyMs: o.napEveryMs, showMs: o.napMs, nextAt: 0 };
 
-    function show(item, now, ms) {
-      current = { kind: item.kind, text: item.text, since: now, until: now + ms, ...(item.id && { id: item.id }), ...(item.live && { live: item.live }) };
+    // A line's forms, longest first (#636): a text, or a list of them (the vote, what plays, a track).
+    const formsOf = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]).filter((t) => typeof t === "string" && t);
+    // The first form that fits beside the guarded boxes, with its index and layout, or null when none does.
+    function choose(forms) {
+      for (let i = 0; i < forms.length; i++) {
+        if (!fit) return { text: forms[i], index: i };
+        const layout = fit(forms[i]);
+        if (layout) return { text: forms[i], index: i, layout };
+      }
+      return null;
+    }
+    function show(item, now, ms, choice) {
+      current = {
+        kind: item.kind, text: choice.text, since: now, until: now + ms, ...(item.id && { id: item.id }), ...(item.live && { live: item.live }),
+        ...(choice.layout && { layout: choice.layout }), ...(item.at !== undefined && { item }),
+      };
     }
     const duration = (item) => item.ms || { tip: o.tipMs, track: o.trackMs, nap: o.napMs, round: o.roundMs, visit: o.visitMs, reply: o.replyMs }[item.kind];
-    const textOf = (r, now) => (r.pick ? r.pick(r.idx++, now) : r.texts[r.idx++ % r.texts.length]);
-    const hasText = (r, now) => (r.pick ? Boolean(r.pick(r.idx, now)) : r.texts.length > 0);
-    function showRotation(r, now) {
-      show({ kind: "tip", text: textOf(r, now), id: r.id, ...(r.id === "vote" && { live: (t) => (voteText && voteText(t)) || null }) }, now, r.showMs);
+    const formsNow = (r, now) => formsOf(r.pick ? r.pick(r.idx, now) : r.texts.length ? r.texts[r.idx % r.texts.length] : null);
+    const hasText = (r, now) => formsNow(r, now).length > 0;
+    function showRotation(r, now, choice) {
+      r.idx++;
+      r.pending = false;
+      // The vote's countdown runs in the form it was chosen in (#636).
+      const live = (t) => {
+        const forms = formsOf(voteText && voteText(t));
+        return forms[Math.min(choice.index, forms.length - 1)] || null;
+      };
+      show({ kind: "tip", id: r.id, ...(r.id === "vote" && { live }) }, now, r.showMs, choice);
       r.nextAt = now + r.everyMs;
       if (order.includes(r.id)) idleIdx = (order.indexOf(r.id) + 1) % order.length; // the cycle goes on after it
+    }
+    // Shows the rotating line `r` in its first form that fits; false when none does.
+    function tryRotation(r, now) {
+      const choice = choose(formsNow(r, now));
+      if (choice) showRotation(r, now, choice);
+      return Boolean(choice);
     }
     // The due activity kinds go first in the band's order, but the last of them shares its rank with every other
     // rotating line (the AI disclosure among them), which then go by their turn, as #443 had it: a frequent kind
     // never starves a required line.
     const rank = (r) => Math.min(order.includes(r.id) ? order.indexOf(r.id) : order.length, order.length - 1);
-    // The next idle item that is on and has something to say, round-robin from the last one.
+    // The next idle item that is on, has something to say and fits, round-robin from the last one; shown, or false.
     function idle(now) {
       for (let i = 0; i < order.length; i++) {
         const id = order[(idleIdx + i) % order.length];
         const r = !suppressed.has(id) && rotation.find((x) => x.id === id && x.enabled && hasText(x, now));
-        if (r) return r;
+        if (r && tryRotation(r, now)) return true;
       }
-      return null;
+      return false;
     }
 
     function step(now) {
@@ -83,29 +114,45 @@
       }
       queue = queue.filter((item) => now - item.at <= STALE_MS[item.kind]);
       if (current || now - lastEnd < o.gapMs) return;
-      if (queue.length) {
-        queue.sort((a, b) => PRIORITY[b.kind] - PRIORITY[a.kind] || a.at - b.at);
-        const item = queue.shift();
-        show(item, now, duration(item));
-      } else if (napOn && nap.enabled && now >= nap.nextAt) {
-        show({ kind: "nap", text: nap.text }, now, nap.showMs);
-        nap.nextAt = now + nap.everyMs;
-      } else {
-        // The activity kinds go first when due, in the band's order (#443, #515): what the strip is for.
-        const due = rotation.filter((r) => r.enabled && !suppressed.has(r.id) && now >= r.nextAt && hasText(r, now)).sort((a, b) => rank(a) - rank(b) || a.nextAt - b.nextAt)[0];
-        const next = due || idle(now);
-        if (next) showRotation(next, now);
+      // #636: each candidate in turn, in its first form that fits; one with none keeps its turn (a moment stays queued,
+      // a due line stays due and pending) and the next is tried, so a line that would cover Estelita spends no time.
+      queue.sort((a, b) => PRIORITY[b.kind] - PRIORITY[a.kind] || a.at - b.at);
+      for (const item of queue) {
+        const choice = choose(item.forms);
+        if (!choice) continue;
+        queue = queue.filter((q) => q !== item);
+        show(item, now, duration(item), choice);
+        return;
       }
+      if (napOn && nap.enabled && now >= nap.nextAt) {
+        const choice = choose([nap.text]);
+        if (choice) {
+          show({ kind: "nap" }, now, nap.showMs, choice);
+          nap.nextAt = now + nap.everyMs;
+          return;
+        }
+      }
+      // The activity kinds go first when due, in the band's order (#443, #515): what the strip is for. A line that
+      // could not show (#636) goes first of all once it fits.
+      const due = rotation.filter((r) => r.enabled && !suppressed.has(r.id) && now >= r.nextAt && hasText(r, now)).sort((a, b) => Number(Boolean(b.pending)) - Number(Boolean(a.pending)) || rank(a) - rank(b) || a.nextAt - b.nextAt);
+      for (const r of due) {
+        if (tryRotation(r, now)) return;
+        r.pending = true;
+      }
+      idle(now);
     }
 
     function push(kind, text, now, ms) {
       step(now);
-      const item = { kind, text, at: now, ...(ms && { ms }) };
-      if (current && PRIORITY[kind] > PRIORITY[current.kind]) {
+      const forms = formsOf(text);
+      if (!forms.length) return;
+      const item = { kind, text: forms[0], forms, at: now, ...(ms && { ms }) };
+      const choice = current && PRIORITY[kind] > PRIORITY[current.kind] && choose(forms);
+      if (choice) {
         // A rotating line cut before half its time comes back as soon as the strip is free.
         const cut = current.kind === "tip" && now - current.since < (current.until - current.since) / 2 && rotation.find((r) => r.id === current.id);
         if (cut) cut.nextAt = Math.min(cut.nextAt, now);
-        show(item, now, duration(item));
+        show(item, now, duration(item), choice);
         return;
       }
       queue = queue.filter((q) => q.kind !== kind);
@@ -121,9 +168,34 @@
       reply(now) {
         if (on.reply) push("reply", REPLY_TEXT, now);
       },
-      // "Suena: …" for the music on air, or null.
+      // "Suena: …" for the music on air (a text, or its forms longest first, #636), or null.
       playing(text) {
-        playingText = text || null;
+        playingText = formsOf(text).length ? text : null;
+      },
+      // #636: how the band tells whether a text fits beside Estelita and her neighbours (scene/overlay.js), or null.
+      setFit(fn) {
+        fit = typeof fn === "function" ? fn : null;
+      },
+      // #636: the line on screen started to cover a guarded box and was hidden: it ends at once, gives its place to one
+      // that fits after a short gap, and comes back as soon as it fits again when it had shown less than half its time
+      // (a moment while it is not stale).
+      blocked(now) {
+        if (!current) return;
+        const cur = current;
+        const early = now - cur.since < (cur.until - cur.since) / 2;
+        if (cur.kind === "tip") {
+          const r = rotation.find((x) => x.id === cur.id);
+          if (r && early) {
+            r.pending = true;
+            r.nextAt = Math.min(r.nextAt, now);
+          }
+        } else if (cur.kind === "nap") {
+          if (early) nap.nextAt = Math.min(nap.nextAt, now);
+        } else if (cur.item && now - cur.item.at <= STALE_MS[cur.kind] && !queue.some((q) => q.kind === cur.kind)) {
+          queue.push(cur.item);
+        }
+        current = null;
+        lastEnd = now - o.gapMs + o.blockedGapMs;
       },
       // The vote line as a function of the time (its countdown runs), or null with no votes: one on screen ends.
       vote(fn, now) {
@@ -177,7 +249,7 @@
             queue = queue.filter((q) => on[q.kind === "visit" ? "visits" : q.kind] !== false);
             continue;
           }
-          if (m.kind === "greetings") continue; // the bubbles (createGreetings)
+          if (m.kind === "greetings" || m.kind === "invite") continue; // the bubbles and the call to greet (createGreetings)
           const old = before.get(m.id);
           const first = now - o.start < o.firstTipMs ? o.start + o.firstTipMs + fresh++ * 15_000 : now + 5000 + fresh++ * 15_000;
           rotation.push({
@@ -196,7 +268,7 @@
       current(now) {
         step(now);
         if (!current) return null;
-        const { live, ...shown } = current;
+        const { live, item, ...shown } = current;
         if (live) shown.text = live(now) || shown.text;
         return shown;
       },
@@ -231,12 +303,14 @@
     let queue = [];
     let bubbles = [];
     let lastAddedAt = -Infinity;
-    let lastShownAt = o.start - o.ctaQuietMs;
+    let lastShownAt = -Infinity; // when a greeting bubble was last on screen
     let nextCtaAt = o.start + o.ctaFirstMs;
+    let lastCtaAt = null; // when the last call to greet showed, null before the first
     let ctaUntil = 0;
     let cta = null;
     let ctaIndex = 0;
     let enabled = true;
+    let ctaOn = true;
     let summaries = 0;
 
     // Whether every greeting in `waiting` would show within the deadline of its arrival: the bubbles on screen leave
@@ -266,6 +340,21 @@
         if (!enabled) {
           queue = [];
           bubbles = [];
+        }
+      },
+      // The invitations to greet (#530, the invite kind of Mensajes en pantalla): their texts and timing, or none
+      // while it is off. Without the item (a scene before the controller's list) today's phrases and timing hold.
+      invite(item, now) {
+        if (!item) return;
+        ctaOn = item.enabled !== false && Array.isArray(item.texts) && item.texts.length > 0;
+        if (ctaOn) {
+          Object.assign(o, { phrases: item.texts.slice(), ctaEveryMs: item.everySec * 1000, ctaMs: item.showSec * 1000, ctaFirstMs: item.firstSec * 1000, ctaQuietMs: item.quietSec * 1000 });
+          nextCtaAt = lastCtaAt === null ? o.start + o.ctaFirstMs : lastCtaAt + o.ctaEveryMs;
+          if (cta) ctaUntil = Math.min(ctaUntil, lastCtaAt + o.ctaMs);
+        }
+        if (cta && (!ctaOn || !o.phrases.includes(cta))) {
+          cta = null;
+          ctaUntil = Math.min(ctaUntil, now);
         }
       },
       feed(items, now) {
@@ -307,9 +396,10 @@
           cta = null;
         } else if (cta && now >= ctaUntil) {
           cta = null;
-        } else if (!cta && !queue.length && now >= nextCtaAt && now - lastShownAt >= o.ctaQuietMs) {
+        } else if (ctaOn && !cta && !queue.length && now >= nextCtaAt && now - lastShownAt >= o.ctaQuietMs) {
           cta = o.phrases[ctaIndex++ % o.phrases.length];
           ctaUntil = now + o.ctaMs;
+          lastCtaAt = now;
           nextCtaAt = now + o.ctaEveryMs;
         }
         return { bubbles: bubbles.map((b) => ({ ...b })), cta };

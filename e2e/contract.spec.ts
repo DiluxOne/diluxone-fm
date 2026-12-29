@@ -253,10 +253,18 @@ test.describe("Chat requests", () => {
     });
   }
 
+  // A lone speed vote is no music vote: the schedule takes the next block (#605). With the vibe on air voted too, the
+  // music stays and the speed moves it.
   test("request: faster and slower move the tempo the right way", async () => {
-    await say("más rápido");
+    const VIBE_WORDS: Record<string, string> = { chill: "tranqui", upbeat: "arriba", night: "de noche" };
+    const withVibe = async (speed: string) => {
+      await resetStream(page, stack);
+      const vibe = VIBE_WORDS[(await target()).vibe];
+      await say(`algo ${vibe} y ${speed}`);
+    };
+    await withVibe("más rápido");
     const fast = (await target()).bpm;
-    await say("más lento");
+    await withVibe("más lento");
     expect((await target()).bpm).toBeLessThan(fast);
   });
 

@@ -12,7 +12,17 @@
       "pop",
       "cuarteto",
       "chacarera",
-      "zamba"
+      "zamba",
+      "reggaeton",
+      "salsa",
+      "bachata",
+      "disco"
+    ],
+    "libraryOnly": [
+      "reggaeton",
+      "salsa",
+      "bachata",
+      "disco"
     ],
     "presets": {
       "lofi": {
@@ -5557,6 +5567,204 @@
             "Jaime Torres"
           ]
         }
+      },
+      "reggaeton": {
+        "id": "reggaeton",
+        "name": "reggaetón",
+        "libraryOnly": true,
+        "mood": "Reggaetón con dembow para la noche de verano: sólo suena con temas grabados.",
+        "research": "reggaeton",
+        "tempo": {
+          "range": [
+            88,
+            94
+          ],
+          "sweet": 90,
+          "real": "♩ = 88-94"
+        },
+        "vibes": {
+          "chill": {
+            "bpm": 90,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          },
+          "upbeat": {
+            "bpm": 94,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          },
+          "night": {
+            "bpm": 88,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          }
+        },
+        "keywords": {
+          "es": [
+            "reggaeton",
+            "reggaetón",
+            "regueton",
+            "reguetón",
+            "reggaetonero"
+          ],
+          "en": [
+            "reggaeton"
+          ],
+          "pt": [
+            "reggaeton"
+          ],
+          "artists": []
+        }
+      },
+      "salsa": {
+        "id": "salsa",
+        "name": "salsa",
+        "libraryOnly": true,
+        "mood": "Salsa con piano, metales y percusión para bailar en la rambla: sólo suena con temas grabados.",
+        "research": "salsa",
+        "tempo": {
+          "range": [
+            86,
+            100
+          ],
+          "sweet": 90,
+          "real": "♩ = 86-100"
+        },
+        "vibes": {
+          "chill": {
+            "bpm": 90,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          },
+          "upbeat": {
+            "bpm": 100,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          },
+          "night": {
+            "bpm": 86,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          }
+        },
+        "keywords": {
+          "es": [
+            "salsa",
+            "salsa brava",
+            "salsita"
+          ],
+          "en": [
+            "salsa"
+          ],
+          "pt": [
+            "salsa"
+          ],
+          "artists": []
+        }
+      },
+      "bachata": {
+        "id": "bachata",
+        "name": "bachata",
+        "libraryOnly": true,
+        "mood": "Bachata con requinto y güira, romántica y bailable: sólo suena con temas grabados.",
+        "research": "bachata",
+        "tempo": {
+          "range": [
+            120,
+            130
+          ],
+          "sweet": 124,
+          "real": "♩ = 120-130"
+        },
+        "vibes": {
+          "chill": {
+            "bpm": 124,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          },
+          "upbeat": {
+            "bpm": 130,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          },
+          "night": {
+            "bpm": 120,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          }
+        },
+        "keywords": {
+          "es": [
+            "bachata",
+            "bachatita"
+          ],
+          "en": [
+            "bachata"
+          ],
+          "pt": [
+            "bachata"
+          ],
+          "artists": []
+        }
+      },
+      "disco": {
+        "id": "disco",
+        "name": "disco",
+        "libraryOnly": true,
+        "mood": "Disco de los 80 con bajo saltarín y cuerdas: sólo suena con temas grabados.",
+        "tempo": {
+          "range": [
+            112,
+            120
+          ],
+          "sweet": 114,
+          "real": "♩ = 112-120"
+        },
+        "vibes": {
+          "chill": {
+            "bpm": 114,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          },
+          "upbeat": {
+            "bpm": 120,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          },
+          "night": {
+            "bpm": 112,
+            "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+            "mute": [],
+            "add": []
+          }
+        },
+        "keywords": {
+          "es": [
+            "musica disco",
+            "disco de los 80",
+            "disco ochentosa"
+          ],
+          "en": [
+            "disco",
+            "disco music",
+            "80s disco"
+          ],
+          "pt": [
+            "musica disco"
+          ],
+          "artists": []
+        }
       }
     },
     "styles": {
@@ -7668,11 +7876,6 @@
         "genre": "cumbia"
       },
       {
-        "id": "salsa",
-        "name": "Salsa",
-        "genre": "cumbia"
-      },
-      {
         "id": "son_cubano",
         "name": "Son cubano",
         "genre": "cumbia"
@@ -7691,16 +7894,6 @@
         "id": "merengue",
         "name": "Merengue",
         "genre": "cumbia"
-      },
-      {
-        "id": "bachata",
-        "name": "Bachata",
-        "genre": "cumbia"
-      },
-      {
-        "id": "reggaeton",
-        "name": "Reggaetón / dembow (versión limpia)",
-        "genre": "electronic"
       },
       {
         "id": "cumbia_colombiana",
@@ -8293,35 +8486,35 @@
       },
       {
         "name": "Héctor Lavoe",
-        "genre": "cumbia"
+        "genre": "salsa"
       },
       {
         "name": "Celia Cruz",
-        "genre": "cumbia"
+        "genre": "salsa"
       },
       {
         "name": "Willie Colón",
-        "genre": "cumbia"
+        "genre": "salsa"
       },
       {
         "name": "Rubén Blades",
-        "genre": "cumbia"
+        "genre": "salsa"
       },
       {
         "name": "Marc Anthony",
-        "genre": "cumbia"
+        "genre": "salsa"
       },
       {
         "name": "Grupo Niche",
-        "genre": "cumbia"
+        "genre": "salsa"
       },
       {
         "name": "Oscar D'León",
-        "genre": "cumbia"
+        "genre": "salsa"
       },
       {
         "name": "Fania All-Stars",
-        "genre": "cumbia"
+        "genre": "salsa"
       },
       {
         "name": "Buena Vista Social Club",
@@ -8413,47 +8606,47 @@
       },
       {
         "name": "Aventura",
-        "genre": "cumbia"
+        "genre": "bachata"
       },
       {
         "name": "Romeo Santos",
-        "genre": "cumbia"
+        "genre": "bachata"
       },
       {
         "name": "Prince Royce",
-        "genre": "cumbia"
+        "genre": "bachata"
       },
       {
         "name": "Antony Santos",
-        "genre": "cumbia"
+        "genre": "bachata"
       },
       {
         "name": "Frank Reyes",
-        "genre": "cumbia"
+        "genre": "bachata"
       },
       {
         "name": "Daddy Yankee",
-        "genre": "electronic"
+        "genre": "reggaeton"
       },
       {
         "name": "Bad Bunny",
-        "genre": "electronic"
+        "genre": "reggaeton"
       },
       {
         "name": "J Balvin",
-        "genre": "electronic"
+        "genre": "reggaeton"
       },
       {
         "name": "Karol G",
-        "genre": "electronic"
+        "genre": "reggaeton"
       },
       {
         "name": "Don Omar",
-        "genre": "electronic"
+        "genre": "reggaeton"
       },
       {
         "name": "Rauw Alejandro",
-        "genre": "electronic"
+        "genre": "reggaeton"
       },
       {
         "name": "Lucho Bermúdez",
