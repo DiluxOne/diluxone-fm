@@ -383,7 +383,8 @@ test("a walker held again right after turning back squeezes past, never turns ba
     const { FM, life, dog, env, place } = emptyBeach(seed);
     const Z0 = 9.4; // the middle of the lane band, far from the umbrella
     const lane = FM.space.FOOTPRINT.person * 2 + 0.2 + 0.05;
-    for (const Z of [Z0, Z0 - lane, Z0 + lane]) Object.assign(place(1, Z, -1), { speed: 1e-6, vx: 0 }); // standing there
+    // A friend's owner standing right ahead (they never turn back), people standing on both lanes beside them.
+    for (const Z of [Z0, Z0 - lane, Z0 + lane]) Object.assign(place(1, Z, -1), { speed: 1e-6, vx: 0 }, Z === Z0 && { friendSession: { updateOwner: () => 0 }, friendState: "standing", free: false });
     const p = place(0.1, Z0, 1);
     Object.assign(p, { turnedAt: -3000, turnedBack: 1 }); // it turned back 3 s ago, held the other way
     let past = false;
@@ -395,6 +396,14 @@ test("a walker held again right after turning back squeezes past, never turns ba
     assert.equal(p.turnedBack, 1, `seed ${seed}: turned back ${p.turnedBack} times`);
     assert.ok(past, `seed ${seed}: never got past them`);
   }
+  // Boxed in by passers-by alone, it still turns back: they may walk on, and squeezing through a crowd overlaps.
+  const { FM, life, dog, env, place } = emptyBeach(74);
+  const lane = FM.space.FOOTPRINT.person * 2 + 0.2 + 0.05;
+  for (const Z of [9.4, 9.4 - lane, 9.4 + lane]) Object.assign(place(1, Z, -1), { speed: 1e-6, vx: 0 });
+  const p = place(0.1, 9.4, 1);
+  Object.assign(p, { turnedAt: -3000, turnedBack: 1 });
+  for (let t = 0; t < 10000 && p.dir === 1; t += FRAME) life.update(1 / 30, t, env, dog);
+  assert.equal(p.dir, -1, "boxed in by walkers it turns back");
 });
 
 // #312 with #315: two bodies pressed together at the swash were pushed apart in depth, the seaward one further
