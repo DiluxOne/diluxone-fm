@@ -1,4 +1,4 @@
-// The control center's real page (admin/index.html) in jsdom, with the simulator scripts run as the browser
+// The control center's real page (admin/index.html) in jsdom, with the admin/ scripts run as the browser
 // runs them (plain scripts on `window`). The real file path is kept so coverage counts the files. fetch and
 // EventSource are fakes the test drives; timers can be a manual clock.
 const fs = require("node:fs");

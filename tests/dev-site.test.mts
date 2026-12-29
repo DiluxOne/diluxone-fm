@@ -120,7 +120,7 @@ test("npm run dev without the site's URL and token: no feed, nothing pushed, it 
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve) => site.close(() => resolve())));
   const { FM_SITE_INGEST_URL: _u, FM_PUBLIC_FEED_TOKEN: _t, FM_MODE: _m, ...base } = process.env;
-  const dbServer = await startTestDatabaseServer(); // the simulator's records (#594)
+  const dbServer = await startTestDatabaseServer(); // the control center's records (#594)
   t.after(() => dbServer.close());
   mkdirSync(path.join(dir, "data")); // an FM_DATA_DIR that is named is never created, only checked (#504)
   // The control center needs its ports in its environment before it starts, so they are picked first: a port another
