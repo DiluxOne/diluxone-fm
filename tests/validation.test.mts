@@ -113,13 +113,33 @@ test("impersonatesBot: DiloFM and the old DiluxOne FM, folded, but not a plain D
   for (const name of ["Dilo", "Diego Fm", "@dilon", "Radio FM"]) assert.equal(impersonatesBot(name), false, name);
 });
 
-// #421: the permanent rules name the bot and the refused names as the code does; a merge once dropped them.
-test("AGENTS.md names the bot DiloFM (IA) and refuses DiloFM and the old DiluxOne, with the legacy prefix (#421)", () => {
+// #578: the radio is Dilo Radio now; "Dilo Radio", folded (leetspeak, spaces), and both old names stay refused, so nobody
+// poses as the radio under any of them. The bare "Dilo" is an ordinary name: it goes on screen and names a visitor.
+test("impersonatesBot: Dilo Radio and the old DiloFM and DiluxOne FM, never on screen or naming a visitor; a plain Dilo is (C4, #578)", () => {
+  const radio = ["Dilo Radio", "D1lo R4dio", "DiloFM", "DiluxOne FM", "Dilo Radio (IA)", "@dilo_radio", "DILO RADIO oficial"];
+  for (const name of radio) assert.equal(impersonatesBot(name), true, name);
+  for (const name of ["Dilo", "@dilo", "Radio Dilo Fan", "Dilon Radio"]) assert.equal(impersonatesBot(name), false, name);
+  const picks = validateInteractions(
+    [...radio.map((name, i) => ({ kind: "greet", author: `@v${i}`, name })), { kind: "greet", author: "@dilo", name: "Dilo" }],
+    [...radio.map((_, i) => `@v${i}`), "@dilo"],
+  );
+  assert.deepEqual(picks.kept.map((k) => k.name), ["Dilo"], "only Dilo goes on screen");
+  assert.deepEqual(new Set(picks.dropped.map((d) => d.reason)), new Set(["named like the radio"]));
+  for (const name of radio) {
+    const [requester] = requestersOf([{ author: name, text: "quiero saludar a Estelita" }]);
+    assert.equal(requester.name, "Alguien", `${name} never names a visitor`);
+  }
+  const [dilo] = requestersOf([{ author: "Dilo", text: "quiero saludar a Estelita" }]);
+  assert.equal(dilo.name, "Dilo");
+});
+
+// #421, #578: the permanent rules name the bot and the refused names as the code does; a merge once dropped them.
+test("AGENTS.md names the bot Dilo Radio (IA) and refuses Dilo Radio, DiloFM and the old DiluxOne, with the legacy prefixes (#578)", () => {
   const agents = readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
-  assert.match(agents, /the bot named "DiloFM \(IA\)" in the chat/);
-  assert.doesNotMatch(agents, /the bot named "DiluxOne FM \(IA\)"/);
-  assert.match(agents, /`impersonatesBot` in `controller\/validation\.ts`: "DiloFM", the old "DiluxOne",/);
-  assert.match(agents, /`LEGACY_BOT_PREFIX` in `controller\/chat\.ts`\) is still recognised on the radio's own lines, never written\./);
+  assert.match(agents, /the bot named "Dilo Radio \(IA\)" in the chat/);
+  assert.doesNotMatch(agents, /the bot named "(DiluxOne FM|DiloFM) \(IA\)"/);
+  assert.match(agents, /`impersonatesBot` in `controller\/validation\.ts`: "Dilo Radio", the old "DiloFM" and "DiluxOne",/);
+  assert.match(agents, /`LEGACY_BOT_PREFIXES` in `controller\/chat\.ts`\) are still recognised on the radio's own lines, never written\./);
 });
 
 test("a visitor named like the radio is never painted with that name (C4)", () => {
