@@ -92,7 +92,12 @@ test("a long session: several routines of a minute or more, then home on the lea
   const out = run({ seconds: 900, friend: { temperament: "playful", plan: ["chase", "wrestle", "rest", "tug", "foam"] }, seed: 12 });
   const names = [...out.routines.keys()];
   assert.deepEqual(names, ["chase", "wrestle", "rest", "tug", "foam"], out.phases.join(" "));
-  for (const [name, secs] of out.routines) if (secs) assert.ok(secs >= (name === "rest" ? 25 : 38), `${name} lasted ${secs.toFixed(0)} s`);
+  for (const [name, secs] of out.routines) {
+    if (!secs) continue;
+    // #611: a rest is short (10 to 18 s), the games a minute or so.
+    if (name === "rest") assert.ok(secs >= 10 && secs <= 18.1, `rest lasted ${secs.toFixed(1)} s`);
+    else assert.ok(secs >= 38, `${name} lasted ${secs.toFixed(0)} s`);
+  }
   assert.ok(out.phases.includes("leaving:leaving"), out.phases.join(" "));
   assert.equal(out.phases[out.phases.length - 1], "none", "they went home");
   // At most a moment in passing (a turn, a swap), never a sniffing session: under a second at a time and under
@@ -101,6 +106,33 @@ test("a long session: several routines of a minute or more, then home on the lea
   assert.ok(out.rearNose < 0.01 * (out.frames / 30), `nose at her rear ${out.rearNose.toFixed(1)} s in all: ${JSON.stringify(out.rearBy)}`);
   assert.ok(out.closest > 0.55, `bodies ${out.closest.toFixed(2)} m apart at the closest: never on top of each other`);
   assert.ok(out.worst < 0.15, `overlap ${out.worst.toFixed(2)} m`);
+});
+
+// #611: a rest that lasted up to a minute read as a frozen scene on air. A rest starts for 10 to 18 s for every
+// temperament, the routine's own length and the watchdog's rest (unstick) alike.
+test("C1: a rest lasts 10 to 18 s for every temperament, and so does the watchdog's", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const { ROUTINES, TEMPERAMENTS } = FM.friends;
+  assert.ok(ROUTINES.rest.seconds[0] >= 10 && ROUTINES.rest.seconds[1] <= 18, `rest ${ROUTINES.rest.seconds}`);
+  for (const temperament of Object.keys(TEMPERAMENTS)) {
+    const [lo, hi] = TEMPERAMENTS[temperament].rest;
+    assert.ok(lo >= 10 && hi <= 18 && lo <= hi, `${temperament}: rest ${lo}-${hi} s`);
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = FM.friends.createSession({ rnd: seeded(seed), temperament });
+      s.phase = "play";
+      s.unstick(5000);
+      assert.equal(s.routine.name, "rest");
+      const secs = (s.routine.until - s.routine.t0) / 1000;
+      assert.ok(secs >= 10 && secs <= 18, `${temperament} (seed ${seed}): the rest lasts ${secs.toFixed(1)} s`);
+    }
+  }
+  // On the beach, from the rest's start to the next game.
+  for (const temperament of Object.keys(TEMPERAMENTS)) {
+    const out = run({ seconds: 110, friend: { temperament, plan: ["rest", "bows"] }, seed: 13 });
+    assert.ok(out.routines.has("bows"), `${temperament}: ${out.phases.join(" ")}`);
+    const secs = out.routines.get("rest");
+    assert.ok(secs >= 10 && secs <= 18.1, `${temperament}: the rest lasted ${secs.toFixed(1)} s`);
+  }
 });
 
 test("bows, wrestling and the ball for both: friendly geometry all along", () => {
