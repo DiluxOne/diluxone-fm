@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { BOT_PREFIX } from "../controller/chat.ts";
 import { ANNOUNCEMENT_DEFAULTS, Announcer, resultText, voteResult } from "../controller/announcements.ts";
 import { SettingsStore } from "../controller/settings.ts";
+import { RoundRunner } from "../controller/round.ts";
 import { optionLabel } from "../controller/vote-options.ts";
 import { radioWith } from "./helpers/vote-radio.mts";
 
@@ -90,7 +91,7 @@ function fakeTimers(start = 0) {
   };
 }
 
-function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number; remaining?: number; dayCap?: number; active?: () => boolean } = {}) {
+function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number; remaining?: number; dayCap?: number; active?: () => boolean; options?: any[] | null } = {}) {
   const timers = fakeTimers();
   const sent: { kind: string; text: string; at: number }[] = [];
   const skipped: { kind: string; reason: string }[] = [];
@@ -99,7 +100,8 @@ function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number;
   const settings = structuredClone(ANNOUNCEMENT_DEFAULTS);
   settings.reminder.everyMinutes = patch.everyMinutes ?? 10;
   settings.reminder.lastCallMinutes = patch.lastCallMinutes ?? 0;
-  const counts = { options: [{ n: 1 as const, value: "cumbia", label: "Cumbia", votes: 2 }, { n: 2 as const, value: "rock", label: "Rock", votes: 0 }, { n: 3 as const, value: "pop", label: "Pop", votes: 1 }], genres: [], examples: [] };
+  const three = [{ n: 1 as const, value: "cumbia", label: "Cumbia", votes: 2 }, { n: 2 as const, value: "rock", label: "Rock", votes: 0 }, { n: 3 as const, value: "pop", label: "Pop", votes: 1 }];
+  const counts = { options: patch.options === undefined ? three : patch.options, genres: [], examples: ["Cumbia", "Rock", "Pop"] };
   const announcer = new Announcer({
     timers,
     settings: () => settings,
@@ -217,6 +219,31 @@ test("C4: each announcement counts on the radio's daily summary as it goes", asy
 
 // ---- the result (C3) ----------------------------------------------------------------------------------------
 
+test("C2: a closed vote with a single option has nothing to choose: no opening, no reminder, no result, and nothing counted", () => {
+  const a = announcerWith({ everyMinutes: 5, lastCallMinutes: 3, options: [{ n: 1, value: "cumbia", label: "Cumbia", votes: 2 }] });
+  a.announcer.opened(25 * MIN);
+  a.timers.run(25 * MIN);
+  a.announcer.closed({ label: "Cumbia", votes: 2, tie: false, startsAt: 30 * MIN });
+  assert.deepEqual(a.sent, []);
+  assert.deepEqual(a.skipped, [], "a vote with nothing to choose is not a skipped announcement");
+  // The open vote (no numbered options) is still announced.
+  const b = announcerWith({ everyMinutes: 10, options: null });
+  b.announcer.opened(25 * MIN);
+  b.timers.run(25 * MIN);
+  assert.deepEqual(b.sent.map((s) => s.kind), ["opening", "reminder", "reminder"]);
+});
+
+test("C2: on a radio whose library plays one genre, the chat gets no opening and no reminders", async (t) => {
+  const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 }, announcements: { reminder: { everyMinutes: 5, lastCallMinutes: 3 } } } });
+  const lines: string[] = [];
+  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  const { lastVote, clock, chat } = await radioWith(t, ["cumbia"], settings, { brain, start: START, onReply: (text: string) => lines.push(text) });
+  assert.equal(lastVote().options.length, 1, "the closed vote offers its one playable genre");
+  chat.post("@ana", "1");
+  await clock.advance(31 * MIN); // past the close and into the next vote
+  assert.deepEqual(lines.filter((l) => /Arrancó la votación|Faltan|Ganó|Empate/.test(l)), []);
+});
+
 test("C3: when the vote closes with Pop ahead the bot posts the winner, its votes and when it starts, then the next vote's opening", async (t) => {
   const { lines, chat, clock, brainCalls } = await radio(t, { announcements: { reminder: { everyMinutes: 0, lastCallMinutes: 0 } } });
   chat.post("@ana", "3");
@@ -319,6 +346,14 @@ test("C4: a post YouTube refuses or fails is counted as `post`, not as the day's
   for (const r of reports) for (const k of ["quota", "post"] as const) reasons[k] += r.announcements?.reasons?.[k] ?? 0;
   assert.equal(reasons.quota, 0, "the day's cap was never reached");
   assert.ok(reasons.post >= 1, "the failed posts are counted as post");
+});
+
+test("C4: a runner with no limiter to ask (no replyRoom) counts a refused announcement as `post`, never as the day's quota", async () => {
+  const runner = new RoundRunner({ brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), broadcast: () => {}, reply: () => false });
+  assert.equal(await runner.announce("opening", "Arrancó la votación: escribí 1 Cumbia o 2 Pop. Cierra en 25 min"), false);
+  const report = await runner.runRound();
+  assert.equal(report.announcements?.reasons.post, 1);
+  assert.equal(report.announcements?.reasons.quota, 0);
 });
 
 test("C4: the daily summary and the stored pass keep the announcements' counts by kind, never their text", async () => {

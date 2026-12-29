@@ -109,6 +109,9 @@ const joinOr = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).jo
 // most voted genres so far, or a few of the catalog's when nobody voted yet.
 export type VoteNow = { options: VoteOptionCount[] | null; genres: { label: string; votes: number }[]; examples: string[] };
 const OPEN_SHOWN = 3;
+// Whether the vote has anything to choose: the open vote always, the closed one only with two options or more
+// (with one, the panel stays hidden and the band carries no vote line, so the chat is not invited either).
+export const choosable = (v: VoteNow) => v.options === null || v.options.length > 1;
 export function optionsText(v: VoteNow): string {
   if (v.options) return joinOr(v.options.map((o) => `${o.n} ${o.label}`));
   const asked = v.genres.slice(0, OPEN_SHOWN).map((g) => g.label);
@@ -213,16 +216,19 @@ export class Announcer {
     const now = this.#deps.timers.now();
     this.#vote = { openedAt: now, closesAt };
     const s = this.#deps.settings();
+    // Nothing to choose: no opening and nothing counted; the reminders check it again when due.
+    if (announce && !choosable(this.#deps.vote())) return this.reschedule();
     if (announce && !s.opening.enabled) this.#deps.skip("opening", "off");
     else if (announce && this.#room("opening", afterResult)) this.#deps.post("opening", openingText(s, this.#deps.vote(), closesAt, now));
     this.reschedule();
   }
 
-  // The vote closed: its result (null when nobody voted for what plays). The reminders stop.
+  // The vote closed: its result (null when nobody voted for what plays). The reminders stop. A vote that had nothing
+  // to choose (a single option) has no result to tell, and nothing is counted.
   closed(result: VoteResult | null): void {
     this.stop();
     this.#vote = null;
-    if (!result) return;
+    if (!result || !choosable(this.#deps.vote())) return;
     const s = this.#deps.settings();
     if (!s.result.enabled) return this.#deps.skip("result", "off");
     if (this.#room("result", true)) this.#deps.post("result", resultText(s, result));
@@ -271,6 +277,7 @@ export class Announcer {
     const now = this.#deps.timers.now();
     while (this.#due.length && this.#due[0] <= now) this.#due.shift();
     if (this.#deps.active && !this.#deps.active()) return this.#next();
+    if (!choosable(this.#deps.vote())) return this.#next();
     const s = this.#deps.settings();
     if (!s.reminder.enabled) {
       this.#deps.skip("reminder", "off");

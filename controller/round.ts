@@ -1219,7 +1219,8 @@ export class RoundRunner extends EventEmitter {
       return false;
     }
     // With room left today a refusal is the chat's (the sink skipped or failed the post), not the day's quota.
-    const room = this.#deps.replyRoom?.() ?? 0;
+    // Without a limiter to ask (no `replyRoom`) nothing says the day ran out: a refusal is the post's.
+    const room = this.#deps.replyRoom?.() ?? Infinity;
     const sent = (await this.#deps.reply(text, { announcement: true })) === true;
     if (sent) {
       this.#announcements.sent[kind]++;
