@@ -219,8 +219,9 @@ const control = startControlServer({
   onAirFrame: env.FM_ONAIR_FRAME || undefined,
 });
 
-// The container's health (#505): states only, every 10 s, for the image's HEALTHCHECK.
-const health = startRunHealth({ file: path.join(runDir(env), "health.json"), source: controller, log: console.log });
+// The container's health (#505): FM_RUN_DIR/health.json, states only, every 10 s, for the image's HEALTHCHECK. Only
+// where FM_RUN_DIR is set (the image, a station's env file): a local run without it has no /run/diluxone to write to.
+const health = env.FM_RUN_DIR ? startRunHealth({ file: path.join(runDir(env), "health.json"), source: controller, log: console.log }) : null;
 
 chat.on("status", () => control.push("state", control.state()));
 // The day's YouTube quota moves with every call: Inicio gets it fresh every minute.
@@ -247,7 +248,7 @@ setInterval(() => {
 console.log(`control center (production) on http://${HOST}:${controlPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
 
 function shutdown() {
-  health.stop();
+  health?.stop();
   controller.close();
   control.close();
   scene?.kill();
