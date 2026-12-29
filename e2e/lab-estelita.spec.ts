@@ -48,6 +48,9 @@ const LIFE: Record<string, [string, RegExp]> = {
   chair: ["Alguien con reposera", /Pasa alguien con reposera/],
   fisherman: ["Pescador en el muelle", /Llega un pescador al muelle/],
   friend: ["Un amigo para Estelita", /Llega .+ a jugar con Estelita/],
+  family_sea: ["Una familia al mar", /Llega una familia a la playa/],
+  family_ball: ["Pelota en la orilla", /Llega una familia a la playa/],
+  family_sand: ["Chicos en la arena", /Llega una familia a la playa/],
 };
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -79,6 +82,38 @@ test("C1: each action and game of Estelita shows its busy label and an Actividad
       else await expect.poll(async () => { const f = (await sceneState(page)).friend; return f.routine === routine || f.plan.includes(routine); }, { timeout: 5_000 }).toBe(true);
     });
   }
+});
+
+// #555: the ball the friend's owner throws goes to one of them, about evenly and never 3 times in a row to the same
+// one, so within a few throws each brings some back (the debug view counts them, per friend). A friend who goes home
+// (or a scene that reloads and loses the beach) keeps what it counted, and the game is asked for again.
+test("C3: Pelota para los dos: over several throws Estelita brings the ball back some times and the friend others", async () => {
+  // The friend walks in and says hello, then a throw every 10 to 20 s: about a minute and a half on an idle machine.
+  // The scene's clock steps at most 250 ms a frame (scene/beach.js), so on a loaded one (the whole suite on a busy
+  // runner) its game runs slower than real time: the budget leaves room for that.
+  test.setTimeout(600_000);
+  await openTool(page, "Estelita y visitas");
+  await resetStream(page, stack);
+  const button = page.locator("#actions button", { hasText: "Pelota para los dos" });
+  const kept = { her: 0, friend: 0 };
+  let now = { her: 0, friend: 0 };
+  let asked = 0;
+  await expect.poll(async () => {
+    const f = (await sceneState(page)).friend;
+    if (!f || f.phase === "leaving") {
+      kept.her += now.her;
+      kept.friend += now.friend;
+      now = { her: 0, friend: 0 };
+      if (!f && Date.now() - asked > 20_000) {
+        await button.click();
+        asked = Date.now();
+      }
+    } else now = { her: f.fetches.her, friend: f.fetches.friend };
+    const her = kept.her + now.her;
+    const friend = kept.friend + now.friend;
+    // What the friend is doing goes along, so a failure says where the game stood.
+    return `her ${Math.min(her, 1)} friend ${Math.min(friend, 1)} (Estelita ${her}, the friend ${friend}; ${f ? `${f.phase}:${f.routine}, ball ${f.ball ? f.ball.state : "in hand"}` : "no friend"})`;
+  }, { timeout: 570_000, intervals: [2_000] }).toMatch(/^her 1 friend 1 /);
 });
 
 test("C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene", async () => {

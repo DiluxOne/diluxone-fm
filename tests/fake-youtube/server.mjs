@@ -308,7 +308,8 @@ export function startFakeYouTube(options = {}) {
     }
 
     // ---- Open-Meteo ----------------------------------------------------------------------------------
-    // A fixed breezy afternoon, so the waves a test asks for fit within what the weather allows.
+    // A fixed breezy afternoon, so the waves a test asks for fit within what the weather allows. At 17 °C, under the
+    // beach groups' 18 °C (scene/families.js, #577): no E2E scene gets groups by the season, only when a test asks.
     if (route === "GET /v1/forecast") {
       const code = WEATHER_SCENARIOS[state.weather.scenario];
       // The 6 forecast models' current 15 minutes (#634): all dry on the default afternoon, as recorded on 2026-12-25.
@@ -325,7 +326,7 @@ export function startFakeYouTube(options = {}) {
         return json(res, 200, body);
       }
       return json(res, 200, {
-        current: { temperature_2m: 18, weather_code: 2, cloud_cover: 40, precipitation: 0, rain: 0, showers: 0, snowfall: 0, wind_speed_10m: 25, wind_direction_10m: 90, wind_gusts_10m: 30, visibility: 20000, is_day: 1 },
+        current: { temperature_2m: 17, weather_code: 2, cloud_cover: 40, precipitation: 0, rain: 0, showers: 0, snowfall: 0, wind_speed_10m: 25, wind_direction_10m: 90, wind_gusts_10m: 30, visibility: 20000, is_day: 1 },
         daily: { sunrise: ["2026-10-25T06:20"], sunset: ["2026-10-25T19:45"] },
       });
     }

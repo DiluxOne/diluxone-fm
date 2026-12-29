@@ -72,8 +72,9 @@ function load(files, options = {}) {
     delete sandbox.FM.beach;
     run(path.join(__dirname, "..", "..", "scene", "beach.js"), sandbox);
   }
-  // The beach's life brings Estelita's dog friends (scene/friends.js), loaded before it as in index.html.
-  const list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", "ball.js", f] : [f])) : files;
+  // The beach's life brings Estelita's dog friends (scene/friends.js) and the beach groups (scene/families.js), loaded
+  // before it as in index.html. The groups come only with a clock (FM.clock, from clock.js or the test).
+  const list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", "ball.js", "families.js", f] : [f])) : files;
   for (const file of list) {
     run(path.join(__dirname, "..", "..", "scene", file), sandbox);
   }
