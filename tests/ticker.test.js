@@ -386,3 +386,126 @@ test("#515: a due how-to line never starves the AI disclosure: past the band's f
   const shown = starts(strip, T0, 10 * 60).map((s) => s.text);
   assert.ok(shown.includes("Esta música es creada con inteligencia artificial en tiempo real"), shown.slice(0, 12).join(" | "));
 });
+
+// ---- #636: a line that would cover Estelita does not spend its turn -------------------------------------------------
+// A model of the band at 28 px (scene/styles.css `.strip`): left 48 px, bottom 24 px, at most 805 px wide, about 13 px a
+// character, 25 px of padding and border, 35 px a line. Estelita stands near the bottom left, where today's two-line
+// vote line (805 px) covers her.
+const BAND = { left: 48, bottom: 696, maxWidth: 805, charPx: 13, padPx: 25, linePx: 35 };
+const ESTELITA = { x: 400, y: 590, w: 220, h: 110 };
+function bandBox(text, layout) {
+  const max = (layout && layout.maxWidth) || BAND.maxWidth;
+  const natural = text.length * BAND.charPx + BAND.padPx;
+  const lines = Math.ceil(natural / max);
+  const w = Math.min(natural, max);
+  return { x: BAND.left, y: BAND.bottom - lines * BAND.linePx, w, h: lines * BAND.linePx, lines };
+}
+// The overlay's fit, modelled: the natural band when it clears every guard, else one narrowed to end 8 px left of the
+// guard it meets, when the text still takes two lines at most and clears every guard; else null.
+function modelFit(guards) {
+  return (text) => {
+    const clear = (b) => b.lines <= 2 && guards().every((g) => !ticker.overlaps(b, g));
+    if (clear(bandBox(text, null))) return { maxWidth: null };
+    for (const g of guards()) {
+      const maxWidth = g.x - 8 - BAND.left;
+      if (maxWidth > 0 && clear(bandBox(text, { maxWidth }))) return { maxWidth };
+    }
+    return null;
+  };
+}
+const OPTIONS3 = [["bossa", "Bossa"], ["reggae", "Reggae"], ["bachata", "Bachata"]].map(([value, label], i) => ({ n: i + 1, value, label, votes: 0 }));
+const voteMessage = (start) => ({ type: "vote", fields: [], options: OPTIONS3, closesAt: start + 25 * 60_000, endsAt: start + 30 * 60_000 });
+const voteFn = (vote) => (stripMessages.voteForms ? (t) => stripMessages.voteForms(vote, t) : (t) => stripMessages.voteText(vote, t));
+
+test("C1 (#636): with Estelita where the vote line would cover her, the band shows the three numbered options clear of her", () => {
+  const strip = ticker.createStrip({ start: T0, tips });
+  strip.setMessages(stripMessages.defaults(), T0);
+  strip.playing("Suena: Bossa tranqui");
+  const vote = voteMessage(T0);
+  assert.ok(bandBox(stripMessages.voteText(vote, T0), null).lines === 2 && ticker.overlaps(bandBox(stripMessages.voteText(vote, T0), null), ESTELITA), "today's line covers her");
+  if (strip.setFit) strip.setFit(modelFit(() => [ESTELITA]));
+  strip.vote(voteFn(vote), T0);
+  let seen = null;
+  for (let at = T0; at < T0 + 120_000 && !seen; at += 200) {
+    const c = strip.current(at);
+    if (c && c.id === "vote") seen = c;
+  }
+  assert.ok(seen, "the vote line had its turn");
+  for (const n of ["[1]", "[2]", "[3]"]) assert.ok(seen.text.includes(n), seen.text);
+  assert.ok(!ticker.overlaps(bandBox(seen.text, seen.layout), ESTELITA), `${seen.text} covers her`);
+});
+
+test("C2 (#636): the AI disclosure that fits in no form gives its turn to a line that fits, and is the next shown once it fits", () => {
+  const AI = "Esta música es creada con inteligencia artificial en tiempo real";
+  const strip = ticker.createStrip({ start: T0, tips });
+  strip.setMessages(stripMessages.defaults(), T0);
+  strip.playing("Suena: Bossa tranqui");
+  strip.vote(voteFn(voteMessage(T0)), T0);
+  let refuse = true;
+  const model = modelFit(() => [ESTELITA]);
+  assert.equal(model(AI), null, "the disclosure fits beside her in no form");
+  if (strip.setFit) strip.setFit((text) => (refuse && text === AI ? null : { maxWidth: null }));
+  const accept = T0 + 200_000;
+  const shown = [];
+  let last = null;
+  let empty = 0;
+  for (let at = T0; at < T0 + 260_000; at += 200) {
+    if (at >= accept) refuse = false;
+    const c = strip.current(at);
+    if (c && c.since !== last) shown.push({ at, text: c.text });
+    last = c ? c.since : null;
+    empty = c ? 0 : empty + 200;
+    if (at < accept) assert.ok(empty <= 3000, `empty ${empty} ms at ${(at - T0) / 1000} s`);
+  }
+  const before = shown.filter((s) => s.at < accept);
+  assert.ok(before.length > 5 && before.every((s) => s.text !== AI), before.map((s) => s.text).join(" | "));
+  const after = shown.filter((s) => s.at >= accept);
+  assert.equal(after[0] && after[0].text, AI, after.map((s) => s.text).join(" | "));
+});
+
+test("C3 (#636): a line on screen that starts to cover Estelita is replaced by one that fits within 3 s", () => {
+  const strip = ticker.createStrip({ start: T0, tips });
+  strip.setMessages(stripMessages.defaults(), T0);
+  strip.playing("Suena: Bossa tranqui");
+  strip.vote(voteFn(voteMessage(T0)), T0);
+  let guards = [];
+  if (strip.setFit) strip.setFit(modelFit(() => guards));
+  // The full vote line goes on with nobody near the band.
+  let at = T0;
+  while (!((strip.current(at) || {}).text || "").startsWith("Votación:")) at += 200;
+  const on = strip.current(at);
+  assert.equal(bandBox(on.text, on.layout).lines, 2);
+  // Estelita walks in under it: the overlay hides it and reports it.
+  at += 1000;
+  guards = [ESTELITA];
+  assert.ok(ticker.overlaps(bandBox(strip.current(at).text, strip.current(at).layout), ESTELITA));
+  if (strip.blocked) strip.blocked(at);
+  let replaced = null;
+  for (let t = at; t <= at + 3000 && !replaced; t += 200) {
+    const c = strip.current(t);
+    if (c && !ticker.overlaps(bandBox(c.text, c.layout), ESTELITA)) replaced = { t, c };
+  }
+  assert.ok(replaced, "a line that fits is on within 3 s");
+  assert.ok(replaced.t - at <= 3000);
+});
+
+test("C4 (#636): ten minutes with Estelita still near the bottom left: never over 3 s without a line, none over her", () => {
+  const strip = ticker.createStrip({ start: T0, tips });
+  strip.setMessages(stripMessages.defaults(), T0);
+  strip.playing(stripMessages.playingForms ? stripMessages.playingForms({ genre: "bossa", vibe: "chill" }, "Susurro de las olas") : "Suena: Bossa tranqui · Susurro de las olas");
+  strip.vote(voteFn(voteMessage(T0)), T0);
+  if (strip.setFit) strip.setFit(modelFit(() => [ESTELITA]));
+  let empty = 0;
+  let longest = 0;
+  const seen = new Set();
+  for (let at = T0; at < T0 + 10 * 60_000; at += 200) {
+    const c = strip.current(at);
+    empty = c ? 0 : empty + 200;
+    longest = Math.max(longest, empty);
+    if (!c) continue;
+    seen.add(c.id || c.kind);
+    assert.ok(!ticker.overlaps(bandBox(c.text, c.layout), ESTELITA), `${c.text} covers her at ${(at - T0) / 1000} s`);
+  }
+  assert.ok(longest <= 3000, `the band was empty for ${longest} ms`);
+  assert.ok(seen.has("vote") && seen.has("playing") && seen.has("howto"), [...seen].join(" "));
+});

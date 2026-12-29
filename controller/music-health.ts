@@ -5,7 +5,7 @@
 // Every recovery the page reports is recorded (security_events, `music_recovery`). When the kiosk stays silent for
 // 90 s, or sends nothing for 60 s while a scene is connected, a `high` event is recorded and the browser is
 // restarted: the controller writes a trigger file that a systemd path unit watches (infra/systemd/
-// fm-browser-restart.path), at most once every 15 minutes; that unit restarts the browser and then the stream. The
+// fm-browser-restart@.path), at most once every 15 minutes; that unit restarts the browser and then the stream. The
 // controller itself never restarts or signals the stream.
 // What actually goes on air (#359, controller/on-air-level.ts) comes in through onAir(): when the sink's monitor has
 // been fully silent (no waves either) for 60 s while the page says it plays, the sound is lost between the page and
@@ -20,7 +20,8 @@
 // The on-air path climbs a ladder (#414): a browser restart that leaves the air silent is not repeated; the next
 // restart (still one every 15 minutes) is `audio` (PulseAudio, the browser and the stream), then `stack` (the display,
 // PulseAudio, the browser and the stream, never fm-scene, whose restart would restart this controller), which
-// repeats. Each step has its own trigger file and root unit (infra/systemd/fm-<step>-restart.*).
+// repeats. Each step has its own trigger file and root unit (infra/systemd/fm-<step>-restart@.*), per station (#599):
+// the file is FM_RUN_DIR/<station>/<step>-restart and its unit restarts only that station's fm-*@<station> units.
 // The page's own path stays the browser restart and never moves the ladder. The air audible again for 15 minutes
 // without a break (a failed read is no break) starts the ladder over at `browser`.
 // The kiosk also counts its late notes (#370, scene/music-timing.js: notes the audio clock had already passed when
@@ -67,6 +68,8 @@ export type MusicHealth = {
   status(): MusicHealthStatus;
 };
 
+export type MusicTimings = { rebuildGraceMs: number; ladderEveryMs: number; recoveredMs: number };
+
 export function createMusicHealth(deps: {
   now: () => number;
   record: (event: SecurityInput) => void;
@@ -74,7 +77,14 @@ export function createMusicHealth(deps: {
   requestRebuild?: () => void; // sends music_rebuild to the kiosk alone
   connected: () => boolean; // is any scene connected to the socket now
   log?: (line: string) => void;
+  // Monitor > Reconexión y vigilancia (#597), read on every check; the constants above are the defaults.
+  timings?: () => Partial<MusicTimings>;
 }): MusicHealth {
+  const timing = (): MusicTimings => {
+    const given = deps.timings?.() || {};
+    const ms = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : fallback);
+    return { rebuildGraceMs: ms(given.rebuildGraceMs, REBUILD_GRACE_MS), ladderEveryMs: ms(given.ladderEveryMs, BROWSER_RESTART_EVERY_MS), recoveredMs: ms(given.recoveredMs, ON_AIR_RECOVERED_MS) };
+  };
   let state: MusicHealthStatus["state"] = "unknown";
   let since: number | null = null;
   let lastReportAt: number | null = null;
@@ -135,7 +145,7 @@ export function createMusicHealth(deps: {
       if (db === null) return;
       if (db < ON_AIR_SILENT_DB) airAudibleSince = null;
       else airAudibleSince ??= now;
-      if (airAudibleSince !== null && now - airAudibleSince >= ON_AIR_RECOVERED_MS) rung = 0;
+      if (airAudibleSince !== null && now - airAudibleSince >= timing().recoveredMs) rung = 0;
     },
     check() {
       if (lastReportAt === null) return; // no kiosk ever reported
@@ -158,10 +168,10 @@ export function createMusicHealth(deps: {
           deps.requestRebuild();
           return;
         }
-        air = asked ? now - rebuildAt! >= REBUILD_GRACE_MS : now - trouble >= ON_AIR_SILENT_RESTART_MS;
+        air = asked ? now - rebuildAt! >= timing().rebuildGraceMs : now - trouble >= ON_AIR_SILENT_RESTART_MS;
       }
       if (!silent && !quiet && !air) return;
-      if (lastRestart !== null && now - lastRestart.at < BROWSER_RESTART_EVERY_MS) return;
+      if (lastRestart !== null && now - lastRestart.at < timing().ladderEveryMs) return;
       const step: RestartStep = air ? RESTART_STEPS[rung] : "browser";
       if (air) rung = Math.min(rung + 1, RESTART_STEPS.length - 1);
       lastRestart = { at: now, source: air ? "on_air" : "page", step };

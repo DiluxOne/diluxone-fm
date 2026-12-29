@@ -28,14 +28,59 @@
     "control:admin-audio-shaperPoints": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
+    "control:admin-autopilot-add": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-defaults": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-save": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-waves-dawn": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-waves-day": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-waves-dusk": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-autopilot-waves-night": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
+    "control:admin-mix-defaults": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-mix-effectsDb": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-mix-musicDb": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-mix-save": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-music-chatWindowMinutes": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
+    "control:admin-music-claudeOnlyWithChat": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
     "control:admin-music-complexity": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+    ],
+    "control:admin-music-composerTimeoutSeconds": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
     ],
     "control:admin-music-creativity": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:admin-music-defaults": [
       "C3: a changed setting shows its factory value, and every card's Valores de fábrica fills its defaults without saving"
+    ],
+    "control:admin-music-maxCompositionsPerHour": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
     ],
     "control:admin-music-model": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -62,6 +107,33 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
+    "control:admin-music-surprises": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
+    "control:admin-music-trackMinutes": [
+      "C1: Música saves the composer's track length, surprises, wait, hourly cap and chat window, and keeps them after a reload"
+    ],
+    "control:admin-tuning-brainTimeoutSeconds": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-tuning-clearConfidence": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-tuning-defaults": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-tuning-failuresToAutopilot": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-tuning-holdMinutes": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin-tuning-save": [
+      "C4: the volumes and Claude's Ajustes finos save, keep after a reload, refuse a value out of range with its range and go back to factory"
+    ],
+    "control:admin.js:catalogSelect:select": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
     "control:admin.js:loadReviews:button": [
       "C6: Registros' Lo entendió mal saves a case from a recent round, listed in Configuración and deleted there"
     ],
@@ -86,9 +158,15 @@
     "control:admin.js:reviewForm:select": [
       "C6: Registros' Lo entendió mal saves a case from a recent round, listed in Configuración and deleted there"
     ],
+    "control:admin.js:slotRow:\"Quitar\"": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
+    ],
     "control:admin.js:tableButton:button": [
       "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
       "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
+    ],
+    "control:admin.js:time:input": [
+      "C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps them after a reload, refuses a gap and goes back to factory"
     ],
     "control:admin.js:windowRow:\"Desde\"": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
@@ -662,11 +740,36 @@
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real",
       "${size.name}: layout, scrolling and accessibility of every page"
     ],
+    "control:tx-audio": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-confirm1080": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-defaults": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-key": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-keyframe": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-resolution": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-save": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
+    "control:tx-video": [
+      "C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with its confirmation and the key, and keeps them after a reload"
+    ],
     "control:ui.js:action:button": [
       "C1: each action and game of Estelita shows its busy label and an Actividad line, and reaches the scene within 5 s",
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene",
       "C1: each visit kind shows its busy label and an Actividad line, and its visitor reaches the scene within 5 s",
       "C5: wrestle and bows started from the Laboratorio show the dogs at different places in two frames of the game",
+      "C8: each beach-group button brings its group to the scene, which does it, with its Actividad line",
       "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn"
     ],
     "control:ui.js:drawer:\"Cerrar\"": [
@@ -733,6 +836,22 @@
     "control:waves": [
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
     ],
+    "control:wd-defaults": [
+      "C6: Monitor's Reconexión y vigilancia card saves the watchdog's timings and keeps them after a reload"
+    ],
+    "control:wd-grace": [
+      "C6: Monitor's Reconexión y vigilancia card saves the watchdog's timings and keeps them after a reload"
+    ],
+    "control:wd-ladder": [
+      "C6: Monitor's Reconexión y vigilancia card saves the watchdog's timings and keeps them after a reload"
+    ],
+    "control:wd-recovered": [
+      "C6: Monitor's Reconexión y vigilancia card saves the watchdog's timings and keeps them after a reload"
+    ],
+    "control:wd-save": [
+      "C6: Monitor's Reconexión y vigilancia card saves the watchdog's timings and keeps them after a reload",
+      "C6: a page that read an older rev is refused with a plain message when another admin saved first"
+    ],
     "control:window-add": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
@@ -740,11 +859,20 @@
     "control:yt-active": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
     ],
+    "control:yt-channel": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
     "control:yt-defaults": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
     ],
     "control:yt-empty": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-live-defaults": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
+    "control:yt-live-save": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
     ],
     "control:yt-margin": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
@@ -752,8 +880,26 @@
     "control:yt-messages": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
     ],
+    "control:yt-privacy": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
     "control:yt-quiet": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
+    ],
+    "control:yt-quota": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
+    "control:yt-recover-after": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
+    "control:yt-recover-check": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
+    "control:yt-recover-idle": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
+    ],
+    "control:yt-recreate-every": [
+      "C6: Al aire's YouTube card saves the channel, privacy, quota and recovery times, and keeps them after a reload"
     ],
     "control:yt-save": [
       "C5 (#513): Chat changes the margin and the messages' share, audited, and Inicio's quota card shows the new limits"
@@ -786,13 +932,15 @@
     "overlay:#strip": [
       "with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)",
       "C1: every default message shows whole, in at most two lines, at 1280×720",
-      "C1: every kind of line is 28 px with the default settings"
+      "C1: every kind of line is 28 px with the default settings",
+      "#636 C6: with Estelita near the band and a 3-option vote, the band shows the options and is never empty over 3 s"
     ],
     "overlay:#strip-text": [
       "viewers post on YouTube → a round runs → the scene changes → the bot answers once on YouTube (C3)",
       "C1: every default message shows whole, in at most two lines, at 1280×720",
       "C2: the longest text of every kind shows whole in two lines at most, at every size",
-      "#575 C6: the vote panel offers Salsa as a numbered option, and a vote for it puts a salsa track on air with its title"
+      "#575 C6: the vote panel offers Salsa as a numbered option, and a vote for it puts a salsa track on air with its title",
+      "#636 C6: with Estelita near the band and a 3-option vote, the band shows the options and is never empty over 3 s"
     ],
     "overlay:#vote": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
@@ -806,7 +954,8 @@
     ],
     "overlay:#weather-line": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
-      "no persistent overlay element covers the sun or the moon without fading out (C2)"
+      "no persistent overlay element covers the sun or the moon without fading out (C2)",
+      "C7: the recorded 2026-12-25 ${label} reaches the scene with no rain, no lightning, nublado and no shelter"
     ],
     "overlay:canvas:life.js:nameTag": [
       "a visitor's name tag is painted at 18 px inside the frame (C2)"

@@ -85,6 +85,27 @@
           <summary><b>Pasada y estado</b> <span id="monitor-status" class="muted"></span></summary>
           <div id="monitor-round" class="section"></div>
         </details>
+        <div class="card" id="watchdog-settings">
+          <h2>Reconexión y vigilancia</h2>
+          <p class="muted">Cuando la música se queda muda, la radio primero rehace el sonido de la escena y espera; si sigue muda, reinicia por pasos, de a uno, cada tanto.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="wd-grace">Espera después de rehacer el sonido (segundos, de 15 a 180)</label>
+              <input id="wd-grace" type="number" min="15" max="180" step="1">
+            </div>
+            <div class="field">
+              <label for="wd-ladder">Tiempo mínimo entre reinicios (minutos, de 5 a 60)</label>
+              <input id="wd-ladder" type="number" min="5" max="60" step="1">
+            </div>
+            <div class="field">
+              <label for="wd-recovered">Tiempo con sonido para volver a empezar (minutos, de 5 a 60)</label>
+              <input id="wd-recovered" type="number" min="5" max="60" step="1">
+            </div>
+          </div>
+          <details class="tech"><summary>Detalles técnicos</summary><p><code>REBUILD_GRACE_MS</code>, <code>BROWSER_RESTART_EVERY_MS</code> y <code>ON_AIR_RECOVERED_MS</code> en <code>controller/music-health.ts</code>.</p></details>
+          <div class="btn-row"><button id="wd-save" class="btn primary" type="button" disabled>Guardar</button> <button id="wd-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="wd-saved" class="muted" aria-live="polite"></p>
+        </div>
       </section>
 
       <!-- Música: the blocks and the vote, how Claude composes, the audio quality (#526) -->
@@ -157,11 +178,13 @@
                 <!-- The closed vote (#486): settings.json vote.mode, from the next vote that opens -->
                 <label for="vote-mode">Votación de la música</label>
                 <select id="vote-mode" class="select">
-                  <option value="closed">Cerrada: 3 opciones numeradas (al aire)</option>
-                  <option value="open">Abierta: cualquier género</option>
+                  <option value="closed">Cerrada (al aire)</option>
+                  <option value="open">Abierta</option>
                 </select>
+                <p class="muted note">Cerrada: 3 opciones numeradas. Abierta: cualquier género.</p>
               </div>
             </div>
+            <p id="blocks-apply" class="apply-at" data-apply-at></p>
             <p id="blocks-note" class="muted"></p>
             <p id="vote-note" class="muted"></p>
             <div class="btn-row">
@@ -171,7 +194,8 @@
           </div>
           <div class="card" id="admin-music-card">
             <h2>Música</h2>
-            <p class="muted">Cómo compone Claude cada tema. Se aplica desde el próximo tema, sin reiniciar.</p>
+            <p class="muted">Cómo compone Claude cada tema, sin reiniciar: el primer tema del próximo bloque ya lo usa.</p>
+            <p id="admin-music-apply" class="apply-at" data-apply-at></p>
             <div class="field">
               <label for="admin-music-creativity">Creatividad <span id="admin-music-creativity-value" class="muted"></span></label>
               <input id="admin-music-creativity" type="range" min="0" max="1" step="0.05">
@@ -184,6 +208,28 @@
               <label for="admin-music-complexity">Complejidad <span id="admin-music-complexity-value" class="muted"></span></label>
               <input id="admin-music-complexity" type="range" min="0" max="1" step="0.05">
             </div>
+            <div class="field">
+              <label for="admin-music-surprises">Sorpresas (cambios de tono, cortes, quiebres) <span id="admin-music-surprises-value" class="muted"></span></label>
+              <input id="admin-music-surprises" type="range" min="0" max="1" step="0.05">
+            </div>
+            <div class="field">
+              <label for="admin-music-trackMinutes">Duración de cada tema, en minutos (2 a 12)</label>
+              <input id="admin-music-trackMinutes" class="input" type="number" min="2" max="12" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <div class="field">
+              <label for="admin-music-composerTimeoutSeconds">Espera máxima por un tema, en segundos (10 a 180)</label>
+              <input id="admin-music-composerTimeoutSeconds" class="input" type="number" min="10" max="180" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <div class="field">
+              <label for="admin-music-maxCompositionsPerHour">Temas compuestos por Claude por hora, como máximo (0 a 60)</label>
+              <input id="admin-music-maxCompositionsPerHour" class="input" type="number" min="0" max="60" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <label class="check"><input id="admin-music-claudeOnlyWithChat" type="checkbox"> <span>Componer con Claude solo si hubo chat</span></label>
+            <div class="field">
+              <label for="admin-music-chatWindowMinutes">Chat en los últimos minutos (1 a 120)</label>
+              <input id="admin-music-chatWindowMinutes" class="input" type="number" min="1" max="120" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <p class="muted">Sin chat reciente, el tema lo escribe el generador de la radio, sin gastar en Claude.</p>
             <div class="field">
               <label for="admin-music-model">Modelo que compone</label>
               <select id="admin-music-model" class="select">
@@ -219,6 +265,51 @@
             </div>
             <p class="muted">Compará los modelos de oído con las notas de la Sala de escucha. El presupuesto diario y mensual sigue apagando a Claude.</p>
           </div>
+          <div class="card" id="admin-autopilot-card">
+            <h2>Piloto automático</h2>
+            <p class="muted">Qué suena cuando Claude está apagado o fallando: el género y la onda por franja horaria (hora de Argentina) y las olas según el momento del día. Con varios géneros en una franja, se turnan hora a hora. Las franjas cubren el día entero sin pisarse; una que termina antes de empezar cruza la medianoche. Se aplica al instante.</p>
+            <ol id="admin-autopilot-slots" class="windows"></ol>
+            <div class="btn-row">
+              <button id="admin-autopilot-add" class="btn sm" type="button">Agregar franja</button>
+            </div>
+            <h3>Olas</h3>
+            <div class="field">
+              <label for="admin-autopilot-waves-dawn">Al amanecer <span id="admin-autopilot-waves-dawn-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-dawn" type="range" min="0" max="1" step="0.05" data-waves="dawn">
+            </div>
+            <div class="field">
+              <label for="admin-autopilot-waves-day">De día <span id="admin-autopilot-waves-day-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-day" type="range" min="0" max="1" step="0.05" data-waves="day">
+            </div>
+            <div class="field">
+              <label for="admin-autopilot-waves-dusk">Al atardecer <span id="admin-autopilot-waves-dusk-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-dusk" type="range" min="0" max="1" step="0.05" data-waves="dusk">
+            </div>
+            <div class="field">
+              <label for="admin-autopilot-waves-night">De noche <span id="admin-autopilot-waves-night-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-night" type="range" min="0" max="1" step="0.05" data-waves="night">
+            </div>
+            <div class="btn-row">
+              <button id="admin-autopilot-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-autopilot-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
+          <div class="card" id="admin-mix-card">
+            <h2>Volumen</h2>
+            <p class="muted">Cuánto suena la música (los temas compuestos y los de la biblioteca) y cuánto los efectos (ladridos, truenos), sobre la mezcla de siempre. El sonido sigue protegido contra la saturación. Se aplica al instante, con una transición de un segundo.</p>
+            <div class="field">
+              <label for="admin-mix-musicDb">Volumen de la música (−24 a +6 dB) <span id="admin-mix-musicDb-value" class="muted"></span></label>
+              <input id="admin-mix-musicDb" type="range" min="-24" max="6" step="1" data-mix="musicDb">
+            </div>
+            <div class="field">
+              <label for="admin-mix-effectsDb">Volumen de los efectos (−24 a +6 dB) <span id="admin-mix-effectsDb-value" class="muted"></span></label>
+              <input id="admin-mix-effectsDb" type="range" min="-24" max="6" step="1" data-mix="effectsDb">
+            </div>
+            <div class="btn-row">
+              <button id="admin-mix-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-mix-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
           <div class="card" id="admin-audio-card">
             <h2>Calidad de audio</h2>
             <p class="muted">Cuánto le cuesta la música al navegador que transmite. Si la máquina está cargada y el audio no llega a tiempo, sale silencio al aire: bajar la calidad le da aire. Se aplica en vivo: la escena rehace su audio con lo nuevo. Los valores de fábrica son el sonido de siempre.</p>
@@ -229,15 +320,17 @@
                 <option value="48000">48 kHz</option>
                 <option value="44100">44,1 kHz (de fábrica)</option>
                 <option value="32000">32 kHz</option>
-                <option value="24000">24 kHz (la más liviana; el filtro de 10 kHz sigue entrando)</option>
+                <option value="24000">24 kHz (la más liviana)</option>
               </select>
+              <p class="muted note">A 24 kHz el filtro de 10 kHz sigue entrando.</p>
             </div>
             <div class="field">
               <label for="admin-audio-reverb">Reverberación</label>
               <select id="admin-audio-reverb" class="select" data-audio="reverb">
-                <option value="room">Sala completa, 2,4 s (de fábrica)</option>
-                <option value="short">Sala corta, 1,2 s (cuesta la mitad)</option>
+                <option value="room">Completa (de fábrica)</option>
+                <option value="short">Corta</option>
               </select>
+              <p class="muted note">La sala completa dura 2,4 s; la corta, 1,2 s y cuesta la mitad.</p>
             </div>
             <div class="field">
               <label for="admin-audio-oversample">Sobremuestreo de la distorsión (guitarras)</label>
@@ -250,16 +343,18 @@
             <div class="field">
               <label for="admin-audio-shaperPoints">Saturación del máster</label>
               <select id="admin-audio-shaperPoints" class="select" data-audio="shaperPoints" data-number>
-                <option value="2048">Tabla de 2048 puntos (de fábrica)</option>
-                <option value="1024">Tabla de 1024 puntos</option>
+                <option value="2048">2048 puntos (de fábrica)</option>
+                <option value="1024">1024 puntos</option>
               </select>
+              <p class="muted note">Los puntos de la tabla que satura el máster.</p>
             </div>
             <div class="field">
               <label for="admin-audio-plucked">Cuerdas pulsadas hasta que cargan sus muestras</label>
               <select id="admin-audio-plucked" class="select" data-audio="plucked">
-                <option value="comb">Filtro de peine (de fábrica, el más caro)</option>
+                <option value="comb">Peine (de fábrica)</option>
                 <option value="synth">Sintetizador simple</option>
               </select>
+              <p class="muted note">El filtro de peine suena mejor y es el más caro.</p>
             </div>
             <div class="field">
               <label for="admin-audio-maxPolyphony">Voces a la vez por instrumento (6 a 16)</label>
@@ -323,6 +418,34 @@
             <label class="check"><input id="budget-stop" type="checkbox"> <span><b>Apagar Claude al llegar al presupuesto</b><br><span class="muted">La radio sigue sola en autopiloto hasta el día (o el mes) siguiente.</span></span></label>
             <div class="btn-row"><button id="budget-save" class="btn primary" type="button">Guardar presupuesto</button> <button id="budget-defaults" class="btn" type="button">Valores de fábrica</button></div>
           </div>
+        </div>
+        <div class="card" id="admin-tuning-card">
+          <details id="admin-tuning">
+            <summary><h2>Ajustes finos</h2></summary>
+            <p class="muted">Valores para casos raros: los de fábrica andan bien casi siempre. Se aplican al instante, desde la próxima pasada.</p>
+            <div class="form-row">
+              <div class="field">
+                <label for="admin-tuning-clearConfidence">Seguridad mínima para entender un mensaje sin Claude (0,5 a 0,95)</label>
+                <input id="admin-tuning-clearConfidence" class="input" type="number" min="0.5" max="0.95" step="0.05" data-tuning="clearConfidence">
+              </div>
+              <div class="field">
+                <label for="admin-tuning-brainTimeoutSeconds">Espera máxima de Claude por pasada, en segundos (5 a 60)</label>
+                <input id="admin-tuning-brainTimeoutSeconds" class="input" type="number" min="5" max="60" step="1" inputmode="numeric" data-tuning="brainTimeoutSeconds">
+              </div>
+              <div class="field">
+                <label for="admin-tuning-failuresToAutopilot">Fallas seguidas antes del piloto automático (1 a 10)</label>
+                <input id="admin-tuning-failuresToAutopilot" class="input" type="number" min="1" max="10" step="1" inputmode="numeric" data-tuning="failuresToAutopilot">
+              </div>
+              <div class="field">
+                <label for="admin-tuning-holdMinutes">Minutos que se sostiene un género nuevo (0 a 30)</label>
+                <input id="admin-tuning-holdMinutes" class="input" type="number" min="0" max="30" step="1" inputmode="numeric" data-tuning="holdMinutes">
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="admin-tuning-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-tuning-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </details>
         </div>
         <div class="card" id="account">
           <div class="card-head">
@@ -397,6 +520,85 @@
           </div>
           <div class="btn-row"><button id="beach-save" class="btn primary" type="button" disabled>Guardar</button> <button id="beach-defaults" class="btn" type="button">Valores de fábrica</button></div>
           <p id="beach-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <div class="card" id="yt-live-settings">
+          <h2>YouTube</h2>
+          <p class="muted">El canal de la radio, la privacidad de una transmisión que la radio vuelve a crear cuando YouTube la termina, la cuota diaria y cuánto espera antes de crearla. Los cambios valen desde la próxima revisión, también si ya está esperando.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="yt-channel">Canal de la radio (vacío: cualquiera)</label>
+              <input id="yt-channel" type="text" maxlength="24" spellcheck="false" autocomplete="off" placeholder="UC…">
+            </div>
+            <div class="field">
+              <label for="yt-privacy">Privacidad de la transmisión que se vuelve a crear</label>
+              <select id="yt-privacy">
+                <option value="copy">La misma que tenía</option>
+                <option value="public">Pública</option>
+                <option value="unlisted">Oculta (solo con el enlace)</option>
+                <option value="private">Privada</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="yt-quota">Cuota diaria de YouTube (unidades, de 1.000 a 1.000.000; vacío: la del servidor)</label>
+              <input id="yt-quota" type="number" min="1000" max="1000000" step="1">
+              <p class="muted">En uso: <span id="yt-quota-effective">–</span> unidades por día.</p>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="yt-recover-after">Espera antes de crear otra transmisión (minutos, de 2 a 30)</label>
+              <input id="yt-recover-after" type="number" min="2" max="30" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-recover-check">Cada cuánto vuelve a mirar (minutos, de 1 a 10)</label>
+              <input id="yt-recover-check" type="number" min="1" max="10" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-recover-idle">Espera más larga cuando no hay nada que hacer (minutos, de 5 a 120)</label>
+              <input id="yt-recover-idle" type="number" min="5" max="120" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-recreate-every">Como mucho una transmisión nueva cada (minutos, de 30 a 240)</label>
+              <input id="yt-recreate-every" type="number" min="30" max="240" step="1">
+            </div>
+          </div>
+          <details class="tech"><summary>Detalles técnicos</summary><p>Canal: <code>snippet.channelId</code>; una transmisión de otro canal no se usa y queda un evento de seguridad. Privacidad: <code>status.privacyStatus</code> (<code>copy</code>, <code>public</code>, <code>unlisted</code>, <code>private</code>). Cuota: si no se guarda, <code>YT_QUOTA_PER_DAY</code> o 10.000. Tiempos: <code>recoverAfterMs</code>, <code>recoverCheckMs</code>, <code>recoverIdleMaxMs</code>, <code>recreateMinIntervalMs</code>.</p></details>
+          <div class="btn-row"><button id="yt-live-save" class="btn primary" type="button" disabled>Guardar</button> <button id="yt-live-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="yt-live-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <div class="card" id="transmission-settings">
+          <h2>Transmisión</h2>
+          <p class="muted">Lo que se manda a YouTube. Al guardar, la transmisión se reinicia sola y vuelve en unos segundos (un cambio de resolución reinicia también la pantalla).</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="tx-resolution">Resolución</label>
+              <select id="tx-resolution">
+                <option value="720p30">720p a 30 cuadros (la de siempre)</option>
+                <option value="1080p30">1080p a 30 cuadros</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tx-video">Calidad del video (kbps, de 1.500 a 6.000)</label>
+              <input id="tx-video" type="number" min="1500" max="6000" step="100">
+            </div>
+            <div class="field">
+              <label for="tx-audio">Calidad del sonido (kbps)</label>
+              <select id="tx-audio"><option value="96">96</option><option value="128">128</option><option value="160">160</option><option value="192">192</option></select>
+            </div>
+            <div class="field">
+              <label for="tx-keyframe">Cuadro completo cada (segundos, de 1 a 4)</label>
+              <input id="tx-keyframe" type="number" min="1" max="4" step="1">
+            </div>
+          </div>
+          <label class="check"><input id="tx-confirm1080" type="checkbox"> <span><b>Sí, quiero transmitir en 1080p</b><br><span class="muted">Hace falta para elegir 1080p: usa más máquina y más datos.</span></span></label>
+          <div class="field">
+            <label for="tx-key">Clave en uso</label>
+            <select id="tx-key"><option value="live">Real</option><option value="test">De prueba</option></select>
+            <p class="muted">Clave real: <span id="tx-key-live" class="cred">–</span> · Clave de prueba: <span id="tx-key-test" class="cred">–</span></p>
+          </div>
+          <details class="tech"><summary>Detalles técnicos</summary><p>Se guarda en <code>FM_RUN_DIR/stream.json</code> y lo lee <code>infra/stream.sh</code> al arrancar. Clave real: <code>YT_STREAM_KEY</code>; de prueba: <code>YT_TEST_STREAM_KEY</code>. El cambio reinicia por el disparador del navegador, o el de toda la pantalla si cambia la resolución.</p></details>
+          <div class="btn-row"><button id="tx-save" class="btn primary" type="button" disabled>Guardar</button> <button id="tx-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="tx-saved" class="muted" aria-live="polite"></p>
         </div>
         <div class="card">
           <h2>Consejos</h2>
@@ -1091,6 +1293,7 @@
   <script src="strip-preview.js"></script>
   <script src="screen-messages.js"></script>
   <script src="beach-settings.js"></script>
+  <script src="onair-settings.js"></script>
   <script src="listening.js"></script>
   <script src="lab.js"></script>
   <script src="live-events.js"></script>

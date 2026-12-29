@@ -2,7 +2,7 @@
 // validate, apply to the scene and reply once.
 import type { AudioQuality } from "./audio-quality.ts";
 import type { BandKind, BandSize, PanelMoments, ScreenMessage } from "./screen-messages.ts";
-import type { BeachSettings } from "./settings.ts";
+import type { AutopilotTable, BeachSettings } from "./settings.ts";
 import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
 import genres from "../scene/genres.js";
@@ -119,6 +119,8 @@ export type SceneMessage =
   | { type: "estelita"; state: string }
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
   | { type: "audio"; quality: AudioQuality } // the Audio quality setting, to every scene (#428)
+  | { type: "autopilot"; table: AutopilotTable } // the Piloto automático table, to every scene (#529)
+  | { type: "mix"; musicDb: number; effectsDb: number } // the music and effects volumes, to every scene (#529)
   | { type: "schedule"; music: Music } // the autopilot's music for the hour as the controller decided it (#561)
   | ({ type: "beach" } & BeachSettings); // "Estelita y la playa" (#530), to every scene
 
@@ -216,8 +218,11 @@ export type RoundDeps = {
   policy?: () => RoundPolicy;
   // Each item sent to the brain carries the pre-classifier's reading (default on; the eval turns it off to compare).
   hints?: boolean;
-  holdMinutes?: number; // a new genre or vibe holds at least this long (decide.ts HOLD_MINUTES)
-  brainTimeoutMs?: number;
+  // Ajustes finos (#529, settings.json's `tuning`): a value or a getter read on each pass, the constant without one.
+  holdMinutes?: number | (() => number); // a new genre or vibe holds at least this long (decide.ts HOLD_MINUTES)
+  brainTimeoutMs?: number | (() => number); // Claude's wait per pass (BRAIN_TIMEOUT_MS)
+  clearConfidence?: () => number; // under it, an item goes to Claude (decide.ts CLEAR_CONFIDENCE)
+  failuresToAutopilot?: () => number; // failures in a row before the autopilot (autopilot.ts FAILURES_TO_AUTOPILOT)
   // Blocks a viewer in the control center (after STRIKES_TO_BLOCK harmful messages in a day): by `channel` when the
   // message has one, the display name only for one without.
   block?: (author: string, channel?: string) => void;
@@ -227,6 +232,8 @@ export type RoundDeps = {
   // The current weather reading (real, or simulated in the dev center): the sky and the time of day are always
   // real, and the waves stay within what this weather allows (decide.ts).
   weather?: () => WeatherMessage | null;
+  // The saved Piloto automático table (#529, settings.json's `autopilot`); without it, today's schedule.
+  autopilotTable?: () => unknown;
   // What the library plays per vibe (controller/library.ts libraryPlayable), for the autopilot's hour (#561).
   playable?: () => Playable;
   // "Temas ya creados" (#569): the music that really plays for a decided one (controller/library.ts fitToLibrary),
@@ -267,7 +274,7 @@ export class RoundRunner extends EventEmitter {
 
   #deps: RoundDeps;
   #now: () => number;
-  #health = new BrainHealth();
+  #health: BrainHealth;
   #queue: ChatMessage[] = [];
   #overflow = 0; // messages pushed out of the full queue since the last intake
   #round = 0;
@@ -321,6 +328,16 @@ export class RoundRunner extends EventEmitter {
     super();
     this.#deps = deps;
     this.#now = deps.now || Date.now;
+    this.#health = new BrainHealth(deps.failuresToAutopilot);
+  }
+
+  #holdMinutes(): number | undefined {
+    const hold = this.#deps.holdMinutes;
+    return typeof hold === "function" ? hold() : hold;
+  }
+
+  #clearConfidence(): number {
+    return this.#deps.clearConfidence?.() ?? CLEAR_CONFIDENCE;
   }
 
   // Whether a round has decided the music yet (until then the scene plays the autopilot's choice).
@@ -552,7 +569,7 @@ export class RoundRunner extends EventEmitter {
 
     // The schedule at the radio's hour (the dev center's clock when it simulates one), as the scene hears it.
     if (this.mode === "autopilot") {
-      const auto = autopilotState(clock.now(now).getTime(), this.#deps.playable?.());
+      const auto = autopilotState(clock.now(now).getTime(), this.#deps.playable?.(), undefined, undefined, this.#deps.autopilotTable?.());
       this.scene = { ...auto.scene, estelita: this.scene.estelita }; // her state is her line's (#619)
       this.music = auto.music;
     }
@@ -564,10 +581,10 @@ export class RoundRunner extends EventEmitter {
     const asks = accepted.map((m) => readAsk(m).ask);
     const summary = summarize(accepted, this.#deps.hints !== false);
     const items = summary.messages.map((m, id) => ({ id, ...m }));
-    const toBrain = unclear(items);
+    const toBrain = unclear(items, this.#clearConfidence());
     const asksQuestion = items.some((m) => m.reading?.includes("question"));
     // The state the round started from: the brain's resolutions are counted against it too.
-    const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather: weatherNow, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
+    const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#holdMinutes(), weather: weatherNow, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
     const context: ValidationContext = { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
     const counted = tally(asks);
     let outcome = decide(counted, start);
@@ -603,7 +620,7 @@ export class RoundRunner extends EventEmitter {
     };
 
     // Clear requests go on air now; what the classifier couldn't read waits for the brain (or its timeout).
-    const waits = toBrain.some((m) => (m.confidence ?? 0) < CLEAR_CONFIDENCE);
+    const waits = toBrain.some((m) => (m.confidence ?? 0) < this.#clearConfidence());
     if (!waits) this.#apply(outcome.decision, outcome.style);
     const result = await this.#ask(input);
     const spent = { round, input, brainMs: result.durationMs, decideMs, ...(result.usage && { usage: result.usage }), ...(result.ok && result.normalized && { normalized: result.normalized }) };
@@ -848,7 +865,7 @@ export class RoundRunner extends EventEmitter {
     // Claude off (by hand or by schedule): no call at all, and the scene runs on its own (AGENTS.md).
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
 
-    if (this.mode === "autopilot") this.scene = { ...autopilotState(clock.now(now).getTime(), this.#deps.playable?.()).scene, estelita: this.scene.estelita }; // her state is her line's (#619)
+    if (this.mode === "autopilot") this.scene = { ...autopilotState(clock.now(now).getTime(), this.#deps.playable?.(), undefined, undefined, this.#deps.autopilotTable?.()).scene, estelita: this.scene.estelita }; // her state is her line's (#619)
     const pass = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
     const started = performance.now();
@@ -856,9 +873,9 @@ export class RoundRunner extends EventEmitter {
     const summary = summarize(accepted, this.#deps.hints !== false);
     const items = summary.messages.map((m, id) => ({ id, ...m }));
     // An option's number alone is read in code (#486): it never goes to the brain, nor does a number beyond the options.
-    const toBrain = unclear(items).filter((m) => !(this.#options && optionNumber(m.text)));
+    const toBrain = unclear(items, this.#clearConfidence()).filter((m) => !(this.#options && optionNumber(m.text)));
     const asksQuestion = items.some((m) => m.reading?.includes("question"));
-    const start: State = { round: pass, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather: weatherNow };
+    const start: State = { round: pass, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#holdMinutes(), weather: weatherNow };
     // The closed vote (#486): the options, and how many viewers asked for a genre outside them (counts only).
     const options = this.#options;
     // What the reply lists (#569): the options, or the open vote's allowed genres (numbered 0: named alone).
@@ -1014,7 +1031,7 @@ export class RoundRunner extends EventEmitter {
     this.#closingAt = null;
     const weather = this.#deps.weather ? this.#deps.weather() : null;
     const round = Math.max(1, this.#round); // a block can close before its first pass
-    const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
+    const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#holdMinutes(), weather, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
     this.#closedVote = { tally: this.tally.take("music"), options: this.#options, allowed: this.#allowed, at, start, ...(schedule && { schedule: { ...schedule } }) };
     const { result, ...decided } = this.#decideClosed();
     this.#next = { music: decided.music, ...(decided.style && { style: decided.style }) };
@@ -1095,7 +1112,8 @@ export class RoundRunner extends EventEmitter {
 
   // The brain, with a time limit: past it the round goes on with the template reply.
   async #ask(input: unknown): Promise<BrainResult> {
-    const limit = this.#deps.brainTimeoutMs ?? BRAIN_TIMEOUT_MS;
+    const timeout = this.#deps.brainTimeoutMs;
+    const limit = (typeof timeout === "function" ? timeout() : timeout) ?? BRAIN_TIMEOUT_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<BrainResult>((resolve) => {
       timer = setTimeout(() => resolve({ ok: false, error: `no answer in ${limit} ms`, usageLimit: false, durationMs: limit }), limit);

@@ -22,6 +22,7 @@ import { recordSecurityEvent } from "./store/events.ts";
 import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
+import { createWeatherCheck } from "./weather-check.ts";
 import { startSceneSocket, type SceneSocket } from "./ws.ts";
 import { createStuckLog } from "./scene-report.ts";
 import { createPublicFeed, type PublicFeed, type PublicFeedOptions } from "./public-feed.ts";
@@ -60,7 +61,7 @@ export type ControllerOptions = {
   clock?: Clock;
   log?: (line: string) => void;
   // The music watchdog's last resort: one file per recovery step, written to ask systemd for that restart
-  // (FM_RUN_DIR/<step>-restart on the VM, watched by fm-<step>-restart.path, #414). A step without one: only the event.
+  // (FM_RUN_DIR/<station>/<step>-restart on the VM, watched by fm-<step>-restart@<station>.path, #414, #599). A step without one: only the event.
   restartFiles?: Partial<Record<RestartStep, string>>;
   // What goes on air (#359): the sink's monitor to read every 30 s (FM_ONAIR_DEVICE, fm.monitor on the VM). Without
   // it the check is off; a test may inject its own reader.
@@ -293,7 +294,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
   }
   // How many approved tracks a bucket needs to play now.
   const floorNow = () => (playableNow(), floor);
-  const scheduleMusic = () => autopilotState(scheduleNow(), playableNow()).music;
+  const scheduleMusic = () => autopilotState(scheduleNow(), playableNow(), undefined, undefined, current.autopilot).music;
   // "Temas ya creados" (#569): a decided music the library cannot play becomes the one it can (fitToLibrary), the
   // substitute rotating by the hour as the schedule's does; "Compuesta en tiempo real" keeps it as decided.
   function fitMusic<M extends { genre: string; style?: string; vibe: string; bpm: number }>(music: M): M {
@@ -324,6 +325,11 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     requestRebuild: () => socket.sendToKiosk({ type: "music_rebuild" }),
     connected: () => socket.clients() > 0,
     log,
+    // Monitor > Reconexión y vigilancia (#597): read on every check.
+    timings: () => {
+      const w = store.get().watchdog;
+      return { rebuildGraceMs: w.rebuildGraceSec * 1000, ladderEveryMs: w.ladderEveryMin * 60_000, recoveredMs: w.recoveredMin * 60_000 };
+    },
   });
   // The beach watchdog's count (scene/life.js, #368), from the same report: one log line each time it grows.
   const logStuck = createStuckLog(log);
@@ -370,6 +376,8 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       send({ type: "messages", items: current.screenMessages.items, panel: current.screenMessages.panel, order: current.screenMessages.order, size: current.screenMessages.size });
       send({ type: "beach", ...current.beach });
       send({ type: "audio", quality: current.audio });
+      send({ type: "autopilot", table: current.autopilot });
+      send({ type: "mix", ...current.mix });
       for (const message of runner.snapshot()) send(message);
       if (sheetMessage) send(sheetMessage);
       if (libraryOnAir) send(libraryOnAir.message);
@@ -419,6 +427,13 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
         void options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }).catch(recordsFailed("security")),
       ),
+      // The Piloto automático table the scene runs on its autopilot (#529), so both sides agree.
+      autopilotTable: () => current.autopilot,
+      // Ajustes finos (#529): read on each pass, so a change applies at the next one.
+      clearConfidence: () => current.tuning.clearConfidence,
+      brainTimeoutMs: () => current.tuning.brainTimeoutSeconds * 1000,
+      failuresToAutopilot: () => current.tuning.failuresToAutopilot,
+      holdMinutes: () => current.tuning.holdMinutes,
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
       playable: playableNow,
@@ -794,7 +809,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     closing = 0;
     block.closed = true;
     // The schedule's music when the next block starts (#605), the bucket on air avoided: with no music vote it plays.
-    const next = runner.closeBlock(autopilotState(sceneClock.now(block.endsAt).getTime(), playableNow(), runner.music).music);
+    const next = runner.closeBlock(autopilotState(sceneClock.now(block.endsAt).getTime(), playableNow(), runner.music, undefined, current.autopilot).music);
     openVote(next.music);
     voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
     events.emit("block", { ...blockInfo(), next: next.music });
@@ -874,11 +889,18 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
   const weather =
     options.weather === false
       ? null
-      : startWeather((reading) => {
-          // A forced weather from the dev center wins over the real readings.
-          if (!weatherOverride) socket.broadcast(reading);
-          if (!weatherOverride) feed?.weather(reading);
-        });
+      : startWeather(
+          (reading) => {
+            // A forced weather from the dev center wins over the real readings.
+            if (!weatherOverride) socket.broadcast(reading);
+            if (!weatherOverride) feed?.weather(reading);
+          },
+          {
+            // Each reading is checked against the forecast models and, in a storm, the lightning mapper (#634);
+            // the log keeps counts and decisions only.
+            check: createWeatherCheck({ record: (r) => log(JSON.stringify({ at: new Date().toISOString(), weather_check: r })) }).check,
+          },
+        );
   // When the chat last spoke: the composer asks Claude only while there is someone there (cost guard).
   let lastChatAt = 0;
   // The greetings of one chat read go to the scene together, as soon as it is read (#443), not at the next pass.
@@ -968,6 +990,14 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items, panel: next.screenMessages.panel, order: next.screenMessages.order, size: next.screenMessages.size });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
+    // The Piloto automático table applies live (#529): the scene runs it whenever it is on its autopilot.
+    // The schedule's music (#561) follows the new table too.
+    if (JSON.stringify(next.autopilot) !== JSON.stringify(before.autopilot)) {
+      socket.broadcast({ type: "autopilot", table: next.autopilot });
+      checkSchedule();
+    }
+    // The volumes apply live (#529): the scene ramps to them.
+    if (JSON.stringify(next.mix) !== JSON.stringify(before.mix)) socket.broadcast({ type: "mix", ...next.mix });
     // "Estelita y la playa" (#530) applies live too.
     if (JSON.stringify(next.beach) !== JSON.stringify(before.beach)) socket.broadcast({ type: "beach", ...next.beach });
     if (next.library.source !== before.library.source) switchSource();

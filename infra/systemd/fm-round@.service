@@ -1,0 +1,34 @@
+# Station %i's round controller and control center (controller/control.ts), production mode, on 127.0.0.1 only: the
+# scene's WebSocket on FM_WS_PORT and the control center on FM_CONTROL_PORT (8081 and 8083 for mar-de-ajo), from
+# /etc/diluxone/stations/%i.env (#599). The scene runs as fm-scene@%i.
+[Unit]
+Description=DiloFM %i: round controller and control center
+After=fm-scene@%i.service network-online.target
+Requires=fm-scene@%i.service
+Wants=network-online.target
+
+[Service]
+User=diluxone
+WorkingDirectory=/opt/diluxone/fm
+Environment=FM_MODE=production
+Environment=FM_SPAWN_SCENE=0
+# The data volume (#504): everything the radio keeps across hosts, and nothing else. mar-de-ajo keeps the volume itself;
+# another station keeps FM_DATA_DIR/stations/<id>/, and the library (FM_DATA_DIR/library/) is shared (controller/paths.ts).
+# The machine's own files (the watchdog's trigger files) go to FM_RUN_DIR/<station>, a tmpfiles.d folder.
+Environment=FM_DATA_DIR=/var/lib/diluxone
+Environment=FM_BRAIN_ENGINE=api
+# The machine's shared secrets, then the station's own (its channel's credentials), then its slots: FM_STATION_ID,
+# the ports, FM_RUN_DIR, and what goes on air (#359): the station's sink monitor (FM_ONAIR_DEVICE) read every 30 s
+# through its PulseAudio socket (PULSE_SERVER), and Monitor's on-air picture (#392), FM_ONAIR_FRAME.
+EnvironmentFile=/etc/diluxone/secrets.env
+EnvironmentFile=/etc/diluxone/stations/%i.secrets.env
+EnvironmentFile=/etc/diluxone/stations/%i.env
+# The repo token is for provision.sh only; systemd unsets it after reading the files.
+UnsetEnvironment=FM_REPO_TOKEN
+ExecStart=/usr/bin/node controller/control.ts
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -13,6 +13,8 @@
   const TRACK_MINUTES = 5;
 
   const state = {
+    // The Piloto automático table the controller sent (#529); null runs today's schedule (autopilot.js DEFAULT_TABLE).
+    autopilotTable: null,
     target: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto", genre: "bossa", vibe: "chill", bpm: 84 },
     waves: 0.5,
     bpm: 84,
@@ -103,8 +105,10 @@
       mode: state.mode,
       estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y },
       friend: FM.life.friend,
+      families: FM.life.families,
       visiting: FM.life.visiting,
       density: FM.life.density,
+      sheltering: life.sheltering, // under the umbrella from the rain (#634's E2E)
       clock: { ...state.clock },
       track: { ...state.track },
       library: state.library ? { ...state.library } : null, // the library track on air (#561), its id alone
@@ -225,7 +229,7 @@
   // The hour's proposal: waves and Estelita from the local schedule, and the music the controller decided for the
   // hour while connected (#561: the genre the library plays), else the scene's own schedule.
   function scheduleProposal() {
-    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now(), state.estelitaEverySec));
+    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now(), state.estelitaEverySec), undefined, undefined, state.autopilotTable);
     if (state.connected && state.scheduleMusic) proposal.music = { ...state.scheduleMusic };
     return proposal;
   }
@@ -311,6 +315,16 @@
       onRebuildRequest();
     } else if (m.type === "audio") {
       onAudioQuality(m.quality);
+    } else if (m.type === "mix") {
+      // The volumes an admin set (#529): each ramps over a second, never a jump.
+      if (typeof music.setVolume === "function") music.setVolume(m.musicDb);
+      if (typeof sfx.setVolume === "function") sfx.setVolume(m.effectsDb);
+    } else if (m.type === "autopilot") {
+      // A table that is not one keeps the last good one (or today's): a bad message never stops the music.
+      if (autopilot.validTable(m.table)) {
+        state.autopilotTable = m.table;
+        runAutopilot();
+      }
     } else if (m.type === "next_pass") {
       mirror({ nextPass: String(m.seconds) });
     } else if (m.type === "dev") {

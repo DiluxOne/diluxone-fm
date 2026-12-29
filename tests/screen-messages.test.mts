@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { DEFAULTS, SettingsStore, mergeSettings, validateSettings } from "../controller/settings.ts";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenText, validateScreenMessages, withBuiltIns, withoutRetired, type ScreenMessage } from "../controller/screen-messages.ts";
+import { withRev } from "./helpers/settings-rev.mts";
 
 const custom = (over: Partial<ScreenMessage> = {}): ScreenMessage => ({ id: "c1", kind: "custom", enabled: true, texts: ["Gracias por escuchar"], everySec: 600, showSec: 8, ...over });
 const withItem = (item: ScreenMessage) => ({ items: [...screenMessageDefaults().items, item] });
@@ -336,7 +337,7 @@ test("C7: through Administración's settings route, switching a kind off is audi
         res.on("data", (d) => (text += d));
         res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
       });
-      req.end(JSON.stringify(body));
+      req.end(JSON.stringify(withRev("POST", "/api/settings", body, controller.store)));
     });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   try {

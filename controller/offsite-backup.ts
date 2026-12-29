@@ -1,6 +1,6 @@
 // The off-site backup (#596): the hook storage.backup() calls with each daily copy of the records (one JSON line per
 // row). It uploads that copy without its security_events to the storage's `backups` container as
-// db/<argentina-day>.jsonl.gz, and settings.json as settings/<argentina-day>.json. The container's lifecycle rule
+// db/<argentina-day>.jsonl.gz, and the station's settings (station_settings since #597, or a settings.json) as settings/<argentina-day>.json. The container's lifecycle rule
 // (infrastructure) deletes backups 30 days after their upload, so a security event (a handle, a channel id, an
 // excerpt; 30 days at most) in one would outlive its limit: they never leave the machine, and a restore from the
 // off-site copy starts with an empty security log. For the same reason the settings copy leaves out the blocklist's
@@ -17,7 +17,9 @@ import { argentinaDate } from "./usage.ts";
 
 export type OffsiteOptions = {
   blobs: BlobStore;
-  settingsFile: string;
+  // The station's settings document (#597, read from the store), or the older settings.json.
+  settings?: () => unknown;
+  settingsFile?: string;
   now?: () => number;
   report?: (e: SecurityInput) => void;
 };
@@ -34,7 +36,8 @@ export function offsiteUpload(o: OffsiteOptions): (file: string) => Promise<void
       writeWithoutSecurity(file, offsite);
       await o.blobs.upload(BACKUPS_CONTAINER, `db/${day}.jsonl.gz`, offsite);
       step = "settings";
-      writeSettingsWithoutBlocklist(o.settingsFile, settings);
+      if (o.settings) writeSettingsDocument(o.settings(), settings);
+      else writeSettingsWithoutBlocklist(o.settingsFile!, settings);
       await o.blobs.upload(BACKUPS_CONTAINER, `settings/${day}.json`, settings);
     } catch {
       report({ type: "offsite_backup_failed", severity: "warn", details: { reason: `the ${step} copy could not be uploaded`, day } });
@@ -58,7 +61,12 @@ export function writeWithoutSecurity(from: string, to: string): void {
 // settings.json with the blocklist's handles and channel ids emptied, written to `to` (mode 600, removed after the
 // upload); the local file is never touched.
 export function writeSettingsWithoutBlocklist(from: string, to: string): void {
-  const settings = JSON.parse(fs.readFileSync(from, "utf8")) as Record<string, unknown>;
+  writeSettingsDocument(JSON.parse(fs.readFileSync(from, "utf8")), to);
+}
+
+// A settings document with the blocklist's handles and channel ids emptied, written to `to` (mode 600).
+export function writeSettingsDocument(doc: unknown, to: string): void {
+  const settings = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const moderation = settings.moderation;
   if (moderation && typeof moderation === "object" && !Array.isArray(moderation)) {
     settings.moderation = { ...moderation, blockedAuthors: [], blockedSince: {}, blockedChannels: [], blockedChannelsSince: {} };

@@ -133,6 +133,8 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     ...databaseEnv,
     // A fixed breezy reading from the fake: real Mar de Ajó wind would cap the waves a test expects.
     FM_WEATHER_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/forecast`,
+    // NOAA's lightning mapper, asked only in a storm (#634): the fake's, never the real bucket.
+    FM_GLM_BASE: `http://127.0.0.1:${ports.youtube}/glm`,
     ...brainEnv,
   };
 
@@ -189,7 +191,13 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     sceneUrl: `http://127.0.0.1:${ports.scene}/?ws=${encodeURIComponent(`ws://127.0.0.1:${ports.ws}`)}`,
     logs,
     get: (p: string) => api("GET", `${controlUrl}${p}`),
-    post: (p: string, body?: unknown) => api("POST", `${controlUrl}${p}`, body ?? {}),
+    // A settings save carries the revision it read (#597): one with no `rev` reads the current one first.
+    post: async (p: string, body?: unknown) => {
+      const value = (body ?? {}) as Record<string, unknown>;
+      const needsRev = p === "/api/settings" && typeof value === "object" && !Array.isArray(value) && !("rev" in value);
+      const sent = needsRev ? { ...value, rev: (await api("GET", `${controlUrl}/api/config`)).data.rev } : value;
+      return api("POST", `${controlUrl}${p}`, sent);
+    },
     config: async () => (await api("GET", `${controlUrl}/api/config`)).data,
 
     // The first event of the control center's stream: chat history, round reports, activity and state.
@@ -238,6 +246,8 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     youtube: {
       posts: async () => (await api("GET", `${youtube}/posts`)).data as { text: string; author: string }[],
       stats: async () => (await api("GET", `${youtube}/stats`)).data,
+      // The fake's weather (#634): "default", "2026-12-25-storm" or "2026-12-25-showers".
+      weather: (scenario: string) => api("POST", `${youtube}/weather`, { scenario }),
       fail: (mode: string, times = 1, on?: string) => api("POST", `${youtube}/fail`, { mode, times, on }),
       dropStreams: () => api("POST", `${youtube}/drop-streams`),
       revokeTokens: () => api("POST", `${youtube}/revoke-tokens`),

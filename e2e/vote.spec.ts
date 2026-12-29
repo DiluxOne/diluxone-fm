@@ -42,6 +42,12 @@ function seedThreeGenres(dataDir: string) {
 const optionTexts = (page: Page, root = "#vote") =>
   page.evaluate((root) => [...document.querySelectorAll(`${root} .vote-option`)].map((o) => [...o.children].map((c) => c.textContent).join(" ")), root);
 
+// #636: the band shows a shorter form of the vote line, or another line, while the full one would cover Estelita, and
+// the drawn dog rests near the band in these scenes; these tests read the vote's own text, so her box is kept out of
+// the band's way here (e2e/band-fit.spec.ts covers the band beside her).
+const clearOfEstelita = (page: Page) =>
+  page.addInitScript(() => addEventListener("DOMContentLoaded", () => ((window as any).FM.frameMath.guards = () => [])));
+
 // The strip with only the vote line on, every 10 s, so the test reads it without waiting for the whole rotation.
 const VOTE_ONLY = { items: stripMessages.defaults().map((m: any) => (m.id === "vote" ? { ...m, everySec: 10, showSec: 60 } : { ...m, enabled: false })) };
 
@@ -53,6 +59,7 @@ test.describe("the closed vote on air", () => {
   test.beforeAll(async ({ browser }) => {
     stack = await startStack("development", { screenMessages: VOTE_ONLY }, seedThreeGenres);
     scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await clearOfEstelita(scene);
     await scene.goto(stack.sceneUrl);
     await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
     // With no vote the schedule plays the library (#561), and these tracks are silent frames: muted, the page's watchdog
@@ -74,6 +81,7 @@ test.describe("the closed vote on air", () => {
   // on it the panel is hidden and the vote is only the band's line.
   test("two quiet minutes into the vote the panel is hidden and the vote is the band's line (#515 C1)", async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await clearOfEstelita(page);
     try {
       await page.clock.install();
       await page.goto(stack.sceneUrl);
@@ -135,6 +143,7 @@ test.describe("the closed vote on air", () => {
 
   test("a vote that moves the count brings the panel up for its moment, and it hides after (#515 C2)", async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await clearOfEstelita(page);
     try {
       await page.clock.install();
       await page.goto(stack.sceneUrl);
@@ -238,6 +247,7 @@ test.describe("the closed vote on air", () => {
   // loop paused and an overlay of its own, so what is read is what that overlay set, in one step.
   test("the band lifted over the panel does not overlap it, and both fade over Estelita (#564 C3)", async ({ browser }, testInfo) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await clearOfEstelita(page);
     try {
       await page.goto(stack.sceneUrl);
       await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
@@ -297,6 +307,7 @@ test.describe("the closed vote on air", () => {
   // One synchronous step, so the scene's own overlay does not touch the band meanwhile.
   test("a lifted band whose two lines would reach row 480 keeps to one line while its lift still moves (#564 C3)", async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await clearOfEstelita(page);
     try {
       await page.goto(stack.sceneUrl);
       await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
@@ -415,7 +426,7 @@ test.describe("the closed vote on air", () => {
     await select.selectOption("open");
     await page.locator("#blocks-save").click();
     await expect(page.locator("#vote-note")).toContainText("cualquier género");
-    await expect.poll(() => JSON.parse(fs.readFileSync(path.join(stack.dataDir, "settings.json"), "utf8")).vote).toEqual({ mode: "open" });
+    await expect.poll(async () => (await stack.config()).settings.vote).toEqual({ mode: "open" });
     // The vote already open keeps its options until it closes; the next one is today's open vote.
     await expect(scene.locator("#vote .vote-options")).toHaveCount(1);
     await stack.endBlock();
