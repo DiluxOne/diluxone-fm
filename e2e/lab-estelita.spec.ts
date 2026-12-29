@@ -2,7 +2,7 @@
 // Actividad line) and its effect reaches the scene, read from what the scene says (#stage, FM.debug), never pixels.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { activityLines, expectActivity, openLab, openTool, resetStream, sceneState, sceneStep, stage } from "./helpers/lab";
+import { activityLines, expectActivity, openLab, openTool, resetStream, sceneEval, sceneState, sceneStep, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -48,6 +48,9 @@ const LIFE: Record<string, [string, RegExp]> = {
   chair: ["Alguien con reposera", /Pasa alguien con reposera/],
   fisherman: ["Pescador en el muelle", /Llega un pescador al muelle/],
   friend: ["Un amigo para Estelita", /Llega .+ a jugar con Estelita/],
+  family_sea: ["Una familia al mar", /Llega una familia a la playa/],
+  family_ball: ["Pelota en la orilla", /Llega una familia a la playa/],
+  family_sand: ["Chicos en la arena", /Llega una familia a la playa/],
 };
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -79,6 +82,38 @@ test("C1: each action and game of Estelita shows its busy label and an Actividad
       else await expect.poll(async () => { const f = (await sceneState(page)).friend; return f.routine === routine || f.plan.includes(routine); }, { timeout: 5_000 }).toBe(true);
     });
   }
+});
+
+// #555: the ball the friend's owner throws goes to one of them, about evenly and never 3 times in a row to the same
+// one, so within a few throws each brings some back (the debug view counts them, per friend). A friend who goes home
+// (or a scene that reloads and loses the beach) keeps what it counted, and the game is asked for again.
+test("C3: Pelota para los dos: over several throws Estelita brings the ball back some times and the friend others", async () => {
+  // The friend walks in and says hello, then a throw every 10 to 20 s: about a minute and a half on an idle machine.
+  // The scene's clock steps at most 250 ms a frame (scene/beach.js), so on a loaded one (the whole suite on a busy
+  // runner) its game runs slower than real time: the budget leaves room for that.
+  test.setTimeout(600_000);
+  await openTool(page, "Estelita y visitas");
+  await resetStream(page, stack);
+  const button = page.locator("#actions button", { hasText: "Pelota para los dos" });
+  const kept = { her: 0, friend: 0 };
+  let now = { her: 0, friend: 0 };
+  let asked = 0;
+  await expect.poll(async () => {
+    const f = (await sceneState(page)).friend;
+    if (!f || f.phase === "leaving") {
+      kept.her += now.her;
+      kept.friend += now.friend;
+      now = { her: 0, friend: 0 };
+      if (!f && Date.now() - asked > 20_000) {
+        await button.click();
+        asked = Date.now();
+      }
+    } else now = { her: f.fetches.her, friend: f.fetches.friend };
+    const her = kept.her + now.her;
+    const friend = kept.friend + now.friend;
+    // What the friend is doing goes along, so a failure says where the game stood.
+    return `her ${Math.min(her, 1)} friend ${Math.min(friend, 1)} (Estelita ${her}, the friend ${friend}; ${f ? `${f.phase}:${f.routine}, ball ${f.ball ? f.ball.state : "in hand"}` : "no friend"})`;
+  }, { timeout: 570_000, intervals: [2_000] }).toMatch(/^her 1 friend 1 /);
 });
 
 test("C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene", async () => {
@@ -278,4 +313,46 @@ test("C5: wrestle and bows started from the Laboratorio show the dogs at differe
       expect(shots.length, `${routine}: frames of the game`).toBeGreaterThan(1);
     }
   });
+});
+
+// #618, #631: in the simulated rain a visit takes her out from under the umbrella, its visitor in a hood; a storm
+// that starts then lets the visit end before she goes back, and in the storm the next visit takes her out again. Read
+// from what the scene says (FM.life), never pixels.
+test("#618, #631: in the simulated rain a visit takes Estelita out with the visitor in a hood, and in a storm she still goes out", async () => {
+  test.setTimeout(240_000);
+  const beach = () => sceneEval(page, () => {
+    const life = (window as any).FM?.life;
+    return life ? { outing: life.outingState, visiting: life.visiting } : null;
+  });
+  await openTool(page, "Hora y clima");
+  const who = page.locator('[data-who="weather"]');
+  try {
+    await sceneStep(page, async () => {
+      await resetStream(page, stack);
+      await page.locator("#w-rain").fill("2");
+      await expect(stage(page)).toHaveAttribute("data-weather", "lluvia", { timeout: 5_000 });
+      await openTool(page, "Estelita y visitas");
+      await page.locator("#visit-name").fill("Ana");
+      await page.locator("#visit-kinds button").nth(VISITS.findIndex(([kind]) => kind === "greet")).click();
+      // She goes out at once for the visit, and the visitor comes in a hood.
+      await expect.poll(async () => (await beach())?.outing?.open, { timeout: 10_000 }).toBe(true);
+      await expect.poll(async () => (await beach())?.visiting?.hood, { timeout: 10_000 }).toBe(true);
+      // A storm starts: the visit under way gets to its end, then the outing closes and she goes back (#631).
+      const since = (await beach())?.outing?.since;
+      await openTool(page, "Hora y clima");
+      await page.locator("#w-storm").check();
+      await expect(stage(page)).toHaveAttribute("data-weather", "tormenta", { timeout: 5_000 });
+      expect((await beach())?.visiting, "the visit goes on in the storm").toBeTruthy();
+      await expect.poll(async () => (await beach())?.outing?.open, { timeout: 60_000 }).toBe(false);
+      // In the storm a visit takes her out again once she has rested (REST_MS) under the umbrella.
+      await openTool(page, "Estelita y visitas");
+      await page.locator("#visit-name").fill("Beto");
+      await page.locator("#visit-kinds button").nth(VISITS.findIndex(([kind]) => kind === "greet")).click();
+      await expect.poll(async () => { const o = (await beach())?.outing; return Boolean(o?.open && o.since !== since); }, { timeout: 60_000 }).toBe(true);
+      await expect.poll(async () => (await beach())?.visiting?.hood, { timeout: 10_000 }).toBe(true);
+    });
+  } finally {
+    await openTool(page, "Hora y clima");
+    await who.locator('[data-mode="auto"]').click();
+  }
 });

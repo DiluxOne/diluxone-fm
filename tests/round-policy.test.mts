@@ -373,7 +373,8 @@ test("a visit is not a vote: one viewer's vote and visit both count in a pass, i
     const report = await runner.runPass();
     assert.deepEqual(report.dropped.map((d) => [d.message.text, d.reason]), [], order.join(" / "));
     assert.deepEqual(runner.tally.counts("music")["music.genre"]!.map((c) => [c.value, c.votes]), [["rock", 1]]);
-    assert.equal(report.visits!.requesters, 1);
+    // Estelita's line (#619) started the visit as it was read: the pass plans no other.
+    assert.equal(report.visits!.requesters, 0);
     assert.deepEqual(report.interactions!.map((i) => i.author), ["Ana"]);
   }
   // Two visits from one viewer: both are kept as messages, and still one visit.
@@ -381,7 +382,7 @@ test("a visit is not a vote: one viewer's vote and visit both count in a pass, i
   runner.receive({ ...msg("Leo", "quiero tirarle la pelota a Estelita"), channel: "UCleo" });
   runner.receive({ ...msg("Leo", "quiero jugar con estelita"), channel: "UCleo" });
   const report = await runner.runPass();
-  assert.equal(report.visits!.requesters, 1);
+  assert.equal(report.visits!.requesters, 0);
   assert.equal(report.interactions!.length, 1);
 });
 

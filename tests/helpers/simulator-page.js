@@ -24,8 +24,12 @@ class FakeEventSource {
 function makeFetch(routes, calls) {
   return async (url, init = {}) => {
     const method = init.method || "GET";
-    const body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ method, url, body });
+    const sentBody = init.body ? JSON.parse(init.body) : undefined;
+    // A settings save carries the revision it read (#597): kept apart as `rev`, so `body` is the card's section alone.
+    const settingsSave = method === "POST" && url.split("?")[0] === "/api/settings" && sentBody && typeof sentBody === "object";
+    const { rev, ...section } = settingsSave ? sentBody : {};
+    const body = settingsSave ? section : sentBody;
+    calls.push(settingsSave ? { method, url, body, rev } : { method, url, body });
     const handler = routes[`${method} ${url.split("?")[0]}`];
     if (handler === undefined) return { ok: false, status: 404, json: async () => ({ error: "no route" }) };
     const out = typeof handler === "function" ? handler(url, init, body) : handler;
