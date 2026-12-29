@@ -25,26 +25,26 @@ const errorsOf = (table: unknown) => {
 };
 
 test("C2: with a table that has cumbia from 20:00 to 23:00, the autopilot plays cumbia at 21 h", () => {
-  const music = autopilot.musicAt(21, TABLE);
+  const music = autopilot.musicAt(21, undefined, undefined, TABLE);
   assert.equal(music.genre, "cumbia");
   assert.equal(music.vibe, "upbeat");
   assert.equal(music.bpm, genres.get("cumbia").vibes.upbeat.bpm);
   // A slot that wraps past midnight, and the waves of the time of day.
-  assert.equal(autopilot.musicAt(2, TABLE).genre, "lofi");
-  assert.equal(autopilot.musicAt(23.5, TABLE).vibe, "night");
-  assert.equal(autopilot.proposal(21, 0, TABLE).scene.waves, 0.1);
-  assert.equal(autopilot.proposal(12, 0, TABLE).scene.waves, 0.6);
+  assert.equal(autopilot.musicAt(2, undefined, undefined, TABLE).genre, "lofi");
+  assert.equal(autopilot.musicAt(23.5, undefined, undefined, TABLE).vibe, "night");
+  assert.equal(autopilot.proposal(21, 0, undefined, undefined, TABLE).scene.waves, 0.1);
+  assert.equal(autopilot.proposal(12, 0, undefined, undefined, TABLE).scene.waves, 0.6);
 });
 
 test("C2: without a table, or with an invalid one, it is today's schedule", () => {
   assert.deepEqual(autopilot.DEFAULT_TABLE.waves, { dawn: 0.35, day: 0.55, dusk: 0.45, night: 0.3 });
   for (const table of [undefined, null, { slots: [], waves: TABLE.waves }, { ...TABLE, slots: [{ ...TABLE.slots[1], genres: ["tango"] }] }]) {
-    assert.deepEqual(autopilot.musicAt(21, table), { genre: "electronic", vibe: "night", bpm: genres.get("electronic").vibes.night.bpm });
-    assert.deepEqual(autopilot.musicAt(12, table), { genre: "cumbia", vibe: "upbeat", bpm: genres.get("cumbia").vibes.upbeat.bpm });
-    assert.deepEqual(autopilot.musicAt(19, table).genre, "bossa");
-    assert.deepEqual(autopilot.musicAt(7, table).genre, "lofi");
-    assert.deepEqual(autopilot.musicAt(3, table).genre, "electronic");
-    assert.equal(autopilot.proposal(12, 0, table).scene.waves, 0.55);
+    assert.deepEqual(autopilot.musicAt(21, undefined, undefined, table), { genre: "electronic", vibe: "night", bpm: genres.get("electronic").vibes.night.bpm });
+    assert.deepEqual(autopilot.musicAt(12, undefined, undefined, table), { genre: "cumbia", vibe: "upbeat", bpm: genres.get("cumbia").vibes.upbeat.bpm });
+    assert.deepEqual(autopilot.musicAt(19, undefined, undefined, table).genre, "bossa");
+    assert.deepEqual(autopilot.musicAt(7, undefined, undefined, table).genre, "lofi");
+    assert.deepEqual(autopilot.musicAt(3, undefined, undefined, table).genre, "electronic");
+    assert.equal(autopilot.proposal(12, 0, undefined, undefined, table).scene.waves, 0.55);
   }
 });
 
@@ -54,7 +54,7 @@ test("C2: the settings default to today's table, and the controller's autopilot 
   const store = new SettingsStore();
   store.update({ autopilot: TABLE });
   const at21 = Date.parse("2026-12-18T21:00:00-03:00");
-  assert.equal(autopilotState(at21, store.get().autopilot).music.genre, "cumbia");
+  assert.equal(autopilotState(at21, undefined, undefined, undefined, store.get().autopilot).music.genre, "cumbia");
   assert.equal(autopilotState(at21).music.genre, "electronic");
 });
 
