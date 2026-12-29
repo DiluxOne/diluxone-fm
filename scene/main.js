@@ -105,6 +105,7 @@
       mode: state.mode,
       estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y },
       friend: FM.life.friend,
+      families: FM.life.families,
       visiting: FM.life.visiting,
       density: FM.life.density,
       sheltering: life.sheltering, // under the umbrella from the rain (#634's E2E)
