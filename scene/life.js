@@ -378,7 +378,7 @@
       friend = FM.friends.createSession({
         // Asked for (from the chat, the dev center or the "playing_with_friend" state) it wakes her up; a friend
         // who comes on their own lets her sleep.
-        rnd, report, underShade, pickFor, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item),
+        rnd, report, underShade, pickFor, stayingPut, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item),
         temperament: f.temperament, plan: f.plan,
       });
       friend.startedAt = t;
@@ -502,6 +502,15 @@
       // The pier's piles on the sand: everyone walks between them, under the deck.
       if (FM.pier && FM.pier.near) for (const p of FM.pier.near()) out.push({ ...p, static: true });
       // The beach groups on the sand: walkers go round them as round anything that stays put.
+      if (families) out.push(...families.bodies());
+      return out;
+    }
+
+    // Whoever stays put on the sand, for a friend's thrown ball (scene/friends.js): someone seated in a beach chair
+    // and the beach groups. Their footprints, screen x and y with r in meters.
+    function stayingPut() {
+      const out = [];
+      for (const e of entities) if (e.kind === "person" && !e.friendSession && e.sit > 0.5) out.push({ x: e.x, y: e.y, r: radius(e) });
       if (families) out.push(...families.bodies());
       return out;
     }
