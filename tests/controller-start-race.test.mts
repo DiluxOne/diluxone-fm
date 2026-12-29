@@ -93,8 +93,11 @@ function closeSocket(ws: WebSocket | null): Promise<void> {
 }
 
 // The first messages a scene gets: their types in order, with the values that do not move with the clock.
+// The first messages only: `chat_replied` is the live sign that the bot just posted in the chat (the vote's opening
+// at start, #518), sent to whoever is connected then, not part of a scene's greeting.
+const first = (messages: any[]) => messages.filter((m) => m.type !== "chat_replied");
 const shape = (messages: any[]) =>
-  messages.map((m) => {
+  first(messages).map((m) => {
     if (m.type === "next_pass") return "next_pass";
     if (m.type === "hello") return `hello:${m.mode}`;
     return JSON.stringify(m);
@@ -145,7 +148,7 @@ test("C1: a scene that tries from the first moment of a slow start gets the same
     assert.deepEqual(uncaught, [], "the start threw where nobody caught it");
     assert.ok(late.messages.length > 0, "the later scene got its first messages");
     assert.equal(late.messages[0].type, "hello");
-    assert.equal(late.messages.at(-1).type, "vote");
+    assert.equal(first(late.messages).at(-1).type, "vote");
     assert.deepEqual(shape(early.messages), shape(late.messages), "the early scene got the same first messages, in the same order");
     assert.equal(controller.sceneClients(), 2);
   } finally {
@@ -169,7 +172,7 @@ test("C2: a failing library history is recorded as today, the controller starts 
     await late.opened;
     await sleep(300);
     assert.equal(early.messages[0]?.type, "hello");
-    assert.equal(early.messages.at(-1)?.type, "vote");
+    assert.equal(first(early.messages).at(-1)?.type, "vote");
     assert.deepEqual(shape(early.messages), shape(late.messages));
   } finally {
     early.stop();
