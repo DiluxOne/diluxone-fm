@@ -444,7 +444,7 @@
     if (!draftWindows.length) list.append(el("li", "muted", "Sin franjas: con el horario activado, Claude no se prendería nunca."));
   }
   // The settings cards (#527): each one shows what is saved unless it has changes of its own (simulator/settings-form.js).
-  const SETTINGS_CARDS = ["source", "schedule", "blocks", "replies", "youtube", "screen", "moderation", "music", "audio", "autopilot", "mix", "tuning", "estelita"];
+  const SETTINGS_CARDS = ["source", "schedule", "blocks", "announcements", "replies", "youtube", "screen", "moderation", "music", "audio", "autopilot", "mix", "tuning", "estelita"];
   function renderSettings() {
     const { settings: s, brain } = app.state;
     const sw = $("brain-enabled");
@@ -766,6 +766,20 @@
         ? `Hoy rigen ${n(fit)} por día: la parte de las respuestas de la cuota (${n(Number($("yt-messages").value) || 0)} unidades) alcanza para ${n(fit)}. Para más, subila en Cuota de YouTube.`
         : "";
   }
+  // Avisos en el chat (#518): the bot's vote announcements, each kind on or off with its text, and the reminder's
+  // minutes, one card of the one save model (#527).
+  const ANN_FIELDS = [
+    ["ann-opening-enabled", "opening", "enabled"], ["ann-opening-text", "opening", "text"],
+    ["ann-reminder-enabled", "reminder", "enabled"], ["ann-reminder-every", "reminder", "everyMinutes"], ["ann-reminder-last", "reminder", "lastCallMinutes"], ["ann-reminder-text", "reminder", "text"],
+    ["ann-result-enabled", "result", "enabled"], ["ann-result-text", "result", "text"], ["ann-result-tie", "result", "tieText"],
+  ];
+  // The card's values, flat by field ("reminder.everyMinutes"), and back to the settings' sections.
+  const annFlat = (a) => Object.fromEntries(ANN_FIELDS.map(([, kind, key]) => [`${kind}.${key}`, a[kind][key]]));
+  function annSections(v) {
+    const out = { opening: {}, reminder: {}, result: {} };
+    for (const [, kind, key] of ANN_FIELDS) out[kind][key] = v[`${kind}.${key}`];
+    return out;
+  }
   function renderPace() {
     $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
     // When a block or vote setting reaches the air (#529): the time left in the live block.
@@ -879,6 +893,15 @@
       post: (v) => saveSettings({ blocks: { blockMinutes: v.blockMinutes, passMinutes: v.passMinutes, closeMinutes: v.closeMinutes }, vote: { mode: v.mode } }),
       onFill: syncBlockOptions,
       done: (v) => `Bloques guardados: rigen desde el próximo bloque. Votación ${v.mode === "closed" ? "cerrada" : "abierta"} desde la próxima.`,
+    });
+    form.register({
+      id: "announcements", root: $("announcements-card"), save: $("ann-save"),
+      fields: ANN_FIELDS.map(([id, kind, key]) => ({ key: `${kind}.${key}`, node: $(id), ...($(id).type === "number" ? { type: "number" } : {}) })),
+      saved: settingsOf((s) => (s.announcements ? annFlat(s.announcements) : null)),
+      defaults: defaultsOf("announcements", (d) => annFlat(d.announcements)),
+      factory: $("ann-defaults"),
+      post: (v) => saveSettings({ announcements: annSections(v) }),
+      done: "Avisos guardados: rigen desde el próximo",
     });
     form.register({
       id: "replies", root: $("replies-card"), save: $("replies-save"),

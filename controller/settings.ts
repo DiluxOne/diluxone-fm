@@ -2,6 +2,7 @@
 // JSON file (FM_DATA_DIR/settings.json, on the data volume that controller/paths.ts names), are validated on every
 // change, and every change is announced so the controller and the control page apply it at once.
 import { VOTE_MODES, type VoteMode } from "./vote-options.ts";
+import { ANNOUNCEMENT_DEFAULTS, ANNOUNCEMENT_KINDS, validateAnnouncements, type AnnouncementSettings } from "./announcements.ts";
 import { EventEmitter } from "node:events";
 import type { Db } from "./store/db.ts";
 import type { BroadcastPrivacy, YouTubeLive } from "./youtube.ts";
@@ -79,6 +80,9 @@ export type Settings = {
   vote: { mode: VoteMode };
   // How lively Estelita is on her own (#556, scene/whims.js): about 3, 6 or 10 moments of her own an hour; applied live.
   estelita: { liveliness: Liveliness };
+  // The bot's vote announcements in the chat (#518, controller/announcements.ts): each kind on or off and its template,
+  // and how often the reminder goes; read at each announcement, so a change applies to the next one.
+  announcements: AnnouncementSettings;
   // What the scene plays on its own while Claude is off or failing (#529, scene/autopilot.js): applied live, sent to the scene.
   autopilot: AutopilotTable;
   // Claude's "Ajustes finos" (#529): the classifier's confidence under which a message goes to Claude, Claude's wait
@@ -138,6 +142,7 @@ export type SettingsPatch = {
   library?: Partial<Settings["library"]>;
   vote?: Partial<Settings["vote"]>;
   estelita?: Partial<Settings["estelita"]>;
+  announcements?: { [K in keyof AnnouncementSettings]?: Partial<AnnouncementSettings[K]> };
   autopilot?: AutopilotTable;
   tuning?: Partial<Settings["tuning"]>;
   mix?: Partial<Settings["mix"]>;
@@ -217,6 +222,7 @@ export const DEFAULTS: Settings = Object.freeze({
   library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4, source: "library" },
   vote: { mode: "closed" },
   estelita: { liveliness: "normal" },
+  announcements: JSON.parse(JSON.stringify(ANNOUNCEMENT_DEFAULTS)),
   autopilot: AUTOPILOT_DEFAULTS,
   tuning: { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 },
   mix: { musicDb: 0, effectsDb: 0 },
@@ -275,6 +281,13 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.library) Object.assign(out.library, pick(p.library, [...Object.keys(LIBRARY_RANGES), "source"]));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
   if (p.estelita) Object.assign(out.estelita, pick(p.estelita, ["liveliness"]));
+  // Each kind merges key by key (a change sends only what it changes); unknown keys are left behind.
+  if (p.announcements) {
+    for (const kind of ANNOUNCEMENT_KINDS) {
+      const part = (p.announcements as Record<string, unknown>)[kind];
+      if (part && typeof part === "object" && !Array.isArray(part)) Object.assign(out.announcements[kind], pick(part, Object.keys(DEFAULTS.announcements[kind])));
+    }
+  }
   if (p.autopilot !== undefined) out.autopilot = p.autopilot; // replaced whole, and checked whole
   if (p.tuning) Object.assign(out.tuning, p.tuning); // an unknown key stays, for validateSettings to refuse
   if (p.mix) Object.assign(out.mix, p.mix);
@@ -456,6 +469,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   if (!LIBRARY_SOURCES.includes(library.source)) errors.push(`library.source: ${LIBRARY_SOURCES.join(" or ")}`);
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
   if (!(LIVELINESS as readonly string[]).includes(s.estelita?.liveliness)) errors.push(`estelita.liveliness: ${LIVELINESS.join(", ")}`);
+  errors.push(...validateAnnouncements(s.announcements));
   // The autopilot plays a genre's own preset: only the enabled genres, never a style.
   errors.push(...sceneAutopilot.tableErrors(s.autopilot, sceneGenres.ORDER));
   errors.push(...rangeErrors("tuning", s.tuning, TUNING_RANGES));
