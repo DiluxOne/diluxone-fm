@@ -235,14 +235,14 @@ test("the block and Claude status lines", async () => {
 test("C5 (#578): the control center's title, brand and lab frame say Dilo Radio", () => {
   const fs = require("node:fs");
   const path = require("node:path");
-  const html = fs.readFileSync(path.join(__dirname, "..", "simulator", "index.html"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "..", "admin", "index.html"), "utf8");
   assert.match(html, /<title>Dilo Radio · centro de control<\/title>/);
   assert.match(html, /<div class="brand"><span class="brand-name">Dilo<\/span> <span class="fm">Radio<\/span><small>Centro de control<\/small><\/div>/);
   assert.match(html, /<iframe id="lab-scene" title="Escena de Dilo Radio \(laboratorio\)"/);
   assert.doesNotMatch(html, /DiloFM|DiluxOne FM|>FM</);
-  const css = fs.readFileSync(path.join(__dirname, "..", "simulator", "styles.css"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "admin", "styles.css"), "utf8");
   assert.match(css, /\.brand \.fm \{[^}]*text-transform: uppercase;/, "the badge shows RADIO");
-  const app = fs.readFileSync(path.join(__dirname, "..", "simulator", "app.js"), "utf8");
+  const app = fs.readFileSync(path.join(__dirname, "..", "admin", "app.js"), "utf8");
   assert.match(app, /· Dilo Radio \(\$\{state\.dev \? "desarrollo" : "producción"\}\)`/);
 });
 

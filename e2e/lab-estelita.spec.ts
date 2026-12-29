@@ -428,7 +428,8 @@ test("C6 (#576): at night the fisherman and catch buttons show people fishing on
     await expectActivity(page, /Hay pique en el muelle/, 10_000);
     const pier = (await sceneState(page)).pier;
     expect(pier.states.some((s: { state: string }) => s.state === "catch" || s.state === "cast")).toBe(true);
-    await expect(page.locator("#lab-activity")).toContainText("Llega un pescador al muelle");
+    // "Llega un pescador al muelle" was proven right after its click: Actividad keeps its latest 6 lines only, so after
+    // the walk out to the spot (up to 60 s of beach life) it may have scrolled out, and is not read again here.
   });
   // The radio's clock back to the real hour.
   await openTool(page, "Hora y clima");
