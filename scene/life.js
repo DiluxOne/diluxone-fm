@@ -885,7 +885,11 @@
       if (canTurn(other) && other.dir === -e.dir) turnBack(other, t);
       else if (e.heldBy === "static" || !other) {
         // Held by the pole or the piles with its way round taken: the nearest free walker boxing it in leaves.
-        const near = entities.filter((o) => o.kind === "person" && o !== e && canTurn(o) && ground(o, e) < 1.5).sort((a, b) => ground(a, e) - ground(b, e))[0];
+        // Nobody by it, and its dog on the leash held at the rope's end (behind the pole, boxed in by others): the
+        // nearest free walker boxing the dog in leaves.
+        const nearest = (b) => entities.filter((o) => o.kind === "person" && o !== e && canTurn(o) && ground(o, b) < 1.5).sort((p, q) => ground(p, b) - ground(q, b))[0];
+        const pet = e.kind === "person" ? dogOf(e) : null;
+        const near = nearest(e) || (pet && nearest(pet));
         if (near) turnBack(near, t);
       }
       return false;
@@ -2876,15 +2880,18 @@
         const pose = ballPose();
         return { state: ball.state, ...(pose && { x: pose.x, y: pose.y, shadowY: pose.sy, r: pose.r }) };
       },
-      // The dog friend playing with her: { name, breed, temperament, phase, routine, plan, ball, fetches, x, y } (fetches:
-      // how many balls each of them brought back, { her, friend }, #555; x, y: where the friend dog is on screen, for the
-      // dev center's E2E, #606).
+      // The dog friend playing with her: { name, breed, temperament, phase, routine, plan, ball, fetches, stick, x, y }
+      // (fetches: how many balls each of them brought back, { her, friend }, #555; stick: the tug's stick, #589; x, y:
+      // where the friend dog is on screen, for the dev center's E2E, #606).
       get friend() {
         if (!friend) return null;
         const b = friend.ballPose();
         const ball = b && { state: b.state, carrier: b.carrier, back: b.back, x: b.x, y: b.y, shadowY: b.sy, r: b.r };
+        // The tug's stick as last drawn (#589): who holds it, the routine's stage, its ends and the mouths (px).
+        const sp = friend.stick && friend.stickPose;
+        const stick = sp ? { held: friend.stick, mode: (friend.routine && friend.routine.mode) || null, a: [...sp.a], b: [...sp.b], mouths: { her: [...sp.mouths.her], friend: [...sp.mouths.friend] }, ppm: sp.ppm, thick: sp.thick, color: sp.color } : null;
         const at = friend.dog ? { x: friend.dog.x, y: friend.dog.y } : { x: null, y: null };
-        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan], ball, fetches: { ...friend.fetches }, pose: friend.pose(), ...at };
+        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan], ball, fetches: { ...friend.fetches }, stick, pose: friend.pose(), ...at };
       },
       // The beach groups (scene/families.js): { people, groups: [{ activity, state, members, ball, … }], departed }.
       get families() {
