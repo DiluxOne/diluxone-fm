@@ -323,6 +323,53 @@ test("C5 (#556): each Por su cuenta button makes Estelita do it on the scene, th
   }
 });
 
+// #589: the tug's stick is a stick held in both mouths. "Tironeo" from the Laboratorio, then, during the pull, the
+// stick the scene drew last and the canvas's pixels of that same frame, read in one task of the scene's page.
+test("C4: during the tug's pull the stick sits between the two mouths at its fixed length, brown on the sand", async ({}, testInfo) => {
+  test.setTimeout(150_000); // the friend walks in, is unclipped, says hello, and both get head to head first
+  await openTool(page, "Estelita y visitas");
+  const seen = await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    const button = page.locator("#actions button", { hasText: "Tironeo" });
+    await button.click();
+    await expect(button).toHaveClass(/busy/);
+    // The scene on screen while they play: Chromium stops animating a frame scrolled out of view.
+    await page.locator("#lab-scene").scrollIntoViewIfNeeded();
+    let frame: any = null;
+    const waits: string[] = [];
+    await expect.poll(async () => {
+      frame = await sceneEval(page, () => {
+        const f = (window as any).FM?.debug?.state()?.friend;
+        const st = f && f.routine === "tug" ? f.stick : null;
+        if (!st || st.mode !== "pull" || st.held !== "between") return { waiting: f ? { phase: f.phase, routine: f.routine, plan: f.plan, stick: f.stick && { held: f.stick.held, mode: f.stick.mode, mouths: f.stick.mouths, ppm: f.stick.ppm } } : null };
+        const canvas = document.getElementById("canvas") as HTMLCanvasElement;
+        const mid = [Math.round((st.a[0] + st.b[0]) / 2), Math.round((st.a[1] + st.b[1]) / 2)];
+        const px = Array.from(canvas.getContext("2d")!.getImageData(mid[0], mid[1], 1, 1).data);
+        return { ...st, mid, px };
+      });
+      if (frame.waiting !== undefined) {
+        waits.push(JSON.stringify(frame.waiting));
+        return false;
+      }
+      return true;
+    }, { timeout: 120_000, intervals: [100], message: "the tug's pull" }).toBe(true).catch((e) => {
+      throw new Error(`${e.message}\nlast: ${waits.slice(-5).join("\n")}`);
+    });
+    return frame;
+  });
+  await testInfo.attach("tug-pull.png", { body: await page.frameLocator("#lab-scene").locator("#canvas").screenshot(), contentType: "image/png" });
+  const dist = (p: number[], q: number[]) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  // Its length is the stick's 0.7 m at their depth, and each end is at a mouth, within the stick's thickness.
+  expect(Math.abs(dist(seen.a, seen.b) - 0.7 * seen.ppm)).toBeLessThanOrEqual(0.05 * 0.7 * seen.ppm);
+  expect(dist(seen.a, seen.mouths.her)).toBeLessThanOrEqual(seen.thick);
+  expect(dist(seen.b, seen.mouths.friend)).toBeLessThanOrEqual(seen.thick);
+  // The pixel at its middle is the stick's brown, not the sand.
+  const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const brown = hex(seen.color);
+  const off = Math.max(...brown.map((v: number, i: number) => Math.abs(v - seen.px[i])));
+  expect(off, `the stick's middle is rgb(${seen.px.slice(0, 3)}), its colour ${seen.color}`).toBeLessThanOrEqual(24);
+});
+
 // #609: nobody is drawn over a person who crouches. A petting visit and walkers sent from the Laboratorio while the
 // visitor walks in; the scene's drawn bodies (FM.life.bodies(), no names) are read about every 150 ms while she is
 // petted and measured with the scene's own measure (FM.bodySpace.overlaps): no person's box overlaps the crouching
