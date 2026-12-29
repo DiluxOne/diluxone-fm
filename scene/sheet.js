@@ -99,8 +99,11 @@
     return Boolean(sheet && music) && sheet.genre === music.genre && sheet.vibe === music.vibe && genres.playing(sheet.genre, sheet.style) === genres.playing(music.genre, music.style);
   }
 
+  // The most bars a track asks for: a sheet holds 200 at most (validate), and Claude may write 10% over what it is
+  // asked, so a long track at a fast tempo (#529: the admin's track length) asks for 180 and its sheet loops after.
+  const MAX_TARGET_BARS = 180;
   function targetBars(bpm, minutes) {
-    return Math.round((minutes * 60) / ((60 / bpm) * 4));
+    return Math.min(MAX_TARGET_BARS, Math.round((minutes * 60) / ((60 / bpm) * 4)));
   }
 
   // The diatonic chord on a degree of the mode, extended by the complexity and colored by the genre.
@@ -310,6 +313,8 @@
       names.splice(at, 0, extra);
       bars.splice(at, 0, 8);
     }
+    // A long track (#529: the admin's track length) at the most sections: its A and B sections double, up to 16 bars.
+    for (let i = 1; sum() < target * 0.9 && i < bars.length - 1; i++) if (bars[i] === 8 && (names[i] === "A" || names[i] === "B")) bars[i] = Math.min(16, 8 + Math.ceil(target - sum()));
     for (let i = bars.length - 1; sum() > target * 1.12 && i >= 0; i--) if (bars[i] === 8) bars[i] = 4;
     while (sum() > target * 1.12 && names.length > 3) {
       const i = names.lastIndexOf("A") > 0 ? names.lastIndexOf("A") : names.length - 2;
