@@ -274,19 +274,19 @@ test("C4: a post YouTube refuses or fails is counted as `post`, not as the day's
 
 test("C4: the daily summary and the stored pass keep the announcements' counts by kind, never their text", async () => {
   const { UsageLog } = await import("../controller/usage.ts");
-  const { Storage } = await import("../controller/storage.ts");
+  const { openTestStorage } = await import("./helpers/pg.mts");
   const usage = new UsageLog({ now: () => START });
   const counts = { sent: { opening: 1, reminder: 2, result: 1 }, skipped: { opening: 1, reminder: 1, result: 0 }, reasons: { quota: 1, post: 0, spacing: 1, text: 0, off: 0 }, text: "Ganó Pop" };
   const report = { at: START, kind: "pass", accepted: [], dropped: [], greetings: [], mode: "normal", skipped: "no-requests", announcements: counts } as any;
   const day = usage.record(report);
   assert.deepEqual(day.announcementsSent, { opening: 1, reminder: 2, result: 1 });
   assert.deepEqual(day.announcementsSkipped, { opening: 1, reminder: 1, result: 0 });
-  const storage = Storage.open(":memory:");
-  storage.recordRound(report);
-  const [row] = storage.rounds({}, START + 1000).items;
+  const storage = await openTestStorage();
+  await storage.recordRound(report);
+  const [row] = (await storage.rounds({}, START + 1000)).items;
   assert.deepEqual(row.announcements, { sent: counts.sent, skipped: counts.skipped, reasons: counts.reasons });
   assert.ok(!JSON.stringify(row).includes("Ganó"));
-  storage.close();
+  await storage.close();
 });
 
 test("C4: the pass's log line carries the announcements' counts, no text", async () => {
