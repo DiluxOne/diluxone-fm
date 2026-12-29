@@ -9,6 +9,9 @@
     pill: 22,
     bubble: 22,
     body: 24,
+    bandNormal: 24, // #564: the bottom band's steps, by its setting
+    band: 28,
+    bandXl: 32,
     logo: 50,
   });
 })(typeof self !== "undefined" ? self : this);

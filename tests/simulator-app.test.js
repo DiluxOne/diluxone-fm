@@ -229,3 +229,121 @@ test("the block and Claude status lines", async () => {
   assert.equal(app.brainLine({ reason: "schedule", on: true, until: window.Date.now() + 60_000 }), "Claude prendido (horario) hasta las 12:01");
   assert.equal(app.brainLine({ reason: "override", on: false, until: window.Date.now() + 86_400_000 }), "Claude apagado (excepción) hasta el miércoles a las 12:00");
 });
+
+// #527 C2: leaving with unsaved changes asks first (window.confirm on a route change, the browser's own dialog on
+// closing or reloading the tab); "Cancelar" keeps the page and its hash, confirming throws the drafts away.
+test("C2: a route change with unsaved changes asks; cancel keeps the page and hash, confirming leaves and discards", async () => {
+  const p = await open({ config: { ...CONFIG, mode: "production" } });
+  const discarded = [];
+  let dirty = ["blocks"];
+  p.window.FMSettingsForm = { unsaved: () => dirty, discard: () => { discarded.push(true); dirty = []; } };
+  const asked = [];
+  let answer = false;
+  p.window.confirm = (text) => { asked.push(text); return answer; };
+  // A menu link or a typed hash: the browser pushes an entry and tells the page.
+  const go = async (hash) => { p.window.location.hash = hash; await settle(); await settle(); };
+  await go("#/monitor");
+  assert.equal(asked.length, 1, "it asks");
+  assert.match(asked[0], /cambios sin guardar/);
+  assert.equal(shown(p).at(-1), "inicio", "cancel keeps the page");
+  assert.equal(p.window.location.hash, "#/inicio", "and puts its hash back");
+  assert.equal(discarded.length, 0);
+  // An old route (REDIRECTS) asks the same.
+  await go("#/moderacion");
+  assert.equal(asked.length, 2);
+  assert.equal(p.window.location.hash, "#/inicio");
+  answer = true;
+  await go("#/monitor");
+  assert.equal(asked.length, 3);
+  assert.equal(shown(p).at(-1), "monitor", "confirmed: it leaves");
+  assert.equal(discarded.length, 1, "and the drafts go");
+  // Nothing unsaved: no question.
+  await go("#/claude");
+  assert.equal(asked.length, 3);
+  assert.equal(shown(p).at(-1), "claude");
+});
+
+test("C2: Cancelar after a menu link leaves no extra history entry, and after Back it steps forward again", async () => {
+  const p = await open({ config: { ...CONFIG, mode: "production" } });
+  let dirty = [];
+  p.window.FMSettingsForm = { unsaved: () => dirty, discard: () => { dirty = []; } };
+  p.window.confirm = () => false;
+  const { history, location } = p.window;
+  const link = async (hash) => { location.hash = hash; await settle(); await settle(); };
+  await link("#/monitor");
+  assert.equal(shown(p).at(-1), "monitor");
+  const length = history.length;
+  dirty = ["blocks"];
+  await link("#/claude"); // a menu link pushes an entry; Cancelar takes it back
+  assert.equal(shown(p).at(-1), "monitor", "cancel keeps the page");
+  assert.equal(location.hash, "#/monitor");
+  const step = async (move) => { move(); await settle(); await settle(); };
+  dirty = [];
+  await step(() => history.back()); // the link's entry was taken back, so Back leaves the page, not a copy of it
+  assert.equal(location.hash, "#/inicio", "Back goes to the page before, with no duplicate entry in between");
+  assert.equal(history.length, length + 1, "and the entries are what they were before the link");
+  await step(() => history.forward());
+  assert.equal(shown(p).at(-1), "monitor");
+  dirty = ["blocks"];
+  await step(() => history.back()); // Back with unsaved changes asks too; Cancelar steps forward again
+  assert.equal(shown(p).at(-1), "monitor", "cancel keeps the page");
+  assert.equal(location.hash, "#/monitor");
+  dirty = [];
+  await step(() => history.back());
+  assert.equal(location.hash, "#/inicio", "the entry before is still the page before");
+  assert.equal(shown(p).at(-1), "inicio");
+});
+
+// The review of #540: after Back, a new link replaces the entries ahead, so history.length stays the same (as it does
+// once the history is full); Cancelar still takes the link's entry back, and a confirmed link stamps the next entry.
+test("C2: after Back and a new link, Cancelar takes the link's entry back and confirming stamps the entry after", async () => {
+  const p = await open({ config: { ...CONFIG, mode: "production" } });
+  let dirty = [];
+  p.window.FMSettingsForm = { unsaved: () => dirty, discard: () => { dirty = []; } };
+  let answer = false;
+  p.window.confirm = () => answer;
+  const { history, location } = p.window;
+  const step = async (move) => { move(); await settle(); await settle(); };
+  // inicio → monitor → claude, then Back to monitor: the next link replaces claude's entry, at the same length.
+  const backOnMonitor = async () => {
+    await step(() => (location.hash = "#/monitor"));
+    await step(() => (location.hash = "#/claude"));
+    await step(() => history.back());
+    assert.equal(shown(p).at(-1), "monitor");
+    return history.length;
+  };
+  let length = await backOnMonitor();
+  dirty = ["blocks"];
+  await step(() => (location.hash = "#/chat"));
+  assert.equal(history.length, length, "the browser's step left history.length as it was");
+  assert.equal(shown(p).at(-1), "monitor", "cancel keeps the page");
+  assert.equal(location.hash, "#/monitor", "and its hash");
+  dirty = [];
+  await step(() => history.back());
+  assert.equal(location.hash, "#/inicio", "the link's entry was taken back: Back leaves the page, not a copy of it");
+
+  // Confirmed, the link's entry is the one after the page's, never stamped as the page before.
+  length = await backOnMonitor();
+  const at = history.state.fmAt;
+  dirty = ["blocks"];
+  answer = true;
+  await step(() => (location.hash = "#/chat"));
+  assert.equal(history.length, length);
+  assert.equal(shown(p).at(-1), "chat");
+  assert.equal(history.state.fmAt, at + 1, "the next entry's stamp");
+  dirty = ["blocks"];
+  answer = false;
+  await step(() => history.back()); // Back asks; Cancelar steps forward to chat again, one entry
+  assert.equal(shown(p).at(-1), "chat");
+  assert.equal(location.hash, "#/chat");
+});
+
+test("C2: closing or reloading the tab with unsaved changes asks through the browser's own dialog", async () => {
+  const p = await open({ config: { ...CONFIG, mode: "production" } });
+  let dirty = [];
+  p.window.FMSettingsForm = { unsaved: () => dirty, discard: () => {} };
+  const leave = () => { const e = new p.window.Event("beforeunload", { cancelable: true }); p.window.dispatchEvent(e); return e.defaultPrevented; };
+  assert.equal(leave(), false, "nothing unsaved: it just goes");
+  dirty = ["retention"];
+  assert.equal(leave(), true, "unsaved: the browser asks");
+});

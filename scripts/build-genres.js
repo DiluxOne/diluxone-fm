@@ -2,7 +2,10 @@
 // presets/genre.schema.json), so the genres live in one place:
 // - scene/genre-data.js: what the scene and the controller play and check (FM.genreData), the genres' styles
 //   too (presets/genres/<genre>_<style>.json with `styleOf`, listed under `styles` in index.json);
-// - the genre enums of schema/round.schema.json, schema/brain.schema.json and schema/track.schema.json;
+// - the genre enums of schema/round.schema.json, schema/brain.schema.json and schema/track.schema.json (the sheet's
+//   enum only lists the genres that can be composed: a library-only one is never composed, #575);
+// - the genre enum of the public feed's schema (schema/public-feed.schema.json and its site copy) and the genre
+//   labels of the public page (site/public/site.js);
 // - the catalog block of prompts/round.md (genres, the words people use, what maps to what).
 // The research bible (docs/music/research/genres.json) supplies the genres not enabled yet and the artists
 // people may name: both only map a request to an enabled genre; no artist is ever named on air.
@@ -19,11 +22,14 @@ const OUT = {
   brain: path.join(ROOT, "schema", "brain.schema.json"),
   track: path.join(ROOT, "schema", "track.schema.json"),
   prompt: path.join(ROOT, "prompts", "round.md"),
+  feed: path.join(ROOT, "schema", "public-feed.schema.json"),
+  siteFeed: path.join(ROOT, "site", "public-feed.schema.json"),
+  site: path.join(ROOT, "site", "public", "site.js"),
 };
 // What the scene and the controller use; the long texts stay in the preset files.
 // A style keeps its own engine fields; the ones it leaves out come from its genre (scene/genres.js get).
 const STYLE_FIELDS = ["style", "styleOf"];
-const ENGINE_FIELDS = ["id", "name", "mood", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
+const ENGINE_FIELDS = ["id", "name", "libraryOnly", "mood", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
 
 function load() {
   const check = new Ajv2020({ allErrors: true, strict: false }).compile(require(path.join(ROOT, "presets", "genre.schema.json")));
@@ -54,12 +60,15 @@ function load() {
 }
 
 // A bible genre not enabled yet plays as the closest enabled one: its own preset, a stand-in from
-// presets/genres/index.json, the engine slot it maps to, or its fallback chain.
+// presets/genres/index.json, the engine slot it maps to, or its fallback chain. A library-only genre (#575) is only
+// its own bible entry's: a neighbour of it ("rkt" next to reggaetón) keeps the composable genre it played before.
 function closest(id, bible, enabled, standIns) {
   const byId = new Map(bible.map((g) => [g.id, g]));
   const fromResearch = new Map();
-  for (const p of enabled) fromResearch.set(p.research, p.id);
-  const ids = new Set(enabled.map((p) => p.id));
+  for (const p of enabled) if (p.research && !p.libraryOnly) fromResearch.set(p.research, p.id);
+  const ownLibraryOnly = enabled.find((p) => p.libraryOnly && p.research && p.research === id);
+  if (ownLibraryOnly) return ownLibraryOnly.id;
+  const ids = new Set(enabled.filter((p) => !p.libraryOnly).map((p) => p.id));
   let at = byId.get(id);
   for (let hops = 0; at && hops < 8; hops++) {
     if (fromResearch.has(at.id)) return fromResearch.get(at.id);
@@ -95,6 +104,7 @@ function build() {
 
   const data = {
     order: presets.map((p) => p.id),
+    libraryOnly: presets.filter((p) => p.libraryOnly).map((p) => p.id),
     presets: Object.fromEntries(presets.map((p) => [p.id, fields(p, ENGINE_FIELDS)])),
     styles: Object.fromEntries(Object.entries(styles).map(([genre, list]) => [genre, Object.fromEntries(list.map((p) => [p.style, fields(p, [...ENGINE_FIELDS, ...STYLE_FIELDS])]))])),
     others,
@@ -109,11 +119,20 @@ function build() {
 `;
 
   const ids = JSON.stringify(data.order).replace(/,/g, ", ");
+  const composableIds = JSON.stringify(data.order.filter((id) => !data.libraryOnly.includes(id))).replace(/,/g, ", ");
   // Every genre's style keys, in the order index.json lists them: the `style` enum next to `genre`.
   const styleIds = [...new Set(Object.values(styles).flatMap((list) => list.map((p) => p.style)))];
   const styleLine = (indent) => (styleIds.length ? `${indent}"style": { "enum": ${JSON.stringify(styleIds).replace(/,/g, ", ")} },\n` : "");
-  const enumLine = (text) =>
-    text.replace(/^([ \t]*)"genre": \{ "enum": \[[^\]]*\] \},\n(?:[ \t]*"style": \{ "enum": \[[^\]]*\] \},\n)?/m, (_, indent) => `${indent}"genre": { "enum": ${ids} },\n${styleLine(indent)}`);
+  const enumLine = (text, list = ids) =>
+    text.replace(/^([ \t]*)"genre": \{ "enum": \[[^\]]*\] \},\n(?:[ \t]*"style": \{ "enum": \[[^\]]*\] \},\n)?/m, (_, indent) => `${indent}"genre": { "enum": ${list} },\n${styleLine(indent)}`);
+  // The public feed's genre enum: the one line, without a style enum (the feed carries genres only).
+  const feedLine = (text) => text.replace(/^([ \t]*)"genre": \{ "enum": \[[^\]]*\] \},$/m, (_, indent) => `${indent}"genre": { "enum": ${ids} },`);
+  // The public page's labels: the ones it has keep their wording ("bossa nova"), a new genre takes its preset's name.
+  const siteLine = (text) =>
+    text.replace(/^([ \t]*)const GENRES = \{([^}]*)\};$/m, (_, indent, body) => {
+      const known = Object.fromEntries([...body.matchAll(/(\w+): "([^"]*)"/g)].map((m) => [m[1], m[2]]));
+      return `${indent}const GENRES = { ${presets.map((p) => `${p.id}: ${JSON.stringify(known[p.id] ?? p.name)}`).join(", ")} };`;
+    });
   // The bible's entries a style plays are no longer "styles we don't play yet".
   const styleResearch = new Set(Object.values(styles).flatMap((list) => list.map((p) => p.research)));
 
@@ -122,7 +141,8 @@ function build() {
     "- music.genre, with a few of the words people use:",
     ...presets.map((p) => {
       const words = [...new Set([...p.keywords.es, ...p.keywords.en, ...p.keywords.pt])].filter((w) => w !== p.id && w !== p.name).slice(0, 6);
-      return `  - "${p.id}" (${p.name}): ${words.map((w) => `"${w}"`).join(", ")}.`;
+      // A library-only genre (#575) plays only recorded tracks: the code counts it only when the library can play it.
+      return `  - "${p.id}" (${p.name})${p.libraryOnly ? " [solo temas grabados]" : ""}: ${words.map((w) => `"${w}"`).join(", ")}.`;
     }),
     ...(styleIds.length
       ? [
@@ -141,8 +161,11 @@ function build() {
     [OUT.data]: js,
     [OUT.round]: enumLine(fs.readFileSync(OUT.round, "utf8")),
     [OUT.brain]: enumLine(fs.readFileSync(OUT.brain, "utf8")),
-    [OUT.track]: enumLine(fs.readFileSync(OUT.track, "utf8")),
+    [OUT.track]: enumLine(fs.readFileSync(OUT.track, "utf8"), composableIds),
     [OUT.prompt]: promptText(fs.readFileSync(OUT.prompt, "utf8")),
+    [OUT.feed]: feedLine(fs.readFileSync(OUT.feed, "utf8")),
+    [OUT.siteFeed]: feedLine(fs.readFileSync(OUT.siteFeed, "utf8")),
+    [OUT.site]: siteLine(fs.readFileSync(OUT.site, "utf8")),
   };
 }
 

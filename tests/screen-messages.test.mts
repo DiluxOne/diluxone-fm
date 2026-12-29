@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { DEFAULTS, SettingsStore, mergeSettings, validateSettings } from "../controller/settings.ts";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenText, validateScreenMessages, withBuiltIns, withoutRetired, type ScreenMessage } from "../controller/screen-messages.ts";
+import { withRev } from "./helpers/settings-rev.mts";
 
 const custom = (over: Partial<ScreenMessage> = {}): ScreenMessage => ({ id: "c1", kind: "custom", enabled: true, texts: ["Gracias por escuchar"], everySec: 600, showSec: 8, ...over });
 const withItem = (item: ScreenMessage) => ({ items: [...screenMessageDefaults().items, item] });
@@ -13,7 +14,7 @@ const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-sm-")), "s
 test("defaults: the AI disclosure is on, every 5 minutes, and does not name the vendor", () => {
   const d = screenMessageDefaults();
   assert.deepEqual(validateScreenMessages(d), []);
-  assert.deepEqual(d.items.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
+  assert.deepEqual(d.items.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"]);
   const ai = d.items[0];
   assert.equal(ai.texts[0], "Esta música es creada con inteligencia artificial en tiempo real");
   assert.equal(ai.enabled, true);
@@ -46,13 +47,13 @@ test("text shape: length limit, no empty text, no line breaks, one text except f
   assert.ok(errors({ texts: [] }).length);
 });
 
-test("C2: a custom text is limited to what the band shows in one line, and that length is accepted", async () => {
+test("C2: a custom text is limited to what the band shows in two lines at its largest size, and that length is accepted", async () => {
   const { strip } = (await import("./helpers/strip-layout.js")).default;
-  const { oneLine } = strip();
-  // The maintainer set the limit at 90 (#373) and kept it for #515's one-line band at 18px, where one line of ordinary
-  // text holds about 92 characters (e2e/strip.spec.ts renders the worst cases).
+  const { twoLines } = strip("xlarge");
+  // The maintainer set the limit at 90 (#373) and kept it for #564's band, where two lines of ordinary text at its
+  // largest size, 32px, hold about 100 characters (e2e/strip.spec.ts renders the worst cases).
   assert.equal(SCREEN_LIMITS.textMax, 90);
-  assert.ok(SCREEN_LIMITS.textMax <= oneLine, `${SCREEN_LIMITS.textMax} fits one line of ${oneLine}`);
+  assert.ok(SCREEN_LIMITS.textMax <= twoLines, `${SCREEN_LIMITS.textMax} fits two lines of ${twoLines}`);
   assert.equal(SCREEN_LIMITS.textMax % 10, 0, "a round number");
   const errors = (text: string) => validateScreenMessages(withItem(custom({ texts: [text] })));
   const sentence = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés escuchar esta noche, che";
@@ -103,12 +104,12 @@ test("the store: edits, adds and deletes persist, announce the change and surviv
   store.update({ screenMessages: { items: [...edited, custom()] } });
   assert.equal(changes, 1);
   let again = new SettingsStore({ file }).get().screenMessages.items;
-  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply", "c1"]);
+  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply", "c1"]);
   assert.equal(again[0].texts[0], "Música hecha con IA, al instante");
   assert.equal(again[0].enabled, false);
   store.update({ screenMessages: { items: edited } }); // deleting the custom one
   again = new SettingsStore({ file }).get().screenMessages.items;
-  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
+  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"]);
   // Reset to the defaults.
   store.update({ screenMessages: screenMessageDefaults() });
   assert.deepEqual(store.get().screenMessages, screenMessageDefaults());
@@ -129,7 +130,7 @@ test("the store refuses a bad list and keeps the old one", () => {
 test("the scene accepts the controller's list and drops a malformed one whole", async () => {
   const { default: messages } = await import("../scene/messages.js");
   const items = screenMessageDefaults().items;
-  assert.deepEqual(messages.validate({ type: "messages", items })?.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
+  assert.deepEqual(messages.validate({ type: "messages", items })?.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"]);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], everySec: 1 }] }), null);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], texts: ["a".repeat(SCREEN_LIMITS.textMax + 1)] }] }), null);
   assert.equal(messages.validate({ type: "messages", items: "no" }), null);
@@ -210,7 +211,7 @@ test("withBuiltIns: a list missing a built-in item gets it from the defaults, af
   const d = screenMessageDefaults().items;
   const older = { items: [d[0], d[1], custom()] };
   const out = withBuiltIns(older);
-  const rest = ["nap", "playing", "vote", "howto", "greetings", "visits", "reply"];
+  const rest = ["nap", "playing", "vote", "howto", "greetings", "invite", "visits", "reply"];
   assert.deepEqual(out.added, rest);
   assert.deepEqual(out.value.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "c1", ...rest]);
   assert.deepEqual(withBuiltIns({ items: d }), { value: { items: d }, added: [] });
@@ -222,7 +223,7 @@ test("withBuiltIns: a list full before #443's six activity kinds still loads wit
   // The old limit was 30 items with three built-in ones: 27 custom messages fit.
   const older = { items: [...d.slice(0, 3), ...Array.from({ length: 27 }, (_, i) => custom({ id: `c${i}` }))] };
   const out = withBuiltIns(older);
-  assert.equal(out.added.length, 6);
+  assert.equal(out.added.length, 7, "#443's six activity kinds and #530's invitations");
   assert.deepEqual(validateScreenMessages(out.value), []);
   assert.ok(SCREEN_LIMITS.itemsMax >= d.length + 27, "the room for custom messages did not shrink");
 });
@@ -307,7 +308,7 @@ test("C7: through Administración's settings route, switching a kind off is audi
   const { SimulatedChat } = await import("../controller/chat.ts");
   const { startControlServer } = await import("../controller/control-server.ts");
   const { startController } = await import("../controller/controller.ts");
-  const { Storage } = await import("../controller/storage.ts");
+  const { openTestStorage } = await import("./helpers/pg.mts");
   const { UsageLog } = await import("../controller/usage.ts");
   const TEAM = "diluxone.cloudflareaccess.com";
   const AUD = "a1b2c3d4e5f6";
@@ -319,7 +320,7 @@ test("C7: through Administración's settings route, switching a kind off is audi
   const p = b64({ aud: [AUD], iss: `https://${TEAM}`, email: "dilo@example.com", sub: "u1", iat: NOW / 1000 - 10, nbf: NOW / 1000 - 10, exp: NOW / 1000 + 3600 });
   const jwt = `${h}.${p}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${p}`), privateKey).toString("base64url")}`;
 
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
@@ -336,7 +337,7 @@ test("C7: through Administración's settings route, switching a kind off is audi
         res.on("data", (d) => (text += d));
         res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
       });
-      req.end(JSON.stringify(body));
+      req.end(JSON.stringify(withRev("POST", "/api/settings", body, controller.store)));
     });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   try {
@@ -355,7 +356,7 @@ test("C7: through Administración's settings route, switching a kind off is audi
     assert.equal(sent[0].items.find((i: ScreenMessage) => i.kind === "howto").enabled, false);
     assert.equal(controller.store.get().screenMessages.items.find((i) => i.kind === "howto")?.enabled, false);
     // Audited, with who made it and what changed.
-    const audit = storage.auditPage({ action: "settings.update" }, NOW).items;
+    const audit = (await storage.auditPage({ action: "settings.update" }, NOW)).items;
     assert.equal(audit.length, 1);
     assert.equal(audit[0].actor, "dilo@example.com");
     assert.equal(audit[0].target, "screenMessages");
@@ -365,6 +366,33 @@ test("C7: through Administración's settings route, switching a kind off is audi
     control.close();
     controller.close();
   }
+});
+
+// #530 C4: the invitations to greet are checked like every strip text, and their own timing has its ranges.
+test("C4 (#530): an invitation with a link or its timing out of range is refused with the reason", () => {
+  const d = screenMessageDefaults().items;
+  const withInvite = (over: Partial<ScreenMessage>) => ({ items: d.map((m) => (m.kind === "invite" ? { ...m, ...over } : m)) });
+  const reasons = (over: Partial<ScreenMessage>) => validateScreenMessages(withInvite(over)).join("; ");
+  assert.deepEqual(validateScreenMessages({ items: d }), [], "the defaults are valid");
+  assert.match(reasons({ texts: ["Mandá tus saludos en www.ejemplo.com"] }), /items\[\d+\]\.texts\[0\]: .*link/);
+  assert.match(reasons({ texts: ["Saludá a Estelita", "Seguinos en https://youtube.com/x"] }), /texts\[1\]: .*link/);
+  assert.match(reasons({ texts: [] }), /texts: 1 to 60 texts/);
+  assert.match(reasons({ firstSec: 5 }), /firstSec: whole seconds from 10 to 3600/);
+  assert.match(reasons({ firstSec: 3601 }), /firstSec/);
+  assert.match(reasons({ quietSec: -1 }), /quietSec: whole seconds from 0 to 3600/);
+  assert.match(reasons({ quietSec: 4000 }), /quietSec/);
+  assert.match(reasons({ quietSec: 1.5 }), /quietSec/);
+  assert.match(reasons({ firstSec: undefined }), /firstSec/);
+  assert.match(reasons({ everySec: 5 }), /everySec: whole seconds from 10/);
+  assert.deepEqual(validateScreenMessages(withInvite({ texts: ["Saludá a Estelita"], firstSec: 10, quietSec: 0, everySec: 60, showSec: 10 })), []);
+  // Only the invitations carry that timing.
+  assert.match(validateScreenMessages({ items: d.map((m) => (m.kind === "ai" ? { ...m, firstSec: 30 } : m)) }).join("; "), /firstSec: only the invite message has it/);
+
+  // Through the store: refused with the reason, the stored list kept.
+  const store = new SettingsStore({});
+  assert.throws(() => store.update({ screenMessages: withInvite({ texts: ["Visitá www.ejemplo.com"] }) }), /link/);
+  assert.throws(() => store.update({ screenMessages: withInvite({ quietSec: 99_999 }) }), /quietSec/);
+  assert.deepEqual(store.get().screenMessages, screenMessageDefaults());
 });
 
 // #515 C7: the scene gets the vote panel's moments and the band's order in the same `messages` message, validated whole.
@@ -406,4 +434,70 @@ test("#515 C7: the overlay uses a moment's new seconds and the band's new order 
   assert.ok(doc.nodes.vote.classList.contains("on"), "up 40 s after a vote: the moment's 45 s, not the default 20");
   overlay.update(T0 + 60_000 + 46_000, []);
   assert.ok(!doc.nodes.vote.classList.contains("on"));
+});
+
+// #564 C4: the band's size is a setting of Mensajes en pantalla, one of normal (24 px), large (28 px, the default) and
+// extra large (32 px): validated against that closed list, filled with the default for a file saved before it, saved
+// (and so audited) through the settings route, and sent to the scene in the `messages` message, which applies it live.
+test("#564 C4: the band's size is normal, large or xlarge, large by default, and anything else is refused", () => {
+  const d = screenMessageDefaults();
+  assert.equal(d.size, "large");
+  for (const size of ["normal", "large", "xlarge"]) assert.deepEqual(validateScreenMessages({ ...d, size }), [], size);
+  for (const size of ["huge", "Large", "", 28, null, ["large"]]) {
+    assert.ok(validateScreenMessages({ ...d, size }).some((e) => /screenMessages\.size: normal, large or xlarge/.test(e)), JSON.stringify(size));
+  }
+  // Through the settings: an unknown size is refused whole, the file left as it was.
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { screenMessages: { size: "huge" } } as any)).ok, false);
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { screenMessages: { size: "xlarge" } } as any)).ok, true);
+});
+
+test("#564 C4: a settings file saved before the band's size loads with large, and is saved once with it", () => {
+  const file = tmp();
+  const saved = JSON.parse(JSON.stringify(DEFAULTS));
+  delete saved.screenMessages.size;
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const logs: string[] = [];
+  const store = new SettingsStore({ file, log: (l: string) => logs.push(l) });
+  assert.equal(store.get().screenMessages.size, "large");
+  assert.ok(logs.some((l) => /size added from the defaults/.test(l)), logs.join("\n"));
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).screenMessages.size, "large", "saved with it");
+  // An admin's change applies and stays.
+  assert.equal(store.update({ screenMessages: { size: "normal" } } as any).screenMessages.size, "normal");
+  assert.equal(new SettingsStore({ file }).get().screenMessages.size, "normal");
+});
+
+test("#564 C4: the scene gets the size in the messages message and applies it to the band live", async () => {
+  const messages = (await import("../scene/messages.js")).default;
+  const d = screenMessageDefaults();
+  assert.equal(messages.validate({ type: "messages", items: d.items, size: "xlarge" }).size, "xlarge");
+  // An unknown size is ignored (the band keeps its own), an older controller sends none.
+  for (const size of ["huge", 32, null]) {
+    const m = messages.validate({ type: "messages", items: d.items, size });
+    assert.ok(m, JSON.stringify(size));
+    assert.equal(m.size, undefined);
+  }
+  const { loadBrowser } = (await import("./helpers/browser-module.js")).default;
+  const { fakeDocument } = (await import("./helpers/fake-dom.js")).default;
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "vote.js", "overlay.js"], { requestAnimationFrame: () => {}, setTimeout: () => {} });
+  const doc = fakeDocument(["live", "weather-line", "clock", "strip", "strip-text", "greetings", "vote"]);
+  const overlay = ctx.FM.overlay.create(doc);
+  const band = doc.nodes.strip.classList;
+  assert.ok(band.contains("size-large"), "the default before the controller says");
+  overlay.messages(d.items, Date.now(), { size: "xlarge" });
+  assert.ok(band.contains("size-xlarge") && !band.contains("size-large"));
+  overlay.messages(d.items, Date.now(), { size: "normal" });
+  assert.ok(band.contains("size-normal") && !band.contains("size-xlarge"));
+  overlay.messages(d.items, Date.now(), { size: "huge" });
+  assert.ok(band.contains("size-normal"), "an unknown size is ignored");
+  // A kind change keeps the size.
+  overlay.playing({ genre: "reggae", vibe: "upbeat" });
+  overlay.update(Date.now() + 1000, []);
+  assert.ok(band.contains("size-normal"));
+});
+
+test("#564 C4: the controller sends the size with the messages, on hello and on a change", () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "controller", "controller.ts"), "utf8");
+  const sends = src.match(/type: "messages"[^\n]*/g) || [];
+  assert.equal(sends.length, 2, "on hello and on change");
+  for (const line of sends) assert.match(line, /size: [\w.]+screenMessages\.size/);
 });

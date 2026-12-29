@@ -1,12 +1,13 @@
 // Administración > Sala de escucha > Temas nuevos (#485): the library's pending tracks by bucket, each played in the
 // page only (from the control server, behind the guard, started by a click), and Aprobar, Descartar and 1 to 5
 // changing the manifest, in a real Chromium, in both modes.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { startStack, type Mode, type Stack } from "./stack";
+import { ROOT, startStack, type Mode, type Stack } from "./stack";
 
 // `frames` silent MPEG-1 Layer III frames (128 kbps, 44.1 kHz): an MP3 Chromium plays.
 const mp3 = (frames: number) => {
@@ -39,7 +40,8 @@ const seedLibrary = seed([track("cumbia-tranqui-01", "pending"), track("cumbia-t
 const BUCKETS = ["cumbia-tranqui", "rock-arriba", "reggae-arriba"];
 const seedNinety = seed(Array.from({ length: 90 }, (_, i) => track(`${BUCKETS[i % 3]}-${String(Math.floor(i / 3) + 1).padStart(2, "0")}`, "pending")));
 
-const manifest = (stack: Stack) => JSON.parse(fs.readFileSync(path.join(stack.dataDir, "library", "library.json"), "utf8")).tracks as { id: string; status: string; rating: number | null }[];
+// The station's tracks as the records hold them (#596: rows in the database, read with the store's own API).
+const manifest = (stack: Stack) => JSON.parse(execFileSync(process.execPath, ["e2e/helpers/library-seed.mts", "view", stack.dataDir], { cwd: ROOT, encoding: "utf8" })) as { id: string; status: string; rating: number | null; name: string | null }[];
 const item = (id: string) => `[data-library-track="${id}"]`;
 const rowIds = (page: Page) => page.locator("#library-tracks [data-library-track]").evaluateAll((nodes) => nodes.map((n) => (n as HTMLElement).dataset.libraryTrack));
 
@@ -118,6 +120,8 @@ for (const mode of ["development", "production"] as Mode[]) {
       const bucket = page.locator(`[data-library-bucket="cumbia-tranqui"]`);
       await expect(bucket.locator("[data-library-track]")).toHaveCount(3);
       await expect(page.locator("#library-summary")).toContainText("Cumbia tranqui");
+      // Each track by its friendly id and name, never its file: no hex name anywhere on the page (#596).
+      expect(await page.locator("body").innerText()).not.toMatch(/[0-9a-f]{64}|\.mp3/);
       // The approved reggae is in the summary, never in the pending list.
       await expect(page.locator(item("reggae-arriba-01"))).toHaveCount(0);
 
@@ -173,7 +177,7 @@ for (const mode of ["development", "production"] as Mode[]) {
       expect((manifest(stack).find((t) => t.id === "cumbia-tranqui-03") as { name?: string }).name).toBe("Brisa en la rambla");
 
       // A duplicate (case and accents ignored) on another row: the reason on that row, the manifest untouched.
-      const before = fs.readFileSync(path.join(stack.dataDir, "library", "library.json"), "utf8");
+      const before = JSON.stringify(manifest(stack));
       const other = page.locator(item("cumbia-tranqui-01"));
       await other.locator("[data-library-name-field]").fill("BRISA EN LA RÁMBLA");
       await other.locator("[data-library-name-save]").click();
@@ -182,7 +186,7 @@ for (const mode of ["development", "production"] as Mode[]) {
       await field.fill("Una de Soda Stereo");
       await page.locator(item("cumbia-tranqui-03")).locator("[data-library-name-save]").click();
       await expect(error).toContainText("names");
-      expect(fs.readFileSync(path.join(stack.dataDir, "library", "library.json"), "utf8")).toBe(before);
+      expect(JSON.stringify(manifest(stack))).toBe(before);
       await expect(row.locator(".library-track-head strong")).toHaveText("Cumbia tranqui · Brisa en la rambla");
     });
   });
