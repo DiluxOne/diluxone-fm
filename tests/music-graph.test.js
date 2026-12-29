@@ -47,8 +47,8 @@ require("../scene/music.js");
 const FM = globalThis.self.FM;
 const STEP = fake.Tone.Time("16n").toSeconds();
 
-// Every preset in presets/genres/: each genre, and each style of it.
-const PRESETS = genres.ORDER.flatMap((genre) => (genres.STYLES[genre] ? genres.STYLES[genre].map((style) => ({ genre, style })) : [{ genre, style: null }]));
+// Every preset in presets/genres/ that can be composed (a library-only genre never is, #575): each genre, and each style of it.
+const PRESETS = genres.ORDER.filter(genres.composable).flatMap((genre) => (genres.STYLES[genre] ? genres.STYLES[genre].map((style) => ({ genre, style })) : [{ genre, style: null }]));
 const label = ({ genre, style }) => (style ? `${genre}/${style}` : genre);
 const bpmOf = (genre, style, vibe) => genres.clampBpm(genre, genres.get(genre, style).vibes[vibe].bpm, style, vibe);
 const sheetFor = ({ genre, style }, vibe, seed = 1) => sheets.generate({ genre, style, vibe, bpm: bpmOf(genre, style, vibe), minutes: 1, seed });
@@ -83,7 +83,7 @@ test("C1: a fresh page plays through a genre change in every genre with no error
   const music = FM.music.create();
   await music.start();
   let time = 0;
-  for (const genre of genres.ORDER) {
+  for (const genre of genres.ORDER.filter(genres.composable)) {
     const style = genres.playing(genre, null);
     const vibe = "upbeat";
     music.set({ genre, style, vibe, bpm: bpmOf(genre, style, vibe) });

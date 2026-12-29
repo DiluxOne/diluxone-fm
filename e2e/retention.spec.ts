@@ -1,5 +1,5 @@
 // YouTube API Services policy: data derived from the API is kept at most 30 days. A production radio that has
-// been running for months starts with old records in its SQLite file (seeded through the store's own API by
+// been running for months starts with old records in its PostgreSQL database (seeded through the store's own API by
 // e2e/helpers/records.mts); after it starts and runs its daily prune, nothing derived from the chat and older
 // than 30 days may be left.
 import { execFileSync } from "node:child_process";

@@ -399,3 +399,30 @@ test("overlay: the bot's reply shows as the fixed line on the strip (#443 C5)", 
   assert.equal(doc.nodes["strip-text"].textContent, "La radio le respondió al chat");
   assert.ok(doc.nodes.strip.classList.contains("reply"));
 });
+
+// #636 C5: a library track's title already starts with its style ("Pop tranqui · …", controller/library.ts
+// libraryTitle): its line names that one style, the track's own, whatever the scene's current label; a composed title,
+// with no style, still gets the scene's label once.
+test("C5 (#636): a track's line names its style once, the track's own", () => {
+  const { overlay, doc, timers } = overlayWorld();
+  overlay.playing({ genre: "electronic", vibe: "night" });
+  overlay.track(4, "Pop tranqui · Susurro de las olas");
+  timers.at(-1).fn();
+  overlay.update(Date.now() + 1, []);
+  assert.equal(doc.nodes["strip-text"].textContent, "♪ Pop tranqui · Susurro de las olas");
+
+  const other = overlayWorld();
+  other.overlay.playing({ genre: "pop", vibe: "chill" });
+  other.overlay.track(5, "Pop tranqui");
+  other.timers.at(-1).fn();
+  other.overlay.update(Date.now() + 1, []);
+  assert.equal(other.doc.nodes["strip-text"].textContent, "♪ Pop tranqui");
+
+  const composed = overlayWorld();
+  composed.overlay.playing({ genre: "electronic", vibe: "night" });
+  composed.overlay.track(6, "Dulce tarde de otoño");
+  composed.timers.at(-1).fn();
+  composed.overlay.update(Date.now() + 1, []);
+  const text = composed.doc.nodes["strip-text"].textContent;
+  assert.match(text, /^♪ Electrónica de noche · Dulce tarde de otoño$/i);
+});

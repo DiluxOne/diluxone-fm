@@ -10,12 +10,21 @@
     "description": "A style preset: a style of its genre (presets/genres/index.json `styles`); any engine field it leaves out comes from the genre.",
     "required": ["id", "styleOf", "style", "name", "research", "sources", "confidence"]
   },
-  "else": { "required": ["id", "name", "mood", "research", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "surprises", "vibes", "keywords", "fallback", "licensing", "sources", "engine"] },
+  "else": {
+    "if": { "required": ["libraryOnly"], "properties": { "libraryOnly": { "const": true } } },
+    "then": {
+      "description": "A library-only genre (#575): it plays only approved recorded tracks of the library, never composed, so it carries its tempo per vibe and the words that ask for it, and no composition data.",
+      "required": ["id", "name", "libraryOnly", "tempo", "vibes", "keywords", "sources"],
+      "not": { "anyOf": [{ "required": ["meter"] }, { "required": ["swing"] }, { "required": ["grooves"] }, { "required": ["fills"] }, { "required": ["defining"] }, { "required": ["kick"] }, { "required": ["fx"] }, { "required": ["mix"] }, { "required": ["harmony"] }, { "required": ["instruments"] }, { "required": ["melody"] }, { "required": ["arrangement"] }, { "required": ["surprises"] }, { "required": ["engine"] }, { "required": ["styleOf"] }] }
+    },
+    "else": { "required": ["id", "name", "mood", "research", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "surprises", "vibes", "keywords", "fallback", "licensing", "sources", "engine"] }
+  },
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "What the chat, the rounds, the sheets and the scene call it." },
     "styleOf": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "A style preset only: the enabled genre it is a style of (\"cumbia\")." },
     "style": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "A style preset only: its key inside the genre (\"villera\"), what the chat, the rounds and the sheets call it." },
     "name": { "type": "string", "minLength": 2, "maxLength": 24, "description": "On screen and in the chat, in Rioplatense Spanish." },
+    "libraryOnly": { "type": "boolean", "description": "A library-only genre (#575): it plays only approved library tracks, is never composed, and is offered, counted or scheduled only while the library can play its vibe's bucket under \"Temas ya creados\"." },
     "mood": { "type": "string", "minLength": 10, "maxLength": 120, "description": "One line in Rioplatense Spanish for the control center: what it sounds like and what it is for." },
     "research": { "type": "string", "description": "id of the bible preset this one comes from (docs/music/research/genres.json)." },
     "region": { "type": "string" },
