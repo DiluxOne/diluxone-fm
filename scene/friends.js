@@ -65,7 +65,7 @@
   // and waits BALL_WAIT_M beside it, off the favourite's way, until the favourite has it (#555).
   const BALL_MARGIN_M = 0.6;
   const BALL_WAIT_M = 1.8;
-  const TUG_WAIT_MS = 2500; // the tug's winner waits this long at its spot for the other to come beside it
+  const TUG_RUN_MAX_MS = 7000; // a tug's run with the stick lasts this long at most before they pull again
   const BALL_AT_M = 0.9; // the favourite this close to the ball is at it: the turns of #368 may start
   const DUNE_CLEAR_M = 0.6; // m past the dune's foot the thrown ball lands, at the least
   // The repertoire: how long each routine lasts (s) and the moves in it.
@@ -437,6 +437,7 @@
           }
           if (r.mode === "pull" && t > r.until2) {
             r.mode = "run";
+            r.runSince = t;
             r.winner = rnd() < 0.5 ? "her" : "friend";
             const w = r.winner === "her" ? her : fr;
             const side = rnd() < 0.5 ? -1 : 1;
@@ -448,11 +449,9 @@
             report({ kind: "friend", phase: "stick", winner: r.winner });
           } else if (r.mode === "run") {
             const w = r.winner === "her" ? her : fr;
-            // The winner waits at its spot for the other to come beside it; when someone on the sand keeps the other
-            // from getting there, it gives up after TUG_WAIT_MS and they go back to pulling, never both stood still.
-            if (dist(w, r.wp) < 0.6 && !r.arrived) r.arrived = t;
-            if (r.arrived && (dist(her, fr) < 1.6 || t - r.arrived > TUG_WAIT_MS)) {
-              r.arrived = 0;
+            // Back to pulling once the winner is at its spot with the other beside it, or once the run has lasted
+            // TUG_RUN_MAX_MS: someone on the sand may keep either from its spot, and both would stand still.
+            if ((dist(w, r.wp) < 0.6 && dist(her, fr) < 1.6) || t - r.runSince > TUG_RUN_MAX_MS) {
               r.mode = "pull";
               r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
               r.until2 = t + 4000 + rnd() * 3000;
