@@ -219,7 +219,7 @@ const control = startControlServer({
   onAirFrame: env.FM_ONAIR_FRAME || undefined,
 });
 
-// The container's health (#505): FM_RUN_DIR/health.json (controller/paths.ts), states only, every 10 s, for the image's HEALTHCHECK.
+// The container's health (#505): FM_RUN_DIR/<station>/health.json (controller/paths.ts), states only, every 10 s, for the image's HEALTHCHECK.
 const healthFile = runHealthFile(env);
 const health = healthFile ? startRunHealth({ file: healthFile, source: controller, log: console.log }) : null;
 

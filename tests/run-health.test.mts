@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runHealth, startRunHealth, writeRunHealth } from "../controller/run-health.ts";
+import { healthProblem } from "../infra/container/healthcheck.ts";
 
 const source = (clients: number, state: string) => ({ sceneClients: () => clients, musicHealth: () => ({ state, since: 1, lastRecovery: null }) });
 
@@ -42,4 +43,23 @@ test("it is written at start and on every tick until stopped", async (t) => {
   now = 300;
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).at, 200);
+});
+
+test("the image's health check reads the station's health.json and the on-air frame, each fresh under 30 s", (t) => {
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), "fm-run-"));
+  t.after(() => fs.rmSync(run, { recursive: true, force: true }));
+  const env = { FM_RUN_DIR: run, FM_STATION_ID: "pinamar" };
+  const now = Date.now();
+  assert.equal(healthProblem(env, now), "health.json missing or unreadable");
+  fs.mkdirSync(path.join(run, "pinamar"));
+  fs.writeFileSync(path.join(run, "pinamar", "health.json"), JSON.stringify(runHealth(source(1, "playing"), now - 40_000)));
+  assert.equal(healthProblem(env, now), "health.json older than 30 s");
+  fs.writeFileSync(path.join(run, "pinamar", "health.json"), JSON.stringify(runHealth(source(1, "playing"), now)));
+  assert.equal(healthProblem(env, now), "no on-air frame");
+  fs.mkdirSync(path.join(run, "onair"));
+  fs.writeFileSync(path.join(run, "onair", "frame.jpg"), "");
+  assert.equal(healthProblem(env, now), null);
+  assert.equal(healthProblem(env, now + 60_000), "health.json older than 30 s");
+  // Another station's file is not this one's health.
+  assert.equal(healthProblem({ FM_RUN_DIR: run }, now), "health.json missing or unreadable");
 });

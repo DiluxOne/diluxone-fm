@@ -60,7 +60,7 @@ function runContainer() {
 
 // What the running container says about itself: health.json, the frame's age, the frame route and the HEALTHCHECK.
 function look() {
-  const health = inContainer("cat", "/run/diluxone/health.json");
+  const health = inContainer("cat", "/run/diluxone/mar-de-ajo/health.json");
   const ages = inContainer("sh", "-c", 'now=$(date +%s); echo $(( now - $(stat -c %Y /run/diluxone/onair/frame.jpg) ))');
   const route = inContainer("curl", "-s", "-H", `Tailscale-User-Login: ${LOGIN}`, "http://127.0.0.1:8083/api/monitor/frame-status");
   const check = inContainer("node", "infra/container/healthcheck.ts");

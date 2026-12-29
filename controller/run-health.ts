@@ -1,4 +1,4 @@
-// The controller's health for the container (#505): FM_RUN_DIR/health.json, written atomically every 10 s, read by
+// The controller's health for the container (#505): FM_RUN_DIR/<station>/health.json, written atomically every 10 s, read by
 // infra/container/healthcheck.ts (the image's HEALTHCHECK) and the CI smoke test. No route: a route would have to
 // skip the admin guard. It carries states only: when it was written, whether a scene is connected and the kiosk's
 // music state, never chat text, authors or anything from YouTube.

@@ -53,8 +53,10 @@ test("runDir follows FM_RUN_DIR, /run/diluxone by default", () => {
   assert.equal(runDir({}), "/run/diluxone");
 });
 
-test("runHealthFile is FM_RUN_DIR/health.json, and none without FM_RUN_DIR (#505)", () => {
-  assert.equal(runHealthFile({ FM_RUN_DIR: "/run/diluxone" }), "/run/diluxone/health.json");
+test("runHealthFile is the station's FM_RUN_DIR/<station>/health.json, and none without FM_RUN_DIR (#505)", () => {
+  assert.equal(runHealthFile({ FM_RUN_DIR: "/run/diluxone" }), "/run/diluxone/mar-de-ajo/health.json");
+  // Two stations on one host (#599) never write the same file.
+  assert.equal(runHealthFile({ FM_RUN_DIR: "/run/diluxone", FM_STATION_ID: "pinamar" }), "/run/diluxone/pinamar/health.json");
   assert.equal(runHealthFile({}), null);
 });
 
