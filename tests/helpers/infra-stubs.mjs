@@ -15,7 +15,8 @@
 // For infra/deploy.sh (#584): flock (state().flockBusy makes it time out), systemd-run (the backup), runuser (runs the
 // rest of its command), ffmpeg's volumedetect read (state().ffmpeg.peak, the max_volume it prints; null: the read
 // fails), git show <sha>:infra/provision.sh (a fake provision.sh that logs "provision <args>" to calls.log and writes
-// the commit it was given to .fm-deployed; a sha in state().provisionFails exits 1) and git log -1 --format=%s
+// the commit it was given to .fm-deployed; a sha in state().provisionFails exits 1, one in state().stationCommits names
+// the stations' templates) and git log -1 --format=%s
 // (state().titles[sha]). makeStubs({ commands: ["sleep"] }) adds a sleep that returns at once.
 //
 // makeStubs() gives { dir, root, bin, run(script, args, opts), calls(), stats(), state(), setState(fn), reset(), cleanup() }.
@@ -474,6 +475,8 @@ function stub(name, args) {
       if (args[0] === "is-active") return units.every((u) => unit(u).active) ? 0 : 3;
       if (args[0] === "enable") for (const u of units) Object.assign(unit(u), { enabled: true, active: args.includes("--now") || unit(u).active });
       if (args[0] === "restart" || args[0] === "start") for (const u of units) unit(u).active = true;
+      if (args[0] === "stop") for (const u of units) unit(u).active = false;
+      if (args[0] === "disable") for (const u of units) Object.assign(unit(u), { enabled: false, active: args.includes("--now") ? false : unit(u).active });
       save();
       return 0;
     }
@@ -514,7 +517,9 @@ function stub(name, args) {
       } else if (rest[0] === "show") {
         const [sha, file] = rest[1].split(":");
         if (file !== "infra/provision.sh") return 128;
-        process.stdout.write((s.provisionFails || []).includes(sha) ? "#!/usr/bin/env bash\necho \"provision $*\" >>\"$FM_STUB_DIR/calls.log\"\nexit 1\n" : FAKE_PROVISION);
+        // A sha in state().stationCommits is a commit with the stations (#599): its provision.sh names the templates.
+        const stations = (s.stationCommits || []).includes(sha) ? "# installs fm-stream@.service\n" : "";
+        process.stdout.write((s.provisionFails || []).includes(sha) ? "#!/usr/bin/env bash\necho \"provision $*\" >>\"$FM_STUB_DIR/calls.log\"\nexit 1\n" : FAKE_PROVISION + stations);
         return 0;
       } else if (rest[0] === "log") out((s.titles || {})[rest[rest.length - 1]] ?? `title of ${rest[rest.length - 1].slice(0, 7)}`);
       else if (rest[0] === "rev-parse") out(rest[1] === "FETCH_HEAD" ? s.heads[`${path.resolve(cwd)} FETCH_HEAD`] : s.heads[path.resolve(cwd)]);

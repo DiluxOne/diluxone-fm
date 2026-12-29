@@ -223,3 +223,17 @@ test("C6: AGENTS.md's overlay rule says no on-air text is under 18 px at 1280×7
   assert.match(rule, /No on-air text is under 18 px at 1280×720/, "the 18 px minimum");
   assert.match(rule, /`scene\/styles\.css`[^.]*`scene\/type-scale\.js`/, "where the one type scale lives");
 });
+
+// #564 C5: the band's steps are on the one scale (24, 28 and 32 px), the default 28 px; a capture scaled to 640×360,
+// the size YouTube's player takes with the chat open, still shows the band's text at 14 px or more.
+test("C5: the band's default step is 28 px, 14 px in a capture scaled to 640×360", () => {
+  const { typeScale } = load(["type-scale.js"]);
+  const steps = { "--type-band-normal": "bandNormal", "--type-band": "band", "--type-band-xl": "bandXl" };
+  for (const [prop, key] of Object.entries(steps)) assert.equal(resolvePx(`var(${prop})`), typeScale[key], `${prop} = FM.typeScale.${key}`);
+  assert.deepEqual([typeScale.bandNormal, typeScale.band, typeScale.bandXl], [24, 28, 32]);
+  assert.equal(resolvePx(declarations(".strip")["font-size"]), typeScale.band, "the band's default is the 28 px step");
+  const scaled = (typeScale.band * 640) / W;
+  assert.equal(scaled, 14);
+  assert.ok(scaled >= 14, `${scaled}px at 640×360`);
+  assert.equal((360 / H) * 2, 1, "640×360 is half of 1280×720 both ways");
+});
