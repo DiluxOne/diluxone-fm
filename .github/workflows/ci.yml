@@ -1,7 +1,8 @@
 # Unit tests and the end-to-end suite (fake YouTube, fake brain) on every pull request, in the merge queue and on main, as
 # two jobs at the same time ("unit" and "e2e", issue #483), recording coverage on the way (Node's for the unit tests and
 # the stack's processes, Chromium's for every page); the "coverage" job merges both over all source and applies the
-# gate in coverage.config.json.
+# gate in coverage.config.json. The "container" job (#505) builds the container image and runs its smoke test, as its
+# own check.
 # Self-contained: the repository is not on the organization's pipeline yet. Its jobs run on the organization's
 # runners (DX_RUNNER_HEAVY, as every private repository; GitHub's ubuntu-24.04 when it is not set).
 # One lane (issue #547): two runs at once overload the shared VM, so every run of this repository, from a pull request,
@@ -206,12 +207,16 @@ jobs:
 
   # The container image (#505): build it, inspect it and run its smoke test (health, music playing, a fresh on-air
   # frame, and settings, records and library kept across a restart on the same volume). Its own check: the required
-  # "test" does not wait for it.
+  # "test" does not wait for it. Like the suites, it runs only while its commit is current (#547).
   container:
+    needs: current
+    if: ${{ needs.current.outputs.current == 'true' }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
