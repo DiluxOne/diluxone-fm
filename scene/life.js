@@ -149,6 +149,8 @@
   // at once.
   const PUSH_MS = 1.0;
   const PILE_M = 0.1;
+  const STEP_INTO_M = 0.03; // m a sidestep on the spot may graze someone (separate() keeps that gap anyway)
+  const CROWD_SOON_M = 0.6; // m outside CROWD_M: a walker this close to her counts toward the crowd for the others
   const PILE_EDGE_PX = 180; // by the pier, left of this x on screen there is little room: nobody meets her there
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
@@ -540,6 +542,22 @@
       return Math.abs(Z1 - Z) <= max ? y1 : FM.space.fromGround(0, Z + Math.sign(Z1 - Z) * max)[1];
     }
 
+    // Would a sidestep on the spot to row y1 take p more than STEP_INTO_M into someone, its own dog included? A
+    // step aside never walks into a body standing beside it: separate() pushed them apart again every frame, against
+    // a taut leash it could not, and the pair drifted across the sand shoving whoever stood there (#554).
+    function stepsInto(p, y1) {
+      const at = FM.space.toGround(p.x, p.y);
+      const to = { X: at.X, Z: FM.space.toGround(p.x, y1).Z };
+      const r = radius(p);
+      const others = entities.filter((o) => o !== p && (o.kind === "person" || o.kind === "dog"));
+      const near = others.map((o) => ({ g: FM.space.toGround(o.x, o.y), r: radius(o) }));
+      if (lastDog && Number.isFinite(lastDog.x)) near.push({ g: FM.space.toGround(lastDog.x, lastDog.y), r: lastDog.r || FM.space.FOOTPRINT.estelita });
+      return near.some(({ g, r: or }) => {
+        const d1 = Math.hypot(to.X - g.X, to.Z - g.Z);
+        return d1 < r + or - STEP_INTO_M && d1 < Math.hypot(at.X - g.X, at.Z - g.Z);
+      });
+    }
+
     function radius(e) {
       if (e.kind === "person") return e.sit > 0.5 ? FM.space.FOOTPRINT.personSitting : e.crouch > 0.3 ? FM.space.FOOTPRINT.personCrouching : FM.space.FOOTPRINT.person;
       return e.breed.withers * 0.7;
@@ -590,7 +608,12 @@
           if (o === c || o.kind !== "person" || o.sit > 0.5) continue;
           if (keeps(o) && goesFirst(o, c)) continue; // o keeps its crouch; c waits standing (crouchGate)
           const g = FM.space.toGround(o.x, o.y);
+          // A step along the beach only where o's body faces and while it walks (#554): nobody is pushed backwards
+          // along their walk nor slides standing; a step in depth is a sidestep, as separate() takes it.
+          const fx = Math.cos(o.heading || 0);
+          const walking = (o.vx || 0) >= 0.5;
           const way = FM.bodySpace.wayOut(c, o).find(([dX, dZ]) => {
+            if (Math.abs(dX) > 1e-9 && (!walking || fx * Math.sign(dX) <= 0.5)) return false;
             const Z = g.Z + dZ;
             const sx = FM.space.fromGround(g.X + dX, Math.max(1, Z))[0];
             return Z >= zLo - 0.02 && Z <= zHi + 0.02 && sx > 20 && sx < W - 20;
@@ -612,14 +635,14 @@
       return pushed;
     }
 
-    // The people within CROWD_M of her.
-    function crowdOf(dogInfo) {
+    // The people within `within` m of her (CROWD_M by default).
+    function crowdOf(dogInfo, within = FM.bodySpace.CROWD_M) {
       if (!dogInfo || !Number.isFinite(dogInfo.x)) return [];
       const her = FM.space.toGround(dogInfo.x, dogInfo.y);
       return entities.filter((e) => {
         if (e.kind !== "person") return false;
         const g = FM.space.toGround(e.x, e.y);
-        return Math.hypot(g.X - her.X, g.Z - her.Z) < FM.bodySpace.CROWD_M;
+        return Math.hypot(g.X - her.X, g.Z - her.Z) < within;
       });
     }
 
@@ -708,7 +731,9 @@
       // With no way round her for a while, a walker squeezes past her too, as it would past anyone (#429).
       // Two people already close round her (#609): a walker passing by keeps CROWD_M from her, slowing or stopping
       // short like for anyone (the "crowd" holds it: it never squeezes past, and turns back after its wait).
-      const crowded = e.kind === "person" && !ignoreEstelita && !group && herCrowd.length >= FM.bodySpace.CROWD_MAX && !herCrowd.includes(e);
+      // Those about to come within CROWD_M count too (CROWD_SOON_M): two walkers closing on her from both sides with
+      // one person there already each saw room for one more, and both came in (#554).
+      const crowded = e.kind === "person" && !ignoreEstelita && !group && !herCrowd.includes(e) && herSoon.filter((o) => o !== e).length >= FM.bodySpace.CROWD_MAX;
       if (crowded) bodies.push({ id: "crowd", x: dogInfo.x, y: dogInfo.y, r: Math.max(dogInfo.r || FM.space.FOOTPRINT.estelita, FM.bodySpace.CROWD_M + 0.05 - r - 0.2) });
       else if (!ignoreEstelita && !(waited && lead.friendState === "leaving") && !(lead.squeezeHer > t)) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
       const [zLo, zHi] = laneBand(env);
@@ -1223,6 +1248,7 @@
 
     let frameBodies = []; // everyone's footprint this frame, computed once
     let herCrowd = []; // the people within CROWD_M of her this frame (#609)
+    let herSoon = []; // the people within CROWD_M + CROWD_SOON_M of her this frame (#554)
     let piles = new Set(); // pairs of bodies piled on one spot, pushed apart in steps until they no longer touch
     let lastDog = null;
     let lastEnv = null; // the beach's env as of the last update (her interests read the weather from it) // Estelita as of the last update (for the ball in her mouth)
@@ -1374,6 +1400,7 @@
       if (families) families.update(dt, t, env, dogInfo, familyContext(env, dogInfo));
       frameBodies = obstacles();
       herCrowd = crowdOf(dogInfo);
+      herSoon = crowdOf(dogInfo, FM.bodySpace.CROWD_M + CROWD_SOON_M);
       lastDog = dogInfo;
       lastEnv = env;
 
@@ -1753,7 +1780,9 @@
       if (p.climb) {
         // A beach chair still on the sand is folded and picked up first: it never slides along with them (#309).
         const chairDown = p.chair && !FM.human.chairPose(p.chair, t).canWalk;
-        climbPerson(p, dt, env, chairDown ? 0 : speed > 0 ? k : 1);
+        // Held by someone ahead (giveWay's k, which a stop leaves at 0 with speed 0), they climb no faster: at a
+        // full step they walked into another's dog (#554).
+        climbPerson(p, dt, env, chairDown ? 0 : speed > 0 || p.want > 0 ? k : 1);
         if (!up && Math.cos(p.heading - goal) > 0.995) {
           p.climb = false;
           p.lane = clamp(p.y, dryLine(env) + 6, LANE_BOTTOM);
@@ -1778,7 +1807,8 @@
       // spot, never in a jump (rowStep). A friend's owner, who does not swerve, keeps up with the friends' play.
       const eased = lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6));
       const sidestep = !passer || p.vx < SIDESTEP_K * p.speed;
-      const row = !sidestep ? p.y : p.friendSession ? eased : rowStep(p.y, eased, dt);
+      let row = !sidestep ? p.y : p.friendSession ? eased : rowStep(p.y, eased, dt);
+      if (passer && sidestep && row !== p.y && stepsInto(p, row)) row = p.y;
       setRow(p, leashRow(p, dog, clamp(row, dryLine(env) + 4, LANE_BOTTOM)));
       // The legs keep pace with the ground covered, small corrections in depth included.
       p.human.step(dt, Math.max(p.vx, covered(from, p) / dt), p.style, omega);
@@ -2242,8 +2272,9 @@
       const reach = Math.sqrt(Math.max(0, LEASH_M * LEASH_M - (a.Z - b.Z) ** 2));
       const limit = Math.max(reach, Math.abs(a.X - b.X));
       if (Math.abs(to.X - b.X) <= limit) return x;
+      // Cut short, they stop where they stand: a last part-step with the legs already stopped read as a slide.
       p.vx = 0;
-      return FM.space.fromGround(b.X + Math.sign(to.X - b.X) * limit, a.Z)[0];
+      return p.x;
     }
 
     // The same limit in depth: a new row y that would take them past LEASH_M from the dog is cut short at the
@@ -2379,7 +2410,9 @@
         // A friend's dog on the leash, coming or going: as before #554.
         d.x = leashX(d, d.owner, d.x + d.dir * d.vx * aligned * aligned * dt * s);
       } else walkHeading(d, d.owner, d.vx * aligned * aligned, dt, true);
-      if (!d.friendSession && d.vx < (d.owner ? SIDESTEP_K : DOG_SIDESTEP_K) * d.speed) setRow(d, lerp(d.y || d.lane, rowGoal, 1 - Math.exp(-dt * 2)));
+      // That step moves at most ROW_MS in depth, as a person's (rowStep): to a far row it jumped 0.2 m in a frame,
+      // into Estelita (#554).
+      if (!d.friendSession && d.vx < (d.owner ? SIDESTEP_K : DOG_SIDESTEP_K) * d.speed) setRow(d, rowStep(d.y || d.lane, lerp(d.y || d.lane, rowGoal, 1 - Math.exp(-dt * 2)), dt));
       const gait = Math.max(d.vx, covered(from, d) / dt); // small corrections in depth are stepped too
       d.rig.update(dt, t, { speed: gait / d.rig.scale, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
     }
