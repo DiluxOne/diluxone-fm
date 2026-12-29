@@ -11,6 +11,7 @@ import { SimulatedChat } from "./chat.ts";
 import { createAdminGuard } from "./admin-guard.ts";
 import { claudeComposer, type Composition } from "./composer.ts";
 import { startControlServer } from "./control-server.ts";
+import { blobStoreFromEnv } from "./blob-store.ts";
 import { openLibrary } from "./library.ts";
 import { startController } from "./controller.ts";
 import { CrowdEmulator, crowdPushDue } from "./crowd.ts";
@@ -20,9 +21,8 @@ import { loadEnvLocal } from "./env-local.ts";
 import { sceneEnv } from "./scene-env.ts";
 import { MUSIC_RANGES, musicFromSettings, rebaseMusic, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
-import { startDataDir } from "./data-dir.ts";
+import { startDataDir, startDatabase } from "./data-dir.ts";
 import { SettingsStore } from "./settings.ts";
-import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 import { WEATHER_DESCRIPTIONS } from "./weather.ts";
@@ -64,8 +64,17 @@ const scene = spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")
 });
 
 // How Claude is reached (claude-code or api engine, model, effort, billing), changed live from Laboratorio.
-const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { blocks: { passMinutes } }, log: console.log });
-// The choice made by hand survives a restart (settings.json); until then the environment picks.
+// Records in PostgreSQL (controller/storage.ts, FM_DATABASE_URL's database, the station FM_STATION_ID): checked and
+// migrated before anything else uses them (#594); the daily summary's older JSON files are imported once.
+const records = await startDatabase(env);
+if (records.line) {
+  console.log(records.line);
+  process.exit(1);
+}
+const storage = records.storage!;
+// The station's settings live in the records' database (#597): settings.json is imported once when the table is empty.
+const settings = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataDir, "settings.json"), defaults: { blocks: { passMinutes } }, log: console.log });
+// The choice made by hand survives a restart (the station's settings); until then the environment picks.
 let engine: EngineSettings = settings.get().engine ?? engineDefaults(env, mode);
 // The real brain, with a switch to make it fail on purpose and watch the autopilot take over.
 const realBrain = createConfiguredBrain({
@@ -77,12 +86,14 @@ const realBrain = createConfiguredBrain({
 let brainDown = false;
 const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulated failure", usageLimit: false, durationMs: 0 } : realBrain(input));
 
-// Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
-const storage = Storage.open(path.join(dataDir, "diluxone.db"));
-storage.importStatsDir(path.join(dataDir, "stats"));
+await storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
-// The library of recorded tracks (#485): FM_DATA_DIR/library, outside the repository; a bad manifest is refused.
-const library = openLibrary(path.join(dataDir, "library"));
+await usage.preload();
+// The library of recorded tracks (#485, #596): rows in the records' database, files in FM_DATA_DIR/library named by
+// their sha256, brought from the storage's `library` container (FM_STORAGE_ACCOUNT) by the sync and checked before they
+// play. A storage configuration that fails leaves the radio on what is on its disk.
+const blobs = await blobStoreFromEnv(env).catch((err) => (console.log(JSON.stringify({ storage: "refused", reason: (err as Error).message })), null));
+const library = await openLibrary({ dir: path.join(dataDir, "library"), db: storage.db, station: storage.station, blobs });
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 const chat = new SimulatedChat();
 // The composer: Claude writes a track sheet per track (prompts/track.md) with the creative controls of the
@@ -110,7 +121,7 @@ try {
   process.exit(1);
 }
 console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or the feed's token missing)");
-const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: ownOrigins(scenePort, simPort), settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine, library });
+const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: ownOrigins(scenePort, simPort), settings, usage, storage, backupDir: path.join(dataDir, "backups"), mode, composer, musicSettings: () => musicSettings, engine: () => engine, library });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 // A simulated weather from "Hora y clima" (a preset or the fields), or null for the real one.
 let weatherOverride: Record<string, unknown> | null = null;
@@ -141,7 +152,7 @@ const control = startControlServer({
   guard,
   chat,
   chatInfo: { source: "simulated", connected: true },
-  extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, routines: ["chase", "wrestle", "tug", "ball"], plans: dev.matrix(), speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, weatherPresets: weatherModel.PRESETS, musicRanges: MUSIC_RANGES }),
+  extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, routines: ["chase", "wrestle", "tug", "ball", "rest"], plans: dev.matrix(), speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, weatherPresets: weatherModel.PRESETS, musicRanges: MUSIC_RANGES }),
   extraState: devState,
   async routes(route, req, { json, readBody, push }) {
     switch (route) {

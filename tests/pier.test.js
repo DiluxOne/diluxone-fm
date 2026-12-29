@@ -117,7 +117,10 @@ test("the fisherman is already on the deck: he walks out, casts, fishes and walk
   const f = FM.pier.fisherman;
   const M = FM.pier.METERS;
   assert.equal(f.arrive(0, fakeHuman(FM), seeded(7)), true);
-  assert.equal(f.arrive(0, fakeHuman(FM), seeded(7)), false, "only one fisherman");
+  // Another one may come too (#576), to a spot of their own: the first one's view is what this test follows.
+  assert.equal(f.arrive(0, fakeHuman(FM), seeded(8)), true, "a second one walks in too");
+  const [one, two] = FM.pier.fishermen.states();
+  assert.ok(Math.abs(one.spotZ - two.spotZ) >= 2, "each at their own spot");
   // He first shows up already walking on the deck, out of the frame (head included): never climbing stairs.
   const first = f.state;
   const head = FM.pier.project(first.X, first.h + 1.9, first.Z);

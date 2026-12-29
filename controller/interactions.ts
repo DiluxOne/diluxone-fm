@@ -35,6 +35,9 @@ export type VisitLine = { now: { kind: string; name: string } | null; waiting: {
 export const WAITING_SHOWN = 8;
 
 // A visit as a line entry: one name, the group's names, or the crowd.
+export function lineEntry(v: SceneVisit): { kind: string; name: string } {
+  return entry(v);
+}
 function entry(v: SceneVisit): { kind: string; name: string } {
   if (v.kind === "greet_group") return { kind: v.kind, name: v.people.map((p) => p.name).join(", ") };
   if (v.kind === "crowd_greet") return { kind: v.kind, name: v.names.join(", ") };
@@ -79,7 +82,8 @@ export function requestersOf(messages: { author: string; channel?: string; text:
     seen.add(key);
     // A handle named like the radio still visits, but the scene never paints that name.
     const handle = sanitizeName(m.author.replace(/^@/, ""));
-    const name = handle && !impersonatesBot(handle) ? handle : "Alguien";
+    // The author as written too: sanitizeName drops digits, so "D1lo R4dio" would read "D lo R dio" (#578).
+    const name = handle && !impersonatesBot(handle) && !impersonatesBot(m.author) ? handle : "Alguien";
     out.push({ author: m.author, ...(m.channel && { channel: m.channel }), kind, name, look: fromName(name) });
   }
   return out;
@@ -107,6 +111,11 @@ export class VisitPlanner {
   snapshot(now: number): VisitLine {
     const waiting = [...this.#line.map(entry), ...this.#pool.map((r) => ({ kind: r.kind, name: r.name })), ...this.#friends.map((r) => ({ kind: r.kind, name: r.name }))].slice(0, WAITING_SHOWN);
     return { now: this.#current && now < this.#nextAt ? entry(this.#current) : null, waiting, slots_left: POOL_MAX - this.#pool.length };
+  }
+
+  // Whether the beach is taken: a visit on it, or planned ones still to come (#619: Estelita's line waits for them).
+  busy(now: number): boolean {
+    return this.#line.length > 0 || (this.#current !== null && now < this.#nextAt);
   }
 
   // A visit straight into the line (the dev center's buttons); false when the line is full.
