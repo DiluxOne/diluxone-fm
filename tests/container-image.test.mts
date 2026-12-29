@@ -87,10 +87,10 @@ test("the Dockerfile and its allow-list .dockerignore exist", () => {
 
 test("the .dockerignore keeps data, env files, secrets and the repository's history out, wherever they are", () => {
   const rules = dockerignoreRules(read(".dockerignore"));
-  for (const file of ["data/settings.json", "data/dev/library/library.json", ".env", ".env.local", "controller/.env.local", "scripts/.env", "infra/secrets.env", "scene/secrets.env", "controller/data/x.json", ".git/config", "node_modules/ws/index.js", "tests/infra.test.mts", "site/public/index.html", "docs/SPEC.md"]) {
+  for (const file of ["data/settings.json", "data/dev/library/library.json", ".env", ".env.local", "controller/.env.local", "scripts/.env", "infra/secrets.env", "scene/secrets.env", "controller/data/x.json", ".git/config", "node_modules/ws/index.js", "tests/infra.test.mts", "site/public/index.html", "docs/SPEC.md", "radio.env", "db.env", "tunnel.env"]) {
     assert.equal(ignored(rules, file), true, `${file} stays out of the build context`);
   }
-  for (const file of ["package.json", "package-lock.json", "controller/control.ts", "scene/index.html", "schema/round.schema.json", "presets/genres/index.json", "prompts/round.md", "scripts/serve-scene.js", "simulator/index.html", "infra/stream.sh", "infra/container/supervisor.ts"]) {
+  for (const file of ["package.json", "package-lock.json", "controller/control.ts", "scene/index.html", "schema/round.schema.json", "presets/genres/index.json", "prompts/round.md", "scripts/serve-scene.js", "simulator/index.html", "infra/stream.sh", "infra/lib/screen-size.sh", "infra/container/supervisor.ts"]) {
     assert.equal(ignored(rules, file), false, `${file} goes into the image`);
   }
 });

@@ -1,23 +1,21 @@
 # DiloFM in one container (#505, infra/README.md "Container"): Xvfb, PulseAudio, Chromium in kiosk, ffmpeg and the
 # Node controller, started and kept by infra/container/supervisor.ts in the order the systemd units use. No secret,
-# data or YouTube key is in the image: secrets come from the host's environment, and everything that persists lives
-# on the volume at /data. It runs as diluxone (uid 10001), with no sudo.
+# data or YouTube key is in the image: secrets come from the host's environment (FM_DATABASE_URL among them: the
+# records live in PostgreSQL, #594), and the files that persist live on the volume at /data. It runs as diluxone
+# (uid 10001), with no sudo.
 
-# better-sqlite3's native module, built (or fetched prebuilt) with the tools the final image does not carry.
+# The production dependencies, installed apart so the final image carries no npm cache.
 FROM node:26-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e AS deps
-RUN apt-get update \
-  && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends python3 make g++ ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/diluxone/fm
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 FROM node:26-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/diluxone/browsers
-# The same tools as infra/provision.sh: the display, the sound server, the encoder, curl for the health checks, and
-# tini as the container's init.
+# The same tools as infra/provision.sh: the display, the sound server, the encoder, jq for the station's stream.json
+# (infra/stream.sh, infra/lib/screen-size.sh), curl for the health checks, and tini as the container's init.
 RUN apt-get update \
-  && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends xvfb pulseaudio ffmpeg curl ca-certificates fonts-liberation tini \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends xvfb pulseaudio ffmpeg jq curl ca-certificates fonts-liberation tini \
   && rm -rf /var/lib/apt/lists/*
 # Chromium from the same Playwright install provision.sh uses, at the version package.json pins, linked where the
 # kiosk's command expects it.

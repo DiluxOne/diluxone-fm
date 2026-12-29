@@ -1,11 +1,13 @@
-// The container's process table (#505): the same commands the systemd units run on a host (infra/systemd/fm-*.service),
-// in their order, and the same processes each on-air restart step restarts (fm-<step>-restart.service). The commands
-// are fixed here; only the environment moves them (the display, the data, run and port paths).
+// The container's process table (#505): the same commands the station's systemd units run on a host
+// (infra/systemd/fm-*@.service, #599), as the station mar-de-ajo's (or FM_STATION_ID's), in their order, and the same
+// processes each on-air restart step restarts (fm-<step>-restart@.service). The commands are fixed here; only the
+// environment moves them (the display, the data, run and port paths).
 // tests/container-supervisor.test.mts checks the Xvfb, PulseAudio and Chromium arguments equal the units', so the
 // two cannot drift: a flag changed in a unit is changed here too.
 import fs from "node:fs";
 import path from "node:path";
 import type { RestartStep } from "../../controller/music-health.ts";
+import { stationId } from "../../controller/paths.ts";
 
 export type ProcessName = "xvfb" | "audio" | "scene" | "round" | "browser" | "stream";
 export type Readiness = { socket: string } | { port: number };
@@ -21,7 +23,7 @@ export type ProcessTable = Record<ProcessName, ProcessSpec>;
 // The units' order (After=): the display, the sound server, the scene, the controller, the kiosk, the stream.
 export const START_ORDER: readonly ProcessName[] = ["xvfb", "audio", "scene", "round", "browser", "stream"];
 
-// What each step of the on-air ladder restarts, as fm-<step>-restart.service's one `systemctl restart` line. A step
+// What each step of the on-air ladder restarts, as fm-<step>-restart@.service's one `systemctl restart` line. A step
 // never restarts the scene or the controller: the controller keeps the ladder in memory.
 export const STEP_PROCESSES: Record<RestartStep, readonly ProcessName[]> = {
   browser: ["browser", "stream"],
@@ -35,8 +37,11 @@ export const PULSEAUDIO_ARGS = ["--daemonize=no", "--exit-idle-time=-1", "--disa
 export const CHROMIUM_ARGS = ["--kiosk", "--start-fullscreen", "--window-size=1280,722", "--window-position=0,-1", "--force-device-scale-factor=1", "--disable-infobars", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble", "--password-store=basic", "--disable-features=Translate,TranslateUI", "--lang=es-AR", "--accept-lang=es-AR,es"];
 
 // The environment every process may see: no key, token or secret. The controller gets the host's whole
-// environment (its API key and YouTube credentials), the stream adds YT_STREAM_KEY, and nothing else gets either.
+// environment (its API key, database and YouTube credentials), the stream adds the stream keys, and nothing else
+// gets any of them.
 const SAFE = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "NODE_ENV", "FM_MODE", "FM_DATA_DIR", "FM_RUN_DIR"];
+// The station's sink, as mar-de-ajo's FM_PULSE_SINK on a host.
+const SINK = "fm";
 
 function pick(env: Record<string, string | undefined>, keys: string[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -53,6 +58,8 @@ function fresh(dir: string) {
 export function processTable(env: Record<string, string | undefined>): ProcessTable {
   const display = env.DISPLAY || ":99";
   const runDir = env.FM_RUN_DIR || "/run/diluxone";
+  // Refused unless a-z, 0-9 and -: it names the station's folder under FM_RUN_DIR.
+  const station = stationId(env);
   const scenePort = Number(env.FM_SCENE_PORT || 8080);
   const wsPort = Number(env.FM_WS_PORT || 8081);
   const pulseDir = path.join(runDir, "pulse");
@@ -60,18 +67,21 @@ export function processTable(env: Record<string, string | undefined>): ProcessTa
   const frame = path.join(runDir, "onair", "frame.jpg");
   const browserDir = path.join(runDir, "browser");
   const displayNumber = display.replace(/^:/, "").split(".")[0];
-  const base = { ...pick(env, SAFE), DISPLAY: display };
+  // screen-size.sh and stream.sh read the station's FM_RUN_DIR/<station>/stream.json (#597, #599).
+  const base = { ...pick(env, SAFE), DISPLAY: display, FM_RUN_DIR: runDir, FM_STATION_ID: station };
+  const screenSize = path.join(APP_DIR, "infra/lib/screen-size.sh");
   return {
     xvfb: {
-      command: "Xvfb",
-      args: [display, ...XVFB_ARGS],
+      // Through screen-size.sh, as fm-xvfb@: 1080p only when the station's stream.json asks for it.
+      command: screenSize,
+      args: ["/usr/bin/Xvfb", display, ...XVFB_ARGS],
       env: base,
       ready: { socket: `/tmp/.X11-unix/X${displayNumber}` },
       // A display killed hard leaves its lock behind, and the next Xvfb refuses to start on it.
       prepare: () => fs.rmSync(`/tmp/.X${displayNumber}-lock`, { force: true }),
     },
     audio: {
-      command: "pulseaudio",
+      command: "/usr/bin/pulseaudio",
       args: PULSEAUDIO_ARGS,
       env: { ...base, PULSE_RUNTIME_PATH: pulseDir },
       ready: { socket: path.join(pulseDir, "native") },
@@ -86,20 +96,20 @@ export function processTable(env: Record<string, string | undefined>): ProcessTa
     round: {
       command: process.execPath,
       args: ["controller/control.ts"],
-      env: { ...pick(env, Object.keys(env)), DISPLAY: display, FM_SPAWN_SCENE: "0", FM_RUN_DIR: runDir, PULSE_SERVER: pulseServer, FM_ONAIR_DEVICE: "fm.monitor", FM_ONAIR_FRAME: frame },
+      env: { ...pick(env, Object.keys(env)), DISPLAY: display, FM_SPAWN_SCENE: "0", FM_RUN_DIR: runDir, PULSE_SERVER: pulseServer, FM_ONAIR_DEVICE: `${SINK}.monitor`, FM_ONAIR_FRAME: frame },
       ready: { port: wsPort },
     },
     browser: {
-      command: "/opt/diluxone/bin/chromium",
-      args: [...CHROMIUM_ARGS, `--user-data-dir=${browserDir}`, "--noerrdialogs", `http://127.0.0.1:${scenePort}`],
-      env: { ...base, PULSE_SERVER: pulseServer, PULSE_SINK: "fm", LANGUAGE: "es_AR:es" },
+      command: screenSize,
+      args: ["/opt/diluxone/bin/chromium", ...CHROMIUM_ARGS, `--user-data-dir=${browserDir}`, "--noerrdialogs", `http://127.0.0.1:${scenePort}`],
+      env: { ...base, PULSE_SERVER: pulseServer, PULSE_SINK: SINK, LANGUAGE: "es_AR:es" },
       // A profile of its own on every start, like the unit's RuntimeDirectory: no old session or crash flag.
       prepare: () => fresh(browserDir),
     },
     stream: {
       command: path.join(APP_DIR, "infra/stream.sh"),
       args: [],
-      env: { ...base, PULSE_SERVER: pulseServer, FM_ONAIR_FRAME: frame, ...pick(env, ["YT_STREAM_KEY"]) },
+      env: { ...base, PULSE_SERVER: pulseServer, FM_PULSE_SINK: SINK, FM_ONAIR_FRAME: frame, ...pick(env, ["YT_STREAM_KEY", "YT_TEST_STREAM_KEY"]) },
       // A fresh folder for the frame on every start, like the unit's RuntimeDirectory: ffmpeg will not overwrite a
       // frame an earlier run left there.
       prepare: () => fresh(path.dirname(frame)),

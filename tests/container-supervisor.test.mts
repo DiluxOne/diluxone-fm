@@ -62,9 +62,10 @@ function launch(t: test.TestContext): Run {
 }
 
 let clock = Math.floor(Date.now() / 1000) + 10;
-// Writes the trigger as the controller does, each time with a later mtime (PathModified's change).
+// Writes the trigger as the controller does, in the station's run folder (FM_RUN_DIR/<station>/, #599), each time with
+// a later mtime (PathModified's change).
 function trigger(dir: string, step: string) {
-  const file = path.join(dir, `${step}-restart`);
+  const file = path.join(dir, "mar-de-ajo", `${step}-restart`);
   fs.writeFileSync(file, `${new Date().toISOString()}\n`);
   clock += 10;
   fs.utimesSync(file, clock, clock);
@@ -115,25 +116,48 @@ function execStart(unit: string): string[] {
 
 test("the table's commands and steps are the systemd units'", async () => {
   assert.ok(fs.existsSync(path.join(ROOT, "infra/container/processes.ts")), "the container's process table exists");
-  const { processTable, STEP_PROCESSES, START_ORDER } = await import("../infra/container/processes.ts");
+  const { processTable, STEP_PROCESSES, START_ORDER, APP_DIR } = await import("../infra/container/processes.ts");
   const table = processTable({ DISPLAY: ":99", FM_RUN_DIR: "/run/diluxone" });
+  // The station's units (#599) as mar-de-ajo's: its display, sink, scene URL, and the app where the image keeps it.
+  const unit = (name: string) =>
+    execStart(name).map((a) =>
+      a
+        .replace("/opt/diluxone/fm/", `${APP_DIR}/`)
+        .replace("${DISPLAY}", ":99")
+        .replace("${FM_PULSE_SINK}", "fm")
+        .replace("${FM_SCENE_URL}", "http://127.0.0.1:8080")
+        .replace("--user-data-dir=/run/diluxone-browser-%i", "--user-data-dir=/run/diluxone/browser"),
+    );
   assert.deepEqual(START_ORDER, NAMES);
-  assert.deepEqual([table.xvfb.command, ...table.xvfb.args], ["Xvfb", ...execStart("fm-xvfb.service").slice(1)].map((a) => a.replace("${DISPLAY}", ":99")));
-  assert.deepEqual(table.audio.args, execStart("fm-audio.service").slice(1).map((a) => (a === "--log-target=journal" ? "--log-target=stderr" : a)), "PulseAudio's line, logging to stderr");
-  assert.deepEqual(table.browser.args, execStart("fm-browser.service").slice(1).map((a) => a.replace("--user-data-dir=/run/diluxone-browser", "--user-data-dir=/run/diluxone/browser")));
-  assert.equal(table.browser.command, execStart("fm-browser.service")[0]);
-  assert.deepEqual([table.scene.args, table.round.args], [execStart("fm-scene.service").slice(1), execStart("fm-round.service").slice(1)]);
+  assert.deepEqual([table.xvfb.command, ...table.xvfb.args], unit("fm-xvfb@.service"), "Xvfb through screen-size.sh, as the unit");
+  const audio = unit("fm-audio@.service");
+  assert.deepEqual(audio.slice(0, 2), ["/usr/bin/env", "PULSE_RUNTIME_PATH=${FM_PULSE_DIR}"]);
+  assert.equal(table.audio.command, audio[2]);
+  assert.deepEqual(table.audio.args, audio.slice(3).map((a) => (a === "--log-target=journal" ? "--log-target=stderr" : a)), "PulseAudio's line, logging to stderr");
+  assert.equal(table.audio.env.PULSE_RUNTIME_PATH, "/run/diluxone/pulse");
+  assert.deepEqual([table.browser.command, ...table.browser.args], unit("fm-browser@.service"), "Chromium through screen-size.sh, as the unit");
+  assert.deepEqual([table.scene.args, table.round.args], [execStart("fm-scene@.service").slice(1), execStart("fm-round@.service").slice(1)]);
   assert.ok(table.stream.command.endsWith("infra/stream.sh"));
+  assert.equal(execStart("fm-stream@.service")[0], "/opt/diluxone/fm/infra/stream.sh");
   for (const step of ["browser", "audio", "stack"] as const) {
-    const units = execStart(`fm-${step}-restart.service`).slice(2).map((u) => u.replace(/^fm-|\.service$/g, ""));
-    assert.deepEqual([...STEP_PROCESSES[step]], units, `${step} restarts what fm-${step}-restart.service restarts`);
+    const units = execStart(`fm-${step}-restart@.service`).slice(2).map((u) => u.replace(/^fm-|@%i\.service$/g, ""));
+    assert.deepEqual([...STEP_PROCESSES[step]], units, `${step} restarts what fm-${step}-restart@.service restarts`);
   }
   assert.equal(table.round.env.FM_ONAIR_FRAME, "/run/diluxone/onair/frame.jpg");
   assert.equal(table.round.env.FM_SPAWN_SCENE, "0");
-  for (const name of ["xvfb", "audio", "scene", "browser"] as const) {
-    assert.ok(!Object.keys(processTable({ ANTHROPIC_API_KEY: "x", YT_STREAM_KEY: "y", YT_CLIENT_SECRET: "z" })[name].env).some((k) => /KEY|SECRET|TOKEN/.test(k)), `${name} gets no secret`);
+  // What reads the station's stream.json (screen-size.sh, stream.sh) finds it: the run folder and the station.
+  for (const name of ["xvfb", "browser", "stream"] as const) {
+    assert.equal(table[name].env.FM_RUN_DIR, "/run/diluxone", `${name} gets FM_RUN_DIR`);
+    assert.equal(table[name].env.FM_STATION_ID, "mar-de-ajo", `${name} gets the station`);
   }
-  assert.equal(processTable({ YT_STREAM_KEY: "y" }).stream.env.YT_STREAM_KEY, "y", "only the stream gets the stream key");
+  assert.equal(table.stream.env.FM_PULSE_SINK, "fm", "the stream records the station's sink");
+  assert.equal(processTable({ FM_STATION_ID: "playa-norte" }).stream.env.FM_STATION_ID, "playa-norte");
+  assert.throws(() => processTable({ FM_STATION_ID: "../x" }), /FM_STATION_ID/);
+  for (const name of ["xvfb", "audio", "scene", "browser"] as const) {
+    assert.ok(!Object.keys(processTable({ ANTHROPIC_API_KEY: "x", YT_STREAM_KEY: "y", YT_TEST_STREAM_KEY: "w", YT_CLIENT_SECRET: "z", FM_DATABASE_URL: "postgres://u:p@127.0.0.1/d" })[name].env).some((k) => /KEY|SECRET|TOKEN|DATABASE/.test(k)), `${name} gets no secret`);
+  }
+  const stream = processTable({ YT_STREAM_KEY: "y", YT_TEST_STREAM_KEY: "w", FM_DATABASE_URL: "postgres://u:p@127.0.0.1/d" }).stream.env;
+  assert.deepEqual([stream.YT_STREAM_KEY, stream.YT_TEST_STREAM_KEY, stream.FM_DATABASE_URL], ["y", "w", undefined], "only the stream gets the stream keys, and not the database");
 });
 
 // C5: in production the supervisor checks the admin identity before it starts anything. PATH points at an empty
@@ -161,6 +185,17 @@ test("production with Tailscale and no login allowed, or both sources at once, r
   assert.match(refused(t, { FM_CF_ACCESS_TEAM_DOMAIN: "team.example.com", FM_CF_ACCESS_AUD: "aud", FM_TS_ALLOWED_LOGINS: "a@example.com" }), /one identity source/);
   const reason = refused(t, { FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "secret-login@example.com", FM_CF_ACCESS_AUD: "secret-aud-value" });
   assert.doesNotMatch(reason, /secret-login|secret-aud-value/, "the reason names variables, never their values");
+});
+
+// #594 on main: the records live in PostgreSQL, and a controller with no database exits at once. The container says so
+// once and starts nothing, instead of restarting the controller every 5 s; the reason names variables, never a URL.
+test("production with an admin identity and no database refuses to start, with the reason in the log", (t) => {
+  const identity = { FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "a@example.com" };
+  const reason = refused(t, identity);
+  assert.match(reason, /FM_DATABASE_URL/);
+  assert.match(reason, /refuses to start/);
+  assert.match(refused(t, { ...identity, FM_DATABASE_URL: "mysql://u:secret-pass@127.0.0.1/x" }), /FM_DATABASE_URL: not a postgres/, "a URL the controller would refuse stops it too");
+  assert.doesNotMatch(refused(t, { ...identity, FM_DATABASE_URL: "mysql://u:secret-pass@127.0.0.1/x" }), /secret-pass/, "never the URL's password");
 });
 
 test("requireAdminIdentity accepts one complete source", async () => {

@@ -1,11 +1,34 @@
 # DiloFM in one container on any machine with Docker (#505, infra/README.md "Container"): `docker compose up -d`.
-# Secrets come only from radio.env, next to this file and never in the repository (FM_ADMIN_IDENTITY and its
-# variables, ANTHROPIC_API_KEY, the YouTube credentials, YT_STREAM_KEY). Everything that persists is on the named
-# volume fm-data at /data. No port is published: the control center and the scene listen on 127.0.0.1 inside the
-# container, and an admin reaches them through the tunnel sidecar (the `tunnel` profile), which shares its network.
+# Secrets come only from radio.env and db.env, next to this file and never in the repository (FM_ADMIN_IDENTITY and
+# its variables, FM_DATABASE_URL, ANTHROPIC_API_KEY, the YouTube credentials, YT_STREAM_KEY; the database's
+# POSTGRES_* in db.env). The radio's files persist on the named volume fm-data at /data, its records (#594) in the
+# PostgreSQL beside it, on fm-db. No port is published: the database, the control center and the scene listen on
+# 127.0.0.1 of one network namespace (the radio joins the database's), and an admin reaches the control center
+# through the tunnel sidecar (the `tunnel` profile), which shares it too.
 name: dilofm
 
 services:
+  # The records' PostgreSQL, on loopback only: the radio reaches it at 127.0.0.1:5432 (FM_DATABASE_URL), where the
+  # controller needs no TLS, and nothing outside the namespace can.
+  db:
+    image: postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    env_file:
+      - path: db.env
+        required: true
+    volumes:
+      - fm-db:/var/lib/postgresql/data
+    shm_size: 256m
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+
   radio:
     build: .
     image: diluxone-fm:local
@@ -14,6 +37,10 @@ services:
         required: true
     volumes:
       - fm-data:/data
+    network_mode: "service:db"
+    depends_on:
+      db:
+        condition: service_healthy
     shm_size: 1g
     restart: unless-stopped
     # The supervisor stops the processes one by one, the controller closing its records last.
@@ -50,3 +77,4 @@ services:
 
 volumes:
   fm-data:
+  fm-db:

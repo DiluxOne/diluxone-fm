@@ -12,6 +12,7 @@
 !scripts/
 !simulator/
 !infra/stream.sh
+!infra/lib/screen-size.sh
 !infra/container/
 # Never, even inside a folder brought back above.
 **/data

@@ -1,15 +1,18 @@
 // The container's init (#505, infra/README.md "Container"): starts the processes the systemd units run on a host, in
 // their order, each once the one before is ready (the X socket, the Pulse socket, the scene's and the controller's
 // ports), and brings back any that exits 5 s later, like Restart=always with RestartSec=5. It is the on-air
-// watchdog's path units too: a change of FM_RUN_DIR/<step>-restart's mtime (PathModified) restarts that step's fixed
+// watchdog's path units too: a change of FM_RUN_DIR/<station>/<step>-restart's mtime (PathModified, #599) restarts that step's fixed
 // processes (STEP_PROCESSES), at most 2 times per step every 15 minutes (StartLimitBurst); the file's content is
-// never read. In production it starts nothing without one complete admin identity source (requireAdminIdentity). Its log lines name a process or a step and what happened; it never prints the environment.
+// never read. In production it starts nothing without one complete admin identity source (requireAdminIdentity), nor
+// without a database the controller could open (#594: the records live in PostgreSQL). Its log lines name a process or a step and what happened; it never prints the environment.
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import { RESTART_STEPS, type RestartStep } from "../../controller/music-health.ts";
 import { requireAdminIdentity } from "../../controller/admin-guard.ts";
 import { modeFrom } from "../../controller/mode.ts";
+import { restartFiles, stationRunDir } from "../../controller/paths.ts";
+import { databaseConfigured, databaseTarget } from "../../controller/store/connect.ts";
 import { APP_DIR, START_ORDER, STEP_PROCESSES, processTable, type ProcessName, type ProcessTable, type Readiness } from "./processes.ts";
 
 export const RESTART_MS = 5_000;
@@ -139,17 +142,17 @@ function mtime(file: string): number | null {
   }
 }
 
-// Watches FM_RUN_DIR/<step>-restart: a new mtime, once it holds for a poll, asks for that step, run one at a time, each step at most
+// Watches each step's trigger file (FM_RUN_DIR/<station>/<step>-restart, controller/paths.ts restartFiles): a new mtime, once it holds for a poll, asks for that step, run one at a time, each step at most
 // STEP_BURST times in STEP_WINDOW_MS. A file there before the watch starts is no request.
-export function watchTriggers(runDir: string, run: (step: RestartStep) => Promise<void>, o: { pollMs?: number; now?: () => number } = {}): { stop(): void } {
+export function watchTriggers(files: Record<RestartStep, string>, run: (step: RestartStep) => Promise<void>, o: { pollMs?: number; now?: () => number } = {}): { stop(): void } {
   const now = o.now || Date.now;
-  const seen = Object.fromEntries(RESTART_STEPS.map((step) => [step, mtime(`${runDir}/${step}-restart`)])) as Record<RestartStep, number | null>;
+  const seen = Object.fromEntries(RESTART_STEPS.map((step) => [step, mtime(files[step])])) as Record<RestartStep, number | null>;
   const moving: Record<RestartStep, number | null> = { browser: null, audio: null, stack: null };
   const done: Record<RestartStep, number[]> = { browser: [], audio: [], stack: [] };
   let queue = Promise.resolve();
   const timer = setInterval(() => {
     for (const step of RESTART_STEPS) {
-      const m = mtime(`${runDir}/${step}-restart`);
+      const m = mtime(files[step]);
       if (m === null || m === seen[step]) continue;
       // One write can move the mtime twice (a shell truncates, then writes): a new mtime counts once it holds
       // for one poll, so a single request is a single restart.
@@ -179,6 +182,13 @@ function testTable(file: string, table: ProcessTable): ProcessTable {
   return Object.fromEntries(START_ORDER.map((name) => [name, { command: fakes[name].command, args: fakes[name].args, env: table[name].env }])) as ProcessTable;
 }
 
+// The records' database (#594): FM_DATABASE_URL (a postgres:// URL) or FM_DATABASE_AUTH=entra with its variables, as
+// the controller reads them. Throws with a reason that names variables, never the URL or its password.
+export function requireDatabase(env: Record<string, string | undefined>): void {
+  if (!databaseConfigured(env)) throw new Error("no database: set FM_DATABASE_URL (a postgres:// URL) or FM_DATABASE_AUTH=entra");
+  databaseTarget(env);
+}
+
 export async function main(env: Record<string, string | undefined> = process.env) {
   const production = modeFrom(env) === "production";
   // Production starts only with one complete admin identity source: the image never runs a control center nobody
@@ -195,11 +205,25 @@ export async function main(env: Record<string, string | undefined> = process.env
     console.error("FM_SUPERVISOR_TABLE is for the tests only: the supervisor refuses to start with it in production");
     process.exit(1);
   }
-  const runDir = env.FM_RUN_DIR || "/run/diluxone";
-  fs.mkdirSync(runDir, { recursive: true, mode: 0o750 });
-  const real = processTable(env);
+  if (production) {
+    try {
+      requireDatabase(env);
+    } catch (err) {
+      console.error(`${(err as Error).message}: the container refuses to start`);
+      process.exit(1);
+    }
+  }
+  let real: ProcessTable;
+  try {
+    real = processTable(env);
+  } catch (err) {
+    console.error(`${(err as Error).message}: the container refuses to start`);
+    process.exit(1);
+  }
+  // The station's run folder (FM_RUN_DIR/<station>/): its trigger files and stream.json, as tmpfiles.d makes it on a host.
+  fs.mkdirSync(stationRunDir(env), { recursive: true, mode: 0o750 });
   const supervisor = createSupervisor(env.FM_SUPERVISOR_TABLE ? testTable(env.FM_SUPERVISOR_TABLE, real) : real);
-  const triggers = watchTriggers(runDir, (step) => supervisor.restart(STEP_PROCESSES[step]));
+  const triggers = watchTriggers(restartFiles(env), (step) => supervisor.restart(STEP_PROCESSES[step]));
   const shutdown = async (signal: string) => {
     log("shutdown", { signal });
     triggers.stop();

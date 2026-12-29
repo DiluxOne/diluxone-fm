@@ -1,10 +1,11 @@
 // The container's smoke test (#505, C2 and C4). Always: the Dockerfile, compose.yaml and the fixture data volume
 // exist. Only with FM_CONTAINER_SMOKE=1 are the Docker tests registered at all (the CI `container` job, after `docker build -t diluxone-fm:test .`): the image
-// starts on a volume seeded from tests/fixtures/container-data, in production with Tailscale as the admin identity,
-// no YouTube key (the stream encodes to a null sink) and no API key (the autopilot plays), and within 60 s the
-// controller's health is fresh with the scene connected and its music playing, the on-air frame is fresh and the
-// image's HEALTHCHECK passes; stopped and started again on the same volume, its settings, records and library are
-// the same as before.
+// starts on a volume seeded from tests/fixtures/container-data, next to a PostgreSQL for its records (#594) that
+// listens on the loopback of the network namespace both share (as compose.yaml runs them), in production with
+// Tailscale as the admin identity, no YouTube key (the stream encodes to a null sink) and no API key (the autopilot
+// plays), and within 60 s the controller's health is fresh with the scene connected and its music playing, the on-air
+// frame is fresh and the image's HEALTHCHECK passes; stopped and started again on the same volume and database, its
+// settings, records and library are the same as before.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -18,6 +19,10 @@ const SMOKE = process.env.FM_CONTAINER_SMOKE === "1";
 const LOGIN = "smoke@example.com";
 const START_MS = 60_000;
 const id = `fm-smoke-${process.pid}`;
+const db = `${id}-db`;
+// The PostgreSQL compose.yaml runs, pinned to the same digest.
+const POSTGRES = "postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8";
+const DB_URL = "postgres://dilofm:smoke-only@127.0.0.1:5432/dilofm";
 
 function docker(args: string[], o: { check?: boolean } = {}) {
   const r = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -27,8 +32,19 @@ function docker(args: string[], o: { check?: boolean } = {}) {
 
 const inContainer = (...cmd: string[]) => docker(["exec", id, ...cmd], { check: false });
 
+// The database first, listening only on its loopback, which the radio shares (--network container:<db>).
+async function runDatabase() {
+  docker(["run", "-d", "--name", db, "-e", "POSTGRES_USER=dilofm", "-e", "POSTGRES_PASSWORD=smoke-only", "-e", "POSTGRES_DB=dilofm", "-v", `${db}:/var/lib/postgresql/data`, POSTGRES, "postgres", "-c", "listen_addresses=127.0.0.1"]);
+  const until = Date.now() + 60_000;
+  while (Date.now() < until) {
+    if (docker(["exec", db, "pg_isready", "-h", "127.0.0.1", "-U", "dilofm", "-d", "dilofm"], { check: false }).status === 0) return;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  assert.fail("the database was not ready within 60 s");
+}
+
 function runContainer() {
-  docker(["run", "-d", "--name", id, "--shm-size", "1g", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--security-opt", `seccomp=${path.join(ROOT, "infra/container/seccomp-chromium.json")}`, "-e", "FM_ADMIN_IDENTITY=tailscale", "-e", `FM_TS_ALLOWED_LOGINS=${LOGIN}`, "-v", `${id}:/data`, IMAGE]);
+  docker(["run", "-d", "--name", id, "--network", `container:${db}`, "--shm-size", "1g", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--security-opt", `seccomp=${path.join(ROOT, "infra/container/seccomp-chromium.json")}`, "-e", "FM_ADMIN_IDENTITY=tailscale", "-e", `FM_TS_ALLOWED_LOGINS=${LOGIN}`, "-e", `FM_DATABASE_URL=${DB_URL}`, "-v", `${id}:/data`, IMAGE]);
 }
 
 // What the running container says about itself: health.json, the frame's age, the frame route and the HEALTHCHECK.
@@ -63,25 +79,35 @@ async function waitHealthy(t: test.TestContext) {
 }
 
 function cleanup() {
-  docker(["rm", "-f", id], { check: false });
-  docker(["volume", "rm", "-f", id], { check: false });
+  docker(["rm", "-f", id, db], { check: false });
+  docker(["volume", "rm", "-f", id, db], { check: false });
+}
+
+// A fresh volume seeded from the fixture, and a fresh database.
+async function seed() {
+  cleanup();
+  docker(["volume", "create", id]);
+  docker(["run", "--rm", "-v", `${id}:/data`, "-v", `${FIXTURE}:/seed:ro`, "--entrypoint", "sh", IMAGE, "-c", "cp -R /seed/. /data/"]);
+  await runDatabase();
 }
 
 test("the image, its compose file and the fixture data volume exist", () => {
-  for (const file of ["Dockerfile", "compose.yaml", "tests/fixtures/container-data/settings.json", "tests/fixtures/container-data/library/library.json"]) {
+  for (const file of ["Dockerfile", "compose.yaml", "tests/fixtures/container-data/settings.json"]) {
     assert.ok(fs.existsSync(path.join(ROOT, file)), `${file} exists`);
   }
   const compose = fs.readFileSync(path.join(ROOT, "compose.yaml"), "utf8");
   assert.match(compose, /fm-data:\/data/, "compose mounts the named volume fm-data at /data");
   assert.doesNotMatch(compose, /^\s*ports:/m, "compose publishes no port: everything listens on 127.0.0.1");
+  assert.ok(compose.includes(POSTGRES), "compose runs the PostgreSQL the smoke test runs");
+  assert.match(compose, /listen_addresses=127\.0\.0\.1/, "the database listens on loopback only");
+  assert.match(compose, /network_mode: "service:db"/, "the radio shares the database's loopback");
+  assert.match(compose, /fm-db:\/var\/lib\/postgresql\/data/, "the records persist on their own named volume");
   assert.match(fs.readFileSync(path.join(ROOT, "Dockerfile"), "utf8"), /ENTRYPOINT \[.*"node", "infra\/container\/supervisor\.ts"\]/, "the supervisor is the image's entry point");
 });
 
 if (SMOKE) test("the container starts on a seeded volume and is healthy within 60 s: health, music playing, on-air frame", { timeout: 240_000 }, async (t) => {
-  cleanup();
   t.after(cleanup);
-  docker(["volume", "create", id]);
-  docker(["run", "--rm", "-v", `${id}:/data`, "-v", `${FIXTURE}:/seed:ro`, "--entrypoint", "sh", IMAGE, "-c", "cp -R /seed/. /data/"]);
+  await seed();
   runContainer();
   const seen = await waitHealthy(t);
   assert.equal(seen.health!.music.state, "playing", "the scene reports music_state playing");
@@ -92,56 +118,58 @@ if (SMOKE) test("the container starts on a seeded volume and is healthy within 6
   assert.doesNotMatch(logs.stdout + logs.stderr, /refuses to start|FM_ADMIN_IDENTITY must/, "the identity was accepted");
 });
 
-// Every table's rows in diluxone.db, read inside the container with the image's own better-sqlite3: for each table its
-// highest rowid and a digest of the rowids up to `upTo` (all of them when not given): a row's key, since some rows
-// are counters the radio updates in place (the day's summary).
-function records(upTo?: Record<string, number>): Record<string, { max: number; digest: string }> {
-  const script = `
-    const Database = require("better-sqlite3");
-    const { createHash } = require("node:crypto");
-    const upTo = JSON.parse(process.argv[1]);
-    const db = new Database("/data/diluxone.db", { readonly: true, fileMustExist: true });
-    const out = {};
-    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) {
-      try {
-        const max = db.prepare(\`SELECT COALESCE(MAX(rowid), 0) AS m FROM "\${name}"\`).get().m;
-        const rows = db.prepare(\`SELECT rowid AS id FROM "\${name}" WHERE rowid <= ? ORDER BY rowid\`).all(upTo[name] ?? max);
-        out[name] = { max, digest: createHash("sha256").update(JSON.stringify(rows)).digest("hex") };
-      } catch {}
-    }
-    console.log(JSON.stringify(out));`;
-  const r = inContainer("node", "-e", script, JSON.stringify(upTo ?? {}));
-  assert.equal(r.status, 0, r.stderr);
-  return JSON.parse(r.stdout);
+// The key of every row of every table in the database, read with psql in the database's container: a row's key,
+// since some rows are counters the radio updates in place (the day's summary).
+function records(): Record<string, string[]> {
+  const psql = (sql: string) => {
+    const r = docker(["exec", db, "psql", "-U", "dilofm", "-d", "dilofm", "-At", "-F", "\t", "-c", sql], { check: false });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.split("\n").filter(Boolean);
+  };
+  const keys = psql(`SELECT c.table_name, string_agg(format('%I', k.column_name), ',' ORDER BY k.ordinal_position)
+    FROM information_schema.table_constraints c JOIN information_schema.key_column_usage k
+      ON k.constraint_schema = c.constraint_schema AND k.constraint_name = c.constraint_name AND k.table_name = c.table_name
+    WHERE c.constraint_type = 'PRIMARY KEY' AND c.table_schema = 'public' GROUP BY c.table_name`);
+  const out: Record<string, string[]> = {};
+  for (const line of keys) {
+    const [table, columns] = line.split("\t");
+    out[table] = psql(`SELECT md5(ROW(${columns})::text) FROM "${table}"`).sort();
+  }
+  return out;
 }
 
-// A file on the volume, read while the container is stopped.
-function volumeFile(file: string): string {
-  return docker(["run", "--rm", "-v", `${id}:/data:ro`, "--entrypoint", "cat", IMAGE, `/data/${file}`]).stdout;
+// The station's settings row (data and version), as the database holds it.
+function settingsRow(): { data: { rounds: { repliesPerDay: number } }; version: number } {
+  const r = docker(["exec", db, "psql", "-U", "dilofm", "-d", "dilofm", "-At", "-c", "SELECT json_build_object('data', data, 'version', version) FROM station_settings WHERE station_id = 'mar-de-ajo'"]);
+  return JSON.parse(r.stdout.trim());
 }
 
-if (SMOKE) test("stopped and started again on the same volume, its settings, records and library are the same", { timeout: 400_000 }, async (t) => {
-  cleanup();
+// The library's files on the volume, each with its sha256, read while the radio is stopped.
+function libraryFiles(): string {
+  return docker(["run", "--rm", "-v", `${id}:/data:ro`, "--entrypoint", "sh", IMAGE, "-c", "cd /data && { find library -type f 2>/dev/null | sort | xargs -r sha256sum; }"]).stdout;
+}
+
+if (SMOKE) test("stopped and started again on the same volume and database, its settings, records and library are the same", { timeout: 400_000 }, async (t) => {
   t.after(cleanup);
-  docker(["volume", "create", id]);
-  docker(["run", "--rm", "-v", `${id}:/data`, "-v", `${FIXTURE}:/seed:ro`, "--entrypoint", "sh", IMAGE, "-c", "cp -R /seed/. /data/"]);
+  await seed();
   runContainer();
   await waitHealthy(t);
   const first = records();
-  assert.ok(Object.values(first).some((table) => table.max > 0), "the first run wrote records");
+  assert.ok(Object.values(first).some((rows) => rows.length > 0), "the first run wrote records");
   docker(["stop", "-t", "30", id]);
-  const settings = volumeFile("settings.json");
-  const library = volumeFile("library/library.json");
-  assert.equal(JSON.parse(settings).rounds.repliesPerDay, 120, "the fixture's settings were kept on the volume");
+  const settings = settingsRow();
+  assert.equal(settings.data.rounds.repliesPerDay, 120, "the fixture's settings.json was imported into the database");
+  const library = libraryFiles();
 
   docker(["start", id]);
   await waitHealthy(t);
-  const again = records(Object.fromEntries(Object.entries(first).map(([name, table]) => [name, table.max])));
-  for (const [name, table] of Object.entries(first)) {
-    assert.ok(again[name], `table ${name} is still there`);
-    assert.equal(again[name].digest, table.digest, `every row ${name} had before the restart is still there`);
+  const again = records();
+  for (const [table, rows] of Object.entries(first)) {
+    assert.ok(again[table], `table ${table} is still there`);
+    const kept = new Set(again[table]);
+    assert.deepEqual(rows.filter((row) => !kept.has(row)), [], `every row ${table} had before the restart is still there`);
   }
   docker(["stop", "-t", "30", id]);
-  assert.equal(volumeFile("settings.json"), settings, "settings.json is byte-equal");
-  assert.equal(volumeFile("library/library.json"), library, "library/library.json is byte-equal");
+  assert.deepEqual(settingsRow(), settings, "the station's settings are the same");
+  assert.equal(libraryFiles(), library, "the library's files are the same");
 });
