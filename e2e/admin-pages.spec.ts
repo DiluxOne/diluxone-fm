@@ -148,6 +148,16 @@ test("C5 (#513): Chat changes the margin and the messages' share, audited, and I
   await until(async () => Boolean((await stack.config()).youtube?.quota?.shares), 30_000);
   const section = await open(page, "chat");
   await expect(section.locator("#yt-margin")).toHaveValue("1000");
+  // The one save model (#527): Guardar only with a change; "Valores de fábrica" fills the defaults, never saves.
+  await expect(section.locator("#yt-save")).toBeDisabled();
+  await section.locator("#yt-margin").fill("1500");
+  await expect(section.locator("#yt-save")).toBeEnabled();
+  // The stack reads with 1 s paces: the factory fills its 20, 90 and 300 s, a change Guardar would save.
+  await section.locator("#yt-defaults").click();
+  await expect(section.locator("#yt-margin")).toHaveValue("1000");
+  await expect(section.locator("#yt-active")).toHaveValue("20");
+  await expect(section.locator("#yt-empty")).toHaveValue("300");
+  await expect(section.locator("#yt-save")).toBeEnabled();
   await section.locator("#yt-margin").fill("1500");
   await section.locator("#yt-messages").fill("2500");
   // Reading's paces: the stack's 1 s, kept short so this stack's chat stays quick for the specs after this one.

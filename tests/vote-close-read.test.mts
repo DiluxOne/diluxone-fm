@@ -24,7 +24,7 @@ async function youTubeRadio(t: { after: (fn: () => void | Promise<void>) => void
   const fake = await startFakeYouTube({ pollingIntervalMillis: 3_600_000 });
   t.after(() => fake.close());
   const youtube = new YouTubeChat({ ...fake.credentials, transport: "list", apiBase: fake.apiBase, tokenUrl: fake.tokenUrl, quotaPerDay: 1_000_000, log: () => {} });
-  const radio = await radioWith(t, GENRES, undefined, youtube);
+  const radio = await radioWith(t, GENRES, undefined, undefined, undefined, youtube);
   await until(() => youtube.status().state === "live");
   return { fake, youtube, ...radio };
 }

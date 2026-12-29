@@ -26,6 +26,12 @@
     return out;
   }
 
+  // A closed vote of one option (#569, the library plays one genre): there is nothing to choose, so the panel stays
+  // hidden and the band carries no vote line (scene/strip-messages.js voteText).
+  function nothingToChoose(m) {
+    return Boolean(m) && Array.isArray(m.options) && m.options.length === 1;
+  }
+
   function create(config) {
     let cfg = defaults();
     let vote = null;
@@ -66,7 +72,7 @@
       },
       // The moment the panel is up for at `now`, or null.
       moment(now) {
-        if (!vote) return null;
+        if (!vote || nothingToChoose(vote)) return null;
         if (within("result", decidedAt, now)) return "result";
         if (now < vote.closesAt && cfg.beforeClose.enabled && now >= vote.closesAt - cfg.beforeClose.sec * 1000) return "beforeClose";
         if (now < vote.closesAt && within("moved", movedAt, now)) return "moved";
@@ -79,5 +85,5 @@
     };
   }
 
-  return { MOMENTS, LIMITS, secRange, defaults, create };
+  return { MOMENTS, LIMITS, secRange, defaults, create, nothingToChoose };
 });
