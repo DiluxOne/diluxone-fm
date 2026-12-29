@@ -65,7 +65,30 @@
 
   // A random person. Night dresses darker and never wears shorts.
   // `rainy`: in the rain the few who are out carry an umbrella or wear a hood.
-  function randomLook(rnd, night, rainy) {
+  // `options`: { beach: true } dresses them for a summer day at the beach (shorts or a swimsuit, bare arms, flip-flops,
+  // some bare-chested); { child: true } makes a child, CHILD_SCALE of an adult's height (scene/families.js, #577).
+  function randomLook(rnd, night, rainy, options) {
+    const look = baseLook(rnd, night, rainy);
+    const o = options || {};
+    if (o.beach) {
+      look.shorts = true;
+      look.sleeves = rnd() < 0.6 ? "none" : "short";
+      look.shoes = "flipflops";
+      look.hat = pick(rnd, ["none", "none", "cap", "sunhat", "bucket"]);
+      if (!o.child && rnd() < 0.3) look.top = look.skin; // bare-chested, in swim trunks
+    }
+    if (o.child) {
+      look.H *= CHILD_SCALE;
+      look.bulk = 0.85 + rnd() * 0.15;
+      look.beard = false;
+      look.glasses = false;
+      if (look.hairStyle === "bald") look.hairStyle = "short";
+    }
+    return look;
+  }
+  const CHILD_SCALE = 0.6;
+
+  function baseLook(rnd, night, rainy) {
     const shorts = !night && rnd() < 0.5;
     const hair = rnd();
     return {
@@ -1125,5 +1148,5 @@
     };
   }
 
-  FM.human = { create, randomLook, lookFrom, LOOK, foot, reach, project, drawBall, K, greeting, gestureAt, GESTURE_MAX_S, chairPose, CHAIR_MS, SEATED };
+  FM.human = { create, randomLook, CHILD_SCALE, lookFrom, LOOK, foot, reach, project, drawBall, K, greeting, gestureAt, GESTURE_MAX_S, chairPose, CHAIR_MS, SEATED };
 })(typeof self !== "undefined" ? self : this);

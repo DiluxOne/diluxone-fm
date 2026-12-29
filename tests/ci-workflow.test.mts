@@ -210,6 +210,18 @@ test("#495 C1: unit installs the PipeWire client library node-web-audio-api 2.3.
   assert.match(ci, /\npermissions:\s*\n\s+contents: read\s*\n/, "the workflow's permissions stay read-only");
 });
 
+// #505 (C2, C4): the container job builds the image and runs its image and smoke tests against it, on its own (the
+// required "test" check does not wait for it), with every action pinned to a commit.
+test("a container job builds the image and runs the container smoke tests", () => {
+  const container = job("container");
+  assert.match(container, /run: docker build -t diluxone-fm:test \.\s*\n/);
+  const smoke = steps(container).find((s) => /node --test tests\/container-image\.test\.mts tests\/container-smoke\.test\.mts/.test(s));
+  assert.ok(smoke, "container runs the image and smoke tests");
+  assert.match(smoke, /FM_CONTAINER_SMOKE: "1"/);
+  for (const uses of container.match(/uses: \S+/g) || []) assert.match(uses, /@[0-9a-f]{40}$/, `${uses} is pinned to a commit`);
+  assert.ok(!needs(job("test")).includes("container"), "the required test check does not wait for the image");
+});
+
 // #644 (in place of #547's one lane): runs of different pull requests, merge groups and main go at the same time, each
 // pull request in its own group. The checks read a workflow's text, so they run on the real ci.yml and on altered
 // copies of it alike.
@@ -299,9 +311,12 @@ function laneProblems(text: string): string[] {
   }
   const all = jobs(text);
   for (const [name, block] of all) if (/\n    concurrency:/.test(block)) problems.push(`${name} declares its own concurrency`);
-  for (const name of ["unit", "e2e"]) {
-    const block = all.get(name);
-    if (!block) { problems.push(`no ${name} job`); continue; }
+  // Every suite, the container's (#505) and any job added later, is gated on current; test and coverage have their
+  // own rule below.
+  const suites = [...all.keys()].filter((name) => !["current", "test", "coverage"].includes(name));
+  for (const name of ["unit", "e2e"]) if (!all.has(name)) problems.push(`no ${name} job`);
+  for (const name of suites) {
+    const block = all.get(name)!;
     if (!needs(block).includes("current")) problems.push(`${name} does not need current`);
     if (!/\n    if: \$\{\{ needs\.current\.outputs\.current == 'true' \}\}\s*\n/.test(block)) problems.push(`${name} does not run only when current`);
   }
