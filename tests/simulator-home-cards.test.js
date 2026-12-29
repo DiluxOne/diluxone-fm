@@ -1,8 +1,8 @@
-// Inicio's cards (#531, simulator/home-cards.js): every card links to its page, and a card in trouble (warn or
+// Inicio's cards (#531, admin/home-cards.js): every card links to its page, and a card in trouble (warn or
 // danger) says what to do in one sentence; a card that is fine says nothing more.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { homeCard, KINDS } = require("../simulator/home-cards.js");
+const { homeCard, KINDS } = require("../admin/home-cards.js");
 
 const fmt = { n: (v) => String(v || 0), usd: (v) => `US$ ${v}`, clockTime: () => "12:00", dateTime: () => "20/10 12:00", countdown: () => "0:30", megabytes: () => "1 MB" };
 const NOW = Date.UTC(2026, 9, 20, 15, 0);

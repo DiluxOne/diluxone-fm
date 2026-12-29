@@ -24,7 +24,7 @@
 
   // ---- Inicio --------------------------------------------------------------------------------------------
   let securityToday = null; // { total }, or null when it could not be read
-  // Inicio's cards say what they say in simulator/home-cards.js (#531); here they are only drawn. Every card links to
+  // Inicio's cards say what they say in admin/home-cards.js (#531); here they are only drawn. Every card links to
   // its page and, in trouble, says what to do. A card with something interactive in it (its "Detalles técnicos", the
   // chat's silence field) is not a link as a whole (a link holds nothing interactive): its link goes under it.
   function drawCard(c, extra) {

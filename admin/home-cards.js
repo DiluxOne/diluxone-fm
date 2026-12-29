@@ -1,5 +1,5 @@
 // Inicio's cards (#531): what each card says, pure, so it is tested in node (tests/simulator-home-cards.test.js) and
-// simulator/admin.js only draws it. homeCard(kind, state, fmt) → { title, value, detail, tone, href, todo, tech }:
+// admin/admin.js only draws it. homeCard(kind, state, fmt) → { title, value, detail, tone, href, todo, tech }:
 // every card links to its page (`href`), and a card in trouble (`warn` or `danger`) says what to do in one sentence
 // (`todo`, null otherwise). `tech` is the card's "Detalles técnicos", when it has any. `fmt` holds the page's
 // formats (FMUI's n, usd, clockTime, dateTime, countdown, megabytes).
