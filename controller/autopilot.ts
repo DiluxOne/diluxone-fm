@@ -12,12 +12,18 @@ export type Mode = "normal" | "autopilot";
 export class BrainHealth {
   mode: Mode = "normal";
   failures = 0;
+  // The failures in a row before the autopilot (#529, settings.json's tuning.failuresToAutopilot), read on each failure.
+  #limit: () => number;
+
+  constructor(limit: () => number = () => FAILURES_TO_AUTOPILOT) {
+    this.#limit = limit;
+  }
 
   // Returns the new mode when it changed, or null.
   failure(usageLimit: boolean): Mode | null {
     this.failures++;
     if (this.mode === "autopilot") return null;
-    if (usageLimit || this.failures >= FAILURES_TO_AUTOPILOT) {
+    if (usageLimit || this.failures >= this.#limit()) {
       this.mode = "autopilot";
       return this.mode;
     }
@@ -36,7 +42,8 @@ export class BrainHealth {
 // plays per vibe (controller/library.ts libraryPlayable), so the hour plays the library when it can (#561).
 // `avoid` (#605): the music on air, never chosen again when the library has another bucket to play.
 // `everySec`: how often Estelita changes activity ("Estelita y la playa", #530), the scene's own step by default.
-export function autopilotState(now: number, playable?: Playable, avoid?: { genre: string; style?: string; vibe: string }, everySec: number = sceneAutopilot.BLOCK_SECONDS): { scene: Scene; music: Music } {
+// `table`: the saved Piloto automático table (#529, the one the scene was sent); without one, or invalid, today's.
+export function autopilotState(now: number, playable?: Playable, avoid?: { genre: string; style?: string; vibe: string }, everySec: number = sceneAutopilot.BLOCK_SECONDS, table?: unknown): { scene: Scene; music: Music } {
   const date = new Date(now);
-  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date, everySec), playable, avoid);
+  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date, everySec), playable, avoid, table);
 }

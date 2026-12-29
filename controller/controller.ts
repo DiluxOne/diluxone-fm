@@ -294,7 +294,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
   }
   // How many approved tracks a bucket needs to play now.
   const floorNow = () => (playableNow(), floor);
-  const scheduleMusic = () => autopilotState(scheduleNow(), playableNow()).music;
+  const scheduleMusic = () => autopilotState(scheduleNow(), playableNow(), undefined, undefined, current.autopilot).music;
   // "Temas ya creados" (#569): a decided music the library cannot play becomes the one it can (fitToLibrary), the
   // substitute rotating by the hour as the schedule's does; "Compuesta en tiempo real" keeps it as decided.
   function fitMusic<M extends { genre: string; style?: string; vibe: string; bpm: number }>(music: M): M {
@@ -376,6 +376,8 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       send({ type: "messages", items: current.screenMessages.items, panel: current.screenMessages.panel, order: current.screenMessages.order, size: current.screenMessages.size });
       send({ type: "beach", ...current.beach });
       send({ type: "audio", quality: current.audio });
+      send({ type: "autopilot", table: current.autopilot });
+      send({ type: "mix", ...current.mix });
       for (const message of runner.snapshot()) send(message);
       if (sheetMessage) send(sheetMessage);
       if (libraryOnAir) send(libraryOnAir.message);
@@ -425,6 +427,13 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
         void options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }).catch(recordsFailed("security")),
       ),
+      // The Piloto automático table the scene runs on its autopilot (#529), so both sides agree.
+      autopilotTable: () => current.autopilot,
+      // Ajustes finos (#529): read on each pass, so a change applies at the next one.
+      clearConfidence: () => current.tuning.clearConfidence,
+      brainTimeoutMs: () => current.tuning.brainTimeoutSeconds * 1000,
+      failuresToAutopilot: () => current.tuning.failuresToAutopilot,
+      holdMinutes: () => current.tuning.holdMinutes,
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
       playable: playableNow,
@@ -800,7 +809,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     closing = 0;
     block.closed = true;
     // The schedule's music when the next block starts (#605), the bucket on air avoided: with no music vote it plays.
-    const next = runner.closeBlock(autopilotState(sceneClock.now(block.endsAt).getTime(), playableNow(), runner.music).music);
+    const next = runner.closeBlock(autopilotState(sceneClock.now(block.endsAt).getTime(), playableNow(), runner.music, undefined, current.autopilot).music);
     openVote(next.music);
     voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
     events.emit("block", { ...blockInfo(), next: next.music });
@@ -981,6 +990,14 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items, panel: next.screenMessages.panel, order: next.screenMessages.order, size: next.screenMessages.size });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
+    // The Piloto automático table applies live (#529): the scene runs it whenever it is on its autopilot.
+    // The schedule's music (#561) follows the new table too.
+    if (JSON.stringify(next.autopilot) !== JSON.stringify(before.autopilot)) {
+      socket.broadcast({ type: "autopilot", table: next.autopilot });
+      checkSchedule();
+    }
+    // The volumes apply live (#529): the scene ramps to them.
+    if (JSON.stringify(next.mix) !== JSON.stringify(before.mix)) socket.broadcast({ type: "mix", ...next.mix });
     // "Estelita y la playa" (#530) applies live too.
     if (JSON.stringify(next.beach) !== JSON.stringify(before.beach)) socket.broadcast({ type: "beach", ...next.beach });
     if (next.library.source !== before.library.source) switchSource();
