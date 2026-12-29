@@ -119,7 +119,7 @@ test("C3: a changed setting shows its factory value, and every card's Valores de
 
   // Every other card's button fills, and saves nothing either.
   const buttons: Record<string, string[]> = {
-    musica: ["#admin-music-defaults", "#admin-audio-defaults"],
+    musica: ["#ann-defaults", "#admin-music-defaults", "#admin-audio-defaults"],
     claude: ["#schedule-defaults", "#budget-defaults"],
     "al-aire": ["#screen-defaults", "#sm-reset"],
     chat: ["#replies-defaults", "#moderation-defaults"],

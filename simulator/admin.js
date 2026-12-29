@@ -784,6 +784,7 @@
       fields: ANN_FIELDS.map(([id, kind, key]) => ({ key: `${kind}.${key}`, node: $(id), ...($(id).type === "number" ? { type: "number" } : {}) })),
       saved: settingsOf((s) => (s.announcements ? annFlat(s.announcements) : null)),
       defaults: defaultsOf("announcements", (d) => annFlat(d.announcements)),
+      factory: $("ann-defaults"),
       post: (v) => saveSettings({ announcements: annSections(v) }),
       done: "Avisos guardados: rigen desde el próximo",
     });
