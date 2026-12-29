@@ -186,9 +186,9 @@ test("C5: the controller sends the status to Inicio in its state, and Inicio pai
   const control = fs.readFileSync(path.join(ROOT, "controller/control.ts"), "utf8");
   assert.match(control, /deploy: readDeployStatus\(deployFile\)/);
   assert.match(control, /deployEvents\(/);
-  const app = fs.readFileSync(path.join(ROOT, "simulator/app.js"), "utf8");
+  const app = fs.readFileSync(path.join(ROOT, "admin/app.js"), "utf8");
   assert.match(app, /"localDoor", "deploy"\]/);
-  const admin = fs.readFileSync(path.join(ROOT, "simulator/admin.js"), "utf8");
+  const admin = fs.readFileSync(path.join(ROOT, "admin/admin.js"), "utf8");
   const card = admin.slice(admin.indexOf("const DEPLOY_RESULTS"), admin.indexOf("function renderHome("));
   for (const word of ["Desplegado", "Sin cambios", "Revertido", "Retenido", "Fijado en"]) assert.ok(card.includes(word), word);
   assert.doesNotMatch(card, /innerHTML/);

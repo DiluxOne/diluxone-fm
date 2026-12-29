@@ -76,7 +76,7 @@ const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".j
 // files (the engine, Tone.js and the samples of scene/samples/INVENTORY.json), read-only, under /scene/. No
 // folder is served and no path comes from the request.
 const SCENE_ENGINE = ["vendor/Tone.js", "genre-data.js", "genres.js", "catalog.js", "sheet.js", "samples/samples.js", "instruments.js", "multisample.js", "music.js"];
-// Mensajes en pantalla's preview (#530, simulator/strip-preview.js) draws each line with the scene's own strip code,
+// Mensajes en pantalla's preview (#530, admin/strip-preview.js) draws each line with the scene's own strip code,
 // stylesheet and fonts.
 const SCENE_STRIP = ["help.js", "strip-messages.js", "ticker.js", "styles.css", "fonts/Figtree-Variable.woff2", "fonts/BagelFatOne-Regular.woff2"];
 export const SCENE_FILES: ReadonlyMap<string, string> = new Map(
