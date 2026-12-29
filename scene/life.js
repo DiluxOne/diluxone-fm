@@ -750,7 +750,11 @@
       if (canTurn(other) && other.dir === -e.dir) turnBack(other, t);
       else if (e.heldBy === "static" || !other) {
         // Held by the pole or the piles with its way round taken: the nearest free walker boxing it in leaves.
-        const near = entities.filter((o) => o.kind === "person" && o !== e && canTurn(o) && ground(o, e) < 1.5).sort((a, b) => ground(a, e) - ground(b, e))[0];
+        // Nobody by it, and its dog on the leash held at the rope's end (behind the pole, boxed in by others): the
+        // nearest free walker boxing the dog in leaves.
+        const nearest = (b) => entities.filter((o) => o.kind === "person" && o !== e && canTurn(o) && ground(o, b) < 1.5).sort((p, q) => ground(p, b) - ground(q, b))[0];
+        const pet = e.kind === "person" ? dogOf(e) : null;
+        const near = nearest(e) || (pet && nearest(pet));
         if (near) turnBack(near, t);
       }
       return false;
