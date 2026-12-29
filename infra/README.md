@@ -7,6 +7,7 @@ Scripts that set up the VM. Every one is idempotent: a second run changes nothin
 - `systemd/fm-*.service`: the six services of `docs/SPEC.md` 4.3, installed by `provision.sh`; `stream.sh` is `fm-stream`'s command.
 - `tunnel.sh`: the way into the control center, through Cloudflare Tunnel + Access (`docs/SPEC.md` 4.7).
 - `cloudflared/config.yml`: the tunnel's config template, filled in by `tunnel.sh`.
+- `container/`: the container target (#505, "Container: any machine with Docker", below): `supervisor.ts`, the image's init, `processes.ts`, its fixed process table, `healthcheck.ts`, the image's health check, and `seccomp-chromium.json`, the seccomp profile that lets Chromium keep its sandbox. The `Dockerfile`, `.dockerignore` and `compose.yaml` are at the repository's root.
 - `site/create-site.sh`, `site/bind-domain.sh`, `site/verify.sh`: the public site's App Service app, its domain and its checks ("Sitio público (Azure App Service)", below).
 
 ## create-vm.sh: the VM
@@ -107,7 +108,7 @@ sudo bash /opt/diluxone/fm/infra/provision.sh --home feat/123-something   # pin 
 sudo bash /opt/diluxone/fm/infra/provision.sh --home main                 # unpin
 ```
 
-**Roll back by hand.** Pin the commit you want: `sudo bash /opt/diluxone/fm/infra/provision.sh [--home] <commit>`. It stays until you run it with `main`. To restore the data from before a deploy as well, stop the services and import the backup it took (`npm run data:import`, "Moving DiloFM to another host", below) into an empty data folder.
+**Roll back by hand.** Pin the commit you want: `sudo bash /opt/diluxone/fm/infra/provision.sh [--home] <commit>`. It stays until you run it with `main`. To restore the data from before a deploy as well, stop the services and import the backup it took (`npm run data:import`, "Moving Dilo Radio to another host", below) into an empty data folder.
 
 ## The order, from nothing to on air
 
@@ -119,7 +120,7 @@ sudo bash /opt/diluxone/fm/infra/provision.sh --home main                 # unpi
 
 ## Going live on YouTube
 
-The live is the channel's own: `fm-round` finds its chat with `liveBroadcasts.list` (`broadcastStatus=active`), which only returns the authorised channel's broadcasts, so the bot writes as the channel that streams. The channel's name may be any (the owner's personal channel too): the AI disclosure in the chat is the prefix `🤖 DiloFM (IA): ` that starts every reply the bot posts. Your own messages from that channel, without the prefix, show in the control center as yours and never vote.
+The live is the channel's own: `fm-round` finds its chat with `liveBroadcasts.list` (`broadcastStatus=active`), which only returns the authorised channel's broadcasts, so the bot writes as the channel that streams. The channel's name may be any (the owner's personal channel too): the AI disclosure in the chat is the prefix `🤖 Dilo Radio (IA): ` that starts every reply the bot posts. Your own messages from that channel, without the prefix, show in the control center as yours and never vote.
 
 ### 1. The live event, once
 
@@ -130,7 +131,7 @@ In YouTube Studio > Create > Go live > Stream (the live stays the same one for e
 - **Audience: "No, it's not made for kids".**
 - **Visibility**: unlisted for the 4-hour test, public after.
 - **Altered or synthetic content: yes** (the music and the texts are made with AI).
-- **Title**: `DiluxOne FM · radio con IA desde Mar de Ajó`.
+- **Title**: `Dilo Radio · Música y Contenido con IA desde Mar de Ajó`.
 - **Description**, with the AI disclosure and the weather's CC BY attribution, both required:
 
   ```text
@@ -147,7 +148,7 @@ In YouTube Studio > Create > Go live > Stream (the live stays the same one for e
 |---|---|
 | `YT_STREAM_KEY` | the reusable stream key of step 1 |
 | `YT_CLIENT_ID`, `YT_CLIENT_SECRET` | Google Cloud console > APIs & Services: enable "YouTube Data API v3", then Credentials > Create credentials > OAuth client ID, type "Web application", with the authorised redirect URI `https://developers.google.com/oauthplayground` |
-| `YT_REFRESH_TOKEN` | [OAuth 2.0 Playground](https://developers.google.com/oauthplayground): gear icon > "Use your own OAuth credentials" with the client above; scope `https://www.googleapis.com/auth/youtube.force-ssl`; "Authorize APIs" logged in as the channel (choose the DiluxOne FM channel, not your personal one); "Exchange authorization code for tokens"; copy the refresh token |
+| `YT_REFRESH_TOKEN` | [OAuth 2.0 Playground](https://developers.google.com/oauthplayground): gear icon > "Use your own OAuth credentials" with the client above; scope `https://www.googleapis.com/auth/youtube.force-ssl`; "Authorize APIs" logged in as the channel (choose the radio's channel, not your personal one); "Exchange authorization code for tokens"; copy the refresh token |
 | `ANTHROPIC_API_KEY` | console.anthropic.com > API keys. Production pays Claude by API, never with the subscription |
 | `FM_REPO_TOKEN` | github.com > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token: resource owner **DiluxOne**, an expiration (90 days recommended), "Only select repositories" with `DiluxOne/diluxone-fm` alone, and under Repository permissions only **Contents: Read-only** (GitHub adds Metadata: Read-only by itself), nothing else. Before it expires, create a new one and replace the line. Only `provision.sh` reads it, to clone and fetch the private repository; the services never get it (`fm-round` and `fm-stream` unset it) |
 
@@ -169,7 +170,7 @@ If YouTube ends the broadcast while `fm-stream` keeps pushing (it did on 2026-12
 
 1. **On air in 2 minutes (C1).** From the restart of step 3, Studio's live control room shows "Excellent" or "Good" and the preview plays the beach with sound within 2 minutes. Stats for nerds on the watch page say `1280x720@30`.
 2. **4 hours with no cut, CPU under 85% (C2).** Leave it running 4 hours. In Studio > the live > Stream health, there is no "No data" gap and no "stream ended". On the VM, during it, `pidstat -u -h 60 > /tmp/cpu.txt` (package `sysstat`), or `top -b -d 60 -n 240 | grep '^%Cpu' > /tmp/cpu.txt`, and check that the total stays under 85% (each line: 100 − idle).
-3. **The chat moves the scene and the bot answers once (C3).** From another account, write "más olas" in the live chat. At the end of the pass (5 minutes at most) the scene changes (the waves rise, as far as the real weather lets them) and the radio writes one reply in the chat, starting with `🤖 DiloFM (IA): `.
+3. **The chat moves the scene and the bot answers once (C3).** From another account, write "más olas" in the live chat. At the end of the pass (5 minutes at most) the scene changes (the waves rise, as far as the real weather lets them) and the radio writes one reply in the chat, starting with `🤖 Dilo Radio (IA): `.
 4. **It comes back on its own (C4).** `sudo systemctl kill -s KILL fm-stream@mar-de-ajo`; systemd starts it again 5 s later, and the live resumes in Studio within a minute, without touching anything there (`journalctl -u fm-stream@mar-de-ajo` shows the restart).
 5. **No key in the logs (C5).** Replace the placeholders with the values in `secrets.env` without echoing them, then search every service's log:
 
@@ -216,9 +217,9 @@ On the home target, `verify.sh home` runs `keepalive bindings upload ingest disp
 
 Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on there, so a push would start the broadcast): they fail when it is empty or equal to `YT_STREAM_KEY`, and while `fm-stream` is active (its own 3 Mbps would skew the measure), and they push only once **bindings** passed in the same run (run alone, `verify.sh ingest` runs it first); otherwise they print `skipped: bindings failed` and push nothing. A key that no live event uses can still be bound to one in YouTube Studio, which is what **bindings** catches. The key never shows in what they print (`live2/***`).
 
-## Moving DiloFM to another host
+## Moving Dilo Radio to another host
 
-DiloFM keeps everything it must carry to another host (an App Service-like host, a container platform or a VM) in one folder, the data volume `FM_DATA_DIR` (#504): `settings.json`, `library/` (the tracks' files, `<sha256>.mp3` in one flat folder; their rows are in the records since #596), `stats/`, `backups/`, `youtube-chat.json`, and the `bench/` and `eval/` outputs. Nothing else is data: the watchdog's trigger files and Monitor's frame live in the machine's runtime folder `FM_RUN_DIR` (`/run/diluxone`), and the secrets come from the environment (`/etc/diluxone/secrets.env` on the VM and at home), never from the volume. The records are not on the volume either (#594): they live in PostgreSQL ("The records' database", below).
+Dilo Radio keeps everything it must carry to another host (an App Service-like host, a container platform or a VM) in one folder, the data volume `FM_DATA_DIR` (#504): `settings.json`, `library/` (the tracks' files, `<sha256>.mp3` in one flat folder; their rows are in the records since #596), `stats/`, `backups/`, `youtube-chat.json`, and the `bench/` and `eval/` outputs. Nothing else is data: the watchdog's trigger files and Monitor's frame live in the machine's runtime folder `FM_RUN_DIR` (`/run/diluxone`), and the secrets come from the environment (`/etc/diluxone/secrets.env` on the VM and at home), never from the volume. The records are not on the volume either (#594): they live in PostgreSQL ("The records' database", below).
 
 **What the volume must support.** Block storage (a disk attached to the host) is the safe choice. A file share works when a file written to it can be synced, renamed and read back. The controller checks it on every start: it refuses a folder that is missing, read-only or where a short probe cannot write, sync, rename and read back a file of its own, with the reason in one log line (`{"dataDir":"refused",...}`), and exits 1. It never creates a folder `FM_DATA_DIR` names, so mount the volume first.
 
@@ -470,6 +471,30 @@ bash infra/verify.sh tailscale
 Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login, and Administración > Transmisión > Monitor shows the on-air picture "En vivo", and its "Vista local" shows the scene moving (its clock ticking, the waves following the live state).
 
 Any process on the same machine (Windows host or WSL) can reach loopback and set the header: the same trust Tailscale's own model places on the serve host.
+
+## Container: any machine with Docker
+
+The same radio in one image (#505), for a host that runs containers (an App Service for containers, a container platform, any machine with Docker), next to the VM and home targets, which stay as they are. The `Dockerfile` builds Node 26, Xvfb, PulseAudio, ffmpeg, Playwright's Chromium (at the `@playwright/test` version of `package.json`) and the radio's code, copied through an allow-list `.dockerignore`: no `data/`, `.env*`, `secrets.env`, key or token is in the image (`tests/container-image.test.mts`). Everything runs as `diluxone` (uid 10001, no sudo).
+
+Inside it, `tini` is PID 1 (it forwards the stop signal and reaps what an exited process leaves behind), and `infra/container/supervisor.ts` does what the units do on a host: it starts Xvfb, PulseAudio, the scene, the controller, the kiosk and `stream.sh`, in that order, each once the one before is ready, and brings back any that exits 5 s later. The commands are the units' own (`infra/container/processes.ts`; `tests/container-supervisor.test.mts` keeps them equal), so the output is the same: 1280x720 at 30 fps, H.264 3000 kbps, AAC 128 kbps, no pointer, no OBS and a scene with nothing from the internet. The container runs one station, `mar-de-ajo` (or `FM_STATION_ID`), as that station's `fm-*@` units do on a host: the display and the kiosk go through `infra/lib/screen-size.sh` and the stream reads the station's `FM_RUN_DIR/<station>/stream.json`, so Administración > Al aire > Transmisión applies the same. The on-air ladder works the same: the controller writes `FM_RUN_DIR/<station>/<step>-restart` (`/run/diluxone/mar-de-ajo/` in the image, where the `fm-<step>-restart@.path` units watch on a host), and the supervisor restarts that step's processes (`browser`: the kiosk and the stream; `audio`: PulseAudio too; `stack`: the display too; never the scene or the controller), never reading the file, at most 2 times per step every 15 minutes.
+
+- **Data**: the radio's files persist on the volume at `/data` (`FM_DATA_DIR`): the library's files, the backups and the YouTube cache (a `settings.json` there is imported once into the database). The records and the settings live in PostgreSQL (#594), the database `FM_DATABASE_URL` names (or `FM_DATABASE_AUTH=entra` with its variables, as on the VM); compose runs one beside the radio, on its own volume `fm-db`. Nothing else in the container needs to survive a restart. In production the container refuses to start with no database configured, with the reason in its log. A bind mount must be writable by uid 10001 (`chown -R 10001:10001 <dir>`); a named volume already is.
+- **Secrets**: only from the environment the host sets (`FM_DATABASE_URL`, `ANTHROPIC_API_KEY`, the YouTube credentials, `YT_STREAM_KEY`, the admin identity's variables). With no `YT_STREAM_KEY` the stream encodes to a null sink; with no API key the autopilot plays. The supervisor never prints the environment. The controller gets the host's whole environment, since it uses the stream keys too (a recreated broadcast is bound to `YT_STREAM_KEY`'s stream, and Transmisión refuses a key that is not loaded); the stream gets only the two stream keys besides its own slots; the display, PulseAudio, the scene and the kiosk get no secret.
+- **The admin identity**: the control center and the scene listen on `127.0.0.1` inside the container, behind the admin guard, with its one identity source (`FM_ADMIN_IDENTITY`). In production the container refuses to start without a complete one, with the reason in its log: Cloudflare needs both `FM_CF_ACCESS_TEAM_DOMAIN` and `FM_CF_ACCESS_AUD`, Tailscale at least one login in `FM_TS_ALLOWED_LOGINS`, and never both. No port is published: an admin comes in through a tunnel that shares the container's network namespace (compose's `tunnel` profile with `cloudflared`; an App Service sidecar or a Kubernetes pod shares localhost the same way), so the guard still sees loopback and no tunnel token is in the radio's image.
+- **Health**: the controller writes `FM_RUN_DIR/<station>/health.json` every 10 s (`/run/diluxone/mar-de-ajo/health.json` in the image; on a host each station writes its own, where its env file sets `FM_RUN_DIR`) (when, whether a scene is connected and the music's state, nothing else); the image's `HEALTHCHECK` (`infra/container/healthcheck.ts`) passes while it and the on-air frame are younger than 30 s.
+- **Chromium's sandbox**: Docker's default seccomp profile refuses the user namespaces Chromium's sandbox needs, so the kiosk would abort. Run the image with `--security-opt seccomp=infra/container/seccomp-chromium.json` (compose does), which allows them and still refuses what the radio never needs (kernel modules, mounts, ptrace, the keyring, bpf, reboot), never with `--no-sandbox`. Chromium also needs a larger `/dev/shm` (`--shm-size 1g`).
+
+Locally, with compose: put the secrets in `radio.env` and `db.env` next to `compose.yaml` (both in `.gitignore`; never commit them). `db.env` holds the database's `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`; `radio.env` at least the admin identity and `FM_DATABASE_URL=postgres://<user>:<password>@127.0.0.1:5432/<db>` with the same values. The database listens only on `127.0.0.1` of one network namespace, so the controller reaches it on loopback, with no TLS and no port published. That namespace belongs to `net`, a container that only sleeps (a pod's pause container): the database, the radio and the tunnel each join it (`network_mode: "service:net"`), so any of them restarting alone, a crash, an OOM kill or `docker restart db`, joins it again and finds the others on loopback (`tests/container-smoke.test.mts` restarts the database alone and checks it). A container joining another's namespace keeps the old one when that one restarts, which is why none joins the database's or the radio's. The one limit: if `net` itself restarts, the others are left on its old namespace; compose restarts them with it (`restart: true` in their `depends_on`), and if it was restarted outside compose, `docker compose restart` brings them back. Then:
+
+```sh
+docker compose up -d --build            # the database, then the radio, with the named volumes fm-db and fm-data
+docker compose logs -f radio            # the supervisor's and the processes' lines
+docker compose --profile tunnel up -d   # and cloudflared, with TUNNEL_TOKEN in tunnel.env
+```
+
+compose drops every capability, sets `no-new-privileges`, restarts the radio unless it was stopped, gives it 30 s to stop in order and caps its logs at 5 files of 10 MB. Without compose, against a PostgreSQL the host already has (TLS with a checked certificate is required off loopback): `docker run -d --name dilofm --env-file radio.env -v fm-data:/data --shm-size 1g --cap-drop ALL --security-opt no-new-privileges:true --security-opt seccomp=infra/container/seccomp-chromium.json diluxone-fm`.
+
+CI's `container` job builds the image and runs `tests/container-image.test.mts` and `tests/container-smoke.test.mts` with `FM_CONTAINER_SMOKE=1`: the container starts on a volume seeded from `tests/fixtures/container-data/`, on the loopback of a namespace it shares with a PostgreSQL at compose's digest, held by a container that only sleeps as compose's `net`, in production with Tailscale and one fixture login, no YouTube key and no API key, and within 60 s its health is fresh with the music playing, the on-air frame is fresh (also through `GET /api/monitor/frame-status`, behind the guard) and the `HEALTHCHECK` passes; stopped and started again on the same volume and database, its settings, every record it had and the library's files are the same; and with the database restarted alone, the radio reaches it on loopback again and stays healthy. Locally: `docker build -t diluxone-fm:test . && FM_CONTAINER_SMOKE=1 node --test tests/container-image.test.mts tests/container-smoke.test.mts`.
 
 ## Sitio público (Azure App Service)
 

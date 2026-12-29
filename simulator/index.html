@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DiloFM · centro de control</title>
+  <title>Dilo Radio · centro de control</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -11,7 +11,7 @@
 
   <header class="topbar">
     <button id="menu-toggle" class="btn ghost sm menu-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Menú</button>
-    <div class="brand"><span class="brand-name">Dilo</span> <span class="fm">FM</span><small>Centro de control</small></div>
+    <div class="brand"><span class="brand-name">Dilo</span> <span class="fm">Radio</span><small>Centro de control</small></div>
     <div class="env">
       <nav id="view-switch" class="view-switch" aria-label="Vista" hidden>
         <a href="#/inicio" data-view="admin"><span class="long">Administración</span><span class="short">Admin</span></a>
@@ -191,6 +191,45 @@
               <button id="blocks-save" class="btn sm primary" type="button" disabled>Guardar</button>
               <button id="blocks-defaults" class="btn sm" type="button">Valores de fábrica</button>
             </div>
+          </div>
+          <div class="card" id="announcements-card">
+            <!-- The bot's vote announcements in the chat (#518): settings.json announcements, from the next one -->
+            <h2>Avisos en el chat</h2>
+            <p class="muted">El bot avisa en el chat de YouTube cuándo arranca la votación, recuerda cómo votar y dice quién ganó. Salen de estos textos, sin Claude, y cuentan en las respuestas del bot por día; nunca dos mensajes del bot dentro de una pasada, salvo el resultado. Si quedan pocas respuestas en el día, primero va el resultado.</p>
+            <label class="check"><input id="ann-opening-enabled" type="checkbox"> <span><b>Arranca la votación</b></span></label>
+            <div class="field">
+              <label for="ann-opening-text">Texto (usa {opciones} y {cierra})</label>
+              <input id="ann-opening-text" class="input" type="text" maxlength="160">
+            </div>
+            <label class="check"><input id="ann-reminder-enabled" type="checkbox"> <span><b>Recordatorio con el conteo</b></span></label>
+            <div class="form-row">
+              <div class="field">
+                <label for="ann-reminder-every">Cada cuántos minutos (0: nunca)</label>
+                <input id="ann-reminder-every" class="input" type="number" min="0" max="120" step="1">
+              </div>
+              <div class="field">
+                <label for="ann-reminder-last">Último aviso, minutos antes del cierre (0: ninguno)</label>
+                <input id="ann-reminder-last" class="input" type="number" min="0" max="60" step="1">
+              </div>
+            </div>
+            <div class="field">
+              <label for="ann-reminder-text">Texto (usa {faltan}, {conteo} y {opciones})</label>
+              <input id="ann-reminder-text" class="input" type="text" maxlength="160">
+            </div>
+            <label class="check"><input id="ann-result-enabled" type="checkbox"> <span><b>Resultado</b></span></label>
+            <div class="field">
+              <label for="ann-result-text">Texto (usa {genero}, {votos} y {hora})</label>
+              <input id="ann-result-text" class="input" type="text" maxlength="160">
+            </div>
+            <div class="field">
+              <label for="ann-result-tie">Texto si hay empate (usa {genero}, {votos} y {hora})</label>
+              <input id="ann-result-tie" class="input" type="text" maxlength="160">
+            </div>
+            <div class="btn-row">
+              <button id="ann-save" class="btn sm primary" type="button" disabled>Guardar avisos</button>
+              <button id="ann-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+            <p class="muted">Un texto con un link, un artista o promoción no se guarda: el motivo aparece arriba.</p>
           </div>
           <div class="card" id="admin-music-card">
             <h2>Música</h2>
@@ -1064,7 +1103,7 @@
   <main id="lab" class="lab" hidden>
     <h1 class="sr-only">Laboratorio</h1>
     <div id="lab-split" class="split">
-      <div class="video"><iframe id="lab-scene" title="Escena de DiloFM (laboratorio)" allow="autoplay"></iframe></div>
+      <div class="video"><iframe id="lab-scene" title="Escena de Dilo Radio (laboratorio)" allow="autoplay"></iframe></div>
       <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
       <aside class="chat" aria-label="Chat emulado">
         <div class="chat-head">Chat en vivo <span class="muted">emulado</span></div>

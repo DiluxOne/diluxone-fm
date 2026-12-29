@@ -53,6 +53,13 @@ export function libraryDir(env: Record<string, string | undefined>, fallback: st
   return path.join(dataDir(env, fallback), "library");
 }
 
+// The controller's health for the container (#505): FM_RUN_DIR/<station>/health.json, only where FM_RUN_DIR is set
+// (the image, a station's env file), in the station's folder so two stations on one host (#599) never share it; a
+// local run without it has no /run/diluxone to write to, and writes none.
+export function runHealthFile(env: Record<string, string | undefined>): string | null {
+  return env.FM_RUN_DIR ? path.join(stationRunDir(env), "health.json") : null;
+}
+
 // infra/deploy.sh's status for Inicio (#584): FM_RUN_DIR/deploy-status.json, written by root, only read here.
 export function deployStatusFile(env: Record<string, string | undefined>): string {
   return path.join(runDir(env), "deploy-status.json");

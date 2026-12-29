@@ -644,3 +644,12 @@ test("#597: Al aire > YouTube's values are checked against their bounds, and rea
   // The chosen stream key reaches the client too: the broadcast recovery stays off while it is the test key.
   assert.equal(youtubeLive(mergeSettings(DEFAULTS, { transmission: { streamKey: "test" } })).streamKey, "test");
 });
+
+test("#518: announcements merge kind by kind and a refused template keeps the stored settings", () => {
+  const store = new SettingsStore();
+  store.update({ announcements: { reminder: { everyMinutes: 20 } } });
+  assert.equal(store.get().announcements.reminder.everyMinutes, 20);
+  assert.equal(store.get().announcements.reminder.text, DEFAULTS.announcements.reminder.text, "the rest of the kind stays");
+  assert.throws(() => store.update({ announcements: { result: { text: "Ganó {genero}, seguinos en www.x.com" } } }), /announcements\.result\.text: contains a link/);
+  assert.equal(store.get().announcements.result.text, DEFAULTS.announcements.result.text);
+});

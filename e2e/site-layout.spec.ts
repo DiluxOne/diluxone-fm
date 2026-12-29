@@ -55,6 +55,28 @@ for (const width of [360, 1366]) {
   });
 }
 
+// #578 C2: the brand is Dilo Radio with "Música y Contenido con IA" in the title, the header and the footer, nothing
+// says DiloFM, and nothing scrolls sideways.
+for (const width of [360, 390, 1366]) {
+  test(`#578 C2: at ${width} px the title, the header and the footer say Dilo Radio and its line, with no sideways scroll`, async ({ page }) => {
+    await load(page, site.base, width);
+    await expect(page).toHaveTitle("Dilo Radio · Música y Contenido con IA");
+    await expect(page.locator(".site-header .brand-name")).toHaveText("Dilo Radio");
+    await expect(page.locator(".site-header .tag")).toHaveText("Música y Contenido con IA");
+    await expect(page.locator(".site-footer")).toContainText("Dilo Radio · Música y Contenido con IA desde Mar de Ajó.");
+    const text = await page.evaluate(() => document.title + " " + document.body.innerText);
+    expect(text).not.toMatch(/DiloFM|DiluxOne FM/i);
+    const brand = await page.evaluate(() => {
+      const b = document.querySelector(".site-header .brand")!.getBoundingClientRect();
+      return { left: b.left, right: b.right };
+    });
+    expect(brand.left, "the brand inside the page").toBeGreaterThanOrEqual(0);
+    expect(brand.right, "the brand inside the page").toBeLessThanOrEqual(width);
+    const wide = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+    expect(wide.scroll, "the page's width").toBe(wide.inner);
+  });
+}
+
 test("C3: at 360 px the tab row wraps to a second line instead of scrolling sideways", async ({ page }) => {
   await load(page, site.base, 360);
   const lines = await page.evaluate(() => new Set([...document.querySelectorAll('[role="tablist"] [role="tab"]')].map((t) => Math.round(t.getBoundingClientRect().top))).size);

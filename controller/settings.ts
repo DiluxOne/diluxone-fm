@@ -2,6 +2,7 @@
 // JSON file (FM_DATA_DIR/settings.json, on the data volume that controller/paths.ts names), are validated on every
 // change, and every change is announced so the controller and the control page apply it at once.
 import { VOTE_MODES, type VoteMode } from "./vote-options.ts";
+import { ANNOUNCEMENT_DEFAULTS, ANNOUNCEMENT_KINDS, validateAnnouncements, type AnnouncementSettings } from "./announcements.ts";
 import { EventEmitter } from "node:events";
 import type { Db } from "./store/db.ts";
 import type { BroadcastPrivacy, YouTubeLive } from "./youtube.ts";
@@ -75,6 +76,9 @@ export type Settings = {
   // The block's music vote (#486): "closed" offers three numbered options among the genres the library plays (open
   // with fewer than 3), "open" takes any genre of the catalog; applied from the next vote that opens.
   vote: { mode: VoteMode };
+  // The bot's vote announcements in the chat (#518, controller/announcements.ts): each kind on or off and its template,
+  // and how often the reminder goes; read at each announcement, so a change applies to the next one.
+  announcements: AnnouncementSettings;
   // What the scene plays on its own while Claude is off or failing (#529, scene/autopilot.js): applied live, sent to the scene.
   autopilot: AutopilotTable;
   // Claude's "Ajustes finos" (#529): the classifier's confidence under which a message goes to Claude, Claude's wait
@@ -136,6 +140,7 @@ export type SettingsPatch = {
   audio?: Partial<AudioQuality>;
   library?: Partial<Settings["library"]>;
   vote?: Partial<Settings["vote"]>;
+  announcements?: { [K in keyof AnnouncementSettings]?: Partial<AnnouncementSettings[K]> };
   autopilot?: AutopilotTable;
   tuning?: Partial<Settings["tuning"]>;
   mix?: Partial<Settings["mix"]>;
@@ -215,6 +220,7 @@ export const DEFAULTS: Settings = Object.freeze({
   audio: { ...AUDIO_DEFAULTS },
   library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4, source: "library" },
   vote: { mode: "closed" },
+  announcements: JSON.parse(JSON.stringify(ANNOUNCEMENT_DEFAULTS)),
   autopilot: AUTOPILOT_DEFAULTS,
   tuning: { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 },
   mix: { musicDb: 0, effectsDb: 0 },
@@ -273,6 +279,13 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
   if (p.library) Object.assign(out.library, pick(p.library, [...Object.keys(LIBRARY_RANGES), "source"]));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
+  // Each kind merges key by key (a change sends only what it changes); unknown keys are left behind.
+  if (p.announcements) {
+    for (const kind of ANNOUNCEMENT_KINDS) {
+      const part = (p.announcements as Record<string, unknown>)[kind];
+      if (part && typeof part === "object" && !Array.isArray(part)) Object.assign(out.announcements[kind], pick(part, Object.keys(DEFAULTS.announcements[kind])));
+    }
+  }
   if (p.autopilot !== undefined) out.autopilot = p.autopilot; // replaced whole, and checked whole
   if (p.tuning) Object.assign(out.tuning, p.tuning); // an unknown key stays, for validateSettings to refuse
   if (p.mix) Object.assign(out.mix, p.mix);
@@ -457,6 +470,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   }
   if (!LIBRARY_SOURCES.includes(library.source)) errors.push(`library.source: ${LIBRARY_SOURCES.join(" or ")}`);
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
+  errors.push(...validateAnnouncements(s.announcements));
   // The autopilot plays a genre's own preset: only the enabled genres, never a style.
   errors.push(...sceneAutopilot.tableErrors(s.autopilot, sceneGenres.ORDER));
   errors.push(...rangeErrors("tuning", s.tuning, TUNING_RANGES));

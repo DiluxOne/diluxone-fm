@@ -1,41 +1,11 @@
 // The closed vote (#486): with a library that plays three genres, the block's vote offers them numbered 1 to 3, the
 // chat answers with the number or the name, and the scene shows the options with their live counts (labels and
 // counts only) in the vote panel and in the strip's "Votación:" line, in a real Chromium at 1280×720.
-import fs from "node:fs";
-import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
+import { seedThreeGenres } from "./helpers/three-genres";
 
 const stripMessages = require("../scene/strip-messages.js");
-
-// `frames` silent MPEG-1 Layer III frames (128 kbps, 44.1 kHz).
-const mp3 = (frames: number) => {
-  const frame = Buffer.alloc(417);
-  frame.set([0xff, 0xfb, 0x90, 0x00]);
-  return Buffer.concat(Array.from({ length: frames }, () => frame));
-};
-
-// Six approved tracks (library.minApproved) for cumbia, rock and pop in every vibe: three eligible genres.
-function seedThreeGenres(dataDir: string) {
-  const dir = path.join(dataDir, "library");
-  const tracks = ["cumbia", "rock", "pop"].flatMap((genre) =>
-    ["tranqui", "arriba", "de noche"].flatMap((vibe) =>
-      Array.from({ length: 6 }, (_, i) => {
-        const id = `${genre}-${vibe.replace(" ", "-")}-0${i + 1}`;
-        return {
-          id, genre, vibe, file: `${genre}-${vibe.replace(" ", "-")}/${id}.mp3`, durationSeconds: 26.122, bpm: 100, key: null, loudnessLufs: -16, gainDb: 0,
-          sha256: Buffer.from(id).toString("hex").padEnd(64, "0").slice(0, 64), status: "approved", rating: null, importedAt: "2026-12-16T12:00:00.000Z",
-          provenance: { tool: "ACE-Step", version: "1.5", modelLicense: "Apache-2.0", generatedAt: "2026-12-14", prompt: `instrumental ${genre}` },
-        };
-      }),
-    ),
-  );
-  for (const t of tracks) {
-    fs.mkdirSync(path.join(dir, path.dirname(t.file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, t.file), mp3(20));
-  }
-  fs.writeFileSync(path.join(dir, "library.json"), JSON.stringify({ version: 1, tracks }, null, 2));
-}
 
 // The options as the panel paints them (#515): "1 Cumbia 4 votos" for "[1] Cumbia 4 votos", the badge, the genre and the
 // count apart, one string per option.
@@ -107,6 +77,9 @@ test.describe("the closed vote on air", () => {
       { author: "@vota_reggae", text: "reggae" },
     ]);
     await expect.poll(() => optionTexts(scene)).toEqual(["1 Cumbia 0 votos", "2 Rock 2 votos", "3 Pop 1 voto"]);
+    // The band leaves the vote line out while the panel is up (#515): the moment after a vote (20 s) ends first, and a
+    // new track's line may still come before the vote's turn.
+    await expect(scene.locator("#vote")).not.toHaveClass(/\bon\b/, { timeout: 45_000 });
     await expect(scene.locator("#strip-text")).toHaveText(/^Votación: \[1\] Cumbia 0 votos · \[2\] Rock 2 votos · \[3\] Pop 1 voto · cierra en \d+:\d\d$/, { timeout: 30_000 });
     // Labels and counts only: no handle, no message, and reggae (not an option) nowhere.
     // The music on air ("ahora: …", "Suena: …") may be reggae itself (#515): it is what plays, not a vote, so it is left out.

@@ -1181,7 +1181,7 @@
       roll: { x: 0, v: 0 }, tail: { x: ALERT.tail, v: 0 }, tailAmp: { x: 0, v: 0 }, tailHz: { x: 1, v: 0 }, tailPhase: 0, wagS: { x: 0, v: 0 }, earNear: { x: 1, v: 0 }, earFar: { x: 1, v: 0 },
       excite: { x: 0, v: 0 }, eyelid: { x: 0, v: 0 },
       goal: null, goalState: null, goalUntil: 0, pauseUntil: 0,
-      look: 0, lookUntil: 0, greetAsked: false, greetedUntil: 0, lastT: 0, sniffUntil: 0, nextIdle: 2500, cam: null, nextCam: 9000 + rnd() * 12000,
+      look: 0, lookUntil: 0, greetAsked: false, glanceAsk: null, glanceDir: 0, glanceUntil: 0, greetedUntil: 0, lastT: 0, sniffUntil: 0, nextIdle: 2500, cam: null, nextCam: 9000 + rnd() * 12000,
       blinkAt: 2500, lastBlink: -1000, twitchAt: 1800, barks: [], nextBark: 90000 + rnd() * 120000,
       focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
       waking: [], wakeDeadline: 0, awakeUntil: 0, standUntil: 0, stroll: null, strollUntil: 0,
@@ -1516,6 +1516,10 @@
           if (state === "chasing_foam" || (state === "trotting" && rnd() < 0.4)) dog.chaseUntil = t + 2500;
         } else if ((interest.kind === "greet" || interest.kind === "visit") && rnd() < 0.35) {
           scheduleBarks(t + 300 + rnd() * 400, 1);
+        } else if (interest.kind === "family" && state !== "sitting" && rnd() < 0.3) {
+          // A beach group's ball or someone in the water (scene/families.js): now and then a few steps closer.
+          dog.approachUntil = t + 3000 + rnd() * 3000;
+          dog.watchAt = [dog.x + (interest.x - dog.x) * 0.3, dog.y + (interest.y - dog.y) * 0.3];
         }
       }
       dog.focus = interest;
@@ -1604,6 +1608,9 @@
       } else if (interest && interest.kind === "dog" && t < dog.approachUntil) {
         const side = Math.sign(dog.x - interest.x) || 1;
         goal = { at: validSpot(interest.x + side * 110, interest.y + 10, t, env), face: null, gait: "trot", still: "alert" };
+      } else if (interest && interest.kind === "family" && t < dog.approachUntil && dog.watchAt) {
+        // A little closer to watch, on the sand (validSpot keeps her out of the water), never up to their ball.
+        goal = { at: validSpot(dog.watchAt[0], dog.watchAt[1], t, env), face: null, gait: "stroll", still: "alert" };
       } else if (interest && interest.kind === "bird" && t < dog.chaseUntil) {
         goal = { at: [interest.x, interest.y + 6], face: null, gait: "run", still: "alert" };
       } else if (state === "chasing_foam") {
@@ -1747,6 +1754,12 @@
         dog.strollUntil = Math.max(dog.strollUntil, t + SNIFF_MS); // she stays there while she sniffs
         dog.sniffAsked = 0;
       } else if (dog.sniffAsked && t >= dog.sniffAsked) dog.sniffAsked = 0;
+      // A glance asked by the beach (toward the pier, #576): only where her head looks while she idles.
+      if (dog.glanceAsk) {
+        dog.glanceDir = dog.glanceAsk.look;
+        dog.glanceUntil = t + dog.glanceAsk.ms;
+        dog.glanceAsk = null;
+      }
       if (t > dog.nextIdle && idle > 0.9 && !asleep) {
         if (dog.still.name === "stand" && rnd() < 0.35) {
           const length = 2200 + rnd() * 1500;
@@ -1914,13 +1927,14 @@
         headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
       } else if (moving > 0.2 && wantsToMove) headTarget = clamp(angleTo(dog.heading, desiredHeading) * 0.6, -0.6, 0.6);
       else if (t < dog.greetedUntil) headTarget = clamp(angleTo(v.shoulderHeading, Math.atan2((BUBBLES[1] - dog.y) / K, BUBBLES[0] - dog.x)), -1.2, 1.2);
+      else if (t < dog.glanceUntil && !asleep) headTarget = clamp(angleTo(v.shoulderHeading, dog.glanceDir), -1.2, 1.2);
       else if (t < dog.lookUntil) headTarget = dog.look;
       spring(dog.headTurn, headTarget + dog.snapSide.x * 0.55 + dog.shakeHead, dt, 20, 7.5);
       v.headHeading = v.shoulderHeading + dog.headTurn.x;
       v.neckHeading = v.shoulderHeading + dog.headTurn.x * 0.45;
 
       // ---- secondary motion on springs --------------------------------------------------------------
-      const excited = (interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit")) || t < dog.greetedUntil ? 1 : 0;
+      const excited = (interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit")) || t < dog.greetedUntil ? 1 : interest && interest.kind === "family" ? 0.6 : 0;
       spring(dog.playMouth, interest && interest.mouth ? interest.mouth * Math.sin(t / 160) ** 2 : 0, dt, 40, 9);
       spring(dog.excite, excited, dt, 6, 4);
       dog.exertion = clamp01(dog.exertion + (dog.speed / SPEED.run) * dt * 0.35 - dt * 0.03);
@@ -2080,6 +2094,12 @@
       act(action) {
         if (!ACTIONS.includes(action)) return false;
         dog.actions.push(action);
+        return true;
+      },
+      // Look toward a direction on the beach (radians, as her heading) for ms while she idles; nothing else changes.
+      glance(look, ms) {
+        if (!Number.isFinite(look) || !(ms > 0)) return false;
+        dog.glanceAsk = { look, ms: Math.min(ms, 10000) };
         return true;
       },
       get position() {
@@ -2314,6 +2334,7 @@
     // Pure pieces of the body, for tests.
     breathe, pantJaw, sectionAt, CHEST_CAP,
     act: (action) => Boolean(live && live.act(action)),
+    glance: (look, ms) => Boolean(live && live.glance(look, ms)),
     // The numbers tests and frame checks look at (see sample()), for the dog on screen.
     sample: () => (live ? live.sample() : null),
     gait: { paw, advance, trot, gallop },

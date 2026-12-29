@@ -17,7 +17,7 @@ import protoLoader from "@grpc/proto-loader";
 const COSTS = { broadcasts: 1, videos: 1, list: 5, insert: 20, stream: 5, streamResponse: 5, liveStreams: 1, broadcastInsert: 50, bind: 50, videoUpdate: 50 };
 const BOT_CHANNEL = "UC-diluxone-fm";
 // The radio's channel is named like the bot (infra/README.md): its replies show in the chat under this name.
-const BOT_NAME = "DiloFM (IA)";
+const BOT_NAME = "Dilo Radio (IA)";
 const RECENT = 20; // what a stream opened without a pageToken sends first: the most recent messages
 const PROTO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "controller", "stream_list.proto");
 // The recorded readings of 2026-12-25 and a GLM file with no flash near the beach (#634).
@@ -308,7 +308,8 @@ export function startFakeYouTube(options = {}) {
     }
 
     // ---- Open-Meteo ----------------------------------------------------------------------------------
-    // A fixed breezy afternoon, so the waves a test asks for fit within what the weather allows.
+    // A fixed breezy afternoon, so the waves a test asks for fit within what the weather allows. At 17 °C, under the
+    // beach groups' 18 °C (scene/families.js, #577): no E2E scene gets groups by the season, only when a test asks.
     if (route === "GET /v1/forecast") {
       const code = WEATHER_SCENARIOS[state.weather.scenario];
       // The 6 forecast models' current 15 minutes (#634): all dry on the default afternoon, as recorded on 2026-12-25.
@@ -325,7 +326,7 @@ export function startFakeYouTube(options = {}) {
         return json(res, 200, body);
       }
       return json(res, 200, {
-        current: { temperature_2m: 18, weather_code: 2, cloud_cover: 40, precipitation: 0, rain: 0, showers: 0, snowfall: 0, wind_speed_10m: 25, wind_direction_10m: 90, wind_gusts_10m: 30, visibility: 20000, is_day: 1 },
+        current: { temperature_2m: 17, weather_code: 2, cloud_cover: 40, precipitation: 0, rain: 0, showers: 0, snowfall: 0, wind_speed_10m: 25, wind_direction_10m: 90, wind_gusts_10m: 30, visibility: 20000, is_day: 1 },
         daily: { sunrise: ["2026-10-25T06:20"], sunset: ["2026-10-25T19:45"] },
       });
     }
@@ -485,8 +486,9 @@ export function startFakeYouTube(options = {}) {
         return apiError(res, 400, "parseError");
       }
       const s = body && body.snippet;
+      // YouTube's 200-character limit, counted in code points as docs/SPEC.md 4.4 says (the bot's emoji is one).
       const text = s && s.textMessageDetails && s.textMessageDetails.messageText;
-      if (!s || s.type !== "textMessageEvent" || typeof text !== "string" || !text || text.length > 200) return apiError(res, 400, "invalidValue");
+      if (!s || s.type !== "textMessageEvent" || typeof text !== "string" || !text || [...text].length > 200) return apiError(res, 400, "invalidValue");
       const chat = state.chats.get(s.liveChatId);
       if (!chat) return apiError(res, 404, "liveChatNotFound");
       if (chat.ended) return apiError(res, 403, "liveChatEnded");

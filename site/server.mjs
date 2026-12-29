@@ -1,4 +1,4 @@
-// DiloFM's public site (radio.pablodiloreto.com, issues #330 and #331): the live page, a health route and the
+// Dilo Radio's public site (radio.pablodiloreto.com, issues #330 and #331): the live page, a health route and the
 // radio's ingest, on node:http with no dependency. It only receives: it never opens a connection to the radio and
 // has no route to the control center.
 //   GET  /         the page (site/public/index.html) with the YouTube live (FM_SITE_YOUTUBE_CHANNEL) and the tabs,
@@ -39,13 +39,13 @@ const FONTS = Object.fromEntries(FONT_FILES.map((file) => [file, fs.readFileSync
 const LICENSES = Object.fromEntries(FONT_LICENSES.map((file) => [file, read(path.join("fonts", file))]));
 
 // The live embed for a channel id (UC + 22 characters, checked: nothing else reaches the page), or a plain note; and
-// the call to action (#477), "Escribí en el chat", to the same channel's live on YouTube, or to a search for DiloFM.
+// the call to action (#477), "Escribí en el chat", to the same channel's live on YouTube, or to a search for Dilo Radio.
 export function page(channel = "") {
   const valid = /^UC[A-Za-z0-9_-]{22}$/.test(channel);
   const embed = valid
-    ? `<iframe src="${YOUTUBE}/embed/live_stream?channel=${channel}" title="DiloFM en vivo" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
-    : `<p class="no-video">La transmisión está en YouTube: buscá DiloFM.</p>`;
-  const chat = valid ? `https://www.youtube.com/channel/${channel}/live` : "https://www.youtube.com/results?search_query=DiloFM";
+    ? `<iframe src="${YOUTUBE}/embed/live_stream?channel=${channel}" title="Dilo Radio en vivo" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
+    : `<p class="no-video">La transmisión está en YouTube: buscá Dilo Radio.</p>`;
+  const chat = valid ? `https://www.youtube.com/channel/${channel}/live` : "https://www.youtube.com/results?search_query=Dilo+Radio";
   const cta = `<a class="button primary cta-chat" href="${chat}" rel="noopener">Escribí en el chat</a>`;
   return TEMPLATE.replace("<!--youtube-->", embed).replace("<!--chat-->", cta);
 }
