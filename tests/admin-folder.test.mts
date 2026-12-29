@@ -14,6 +14,8 @@ import { UsageLog } from "../controller/usage.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const OLD = "simul" + "ator/";
+// The old folder as a bare quoted segment, as path.join and folder lists write it ("..", "<old>", "index.html").
+const OLD_SEGMENT = new RegExp(`["'\`]${"simul" + "ator"}["'\`]`);
 
 // The repository's own files: every file at the top and under each folder of code, config, tests, E2E, docs and
 // infra, walked on disk (the test-first sandbox has no .git), leaving out what is installed or generated.
@@ -47,7 +49,7 @@ test("C1: the page is in admin/, the old folder is gone and no file of the repos
     if (buf.includes(0)) continue; // binary
     const text = buf.toString("utf8");
     text.split("\n").forEach((line, i) => {
-      if (line.includes(OLD)) offenders.push(`${file}:${i + 1}`);
+      if (line.includes(OLD) || OLD_SEGMENT.test(line)) offenders.push(`${file}:${i + 1}`);
     });
   }
   assert.deepEqual(offenders, [], `the path ${OLD} is still named`);

@@ -13,7 +13,7 @@ const OLD = ["DiloFM", "DiluxOne FM"];
 
 // Where the old names are scanned: the viewer-facing sources, the prompts, the controller and the current documents.
 // docs/security and docs/ux are dated records of what was true then, and stay as they were.
-const DIRS = ["scene", "site", "simulator", "prompts", "controller", "docs"];
+const DIRS = ["scene", "site", "admin", "prompts", "controller", "docs"];
 const FILES = ["README.md", "AGENTS.md", "infra/README.md"];
 const SKIP = new Set(["docs/security", "docs/ux", "site/node_modules"]);
 const TEXT = /\.(md|json|js|mjs|cjs|ts|mts|html|css|txt|sh|svg)$/;
