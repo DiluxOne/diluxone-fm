@@ -853,13 +853,15 @@
     "overlay:#strip": [
       "with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)",
       "C1: every default message shows whole, in at most two lines, at 1280×720",
-      "C1: every kind of line is 28 px with the default settings"
+      "C1: every kind of line is 28 px with the default settings",
+      "#636 C6: with Estelita near the band and a 3-option vote, the band shows the options and is never empty over 3 s"
     ],
     "overlay:#strip-text": [
       "viewers post on YouTube → a round runs → the scene changes → the bot answers once on YouTube (C3)",
       "C1: every default message shows whole, in at most two lines, at 1280×720",
       "C2: the longest text of every kind shows whole in two lines at most, at every size",
-      "#575 C6: the vote panel offers Salsa as a numbered option, and a vote for it puts a salsa track on air with its title"
+      "#575 C6: the vote panel offers Salsa as a numbered option, and a vote for it puts a salsa track on air with its title",
+      "#636 C6: with Estelita near the band and a 3-option vote, the band shows the options and is never empty over 3 s"
     ],
     "overlay:#vote": [
       "the overlay's text meets the size floors at 1280×720 (C1)",

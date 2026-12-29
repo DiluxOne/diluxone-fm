@@ -166,5 +166,35 @@
     return fit([`Votación: ${topValues(top, "Votación: ", ` · ${left}`)} · ${left}`]);
   }
 
-  return { LIMITS, KINDS, BUILT_IN, ORDER, SIZES, SIZE_DEFAULT, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, INVITE, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, keepsText, changesText, quietText, voteText };
+  // The vote line's forms, longest first (#636): voteText, then shorter ones the band shows when the long one would
+  // cover Estelita. The closed vote keeps every option with its number: "[1] Bossa 0 · [2] Reggae 0 · cierra en 20:18",
+  // then "Votá: [1] Bossa · [2] Reggae"; the open vote "cumbia 4 · reggae 2 · cierra en 3:12"; a result "Ganó: Pop ·
+  // cambia en 3:04". Labels and counts only, from the same templates; an empty list with no vote line.
+  function voteForms(vote, now) {
+    const full = voteText(vote, now);
+    if (!full) return [];
+    const forms = [full];
+    const result = now >= vote.closesAt && vote.result ? vote.result : null;
+    if (result) {
+      const voted = result.options ? result.options.some((o) => o.votes > 0) : Boolean(mostVoted(result.fields || []));
+      if (voted) forms.push(`Ganó: ${result.label} · cambia en ${clock(vote.endsAt - now)}`);
+    } else {
+      const left = now < vote.closesAt ? `cierra en ${clock(vote.closesAt - now)}` : `cambia en ${clock(vote.endsAt - now)}`;
+      if (Array.isArray(vote.options) && vote.options.length) {
+        forms.push(`${optionsText(vote.options, true)} · ${left}`, `Votá: ${vote.options.map((o) => `[${o.n}] ${o.label}`).join(" · ")}`);
+      } else {
+        const top = mostVoted(vote.fields);
+        if (top) forms.push(`${top.values.slice(0, 3).map((v) => `${v.label} ${v.votes}`).join(" · ")} · ${left}`);
+      }
+    }
+    return [...new Set(forms)];
+  }
+
+  // What plays, longest first (#636): "Suena: Pop tranqui · Brisa en la rambla", then "Suena: Pop tranqui".
+  function playingForms(music, name) {
+    const full = playingText(music, name);
+    return full ? [...new Set([full, playingText(music)])] : [];
+  }
+
+  return { LIMITS, KINDS, BUILT_IN, ORDER, SIZES, SIZE_DEFAULT, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, INVITE, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, keepsText, changesText, quietText, voteText, voteForms, playingForms };
 });
