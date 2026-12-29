@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { dataDir, libraryDir as sharedLibraryDir, runDir, stationDataDir, stationId, stationRunDir } from "../controller/paths.ts";
+import { dataDir, libraryDir as sharedLibraryDir, runDir, runHealthFile, stationDataDir, stationId, stationRunDir } from "../controller/paths.ts";
 import { libraryDir } from "../controller/library.ts";
 import { startDataDir } from "../controller/data-dir.ts";
 
@@ -51,6 +51,11 @@ test("libraryDir is the library folder of the data volume", () => {
 test("runDir follows FM_RUN_DIR, /run/diluxone by default", () => {
   assert.equal(runDir({ FM_RUN_DIR: "/tmp/run" }), "/tmp/run");
   assert.equal(runDir({}), "/run/diluxone");
+});
+
+test("runHealthFile is FM_RUN_DIR/health.json, and none without FM_RUN_DIR (#505)", () => {
+  assert.equal(runHealthFile({ FM_RUN_DIR: "/run/diluxone" }), "/run/diluxone/health.json");
+  assert.equal(runHealthFile({}), null);
 });
 
 test("every entry point joins its persistent files from dataDir", () => {

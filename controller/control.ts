@@ -19,7 +19,7 @@ import { startControlServer } from "./control-server.ts";
 import { blobStoreFromEnv } from "./blob-store.ts";
 import { openLibrary } from "./library.ts";
 import { offsiteUpload } from "./offsite-backup.ts";
-import { deployStatusFile, libraryDir, restartFiles, runDir, streamRestarter } from "./paths.ts";
+import { deployStatusFile, libraryDir, restartFiles, runHealthFile, streamRestarter } from "./paths.ts";
 import { deployEvents, readDeployStatus } from "./deploy-status.ts";
 import { startDataDir, startDatabase } from "./data-dir.ts";
 import { streamKeyCheck, watchTransmission } from "./stream-config.ts";
@@ -219,9 +219,9 @@ const control = startControlServer({
   onAirFrame: env.FM_ONAIR_FRAME || undefined,
 });
 
-// The container's health (#505): FM_RUN_DIR/health.json, states only, every 10 s, for the image's HEALTHCHECK. Only
-// where FM_RUN_DIR is set (the image, a station's env file): a local run without it has no /run/diluxone to write to.
-const health = env.FM_RUN_DIR ? startRunHealth({ file: path.join(runDir(env), "health.json"), source: controller, log: console.log }) : null;
+// The container's health (#505): FM_RUN_DIR/health.json (controller/paths.ts), states only, every 10 s, for the image's HEALTHCHECK.
+const healthFile = runHealthFile(env);
+const health = healthFile ? startRunHealth({ file: healthFile, source: controller, log: console.log }) : null;
 
 chat.on("status", () => control.push("state", control.state()));
 // The day's YouTube quota moves with every call: Inicio gets it fresh every minute.
