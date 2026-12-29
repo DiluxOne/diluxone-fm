@@ -62,6 +62,8 @@
         return e.phase === "petting" ? "Una persona acaricia a Estelita" : "Una persona espera para saludar a Estelita";
       case "fisherman":
         return "Llega un pescador al muelle";
+      case "catch":
+        return "Hay pique en el muelle";
       case "family":
         return Object.hasOwn(FAMILY, e.phase) ? FAMILY[e.phase] : "";
       case "bark":
@@ -158,7 +160,7 @@
   // ---- the beach log (#332) --------------------------------------------------------------------------------
   // The kinds the public log tells; the rest (watchdog, manual control, clock, skipped tracks, bridges, friends,
   // the stuck watchdog) stay in the dev center.
-  const BEACH_KINDS = ["person", "dog", "birds", "greet", "fisherman", "bark", "estelita_action", "wake", "track_started", "visit", "family"];
+  const BEACH_KINDS = ["person", "dog", "birds", "greet", "fisherman", "catch", "bark", "estelita_action", "wake", "track_started", "visit", "family"];
   // A viewer's visit (a greeting from the chat, a visit by name, a group, the whole audience) is told once, when it
   // arrives, with this one line built from the kind alone: never the viewer's name or words.
   const CHAT_VISIT_LINE = "Alguien del chat saludó a Estelita";
@@ -201,6 +203,7 @@
       birds: each("birds", [{ species: "gulls" }, { species: "plovers" }]),
       greet: each("greet", [{ phase: "petting" }, { phase: "waiting" }]),
       fisherman: each("fisherman", [{}]),
+      catch: each("catch", [{}]),
       bark: each("bark", [{ asleep: true }, { asleep: false }]),
       estelita_action: each("estelita_action", Object.keys(ACTIONS).map((action) => ({ action }))),
       wake: each("wake", flags.flatMap((asleep) => Object.keys(THEN).map((action) => ({ action, asleep })))),
