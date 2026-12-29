@@ -524,8 +524,9 @@ test("the tug starts its pull with the mouths the stick's length apart, and they
   assert.ok(STICK > 0, "STICK_M is exported");
   assert.ok(starts.length >= 1, "a pull began");
   for (const gap of starts) assert.ok(Math.abs(gap - STICK) <= 0.1 * STICK, `the pull began with the mouths ${gap.toFixed(2)} m apart`);
-  const out = pulling.filter((gap) => gap > 1.1 * STICK + 0.02);
-  assert.ok(out.length <= starts.length, `pulling with the mouths up to ${Math.max(...pulling).toFixed(2)} m apart (${out.length} frames)`);
+  assert.ok(pulling.length > 0, "frames of pull");
+  const out = pulling.filter((gap) => gap > 1.1 * STICK);
+  assert.equal(out.length, 0, `pulling with the mouths up to ${Math.max(...pulling).toFixed(2)} m apart (${out.length} frames beyond ${(1.1 * STICK).toFixed(2)} m)`);
 });
 
 test("walking in to the grab, one dog carries the stick: it is between them only with the mouths the stick's length apart (#589)", () => {

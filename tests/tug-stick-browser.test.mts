@@ -25,7 +25,8 @@ function browserPath(): string | undefined {
 async function launch(): Promise<Browser> {
   const executablePath = browserPath();
   assert.ok(executablePath, "a Chromium to run the scene in (npx playwright install chromium)");
-  return chromium.launch({ executablePath, args: ["--no-sandbox"] });
+  // No extra flags: Playwright's own launch defaults, as in the e2e suite (the kiosk's sandbox rule is about the VM, infra/).
+  return chromium.launch({ executablePath });
 }
 
 test("C4: in a real browser, during the tug's pull the stick sits between the two mouths at its fixed length, brown on the sand (#589)", { timeout: 120_000 }, async () => {
