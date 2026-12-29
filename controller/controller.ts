@@ -382,6 +382,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       send({ type: "audio", quality: current.audio });
       send({ type: "autopilot", table: current.autopilot });
       send({ type: "mix", ...current.mix });
+      send({ type: "liveliness", level: current.estelita.liveliness });
       for (const message of runner.snapshot()) send(message);
       if (sheetMessage) send(sheetMessage);
       if (libraryOnAir) send(libraryOnAir.message);
@@ -1059,6 +1060,8 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     // "Estelita y la playa" (#530) applies live too.
     if (JSON.stringify(next.beach) !== JSON.stringify(before.beach)) socket.broadcast({ type: "beach", ...next.beach });
     if (next.library.source !== before.library.source) switchSource();
+    // How lively Estelita is on her own applies live too (#556): her next whim comes at the new pace.
+    if (next.estelita.liveliness !== before.estelita.liveliness) socket.broadcast({ type: "liveliness", level: next.estelita.liveliness });
     events.emit("settings", next);
   });
 

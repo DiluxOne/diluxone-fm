@@ -97,6 +97,7 @@
   // and waits BALL_WAIT_M beside it, off the favourite's way, until the favourite has it (#555).
   const BALL_MARGIN_M = 0.6;
   const BALL_WAIT_M = 1.8;
+  const TUG_RUN_MAX_MS = 7000; // a tug's run with the stick lasts this long at most before they pull again
   const BALL_AT_M = 0.9; // the favourite this close to the ball is at it: the turns of #368 may start
   const DUNE_CLEAR_M = 0.6; // m past the dune's foot the thrown ball lands, at the least
   // The repertoire: how long each routine lasts (s) and the moves in it.
@@ -144,6 +145,10 @@
   const STEP_IN_M = 1.0; // the ball this close: the owner steps straight to it, not along the beach (#368)
   const STEP_IN_MS = 0.6; // m/s: that step
   const STEP_STALL_MS = 1500; // stepping in to it and no closer this long: they reach for it from there (#606)
+  // Walking along the beach to a ball up or down it from them and not WALK_GAIN_M closer in WALK_STALL_MS (their lane
+  // held below its row, a body in the way): they step straight to it instead, as from a step or two (#556).
+  const WALK_STALL_MS = 3000;
+  const WALK_GAIN_M = 0.25;
   const CLIP_MS = 1500;
   const IDLE_MS = [5000, 10000]; // the owner watching bows or wrestle changes posture this often (#606)
   const IDLE_KINDS = ["shift", "clap", "wave"];
@@ -603,6 +608,7 @@
           const drifted = r.mode === "pull" && gap !== null && gap > (1 + STICK_DRIFT) * STICK_M;
           if (r.mode === "pull" && (t > r.until2 || drifted)) {
             r.mode = "run";
+            r.runSince = t;
             r.winner = rnd() < 0.5 ? "her" : "friend";
             const w = r.winner === "her" ? her : fr;
             const side = rnd() < 0.5 ? -1 : 1;
@@ -614,7 +620,9 @@
             report({ kind: "friend", phase: "stick", winner: r.winner });
           } else if (r.mode === "run") {
             const w = r.winner === "her" ? her : fr;
-            if (dist(w, r.wp) < 0.6 && dist(her, fr) < 1.6) grabStick(r, t, env, her, fr);
+            // Back to the grab once the winner is at its spot with the other beside it, or once the run has lasted
+            // TUG_RUN_MAX_MS: someone on the sand may keep either from its spot, and both would stand still.
+            if ((dist(w, r.wp) < 0.6 && dist(her, fr) < 1.6) || t - r.runSince > TUG_RUN_MAX_MS) grabStick(r, t, env, her, fr);
           }
           // Walking in to the grab, one dog carries it (she brings it, or the last winner keeps it) until the mouths
           // are close enough to hold it both: never a stick between two dogs further apart than it.
@@ -993,7 +1001,7 @@
           // A step or two from it and no closer for STEP_STALL_MS (the wet sand by the foam, a body in the way
           // pushes them back as they step): they crouch where they are, and the hand closes on it (#606).
           const aim = beside ? off : dist(g, me);
-          if (q.state !== "ground" || s.ownerDown || aim >= STEP_IN_M) s.stepIn = null;
+          if (q.state !== "ground" || s.ownerDown || (aim >= STEP_IN_M && !s.direct)) s.stepIn = null;
           else if (!s.stepIn || aim < s.stepIn.d - 0.05) s.stepIn = { d: aim, t };
           else if (t - s.stepIn.t > STEP_STALL_MS) s.stalled = true;
           s.ownerDown = q.state === "ground" && (s.stalled || off <= (beside ? 0.04 : 0) + (s.ownerDown ? REACH_SLACK_M : 0));
@@ -1024,7 +1032,11 @@
             const [bx, by] = P(g.X, g.Z);
             const row = Math.min(by - 2, FM.life.LANE_BOTTOM);
             const d = dist(g, me);
-            if (d < STEP_IN_M) {
+            if (d >= STEP_IN_M && !s.direct) {
+              if (!s.walkIn || d < s.walkIn.d - WALK_GAIN_M) s.walkIn = { d, t };
+              else if (t - s.walkIn.t > WALK_STALL_MS) s.direct = true;
+            }
+            if (d < STEP_IN_M || s.direct) {
               // A step or two from it: they step straight to it, facing it, slowly (#368). Walking along the beach
               // there, a ball up or down the beach from them only turned them from side to side, and a body a
               // few meters along held them short of it.
@@ -1068,6 +1080,8 @@
           s.ownerDown = false;
           s.stalled = false;
           s.stepIn = null;
+          s.walkIn = null;
+          s.direct = false;
           s.heldShort = null;
           if (s.ownerDir) {
             p.dir = s.ownerDir;
