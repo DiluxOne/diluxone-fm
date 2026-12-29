@@ -14,7 +14,7 @@ const readJson = (path: string) => JSON.parse(readFileSync(join(ROOT, path), "ut
 const flows = (): FlowsFile => readJson("e2e/flows.json");
 const missing = (): MissingFile => readJson("e2e/flows-missing.json");
 
-// The Laboratorio's sections in simulator/index.html, and the controls lab.js builds (ui.action is lab.js's alone).
+// The Laboratorio's sections in admin/index.html, and the controls lab.js builds (ui.action is lab.js's alone).
 const LAB_PLACES = new Set(["index.html#lab", "index.html#tp-audience", "index.html#tp-estelita", "index.html#tp-beach", "index.html#tp-time", "index.html#tp-music"]);
 const isLab = (f: Flow) => LAB_PLACES.has(f.where) || f.where.startsWith("lab.js:") || f.key === "control:ui.js:action:button";
 

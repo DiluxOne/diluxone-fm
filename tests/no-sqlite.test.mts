@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const ROOT = path.join(import.meta.dirname, "..");
-const DIRS = ["controller", "scripts", "simulator", "tests", "e2e", "scene", "site"];
+const DIRS = ["controller", "scripts", "admin", "tests", "e2e", "scene", "site"];
 const SELF = "tests/no-sqlite.test.mts";
 // What may name a .db file, and why: the migrate tool and its test read the old file; the archive skips it by name;
 // the storage test writes old SQLite backups (empty files, never opened) to check they rotate out.

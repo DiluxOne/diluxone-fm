@@ -1,4 +1,4 @@
-// Administración's one save model (#527, simulator/settings-form.js): a card's "Guardar" enables only while it has
+// Administración's one save model (#527, admin/settings-form.js): a card's "Guardar" enables only while it has
 // changes, saving toasts and disables it again, the defaults show next to what differs and "Valores de fábrica"
 // fills them, the save toast's "Deshacer" saves the previous values back, and a number with a unit converts.
 const test = require("node:test");
@@ -157,7 +157,7 @@ test("C3: every settings card has its Valores de fábrica, and the client keeps 
     assert.ok(p.$(id), id);
     assert.equal(p.$(id).textContent, "Valores de fábrica", id);
   }
-  const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "simulator", "admin.js"), "utf8");
+  const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "admin", "admin.js"), "utf8");
   assert.doesNotMatch(source, /AUDIO_DEFAULTS|REPERTOIRE_DEFAULTS/);
 });
 

@@ -465,7 +465,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
         feed?.security(event);
         events.emit("security", event);
       },
-      // New blocks go by channel; only a message without one (none come from YouTube or the simulator) by name.
+      // New blocks go by channel; only a message without one (none come from YouTube or the control center) by name.
       block: (author, channel) => {
         if (channel) {
           const list = current.moderation.blockedChannels;

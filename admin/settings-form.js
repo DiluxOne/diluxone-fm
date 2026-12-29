@@ -2,7 +2,7 @@
 // them, what is saved and how it saves. Its "Guardar" is enabled only while the card differs from what is saved;
 // saving posts the card's own section through its route (guard, CSRF, validation and audit as always) and shows a
 // toast. A redraw from the server never overwrites a card with unsaved changes, and leaving the page asks first
-// (simulator/app.js reads `unsaved()`). Each saved setting that differs from its factory value shows it next to it
+// (admin/app.js reads `unsaved()`). Each saved setting that differs from its factory value shows it next to it
 // ("de fábrica: 30"), and the card's "Valores de fábrica" fills them for review, without saving; the defaults come
 // from the controller's state (controller/settings.ts factoryDefaults), their one source. Text goes in with
 // textContent, never innerHTML.
