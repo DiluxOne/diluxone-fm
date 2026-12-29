@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import traffic from "../simulator/traffic.js";
+import traffic from "../admin/traffic.js";
 import * as crowdModule from "../controller/crowd.ts";
 
 const { CrowdEmulator } = crowdModule;
