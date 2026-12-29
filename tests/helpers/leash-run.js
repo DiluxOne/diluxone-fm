@@ -27,7 +27,11 @@ function leashRun(seed, estelita, bodies) {
     if (i % (30 * 15) === 0) for (const k of ["leash", "leash", "dog", "person"]) FM.life.trigger(k);
     if (i === 30 * 60) FM.life.trigger("friend");
     dog.update(1 / 30, t, env);
+    const resets = life.stuck;
     life.update(1 / 30, t, env, dog.info());
+    // A frame where the watchdog moved someone held a minute (a person and their dog put at a free spot) is a reset,
+    // not the leash: its jump is not measured as a pull (#609).
+    const reset = life.stuck !== resets;
     const now = new Map();
     for (const d of life.entities) {
       if (d.kind !== "dog" || !d.leashed || !d.owner) continue;
@@ -37,7 +41,7 @@ function leashRun(seed, estelita, bodies) {
       leashed++;
       longest = Math.max(longest, length);
       const last = before.get(d);
-      if (last && last.taut) {
+      if (last && last.taut && !reset) {
         taut++;
         back = Math.max(back, (last.X - a.X) * d.dir);
       }
