@@ -443,7 +443,7 @@
     list.replaceChildren(...draftWindows.map(windowRow));
     if (!draftWindows.length) list.append(el("li", "muted", "Sin franjas: con el horario activado, Claude no se prendería nunca."));
   }
-  // The settings cards (#527): each one shows what is saved unless it has changes of its own (simulator/settings-form.js).
+  // The settings cards (#527): each one shows what is saved unless it has changes of its own (admin/settings-form.js).
   const SETTINGS_CARDS = ["source", "schedule", "blocks", "announcements", "replies", "youtube", "screen", "moderation", "music", "audio", "autopilot", "mix", "tuning"];
   function renderSettings() {
     const { settings: s, brain } = app.state;

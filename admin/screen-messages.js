@@ -7,7 +7,7 @@
 // activity kinds, and since #564 the band's text size (Normal, Grande, Muy grande). Saved with the rest of the settings
 // (audited) and pushed live to the scene.
 // Since #530 the invitations to greet are one more kind, and each card previews its line as the scene draws it
-// (simulator/strip-preview.js), following every edit before saving, in this page only.
+// (admin/strip-preview.js), following every edit before saving, in this page only.
 // Text from the server goes in with textContent / .value, never innerHTML.
 (function () {
   const ui = window.FMUI;
@@ -70,7 +70,7 @@
   let rendered = null; // what fill last built the cards from, with the saved values then
   const savedKey = () => JSON.stringify((app.state.settings && app.state.settings.screenMessages) || null);
   const units = new Map(); // `${id}:${field}` → "s" | "min"
-  const previews = new Map(); // id → the card's preview block (simulator/strip-preview.js, #530)
+  const previews = new Map(); // id → the card's preview block (admin/strip-preview.js, #530)
 
   // The card's preview follows the draft, before saving and in this page only; only while Al aire shows, so the
   // scene modules it draws with load when an admin opens it, never with the other pages.
