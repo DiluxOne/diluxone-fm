@@ -1,6 +1,6 @@
 // The container's smoke test (#505, C2 and C4). Always: the Dockerfile, compose.yaml and the fixture data volume
 // exist. Only with FM_CONTAINER_SMOKE=1 are the Docker tests registered at all (the CI `container` job, after `docker build -t diluxone-fm:test .`): the image
-// starts on a volume seeded from tests/fixtures/container-data, next to a PostgreSQL for its records (#594) that
+// starts on a volume seeded from tests/fixtures/container-data and two library files named by their sha256, next to a PostgreSQL for its records (#594) that
 // listens on the loopback of the network namespace both join, held by a container that only sleeps (as compose.yaml
 // runs them), in production with
 // Tailscale as the admin identity, no YouTube key (the stream encodes to a null sink) and no API key (the autopilot
@@ -11,7 +11,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 
 const ROOT = path.join(import.meta.dirname, "..");
@@ -94,11 +96,27 @@ function cleanup() {
   docker(["volume", "rm", "-f", id, db], { check: false });
 }
 
-// A fresh volume seeded from the fixture, and a fresh database.
+// The library files the volume is seeded with: small files each named by its sha256, as `FM_DATA_DIR/library/`
+// holds them (#596), so the restart test compares a library that is there, never two empty listings.
+function libraryFixture(): { name: string; bytes: Buffer }[] {
+  return [1, 2].map((n) => {
+    const bytes = Buffer.from(`container smoke library track ${n}\n`.repeat(64));
+    return { name: `${crypto.createHash("sha256").update(bytes).digest("hex")}.mp3`, bytes };
+  });
+}
+
+// A fresh volume seeded from the fixture and the library files, and a fresh database.
 async function seed() {
   cleanup();
   docker(["volume", "create", id]);
-  docker(["run", "--rm", "-v", `${id}:/data`, "-v", `${FIXTURE}:/seed:ro`, "--entrypoint", "sh", IMAGE, "-c", "cp -R /seed/. /data/"]);
+  const lib = fs.mkdtempSync(path.join(os.tmpdir(), "fm-smoke-library-"));
+  fs.chmodSync(lib, 0o755);
+  for (const { name, bytes } of libraryFixture()) fs.writeFileSync(path.join(lib, name), bytes, { mode: 0o644 });
+  try {
+    docker(["run", "--rm", "-v", `${id}:/data`, "-v", `${FIXTURE}:/seed:ro`, "-v", `${lib}:/library-seed:ro`, "--entrypoint", "sh", IMAGE, "-c", "cp -R /seed/. /data/ && mkdir -p /data/library && cp /library-seed/* /data/library/"]);
+  } finally {
+    fs.rmSync(lib, { recursive: true, force: true });
+  }
   runNetwork();
   await runDatabase();
 }
@@ -123,6 +141,16 @@ test("the image, its compose file and the fixture data volume exist", () => {
   assert.equal(compose.match(/net:\n\s+condition: service_started\n\s+restart: true/g)?.length, 3, "compose restarts each with net");
   assert.match(compose, /fm-db:\/var\/lib\/postgresql\/data/, "the records persist on their own named volume");
   assert.match(fs.readFileSync(path.join(ROOT, "Dockerfile"), "utf8"), /ENTRYPOINT \[.*"node", "infra\/container\/supervisor\.ts"\]/, "the supervisor is the image's entry point");
+});
+
+test("the library the volume is seeded with is two files, each named by its own sha256", () => {
+  const files = libraryFixture();
+  assert.equal(files.length, 2);
+  assert.equal(new Set(files.map((f) => f.name)).size, 2, "two different files");
+  for (const { name, bytes } of files) {
+    assert.match(name, /^[0-9a-f]{64}\.mp3$/);
+    assert.equal(name, `${crypto.createHash("sha256").update(bytes).digest("hex")}.mp3`, "named by its content, as the sync checks it");
+  }
 });
 
 if (SMOKE) test("the container starts on a seeded volume and is healthy within 60 s: health, music playing, on-air frame", { timeout: 240_000 }, async (t) => {
@@ -180,6 +208,9 @@ if (SMOKE) test("stopped and started again on the same volume and database, its 
   const settings = settingsRow();
   assert.equal(settings.data.rounds.repliesPerDay, 120, "the fixture's settings.json was imported into the database");
   const library = libraryFiles();
+  for (const { name } of libraryFixture()) {
+    assert.match(library, new RegExp(`^${name.slice(0, -4)}  library/${name.replace(".", "\\.")}$`, "m"), `the seeded library file ${name} is on the volume before the restart`);
+  }
 
   docker(["start", id]);
   await waitHealthy(t);

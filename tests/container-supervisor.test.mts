@@ -157,7 +157,12 @@ test("the table's commands and steps are the systemd units'", async () => {
     assert.ok(!Object.keys(processTable({ ANTHROPIC_API_KEY: "x", YT_STREAM_KEY: "y", YT_TEST_STREAM_KEY: "w", YT_CLIENT_SECRET: "z", FM_DATABASE_URL: "postgres://u:p@127.0.0.1/d" })[name].env).some((k) => /KEY|SECRET|TOKEN|DATABASE/.test(k)), `${name} gets no secret`);
   }
   const stream = processTable({ YT_STREAM_KEY: "y", YT_TEST_STREAM_KEY: "w", FM_DATABASE_URL: "postgres://u:p@127.0.0.1/d" }).stream.env;
-  assert.deepEqual([stream.YT_STREAM_KEY, stream.YT_TEST_STREAM_KEY, stream.FM_DATABASE_URL], ["y", "w", undefined], "only the stream gets the stream keys, and not the database");
+  assert.deepEqual([stream.YT_STREAM_KEY, stream.YT_TEST_STREAM_KEY, stream.FM_DATABASE_URL], ["y", "w", undefined], "the stream gets the stream keys, and not the database");
+  // The controller gets the host's whole environment, the stream keys included: it binds a recreated broadcast to
+  // YT_STREAM_KEY's stream and checks a key is loaded before a Transmisión change (infra/README.md "Container").
+  const round = processTable({ ANTHROPIC_API_KEY: "x", YT_STREAM_KEY: "y", YT_TEST_STREAM_KEY: "w", FM_DATABASE_URL: "postgres://u:p@127.0.0.1/d", FM_MODE: "production" }).round.env;
+  assert.deepEqual([round.ANTHROPIC_API_KEY, round.YT_STREAM_KEY, round.YT_TEST_STREAM_KEY, round.FM_DATABASE_URL, round.FM_MODE], ["x", "y", "w", "postgres://u:p@127.0.0.1/d", "production"], "the controller gets the host's whole environment");
+  assert.equal(round.FM_SPAWN_SCENE, "0", "the controller never spawns its own scene");
 });
 
 // C5: in production the supervisor checks the admin identity before it starts anything. PATH points at an empty

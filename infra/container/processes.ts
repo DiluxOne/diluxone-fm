@@ -37,8 +37,9 @@ export const PULSEAUDIO_ARGS = ["--daemonize=no", "--exit-idle-time=-1", "--disa
 export const CHROMIUM_ARGS = ["--kiosk", "--start-fullscreen", "--window-size=1280,722", "--window-position=0,-1", "--force-device-scale-factor=1", "--disable-infobars", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble", "--password-store=basic", "--disable-features=Translate,TranslateUI", "--lang=es-AR", "--accept-lang=es-AR,es"];
 
 // The environment every process may see: no key, token or secret. The controller gets the host's whole
-// environment (its API key, database and YouTube credentials), the stream adds the stream keys, and nothing else
-// gets any of them.
+// environment (its API key, database and YouTube credentials, and the stream keys, which it binds a recreated
+// broadcast to and checks before a Transmisión change), the stream adds the stream keys, and nothing else gets any
+// of them.
 const SAFE = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "NODE_ENV", "FM_MODE", "FM_DATA_DIR", "FM_RUN_DIR"];
 // The station's sink, as mar-de-ajo's FM_PULSE_SINK on a host.
 const SINK = "fm";
