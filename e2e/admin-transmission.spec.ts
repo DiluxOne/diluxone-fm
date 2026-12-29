@@ -1,6 +1,6 @@
 // C6 (#597): Administración's new controls in a real browser: Al aire > YouTube and Transmisión, and Monitor >
 // Reconexión y vigilancia. Each is changed through the page, saved, and shows the new value after a reload; the
-// transmission reaches FM_RUN_DIR/stream.json, and a two-admin race on the same rev is refused.
+// transmission reaches FM_RUN_DIR/<station>/stream.json (#599), and a two-admin race on the same rev is refused.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
@@ -98,7 +98,7 @@ test("C6: Al aire's Transmisión card saves the bitrates, keyframe, 1080p with i
   await expect(section.locator("#tx-confirm1080")).toBeChecked();
   await expect(section.locator("#tx-key")).toHaveValue("test");
   // What stream.sh reads, and the stack step's trigger for the new resolution.
-  await expect.poll(() => JSON.parse(readFileSync(path.join(stack.runDir, "stream.json"), "utf8"))).toEqual({ width: 1920, height: 1080, fps: 30, videoKbps: 4500, audioKbps: 160, keyframeSeconds: 3, streamKey: "test" });
+  await expect.poll(() => JSON.parse(readFileSync(path.join(stack.runDir, "mar-de-ajo", "stream.json"), "utf8"))).toEqual({ width: 1920, height: 1080, fps: 30, videoKbps: 4500, audioKbps: 160, keyframeSeconds: 3, streamKey: "test" });
   // The live key is not loaded here: choosing it is refused in plain Spanish and the test key stays.
   await section.locator("#tx-key").selectOption("live");
   await section.locator("#tx-save").click();

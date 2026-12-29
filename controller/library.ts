@@ -15,7 +15,7 @@ import genres from "../scene/genres.js";
 import { artistNamedIn, namesSong } from "./artists.ts";
 import { LIBRARY_CONTAINER, type BlobStore } from "./blob-store.ts";
 import { LibrarySync, type SyncStatus } from "./library-sync.ts";
-import { dataDir } from "./paths.ts";
+import { libraryDir as sharedLibraryDir } from "./paths.ts";
 import type { Db } from "./store/db.ts";
 import { LibraryRepo, type LibraryRow } from "./store/repos.ts";
 import { screenTextProblem } from "./validation.ts";
@@ -729,9 +729,10 @@ export async function importFolder(folder: string, library: Library, options: Im
   return result;
 }
 
-// Where the library lives: FM_DATA_DIR/library, or data/dev/library in development.
+// Where the library lives: FM_DATA_DIR/library, shared by every station on the machine (#599, controller/paths.ts), or
+// data/dev/library in development.
 export function libraryDir(env: Record<string, string | undefined>, root = path.join(import.meta.dirname, "..")): string {
-  return path.join(dataDir(env, path.join(root, "data", "dev")), "library");
+  return sharedLibraryDir(env, path.join(root, "data", "dev"));
 }
 
 // The controller's library: the station's view loaded from the database, its approved local files checked, then its

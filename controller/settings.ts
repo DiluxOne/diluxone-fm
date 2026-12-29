@@ -82,7 +82,7 @@ export type Settings = {
     channelId: string; privacy: BroadcastPrivacy; quotaPerDay: number | null;
     recoverAfterMin: number; recoverCheckMin: number; recoverIdleMaxMin: number; recreateMinIntervalMin: number;
   };
-  // What fm-stream sends (#597, controller/stream-config.ts writes it to FM_RUN_DIR/stream.json for infra/stream.sh):
+  // What fm-stream sends (#597, controller/stream-config.ts writes it to FM_RUN_DIR/<station>/stream.json for infra/stream.sh):
   // 720p30 unless an admin picks 1080p30 and confirms it, the bitrates, the keyframe interval and which key is live.
   transmission: Transmission;
   // The music watchdogs' timings (#597, controller/music-health.ts): the grace after a rebuild before the browser

@@ -27,6 +27,9 @@ const SECRETS: Record<string, string> = {
 test("C5: settings answers, writes, audit rows, records and log lines never hold a secret", { timeout: 60_000 }, async (t) => {
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-secrets-"));
   t.after(() => fs.rmSync(runDir, { recursive: true, force: true }));
+  // The station's own run folder (#599), mar-de-ajo's: its stream.json and its trigger files.
+  const stationRun = path.join(runDir, "mar-de-ajo");
+  fs.mkdirSync(stationRun);
   const saved = { ...process.env };
   Object.assign(process.env, SECRETS);
   t.after(() => {
@@ -80,7 +83,7 @@ test("C5: settings answers, writes, audit rows, records and log lines never hold
     const file = fs.readFileSync(streamConfigFile(env), "utf8");
     const printed = spawnSync("bash", [fileURLToPath(new URL("../infra/stream.sh", import.meta.url)), "--print-command"], { env: { PATH: process.env.PATH!, FM_RUN_DIR: runDir, ...SECRETS }, encoding: "utf8" });
     assert.match(printed.stdout, /<stream key>/);
-    const triggers = fs.readdirSync(runDir).filter((f) => f.endsWith("-restart")).map((f) => fs.readFileSync(path.join(runDir, f), "utf8"));
+    const triggers = fs.readdirSync(stationRun).filter((f) => f.endsWith("-restart")).map((f) => fs.readFileSync(path.join(stationRun, f), "utf8"));
     assert.ok(triggers.length >= 1, "a restart was asked");
 
     const haystacks: [string, string][] = [
