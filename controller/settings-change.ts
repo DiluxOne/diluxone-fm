@@ -40,6 +40,8 @@ const LABELS: Record<string, Entry> = {
   "moderation.blockedChannels": { label: "Canales bloqueados", count: true },
   "moderation.blockedChannelsSince": { label: "Fechas de los canales bloqueados", count: true },
   "moderation.blockedWords": { label: "Palabras bloqueadas", count: true },
+  "moderation.blockDays": { label: "Días de bloqueo" },
+  "moderation.strikesToBlock": { label: "Faltas para bloquear" },
   "retention.roundsDays": { label: "Guardar los registros (días)" },
   "retention.securityDays": { label: "Guardar la seguridad (días)" },
   "retention.auditDays": { label: "Guardar la auditoría (días)" },
@@ -83,7 +85,7 @@ const at = (root: unknown, path: string[]) => path.reduce<unknown>((v, k) => (is
 // One stored value: a number, text, a yes or no or nothing. A list or a map is its size; any other object (the
 // override, the engine) its short form, with no free text from the chat (settings never hold any outside moderation).
 function stored(v: unknown, count: boolean): Value {
-  if (count) return Array.isArray(v) ? v.length : isPlainObject(v) ? Object.keys(v).length : 0;
+  if (count) return Array.isArray(v) ? v.length : isPlainObject(v) ? Object.keys(v).length : typeof v === "string" && v ? 1 : 0;
   if (v === undefined || v === null) return null;
   if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return v;
   if (Array.isArray(v)) return v.length;
@@ -95,11 +97,14 @@ function stored(v: unknown, count: boolean): Value {
 // Every setting the patch touched whose value changed, in the patch's order.
 export function settingsChanges(patch: SettingsPatch, before: Settings, after: Settings): SettingsChange[] {
   const out: SettingsChange[] = [];
+  const scalar = (v: unknown) => v === undefined || v === null || typeof v === "number" || typeof v === "boolean";
+  const isScalarAt = (path: string[]) => scalar(at(before, path)) && scalar(at(after, path));
   const walk = (node: unknown, path: string[]) => {
     const key = path.join(".");
     const entry = LABELS[key];
-    // Under moderation every value is a list or a map of YouTube users or words: counts only, whatever its shape.
-    const count = Boolean(entry?.count) || (path[0] === "moderation" && path.length > 1);
+    // Under moderation the lists and maps hold YouTube users or words, and any text may: counts only. Its numbers and
+    // yes or no settings (the block's days, the strikes) carry no user data and read as themselves.
+    const count = Boolean(entry?.count) || (path[0] === "moderation" && path.length > 1 && !isScalarAt(path));
     if (!entry && !count && isPlainObject(node) && path.length < 6) {
       for (const [k, v] of Object.entries(node)) walk(v, [...path, k]);
       return;

@@ -47,6 +47,27 @@ test("lists and maps give counts only: never a handle, a channel id, a word or a
   assert.match(settingsChangeText(messages), /^Mensajes en pantalla: \d+ → 0$/);
 });
 
+test("moderation's numbers give their old and new value, the lists beside them still counts", () => {
+  const changes = change({ moderation: { blockDays: 7, strikesToBlock: 5, blockedWords: ["feo"] } });
+  assert.deepEqual(changes, [
+    { path: "moderation.blockDays", label: "Días de bloqueo", from: 30, to: 7 },
+    { path: "moderation.strikesToBlock", label: "Faltas para bloquear", from: 3, to: 5 },
+    { path: "moderation.blockedWords", label: "Palabras bloqueadas", from: 0, to: 1, count: true },
+  ]);
+  assert.equal(settingsChangeText(changes), "Días de bloqueo: 30 → 7; Faltas para bloquear: 3 → 5; Palabras bloqueadas: 0 → 1");
+  assert.ok(!JSON.stringify(changes).includes("feo"));
+  // A moderation path with no label of its own: a number reads as itself, a list or a text as a count.
+  const before = clone(DEFAULTS) as Settings & { moderation: Record<string, unknown> };
+  before.moderation.someList = ["@troll"];
+  const after = clone(before);
+  after.moderation.someList = ["@troll", "@other"];
+  after.moderation.someNumber = 4;
+  after.moderation.someText = "@troll";
+  const unlabelled = settingsChanges({ moderation: { someList: [], someNumber: 4, someText: "" } } as SettingsPatch, before, after);
+  assert.deepEqual(unlabelled.map((c) => [c.path, c.from, c.to, c.count ?? false]), [["moderation.someList", 1, 2, true], ["moderation.someNumber", null, 4, false], ["moderation.someText", 0, 1, true]]);
+  assert.ok(!JSON.stringify(unlabelled).includes("troll"));
+});
+
 test("a path with no label of its own shows as its key path", () => {
   const changes = [{ path: "something.new", label: "something.new", from: 1, to: true }];
   assert.equal(settingsChangeText(changes), "something.new: 1 → sí");
