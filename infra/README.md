@@ -107,7 +107,7 @@ sudo bash /opt/diluxone/fm/infra/provision.sh --home feat/123-something   # pin 
 sudo bash /opt/diluxone/fm/infra/provision.sh --home main                 # unpin
 ```
 
-**Roll back by hand.** Pin the commit you want: `sudo bash /opt/diluxone/fm/infra/provision.sh [--home] <commit>`. It stays until you run it with `main`. To restore the data from before a deploy as well, stop the services and import the backup it took (`npm run data:import`, "Moving DiloFM to another host", below) into an empty data folder.
+**Roll back by hand.** Pin the commit you want: `sudo bash /opt/diluxone/fm/infra/provision.sh [--home] <commit>`. It stays until you run it with `main`. To restore the data from before a deploy as well, stop the services and import the backup it took (`npm run data:import`, "Moving Dilo Radio to another host", below) into an empty data folder.
 
 ## The order, from nothing to on air
 
