@@ -184,6 +184,44 @@ for (const [name, breakIt] of Object.entries(FAILURES)) {
   });
 }
 
+// #599: a commit with the stations fails its proof and the rollback provisions one from before them, whose provision.sh
+// knows no template and whose units read only secrets.env.
+test("a rollback to a commit from before the stations stops and disables every station's instances and copies the moved keys back into secrets.env", (t) => {
+  const s = radio(t, { target: "vm" });
+  const stations = path.join(s.root, "etc/diluxone/stations");
+  fs.mkdirSync(stations, { recursive: true });
+  fs.writeFileSync(path.join(stations, "mar-de-ajo.env"), "FM_STATION_ID=mar-de-ajo\nFM_PULSE_SINK=fm\n");
+  fs.writeFileSync(path.join(stations, "mar-de-ajo.secrets.env"), "YT_STREAM_KEY=live-key-of-the-tests\nYT_TEST_STREAM_KEY=\nYT_REFRESH_TOKEN=refresh-of-the-tests\n", { mode: 0o600 });
+  fs.writeFileSync(path.join(stations, "b.env"), "FM_STATION_ID=b\nFM_PULSE_SINK=fm-b\n");
+  const secrets = path.join(s.root, "etc/diluxone/secrets.env");
+  // The migration took the keys out; Dilo's refresh token was typed back by hand and stays as it is.
+  fs.writeFileSync(secrets, fs.readFileSync(secrets, "utf8").replace(/^YT_[A-Z_]*=.*\n/gm, "") + "YT_REFRESH_TOKEN=typed-by-hand\n", { mode: 0o600 });
+  const insts = ["mar-de-ajo", "b"].flatMap((id) => [...SERVICES.map((u) => `${u}@${id}.service`), ...["browser", "audio", "stack"].map((x) => `fm-${x}-restart@${id}.path`)]);
+  s.setState((st: any) => {
+    st.stationCommits = [B];
+    for (const u of insts) st.units[u] = { enabled: true, active: true };
+    st.units["fm-stream@b.service"].active = false;
+  });
+  const r = s.deploy();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(s.provisions(), [`provision --deploy ${B}`, `provision --deploy ${A}`]);
+  assert.equal(s.status().result, "rolled_back");
+  // Commit B has the templates: nothing was stopped before it; A has none: every instance is off before A's provision.
+  const calls = s.calls();
+  const off = calls.findIndex((c) => c.startsWith("systemctl disable --now"));
+  assert.ok(off > calls.indexOf(`provision --deploy ${B}`) && off < calls.indexOf(`provision --deploy ${A}`), calls.join("\n"));
+  for (const u of insts) assert.deepEqual(s.state().units[u], { enabled: false, active: false }, u);
+  // The old fm-stream and fm-round find the keys in secrets.env again, 600, a hand-typed one left as it is.
+  const text = fs.readFileSync(secrets, "utf8");
+  assert.match(text, /^YT_STREAM_KEY=live-key-of-the-tests$/m);
+  assert.doesNotMatch(text, /^YT_TEST_STREAM_KEY=/m, "an empty key is not copied");
+  assert.deepEqual(text.match(/^YT_REFRESH_TOKEN=.*$/gm), ["YT_REFRESH_TOKEN=typed-by-hand"]);
+  assert.match(text, /^FM_REPO_TOKEN=/m);
+  assert.equal(fs.statSync(secrets).mode & 0o777, 0o600);
+  assert.doesNotMatch(r.stdout + r.stderr + calls.join("\n"), /live-key-of-the-tests|refresh-of-the-tests/);
+  assert.match(r.stdout, /stations: 18 instances stopped and disabled/);
+});
+
 test("C2: the deploy passes once all three hold for 5 readings in a row, and fails when the last 5 do not", (t) => {
   // The music comes back after a few silent readings: 5 good ones in a row pass, before the 10 minutes end.
   const s = radio(t);

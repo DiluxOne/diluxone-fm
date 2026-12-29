@@ -25,9 +25,11 @@ export const optionLabel = (genre: string) => {
 // in catalog order, so over consecutive blocks every eligible genre comes up. The genre on air (`onAir`, with its
 // style or not) is left out when 4 or more are eligible, so the vote always changes the music; with exactly 3 it is
 // one choice among them. The options are numbered in catalog order.
-export function chooseOptions(eligible: readonly string[], onAir: string, history: readonly (readonly string[])[]): VoteOption[] | null {
+// `min` (#569): the fewest options that make a closed vote; "Temas ya creados" asks for 1, so the vote offers as many
+// numbered options as playable genres, 1 to 3.
+export function chooseOptions(eligible: readonly string[], onAir: string, history: readonly (readonly string[])[], min = OPTIONS_COUNT): VoteOption[] | null {
   const known = [...new Set(eligible)].filter((g) => order(g) >= 0);
-  if (known.length < OPTIONS_COUNT) return null;
+  if (!known.length || known.length < min) return null;
   const playing = splitGenre(onAir).genre;
   const pool = known.length > OPTIONS_COUNT ? known.filter((g) => g !== playing) : known;
   const lastOffered = (g: string) => history.findLastIndex((set) => set.includes(g));
@@ -35,11 +37,14 @@ export function chooseOptions(eligible: readonly string[], onAir: string, histor
   return picked.sort((a, b) => order(a) - order(b)).map((value, i) => ({ n: (i + 1) as OptionNumber, value, label: optionLabel(value) }));
 }
 
-// A message that is an option's number alone ("2", "#3", " # 1 "), or null.
+// A message that is an option's number alone ("2", "#3", " # 1 "), or null. Given the vote's options, only the
+// number of one of them: a vote of 1 or 2 options (#569) reads "3" as no number at all.
 const NUMBER = /^\s*#?\s*([1-3])\s*$/;
-export function optionNumber(text: string): OptionNumber | null {
+export function optionNumber(text: string, options?: readonly VoteOption[] | null): OptionNumber | null {
   const m = NUMBER.exec(text);
-  return m ? (Number(m[1]) as OptionNumber) : null;
+  if (!m) return null;
+  const n = Number(m[1]) as OptionNumber;
+  return !options || options.some((o) => o.n === n) ? n : null;
 }
 
 // Whether a genre vote ("rock", "cumbia/villera") is for one of the options: a style votes for its genre's.
@@ -52,8 +57,7 @@ export function inOptions(value: string, options: readonly VoteOption[]): boolea
 // null: the number of an option alone, or a genre (or one of its styles) the classifier reads that is an option.
 // Anything else, a genre outside the options included, gives no genre vote.
 export function readOption(text: string, options: readonly VoteOption[]): string | null {
-  const n = optionNumber(text);
-  if (n) return options.find((o) => o.n === n)?.value ?? null;
+  if (NUMBER.test(text)) return options.find((o) => o.n === optionNumber(text, options))?.value ?? null;
   const music = understand(text).music;
   if (!music?.genre) return null;
   const value = genreValue(music.genre, music.style);

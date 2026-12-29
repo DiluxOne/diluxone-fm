@@ -256,3 +256,17 @@ test("C3: a lone line dropped in a burst is sent as it was; every kind's summary
     assert.ok(activity.isBeachLine(kind, SUMMARIES[kind]), kind);
   }
 });
+
+test("beach log: a beach group's moments are told from fixed templates, the rest of their day says nothing (#577)", () => {
+  const b = activity.beachLine;
+  assert.equal(b({ kind: "family", phase: "arrive", activity: "sea" }), "Llega una familia a la playa");
+  assert.equal(b({ kind: "family", phase: "sea" }), "Se meten al mar");
+  assert.equal(b({ kind: "family", phase: "ball" }), "Juegan a la pelota en la orilla");
+  assert.equal(b({ kind: "family", phase: "greet", name: "Rogelio" }), "Una familia saluda a Estelita y se va");
+  for (const phase of ["sand", "gather", "exit", "toString", undefined]) assert.equal(b({ kind: "family", phase }), "", String(phase));
+  assert.equal(activity.describe({ kind: "family", phase: "sea" }), "Se meten al mar");
+  assert.ok(activity.BEACH_KINDS.includes("family"));
+  assert.deepEqual(activity.BEACH_LINES.family.sort(), [...Object.values(activity.FAMILY), "Hay varias familias en la playa"].sort());
+  assert.ok(activity.isBeachLine("family", "Se meten al mar"));
+  assert.ok(!activity.isBeachLine("family", "Rogelio se mete al mar"));
+});

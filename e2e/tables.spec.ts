@@ -138,7 +138,8 @@ for (const mode of ["production", "development"] as Mode[]) {
     }
 
     // For the pull request's "📸 Screenshots": Registros and Costos from production, Laboratorio · Música (with a
-    // "Medir costos" result) from development, each at both sizes; CI uploads them in the playwright-report artifact.
+    // "Medir costos" result) from development, each at both sizes; CI uploads them in the playwright-report-e2e-<part>
+    // artifact of the part that ran this spec.
     test("C4: screenshots of Registros, Costos and Laboratorio · Música at 390×844 and 1366×768", async ({ browser }, testInfo) => {
       test.setTimeout(240_000);
       for (const [label, viewport] of [["390×844", PHONE], ["1366×768", LAPTOP]] as const) {

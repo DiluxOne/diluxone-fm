@@ -1,0 +1,29 @@
+# Station %i's ffmpeg (#599): its display and its sink, encoded as docs/SPEC.md 4.3 says, to YouTube once its
+# YT_STREAM_KEY is set (infra/stream.sh). It only connects out. It Wants= the browser, never Requires= it: ffmpeg reads
+# the display and the sink, which fm-xvfb@ and fm-audio@ own, so stopping the browser never stops the stream (the
+# music watchdog restarts both, fm-browser-restart@.service, #347).
+[Unit]
+Description=DiloFM %i: ffmpeg stream
+After=fm-browser@%i.service
+Wants=fm-browser@%i.service
+
+[Service]
+User=diluxone
+# The machine's shared secrets, then the station's own (its stream keys), then its slots (DISPLAY, FM_PULSE_SINK,
+# PULSE_SERVER, FM_RUN_DIR, FM_STATION_ID and FM_ONAIR_FRAME).
+EnvironmentFile=/etc/diluxone/secrets.env
+EnvironmentFile=/etc/diluxone/stations/%i.secrets.env
+EnvironmentFile=/etc/diluxone/stations/%i.env
+# The repo token is for provision.sh only; systemd unsets it after reading the files.
+UnsetEnvironment=FM_REPO_TOKEN
+# Monitor's on-air picture (#392): stream.sh writes a 640x360 JPEG of what it encodes every 2 s to FM_ONAIR_FRAME, in
+# a folder of the machine's runtime folder (/run/diluxone, infra/tmpfiles/diluxone.conf, #504) it creates; fm-round@,
+# the same user, serves it behind the admin guard, and it is removed when the stream stops.
+ExecStart=/opt/diluxone/fm/infra/stream.sh
+ExecStopPost=/usr/bin/rm -f ${FM_ONAIR_FRAME}
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

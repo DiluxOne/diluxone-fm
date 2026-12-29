@@ -6,11 +6,13 @@ import { templateReply, optionsLine, type Outcome } from "../controller/decide.t
 import { BlockTally, passReply } from "../controller/block.ts";
 import { RoundRunner, type RoundPolicy } from "../controller/round.ts";
 import { SettingsStore } from "../controller/settings.ts";
-import { REPLY_DEFAULTS, fillReply, replyTextErrors } from "../controller/reply-texts.ts";
+import { REPLY_DEFAULTS, OPTIONS_VARIANTS, fillReply, replyTextErrors } from "../controller/reply-texts.ts";
+import { optionLabel } from "../controller/vote-options.ts";
+import genres from "../scene/genres.js";
 import type { ChatMessage } from "../controller/chat.ts";
 
 const NEW_ASK = "Pedí un género con su número, o que Estelita corra o duerma. ¡También más olas!";
-const empty = (): Outcome => ({ decision: {} as Outcome["decision"], changes: [], ties: [], held: [], realTime: [], sheltered: [] });
+const empty = (): Outcome => ({ decision: {} as Outcome["decision"], changes: [], ties: [], held: [], realTime: [] });
 const none = { names: [], tier: "none" };
 
 test("C1: a whatToAsk saved through the settings is what the template and the pass reply say next", () => {
@@ -49,15 +51,15 @@ test("C1: every default fills to the reply the radio wrote before", () => {
   const D = REPLY_DEFAULTS;
   assert.equal(D.whatToAsk, "Podés pedir música (rock, cumbia, reggae, jazz, lofi…) o que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!");
   assert.equal(D.whatElse, "También podés pedir que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!");
-  assert.equal(optionsLine([{ n: 1, label: "Cumbia" }, { n: 2, label: "Rock" }, { n: 3, label: "Pop" }]), "Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop.");
+  assert.equal(optionsLine([{ n: 1, label: "Cumbia" }, { n: 2, label: "Rock" }, { n: 3, label: "Pop" }]), "¿Qué ponemos después? Puede ser cumbia (1), rock (2) o pop (3): decilo como quieras, con el nombre o el número 🎶");
+  assert.equal(fillReply(D.votedFor, { genero: "pop" }), "¡Anotado! El voto por pop ya cuenta 🎶");
   assert.equal(fillReply(D.winCrowd, { cambios: "cumbia y tranqui", votos: 12 }), "¡Ganó cumbia y tranqui con 12 votos!");
   assert.equal(fillReply(D.winFew, { cambios: "cumbia" }), "¡Va cumbia!");
   assert.equal(D.crowdFrom, 31);
   assert.equal(fillReply(D.held, { actual: "cumbia", pedido: "rock" }), "cumbia sigue un rato más; si siguen pidiendo rock, entra en la próxima.");
-  assert.equal(fillReply(D.tie, { a: "cumbia", b: "rock" }), "Empate entre cumbia y rock: ¡desempaten!");
-  assert.equal(fillReply(D.tieCommands, { a: "cumbia", b: "rock", comando_a: "1", comando_b: "2" }), "Empate entre cumbia y rock: escribí 1 o 2.");
+  assert.equal(fillReply(D.tie, { a: "cumbia", b: "rock" }), "Empate entre cumbia y rock: ¿quién lo define? 🎶");
+  assert.equal(fillReply(D.tieCommands, { a: "cumbia", b: "rock", comando_a: "1", comando_b: "2" }), "Empate entre cumbia y rock: ¿quién lo define? Vale 1, 2 o el nombre 🎶");
   assert.equal(D.realTime, "Acá el cielo y la hora son los de verdad: es Mar de Ajó en vivo 🌊");
-  assert.equal(D.sheltered, "Con esta lluvia Estelita no sale de abajo de la sombrilla ☔ Cuando pare, sale.");
   assert.equal(D.visitCrowd, "¡Son un montón! Estelita los saluda a todos desde la orilla.");
   assert.equal(fillReply(D.visitOne, { nombres: "@ana" }), "¡@ana pasa a saludar a Estelita!");
   assert.equal(fillReply(D.visitMany, { nombres: "@ana, @beto" }), "¡@ana, @beto pasan a saludar a Estelita!");
@@ -100,7 +102,7 @@ test("C2: a reply that promotes is refused with its path and the reason", () => 
 });
 
 test("C2: a reply asking to subscribe is refused with its path and the reason", () => {
-  refused({ sheltered: "Estelita bajo la sombrilla: suscribite al canal" }, /replies\.sheltered: promotes/);
+  refused({ visitCrowd: "Estelita los saluda: suscribite al canal" }, /replies\.visitCrowd: promotes/);
 });
 
 test("C2: a reply the chat offense filter turns away is refused with its path and the reason", () => {
@@ -146,5 +148,116 @@ test("C2: an old settings file without replies loads with the defaults, and a ha
   const lines: string[] = [];
   assert.equal(new SettingsStore({ file, log: (l) => lines.push(l) }).get().rounds.repliesPerDay, 300);
   assert.match(lines.join("\n"), /replies\.whatToAsk: contains a link/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- #562: the options line is an invitation, in a few variants that take turns ----------------------------------
+
+const CUMBIA_ROCK_POP = [{ n: 1, label: "Cumbia" }, { n: 2, label: "Rock" }, { n: 3, label: "Pop" }];
+
+test("#562 C1: every variant names the options with their numbers, says the name or the number works, and fits", () => {
+  assert.ok(OPTIONS_VARIANTS.length >= 3, "a few variants");
+  assert.equal(REPLY_DEFAULTS.optionsLine, OPTIONS_VARIANTS[0]);
+  const longest = [...genres.ORDER].map(optionLabel).sort((a, b) => b.length - a.length).slice(0, 3).map((label, i) => ({ n: i + 1, label }));
+  OPTIONS_VARIANTS.forEach((variant, turn) => {
+    assert.deepEqual(replyTextErrors({ ...REPLY_DEFAULTS, optionsLine: variant }), [], variant);
+    const line = optionsLine(CUMBIA_ROCK_POP, REPLY_DEFAULTS, turn);
+    assert.equal(line, fillReply(variant, { opciones: "cumbia (1), rock (2) o pop (3)" }));
+    assert.match(line, /cumbia \(1\), rock \(2\) o pop \(3\)/);
+    assert.match(line, /nombre/);
+    assert.match(line, /número/);
+    assert.doesNotMatch(line, /Para la próxima: escribí/i);
+    assert.ok(optionsLine(longest, REPLY_DEFAULTS, turn).length <= 200, `${variant} with the longest labels`);
+  });
+});
+
+test("#562 C2: optionsLine with consecutive turns says different variants; an admin's own text is kept every time", () => {
+  for (let turn = 0; turn < OPTIONS_VARIANTS.length * 2; turn++) assert.notEqual(optionsLine(CUMBIA_ROCK_POP, REPLY_DEFAULTS, turn), optionsLine(CUMBIA_ROCK_POP, REPLY_DEFAULTS, turn + 1));
+  const own = { ...REPLY_DEFAULTS, optionsLine: "Elegí entre {opciones}." };
+  assert.equal(optionsLine(CUMBIA_ROCK_POP, own, 0), "Elegí entre cumbia (1), rock (2) o pop (3).");
+  assert.equal(optionsLine(CUMBIA_ROCK_POP, own, 1), "Elegí entre cumbia (1), rock (2) o pop (3).");
+});
+
+test("#562 C5: a saved file holding the old order-like defaults gets the new ones on load; an admin's text stays", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "replies-562-"));
+  const file = path.join(dir, "settings.json");
+  const saved = new SettingsStore().get() as any;
+  const { votedFor: _new, ...before562 } = saved.replies;
+  fs.writeFileSync(file, JSON.stringify({ ...saved, replies: { ...before562, optionsLine: "Para la próxima: escribí {opciones}.", tie: "Empate entre {a} y {b}: ¡desempaten!", tieCommands: "Empate entre {a} y {b}: escribí {comando_a} o {comando_b}.", held: "{actual} sigue; {pedido} después" } }));
+  const loaded = new SettingsStore({ file }).get().replies;
+  assert.equal(loaded.optionsLine, REPLY_DEFAULTS.optionsLine);
+  assert.equal(loaded.tie, REPLY_DEFAULTS.tie);
+  assert.equal(loaded.tieCommands, REPLY_DEFAULTS.tieCommands);
+  assert.equal(loaded.votedFor, REPLY_DEFAULTS.votedFor);
+  assert.equal(loaded.held, "{actual} sigue; {pedido} después", "an admin's text stays");
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).replies.optionsLine, REPLY_DEFAULTS.optionsLine, "saved");
+  fs.writeFileSync(file, JSON.stringify({ ...saved, replies: { ...saved.replies, optionsLine: "Elegí entre {opciones}." } }));
+  assert.equal(new SettingsStore({ file }).get().replies.optionsLine, "Elegí entre {opciones}.");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// #631: a storm keeps her in no more, so no reply says the weather keeps her in, and the setting is gone.
+const KEPT_IN = /sombrilla|tormenta|no sale|se queda/i;
+const stormWeather = { type: "weather" as const, temperature: 14, description: "tormenta", code: 95, precipitation: { rain: 3, showers: 0, snow: 0 }, wind: { speed: 10, direction: 90 } };
+
+test("#631 C4: in a storm no reply says the weather keeps her in, for a state or a visit, Claude on or off", async () => {
+  assert.equal(Object.hasOwn(REPLY_DEFAULTS, "sheltered"), false, "no sheltered reply");
+  for (const value of Object.values(REPLY_DEFAULTS)) if (typeof value === "string") assert.doesNotMatch(value, /tormenta/);
+  for (const text of ["que corra Estelita", "que pasee Estelita", "que mire el mar Estelita", "soy Ana y le tiro la pelota a estelita", "quiero saludar a Estelita"]) {
+    for (const failing of [true, false]) {
+      const replies: string[] = [];
+      const inputs: any[] = [];
+      let now = Date.parse("2026-12-25T22:36:00Z");
+      const runner = new RoundRunner({
+        brain: async (input) => {
+          inputs.push(input);
+          return failing ? { ok: false, error: "down", durationMs: 1 } : { ok: true, decision: { resolved: [], screen: "", chat_reply: null }, durationMs: 5 };
+        },
+        broadcast: () => {},
+        reply: (t) => {
+          replies.push(t);
+          return true;
+        },
+        now: () => now,
+        maxPerHour: 20,
+        weather: () => stormWeather,
+      });
+      runner.receive(msg(text));
+      for (let i = 0; i < 3; i++) {
+        now += 2_000;
+        runner.playInteraction();
+      }
+      await runner.runPass();
+      for (const said of replies) assert.doesNotMatch(said, KEPT_IN, `${text}: ${said}`);
+      for (const input of inputs) assert.equal(Object.hasOwn(input.decided || {}, "sheltered"), false, `${text}: the brain is told nothing is held`);
+    }
+  }
+});
+
+test("#631 C4: a settings file saved with the old sheltered reply still loads, without it, and is saved again without it", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "replies-631-"));
+  const file = path.join(dir, "settings.json");
+  const saved = new SettingsStore().get() as any;
+  const own = "Hola {nombres}, Estelita ya va";
+  for (const sheltered of [
+    "Con esta tormenta Estelita se queda abajo de la sombrilla ⛈️ Cuando pase, sale.",
+    "Con esta lluvia Estelita no sale de abajo de la sombrilla ☔ Cuando pare, sale.",
+    "Hay tormenta: Estelita espera abajo de la sombrilla.",
+  ]) {
+    fs.writeFileSync(file, JSON.stringify({ ...saved, replies: { ...saved.replies, visitOne: own, sheltered } }));
+    const logs: string[] = [];
+    const loaded = new SettingsStore({ file, log: (line: string) => logs.push(line) }).get().replies as any;
+    assert.equal(loaded.visitOne, own, "the rest of the file loaded");
+    assert.equal(Object.hasOwn(loaded, "sheltered"), false, "the retired key is dropped");
+    assert.ok(logs.some((l) => l === "settings: retired reply text dropped: sheltered"), `logged by key only (${logs.join(" | ")})`);
+    assert.ok(!logs.some((l) => l.includes(sheltered)), "never its text");
+    assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(file, "utf8")).replies, "sheltered"), false, "saved again without it");
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });

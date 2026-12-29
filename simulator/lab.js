@@ -52,8 +52,12 @@
     leash: ["Alguien con su perro", "Pasea un perro con correa."],
     mate: ["Alguien con el mate", "Pasa caminando con el mate."],
     chair: ["Alguien con reposera", "Pasa con reposera; a veces se sienta un rato."],
-    fisherman: ["Pescador en el muelle", "Un pescador se queda en el muelle 3 minutos."],
+    fisherman: ["Pescador en el muelle", "Llega uno más a pescar al muelle."],
+    catch: ["Pique en el muelle", "Alguien que pesca en el muelle saca un pescadito."],
     friend: ["Un amigo para Estelita", "Llega alguien con su perro, lo suelta y juegan un largo rato."],
+    family_sea: ["Una familia al mar", "Llega un grupo, se mete al mar y sale mojado. A cualquier hora y fecha."],
+    family_ball: ["Pelota en la orilla", "Llega un grupo y juega a la pelota en la orilla. A cualquier hora y fecha."],
+    family_sand: ["Chicos en la arena", "Llega una familia: los chicos hacen un castillo y escapan de la espuma."],
   };
   const VISITS = {
     greet: ["Saludar", "Se acerca, la saluda y la acaricia.", "saluda"],
