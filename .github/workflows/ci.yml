@@ -4,12 +4,14 @@
 # gate in coverage.config.json.
 # Self-contained: the repository is not on the organization's pipeline yet. Its jobs run on the organization's
 # runners (DX_RUNNER_HEAVY, as every private repository; GitHub's ubuntu-24.04 when it is not set).
-# One lane (issue #547): two runs at once overload the shared VM, so every run of this repository, from a pull request,
-# the merge queue or main, joins one concurrency group and waits its turn in its queue (first in, first out, up to 100
-# waiting); none is cancelled for waiting, and the jobs' timeouts count only from when they start. The short "current"
+# Parallel runs (issue #644, in place of #547's one lane): the jobs run on GitHub's own runners, one machine per job,
+# so each pull request, merge group and branch has its own concurrency group and they go at the same time. A newer push
+# to a pull request cancels that pull request's older run, waiting or running; a run of the merge queue or of main is
+# never cancelled nor replaced, because each one has its own group by its commit (github.sha), so two never share one.
+# GitHub refuses a workflow that sets queue: max next to cancel-in-progress, so there is no queue. The short "current"
 # job goes first: a run whose commit is no longer the tip of what it tests (a newer push, a merge group the queue
-# dropped) does not run the suites, so it leaves the lane in seconds. A merge group waiting in the lane counts against
-# the main ruleset's merge queue status check timeout (Settings > Rules), which is raised to 360 minutes for it.
+# dropped) does not run the suites. If DX_RUNNER_HEAVY points back to the organisation's shared
+# VM, the parallel runs bring back #547's load, and this needs revisiting.
 name: ci
 
 on:
@@ -22,8 +24,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.repository }}
-  queue: max
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Whether this run's commit is still the tip of what it tests: for a pull request its head ref still points to the
@@ -87,7 +89,6 @@ jobs:
           cache: npm
 
       - run: npm ci --ignore-scripts
-      - run: npm rebuild better-sqlite3
 
       # node-web-audio-api 2.3 (a devDependency, the offline render tests) loads PipeWire's client library on Linux.
       # Only the library: the tests render offline and no PipeWire daemon runs.
@@ -107,11 +108,18 @@ jobs:
           path: coverage/raw/
           retention-days: 3
 
+  # The suite in 3 parts at once, each on its own runner (#644): Playwright's --shard splits the spec files, so 1/3, 2/3
+  # and 3/3 together run every spec once. fail-fast is off so every part finishes and keeps its coverage even when one
+  # fails; test then fails, since a matrix job succeeds only when every part did.
   e2e:
     needs: current
     if: ${{ needs.current.outputs.current == 'true' }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
 
@@ -121,14 +129,14 @@ jobs:
           cache: npm
 
       - run: npm ci --ignore-scripts
-      - run: npm rebuild better-sqlite3
 
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
 
-      - name: End-to-end suite
-        run: npm run e2e
+      - name: End-to-end suite, one part of 3
+        run: npm run e2e -- --shard="$SHARD"
         env:
+          SHARD: ${{ matrix.shard }}/3
           COVERAGE: "1"
           NODE_V8_COVERAGE: coverage/raw/node
           # 2 spec files at once whatever the runner's cores (#549): 4 workers next to the unit job made time-dependent tests flaky on the organisation's VM.
@@ -138,7 +146,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-e2e-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
@@ -148,11 +156,13 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-raw-e2e
+          name: coverage-raw-e2e-${{ matrix.shard }}
           path: coverage/raw/
           retention-days: 3
 
-  # The check branch protection and the merge queue require under the name "test": it passes only when both suites did.
+  # The check branch protection and the merge queue require under the name "test": it passes only when both suites did,
+  # e2e being success only when every one of its 3 parts succeeded (a failed or cancelled part makes it failure or
+  # cancelled).
   # With coverage, it stands down only when current says the commit is outdated (nothing merges that commit); when
   # current itself fails, it runs and fails.
   test:
@@ -185,8 +195,8 @@ jobs:
           cache: npm
 
       - run: npm ci --ignore-scripts
-      - run: npm rebuild better-sqlite3
 
+      # coverage-raw-unit and every e2e part's coverage-raw-e2e-<part>, merged into one folder.
       - name: Merge both suites' raw coverage
         uses: actions/download-artifact@v8
         with:
