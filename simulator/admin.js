@@ -444,7 +444,7 @@
     if (!draftWindows.length) list.append(el("li", "muted", "Sin franjas: con el horario activado, Claude no se prendería nunca."));
   }
   // The settings cards (#527): each one shows what is saved unless it has changes of its own (simulator/settings-form.js).
-  const SETTINGS_CARDS = ["source", "schedule", "blocks", "announcements", "replies", "youtube", "screen", "moderation", "music", "audio"];
+  const SETTINGS_CARDS = ["source", "schedule", "blocks", "announcements", "replies", "youtube", "screen", "moderation", "music", "audio", "autopilot", "mix", "tuning"];
   function renderSettings() {
     const { settings: s, brain } = app.state;
     const sw = $("brain-enabled");
@@ -458,6 +458,96 @@
     renderBlockNotes();
     for (const id of SETTINGS_CARDS) form.refresh(id);
     showYouTubeSplit();
+  }
+  // Volumen (#529, settings.json's `mix`): the music and effects volumes in dB, sent to the scene live.
+  const mixFields = () => [...document.querySelectorAll("[data-mix]")];
+  const mixDbText = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)} dB`;
+  const showMix = (f) => ($(`${f.id}-value`).textContent = mixDbText(Number(f.value)));
+  // Claude › Ajustes finos (#529, settings.json's `tuning`): the rare-case knobs, read on each pass.
+  const tuningFields = () => [...document.querySelectorAll("[data-tuning]")];
+  // Piloto automático (#529, settings.json's `autopilot`, scene/autopilot.js): what the scene plays on its own, the
+  // genres and vibe per hour range and the waves per time of day. Only the catalog's genres, never a style.
+  const AUTOPILOT_SLOTS_MAX = 12;
+  const WAVE_PERIODS = ["dawn", "day", "dusk", "night"];
+  let draftSlots = [];
+  const copyTable = (t) => JSON.parse(JSON.stringify(t));
+  const showWaves = (period) => ($(`admin-autopilot-waves-${period}-value`).textContent = `${Math.round(Number($(`admin-autopilot-waves-${period}`).value) * 100)}%`);
+  function catalogSelect(label, options, value, onChange) {
+    const select = el("select", "select");
+    select.setAttribute("aria-label", label);
+    for (const [v, text] of options) {
+      const o = el("option", "", text);
+      o.value = v;
+      select.append(o);
+    }
+    select.value = value;
+    select.addEventListener("change", () => onChange(select.value));
+    return select;
+  }
+  function slotRow(slot, i) {
+    const cat = (app.state.config && app.state.config.catalog) || { genres: [], genreLabels: {}, vibes: [], vibeLabels: {} };
+    const li = el("li");
+    li.dataset.slot = String(i);
+    const time = (label, key) => {
+      const input = el("input", "input");
+      input.value = slot[key];
+      input.setAttribute("aria-label", label);
+      input.setAttribute("inputmode", "numeric");
+      input.maxLength = 5;
+      // On every keystroke, so the card's "Guardar" follows the draft (#527) before the field loses focus.
+      for (const type of ["input", "change"]) input.addEventListener(type, () => (slot[key] = input.value.trim()));
+      return input;
+    };
+    const genre = (n) =>
+      catalogSelect(`Género ${n + 1}`, [...(n ? [["", "—"]] : []), ...cat.genres.map((g) => [g, cat.genreLabels[g] || g])], slot.genres[n] || "", (v) => {
+        const list = [0, 1, 2].map((k) => (k === n ? v : slot.genres[k] || "")).filter(Boolean);
+        slot.genres = list;
+      });
+    const vibe = catalogSelect("Onda", cat.vibes.map((v) => [v, cat.vibeLabels[v] || v]), slot.vibe, (v) => (slot.vibe = v));
+    const remove = ui.button("Quitar", () => {
+      draftSlots.splice(i, 1);
+      renderSlots();
+    }, { className: "btn sm ghost" });
+    remove.disabled = draftSlots.length <= 1;
+    li.append(el("span", "muted", "de"), time("Desde (HH:MM)", "from"), el("span", "muted", "a"), time("Hasta (HH:MM o 24:00)", "to"), genre(0), genre(1), genre(2), vibe, remove);
+    return li;
+  }
+  function renderSlots() {
+    $("admin-autopilot-slots").replaceChildren(...draftSlots.map(slotRow));
+    $("admin-autopilot-add").disabled = draftSlots.length >= AUTOPILOT_SLOTS_MAX;
+    form.changed("autopilot"); // adding or removing a row is a change its fields do not tell
+  }
+  // "Agregar franja": a row that saves as it is. The table's first gap when it has one (rows whose times do not read
+  // yet left out), else the second half of the last slot, which then ends where the new row starts.
+  const DAY_MINUTES = 1440;
+  const minuteOf = (t) => (t === "24:00" ? DAY_MINUTES : /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : null);
+  const timeOf = (m) => `${String(Math.floor((m % DAY_MINUTES) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  function newSlot(slots) {
+    const timed = slots.map((x) => [minuteOf(x.from), minuteOf(x.to), x]).filter(([a, b]) => a !== null && b !== null && a % DAY_MINUTES !== b % DAY_MINUTES);
+    if (!timed.length) return { from: "00:00", to: "24:00" };
+    const cover = new Array(DAY_MINUTES).fill(false);
+    for (const [a, b] of timed) for (let k = 0, n = b > a ? b - a : b + DAY_MINUTES - a; k < n; k++) cover[(a + k) % DAY_MINUTES] = true;
+    const start = cover.findIndex((c, i) => !c && cover[(i + DAY_MINUTES - 1) % DAY_MINUTES]);
+    if (start >= 0) {
+      let end = start;
+      while (!cover[end % DAY_MINUTES] && end < start + DAY_MINUTES) end++;
+      return { from: timeOf(start), to: timeOf(end) };
+    }
+    const [a, b, last] = timed[timed.length - 1];
+    const length = b > a ? b - a : b + DAY_MINUTES - a;
+    if (length < 2) return { from: last.to, to: last.to }; // a one-minute slot cannot split: saving says why
+    const mid = timeOf(a + Math.floor(length / 2));
+    const to = last.to;
+    last.to = mid;
+    return { from: mid, to };
+  }
+  function setupAutopilot() {
+    for (const period of WAVE_PERIODS) $(`admin-autopilot-waves-${period}`).addEventListener("input", () => showWaves(period));
+    for (const f of mixFields()) f.addEventListener("input", () => showMix(f));
+    $("admin-autopilot-add").addEventListener("click", () => {
+      draftSlots.push({ ...newSlot(draftSlots), genres: [((app.state.config && app.state.config.catalog && app.state.config.catalog.genres) || ["lofi"])[0]], vibe: "chill" });
+      renderSlots();
+    });
   }
   // Chat › Respuestas del bot (#528, settings.json's `replies`): the template replies and the crowd cut-off, saved
   // with the replies a day by the card's one "Guardar" (#527). A refusal ("replies.held: missing {pedido}") shows
@@ -498,20 +588,28 @@
     $("admin-audio-load").textContent = audioLoadText(app.state.health && app.state.health.music);
   }
   // Claude › Música: the creative controls, the composer model and the repertoire (settings.json's `music`).
-  const MUSIC_SLIDERS = ["creativity", "repetition", "complexity"];
+  const MUSIC_SLIDERS = ["creativity", "repetition", "complexity", "surprises"];
+  // The composer's numbers (#529): track length, its wait, the hourly cap and the chat window.
+  const MUSIC_NUMBERS = ["trackMinutes", "composerTimeoutSeconds", "maxCompositionsPerHour", "chatWindowMinutes"];
+  // Their factory values (controller/music-settings.ts MUSIC_DEFAULTS), shown when an older section lacks them.
+  const MUSIC_KNOB_DEFAULTS = { surprises: 0.35, trackMinutes: 5, composerTimeoutSeconds: 60, maxCompositionsPerHour: 20, claudeOnlyWithChat: true, chatWindowMinutes: 15 };
+  const showChatWindow = () => ($("admin-music-chatWindowMinutes").disabled = !$("admin-music-claudeOnlyWithChat").checked);
   const showMusicValue = (key) => ($(`admin-music-${key}-value`).textContent = `${Math.round(Number($(`admin-music-${key}`).value) * 100)}%`);
   // The repertoire (#333): replays of well-rated stored tracks; the share only matters in "share" mode.
   const REPERTOIRE_FIELDS = [["admin-music-repertoire-share", "share"], ["admin-music-repertoire-min-rating", "minRating"], ["admin-music-repertoire-window", "windowHours"]];
   const showRepertoireShare = () => ($("admin-music-repertoire-share").disabled = $("admin-music-repertoire-mode").value !== "share");
-  // The card's values, flat: the creative controls, the model and the repertoire's (`repertoireMode` for its mode).
+  // The card's values, flat: the creative controls, the composer's numbers and its chat switch (#529), the model and
+  // the repertoire's (`repertoireMode` for its mode).
   function musicValues(music) {
     // An older section without the repertoire: its factory values (the controller's defaults, their one source).
     const rep = music.repertoire || (app.state.settingsDefaults && app.state.settingsDefaults.music.repertoire) || {};
-    return { ...Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, music[key]])), model: music.model, repertoireMode: rep.mode, ...Object.fromEntries(REPERTOIRE_FIELDS.map(([, key]) => [key, rep[key]])) };
+    return { ...Object.fromEntries([...MUSIC_SLIDERS, ...MUSIC_NUMBERS].map((key) => [key, music[key] ?? MUSIC_KNOB_DEFAULTS[key]])), claudeOnlyWithChat: music.claudeOnlyWithChat ?? MUSIC_KNOB_DEFAULTS.claudeOnlyWithChat, model: music.model, repertoireMode: rep.mode, ...Object.fromEntries(REPERTOIRE_FIELDS.map(([, key]) => [key, rep[key]])) };
   }
-  const musicPatch = (v) => ({ ...Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, v[key]])), model: v.model, repertoire: { mode: v.repertoireMode, ...Object.fromEntries(REPERTOIRE_FIELDS.map(([, key]) => [key, v[key]])) } });
+  const musicPatch = (v) => ({ ...Object.fromEntries([...MUSIC_SLIDERS, ...MUSIC_NUMBERS].map((key) => [key, v[key]])), claudeOnlyWithChat: v.claudeOnlyWithChat, model: v.model, repertoire: { mode: v.repertoireMode, ...Object.fromEntries(REPERTOIRE_FIELDS.map(([, key]) => [key, v[key]])) } });
   const musicFields = () => [
     ...MUSIC_SLIDERS.map((key) => ({ key, node: $(`admin-music-${key}`), label: (v) => `${Math.round(v * 100)}%` })),
+    ...MUSIC_NUMBERS.map((key) => ({ key, node: $(`admin-music-${key}`) })),
+    { key: "claudeOnlyWithChat", node: $("admin-music-claudeOnlyWithChat") },
     { key: "model", node: $("admin-music-model") },
     { key: "repertoireMode", node: $("admin-music-repertoire-mode") },
     ...REPERTOIRE_FIELDS.map(([id, key]) => ({ key, node: $(id) })),
@@ -684,6 +782,9 @@
   }
   function renderPace() {
     $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
+    // When a block or vote setting reaches the air (#529): the time left in the live block.
+    const label = ui.applyLabel(app.state.block, Date.now());
+    for (const p of document.querySelectorAll("[data-apply-at]")) if (p.textContent !== label) p.textContent = label;
   }
   function renderUsageToday() {
     const t = app.state.usage && app.state.usage.today;
@@ -727,6 +828,8 @@
     for (const [id] of YT_FIELDS) $(id).addEventListener("input", showYouTubeSplit);
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
     $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);
+    $("admin-music-claudeOnlyWithChat").addEventListener("change", showChatWindow);
+    setupAutopilot();
     setupAccount();
   }
   // Saves a settings patch: true when the server took it (an error is already a toast from FMAPI).
@@ -841,6 +944,7 @@
       onFill: () => {
         for (const key of MUSIC_SLIDERS) showMusicValue(key);
         showRepertoireShare();
+        showChatWindow();
       },
       done: "Música guardada: se aplica desde el próximo tema",
     });
@@ -852,6 +956,47 @@
       factory: $("admin-audio-defaults"),
       post: (v) => saveSettings({ audio: v }),
       done: "Calidad de audio guardada: la escena rehace su audio con ella",
+    });
+    // Piloto automático (#529): the slots are a list its rows edit, the waves are fields.
+    form.register({
+      id: "autopilot", root: $("admin-autopilot-card"), save: $("admin-autopilot-save"),
+      fields: WAVE_PERIODS.map((period) => ({ key: period, node: $(`admin-autopilot-waves-${period}`), label: (v) => `${Math.round(v * 100)}%` })),
+      read: () => ({ slots: copyTable(draftSlots) }),
+      fill: (v) => {
+        draftSlots = copyTable(v.slots || []);
+        $("admin-autopilot-slots").replaceChildren(...draftSlots.map(slotRow));
+        $("admin-autopilot-add").disabled = draftSlots.length >= AUTOPILOT_SLOTS_MAX;
+      },
+      saved: settingsOf((s) => (s.autopilot ? { slots: s.autopilot.slots, ...s.autopilot.waves } : null)),
+      defaults: defaultsOf("autopilot", (d) => ({ slots: d.autopilot.slots, ...d.autopilot.waves })),
+      factory: $("admin-autopilot-defaults"),
+      hints: [{ key: "slots", anchor: $("admin-autopilot-slots"), label: (list) => list.map((x) => `${x.from}–${x.to}`).join(" · ") }],
+      post: (v) => saveSettings({ autopilot: { slots: v.slots, waves: Object.fromEntries(WAVE_PERIODS.map((period) => [period, v[period]])) } }),
+      onFill: () => {
+        for (const period of WAVE_PERIODS) showWaves(period);
+      },
+      done: "Piloto automático guardado: se aplica al instante",
+    });
+    form.register({
+      id: "mix", root: $("admin-mix-card"), save: $("admin-mix-save"),
+      fields: mixFields().map((node) => ({ key: node.dataset.mix, node, label: mixDbText })),
+      saved: settingsOf((s) => (s.mix ? { ...s.mix } : null)),
+      defaults: defaultsOf("mix", (d) => ({ ...d.mix })),
+      factory: $("admin-mix-defaults"),
+      post: (v) => saveSettings({ mix: v }),
+      onFill: () => {
+        for (const f of mixFields()) showMix(f);
+      },
+      done: "Volumen guardado: se aplica al instante",
+    });
+    form.register({
+      id: "tuning", root: $("admin-tuning-card"), save: $("admin-tuning-save"),
+      fields: tuningFields().map((node) => ({ key: node.dataset.tuning, node })),
+      saved: settingsOf((s) => (s.tuning ? { ...s.tuning } : null)),
+      defaults: defaultsOf("tuning", (d) => ({ ...d.tuning })),
+      factory: $("admin-tuning-defaults"),
+      post: (v) => saveSettings({ tuning: v }),
+      done: "Ajustes finos guardados: se aplican desde la próxima pasada",
     });
     form.register({
       id: "budget", root: $("budget-card"), save: $("budget-save"),
@@ -1773,6 +1918,7 @@
     });
     app.on("tick", () => {
       if (current === "monitor") renderMonitorInfo();
+      if (current === "musica") renderPace();
       if (current === "inicio") {
         const next = [...$("home-cards").querySelectorAll("h2")].find((h) => h.textContent === "Próxima pasada");
         if (next) next.nextElementSibling.lastChild.textContent = app.state.running ? "Decidiendo…" : ui.countdown(app.state.nextAt - Date.now());

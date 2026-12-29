@@ -12,8 +12,15 @@ import path from "node:path";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withPanel, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
+import sceneAutopilot from "../scene/autopilot.js";
+import sceneGenres from "../scene/genres.js";
 import { REPLY_DEFAULTS, REPLY_KEYS, replyTextErrors, retiredReplies, withCurrentReplies, type ReplyTexts } from "./reply-texts.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
+
+// The autopilot's table (#529, scene/autopilot.js): music slots by Argentina time and the waves per time of day.
+export type AutopilotSlot = { from: string; to: string; genres: string[]; vibe: "chill" | "upbeat" | "night" };
+export type AutopilotTable = { slots: AutopilotSlot[]; waves: { dawn: number; day: number; dusk: number; night: number } };
+export const AUTOPILOT_DEFAULTS: AutopilotTable = sceneAutopilot.DEFAULT_TABLE;
 
 export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
 export type Settings = {
@@ -72,6 +79,14 @@ export type Settings = {
   // The bot's vote announcements in the chat (#518, controller/announcements.ts): each kind on or off and its template,
   // and how often the reminder goes; read at each announcement, so a change applies to the next one.
   announcements: AnnouncementSettings;
+  // What the scene plays on its own while Claude is off or failing (#529, scene/autopilot.js): applied live, sent to the scene.
+  autopilot: AutopilotTable;
+  // Claude's "Ajustes finos" (#529): the classifier's confidence under which a message goes to Claude, Claude's wait
+  // per pass, the failures in a row before the autopilot and the least a new genre or vibe holds. Read on each pass.
+  tuning: { clearConfidence: number; brainTimeoutSeconds: number; failuresToAutopilot: number; holdMinutes: number };
+  // The volumes (#529), in dB over the mix as it always was: the music (composed and library tracks) and the
+  // effects (barks, thunder). Sent to the scene, ramped; applied live.
+  mix: { musicDb: number; effectsDb: number };
   // "Estelita y la playa" (#530): how often Estelita changes activity, the beach's life density, the most people at
   // once, and whether friends come on their own with the least minutes between them; sent live to the scene.
   beach: BeachSettings;
@@ -123,6 +138,9 @@ export type SettingsPatch = {
   library?: Partial<Settings["library"]>;
   vote?: Partial<Settings["vote"]>;
   announcements?: { [K in keyof AnnouncementSettings]?: Partial<AnnouncementSettings[K]> };
+  autopilot?: AutopilotTable;
+  tuning?: Partial<Settings["tuning"]>;
+  mix?: Partial<Settings["mix"]>;
   beach?: Partial<BeachSettings>;
   youtube?: Partial<Settings["youtube"]>;
   transmission?: Partial<Transmission>;
@@ -138,6 +156,11 @@ export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], 
 export const REVIEW_DAYS = [1, 30] as const;
 // A backup keeps the last 30 − backupsKept days of security events (controller/storage.ts), so at most 29 copies.
 export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], crossfadeSeconds: [0, 15] } as const;
+// Ajustes finos (#529): [min, max, whole]; their defaults are the constants they replace (decide.ts CLEAR_CONFIDENCE and
+// HOLD_MINUTES, round.ts BRAIN_TIMEOUT_MS, autopilot.ts FAILURES_TO_AUTOPILOT).
+export const TUNING_RANGES = { clearConfidence: [0.5, 0.95, false], brainTimeoutSeconds: [5, 60, true], failuresToAutopilot: [1, 10, true], holdMinutes: [0, 30, true] } as const;
+// The volumes (#529): at most +6 dB, so the limiter and the soft clipper keep the peaks under −1 dBFS.
+export const MIX_RANGES = { musicDb: [-24, 6], effectsDb: [-24, 6] } as const;
 // "Estelita y la playa" (#530): seconds between Estelita's activities, the life density (0 nobody, 1 normal, 2 busy),
 // people at once, and minutes between friends' visits. scene/messages.js and scene/life.js keep the same ranges.
 export const BEACH_RANGES = { estelitaEverySec: [60, 900], lifeDensity: [0, 2], peopleMax: [1, 4], friendPauseMin: [3, 60] } as const;
@@ -194,6 +217,9 @@ export const DEFAULTS: Settings = Object.freeze({
   library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4, source: "library" },
   vote: { mode: "closed" },
   announcements: JSON.parse(JSON.stringify(ANNOUNCEMENT_DEFAULTS)),
+  autopilot: AUTOPILOT_DEFAULTS,
+  tuning: { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 },
+  mix: { musicDb: 0, effectsDb: 0 },
   // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
   beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 },
   youtube: {
@@ -255,6 +281,9 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
       if (part && typeof part === "object" && !Array.isArray(part)) Object.assign(out.announcements[kind], pick(part, Object.keys(DEFAULTS.announcements[kind])));
     }
   }
+  if (p.autopilot !== undefined) out.autopilot = p.autopilot; // replaced whole, and checked whole
+  if (p.tuning) Object.assign(out.tuning, p.tuning); // an unknown key stays, for validateSettings to refuse
+  if (p.mix) Object.assign(out.mix, p.mix);
   if (p.beach) Object.assign(out.beach, pick(p.beach, [...BEACH_KEYS]));
   if (p.youtube) Object.assign(out.youtube, pick(p.youtube, YOUTUBE_KEYS));
   if (p.transmission) Object.assign(out.transmission, pick(p.transmission, TRANSMISSION_KEYS));
@@ -287,6 +316,19 @@ function musicErrors(music: unknown): string[] {
   for (const key of ADMIN_MUSIC_KEYS) if ((music as Record<string, unknown>)[key] === undefined) errors.push(`music.${key}: missing`);
   const check = validateMusicSettings(music);
   if (!check.ok) errors.push(...check.errors.map((e) => `music.${e}`));
+  return errors;
+}
+
+// A section of numbers, each in its range ([min, max] or [min, max, whole]); nothing coerced, no other key.
+function rangeErrors(section: string, value: unknown, ranges: Record<string, readonly [number, number] | readonly [number, number, boolean]>): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [`${section}: an object`];
+  const v = value as Record<string, unknown>;
+  const errors = Object.keys(v).filter((k) => !Object.hasOwn(ranges, k)).map((k) => `${section}.${k}: not a setting`);
+  for (const [key, [min, max, whole]] of Object.entries(ranges)) {
+    const n = v[key];
+    const ok = typeof n === "number" && Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n));
+    if (!ok) errors.push(`${section}.${key}: ${whole ? "an integer" : "a number"} from ${min} to ${max}`);
+  }
   return errors;
 }
 
@@ -420,6 +462,10 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   if (!LIBRARY_SOURCES.includes(library.source)) errors.push(`library.source: ${LIBRARY_SOURCES.join(" or ")}`);
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
   errors.push(...validateAnnouncements(s.announcements));
+  // The autopilot plays a genre's own preset: only the enabled genres, never a style.
+  errors.push(...sceneAutopilot.tableErrors(s.autopilot, sceneGenres.ORDER));
+  errors.push(...rangeErrors("tuning", s.tuning, TUNING_RANGES));
+  errors.push(...rangeErrors("mix", s.mix, MIX_RANGES));
   errors.push(...beachErrors(s.beach));
   const yt = s.youtube || {};
   for (const key of Object.keys(YOUTUBE_RANGES) as (keyof typeof YOUTUBE_RANGES)[]) {
@@ -617,6 +663,10 @@ function loadSaved(raw: unknown, defaults: Settings, options: { target?: Target;
   // above already filled them in; what the saved file lacked is what gets saved).
   const panel = { value: howto.value, added: withPanel((saved as any)?.screenMessages).added };
   merged.screenMessages = panel.value;
+  // A Piloto automático table that no longer fits the catalog (a genre taken out since) goes back to the
+  // default rather than losing the whole file (#529).
+  const pilotReset = sceneAutopilot.tableErrors(merged.autopilot, sceneGenres.ORDER).length > 0;
+  if (pilotReset) merged.autopilot = clone(AUTOPILOT_DEFAULTS);
   // A reply still holding its default from before #562 (an order: "Para la próxima: escribí …") gets today's.
   const replies = withCurrentReplies(merged.replies);
   merged.replies = replies.value;
@@ -638,7 +688,8 @@ function loadSaved(raw: unknown, defaults: Settings, options: { target?: Target;
   if (panel.added.length) log?.(`settings: screen messages' ${panel.added.join(" and ")} added from the defaults`);
   if (replies.replaced.length) log?.(`settings: reply text(s) moved to the new default: ${replies.replaced.join(", ")}`);
   if (retiredKeys.length) log?.(`settings: retired reply text dropped: ${retiredKeys.join(", ")}`);
-  const changed = Boolean(replies.replaced.length || retiredKeys.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged));
+  if (pilotReset) log?.("settings: the autopilot table no longer fit the catalog, back to its default");
+  const changed = Boolean(pilotReset || replies.replaced.length || retiredKeys.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged));
   return { settings: check.settings, shortened: short.shortened, changed };
 }
 
