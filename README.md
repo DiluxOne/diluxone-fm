@@ -10,7 +10,7 @@
 ## Run the scene on the laptop
 
 ```bash
-npm ci --ignore-scripts && npm rebuild better-sqlite3   # no dependency runs its install script but better-sqlite3
+npm ci --ignore-scripts   # no dependency runs its install script
 npm run scene          # http://127.0.0.1:8080 (FM_SCENE_PORT to change it)
 ```
 
@@ -70,7 +70,7 @@ The top bar shows the environment: **PRODUCCIÓN** in red (locked), or **DESARRO
 
 ## Tests
 
-The offline render tests use the devDependency node-web-audio-api, which loads PipeWire's client library on Linux (no PipeWire daemon is needed). On Ubuntu or Debian, install it once before running the tests (`libpipewire-0.3-0` on releases before 24.04):
+The offline render tests use the devDependency node-web-audio-api, which loads PipeWire's client library on Linux (no PipeWire daemon is needed). On Ubuntu or Debian, install it once before running the tests (`libpipewire-0.3-0` on releases before 24.04); `make pre-pr` installs it itself where it can without a password (as root or with passwordless `sudo`), and otherwise stops before the tests with this command:
 
 ```bash
 sudo apt-get install libpipewire-0.3-0t64

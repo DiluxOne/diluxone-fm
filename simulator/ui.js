@@ -115,9 +115,11 @@
   }
 
   // ---- feedback --------------------------------------------------------------------------------------------
-  // Confirmations go to the polite region and leave after 3.5 s; an error ("bad") goes to the assertive one and
-  // stays until its close button is pressed. The stack holds at most 4.
-  function toast(text, kind) {
+  // Confirmations go to the polite region and leave after 3.5 s (or `ms`); an error ("bad") goes to the assertive one
+  // and stays until its close button is pressed. A confirmation may carry one action ({ label, onClick }, #527:
+  // "Deshacer"), a button that runs it and closes the toast. The stack holds at most 4, a toast with an action kept over
+  // the plain ones. Returns the toast.
+  function toast(text, kind, { action, ms = 3500 } = {}) {
     const box = $("toasts");
     const bad = kind === "bad";
     const t = el("div", `toast ${kind || ""}`, text);
@@ -125,6 +127,12 @@
       const close = button("", () => t.remove(), { className: "toast-close" });
       close.setAttribute("aria-label", "Cerrar aviso");
       t.append(close);
+    } else if (action) {
+      t.classList.add("with-action");
+      t.append(button(action.label, () => {
+        t.remove();
+        action.onClick();
+      }, { className: "toast-action" }));
     }
     $(bad ? "toasts-alert" : "toasts-status").append(t);
     requestAnimationFrame(() => t.classList.add("in"));
@@ -133,11 +141,13 @@
         t.classList.remove("in");
         t.setAttribute("aria-hidden", "true"); // leaving: no longer read while it fades
         setTimeout(() => t.remove(), 400);
-      }, 3500);
+      }, ms);
     // The status region comes before the alert one, so the oldest confirmation goes first and an error only
-    // when the stack holds nothing but errors.
-    const all = () => box.querySelectorAll(".toast");
-    while (all().length > 4) all()[0].remove();
+    // when the stack holds nothing but errors. A toast with a live action ("Deshacer") leaves only when every
+    // other toast already has.
+    const all = () => [...box.querySelectorAll(".toast")];
+    while (all().length > 4) (all().find((x) => !x.classList.contains("with-action")) || all()[0]).remove();
+    return t;
   }
   // The line over a filtered table: how many rows the filter left ("1 resultado", "1.234 resultados"); no data clears it.
   function results(node, total) {

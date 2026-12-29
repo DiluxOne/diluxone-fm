@@ -283,8 +283,15 @@
       renderCrowd(crowdRunning ? await api.post("/api/crowd/stop") : await api.post("/api/crowd/start", { config: read() }));
     });
   }
+  // The newest stats drawn (#543): a start's response can arrive after the push of a run that already finished,
+  // and an older count is never drawn over a newer one. Stats without a seq are always drawn.
+  let crowdSeq = -Infinity;
   function renderCrowd(stats) {
     if (!stats || stats.error) return;
+    if (typeof stats.seq === "number") {
+      if (stats.seq < crowdSeq) return;
+      crowdSeq = stats.seq;
+    }
     crowdRunning = stats.running;
     $("c-sent").textContent = stats.sent;
     $("c-rate").textContent = stats.perMinute;

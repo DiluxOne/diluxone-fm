@@ -35,7 +35,7 @@ export type Composition = {
 };
 // The rated tracks of a genre, vibe and style (the Listening room, controller/storage.ts ratedSheets).
 export type Rated = { best: { sheet: any; bpm: number }[]; worst: { sheet: any; bpm: number }[] };
-export type Ratings = (genre: string, vibe: string, style?: string) => Rated;
+export type Ratings = (genre: string, vibe: string, style?: string) => Rated | Promise<Rated>;
 const RATED_KEPT = 3;
 export type Reference = ReturnType<typeof sheets.summary> & { bpm: number };
 export type Avoided = { key_mode: string; progression: string; grooves: number[]; instruments: Record<string, string> };
@@ -48,7 +48,7 @@ export type Composer = { compose(context: MusicContext, titleHint?: string, opti
 // The repertoire (#333): the stored tracks of a genre, vibe and style, of exactly that artist profile (null: none),
 // rated at least minRating and not played since `since` (ms), best first, then the least recently played.
 export type RepertoireQuery = { genre: string; style?: string; vibe: string; profile: string | null; minRating: number; since: number; limit: number };
-export type Repertoire = (q: RepertoireQuery) => { id: number; sheet: unknown }[];
+export type Repertoire = (q: RepertoireQuery) => { id: number; sheet: unknown }[] | Promise<{ id: number; sheet: unknown }[]>;
 const REPERTOIRE_TRIED = 5;
 
 type Groove = { name: string; percussion: Record<string, string>; bass: string; comp: string; variations?: { bass?: string; comp?: string }[] };
@@ -139,9 +139,9 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
     if (history.length > HISTORY_KEPT) history.shift();
   }
 
-  function learn(context: MusicContext) {
+  async function learn(context: MusicContext) {
     try {
-      return ratedInput(deps.ratings ? deps.ratings(context.genre, context.vibe, context.style) : null);
+      return ratedInput(deps.ratings ? await deps.ratings(context.genre, context.vibe, context.style) : null);
     } catch {
       return ratedInput(null); // the records failing never stops a track
     }
@@ -167,6 +167,13 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
     history: () => history.slice(),
     async compose(asked, titleHint, options) {
       const settings = deps.settings();
+      // A library-only genre (#575) is never composed: no Claude call, and the generator writes a genre it can
+      // (scene/sheet.js generate). The controller never asks for one; a stale choice must not reach composition.
+      if (!genres.composable(asked.genre)) {
+        const sheet = sheets.generate({ ...asked, style: undefined, minutes: settings.trackMinutes, seed: ++seed, settings, history }) as Sheet;
+        remember(sheet);
+        return { sheet, source: "procedural", durationMs: 0, error: "library-only genre" };
+      }
       const style = options?.style ? styleFor(options.style, asked.genre) : null;
       const bpm = genres.clampBpm(asked.genre, asked.bpm, asked.style, asked.vibe); // reggae never at 94, villera never at 84, cumbia tranqui never at 110
       const context = { ...asked, bpm: style ? Math.max(style.tempo[0], Math.min(style.tempo[1], bpm)) : bpm };
@@ -175,7 +182,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       const started = now();
       calls = calls.filter((t) => started - t < 3600_000);
       const capped = calls.length >= settings.maxCompositionsPerHour;
-      const learned = learn(context);
+      const learned = await learn(context);
       const input = composerInput(context, settings, history.slice(-3), titleHint, style, learned);
       const brief = trackBrief(input);
       const repertoire = settings.repertoire || REPERTOIRE_DEFAULTS;
@@ -191,11 +198,11 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
         return sheet && !(style && options?.style && namesProfile(options.style, sheet.title)) ? sheet : null;
       };
       // A stored sheet that fits and still validates, or null (the mode is off, nothing fits, or the records fail).
-      const replay = (): Composition | null => {
+      const replay = async (): Promise<Composition | null> => {
         if (!deps.repertoire || repertoire.mode === "off") return null;
         let rows: { id: number; sheet: unknown }[];
         try {
-          rows = deps.repertoire({ genre: context.genre, ...(context.style && { style: context.style }), vibe: context.vibe, profile: options?.style ?? null, minRating: repertoire.minRating, since: started - repertoire.windowHours * 3600_000, limit: REPERTOIRE_TRIED });
+          rows = await deps.repertoire({ genre: context.genre, ...(context.style && { style: context.style }), vibe: context.vibe, profile: options?.style ?? null, minRating: repertoire.minRating, since: started - repertoire.windowHours * 3600_000, limit: REPERTOIRE_TRIED });
         } catch {
           return null; // the records failing never stops a track
         }
@@ -208,7 +215,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
         return null;
       };
       if (settings.composer !== "claude" || capped || options?.claude === false) {
-        const again = replay();
+        const again = await replay();
         if (again) return again;
         const sheet = procedural(context, settings, kept, learned);
         remember(sheet);
@@ -216,7 +223,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       }
       // Share mode: a share of the blocks replays first even with Claude on.
       if (repertoire.mode === "share" && shared(repertoire.share, options?.block)) {
-        const again = replay();
+        const again = await replay();
         if (again) return again;
       }
       calls.push(started);
@@ -231,7 +238,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       // Claude failed: the repertoire, then the generator. The failed call stays in the composition (its costs).
       const error = result.ok ? "invalid sheet from the composer" : result.error;
       const failed = { durationMs: result.durationMs, brief, error, ...(result.usage ? { usage: result.usage } : {}), ...(!result.ok && result.usageLimit ? { usageLimit: true } : {}) };
-      const again = replay();
+      const again = await replay();
       if (again) return { ...again, ...failed };
       const sheet = procedural(context, settings, kept, learned);
       remember(sheet);

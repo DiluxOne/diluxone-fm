@@ -1,7 +1,7 @@
 // Boots the whole radio for a spec: the scene server, the round controller and the control center, in production
 // mode (npm run control) wired to the fake YouTube, or in development mode (npm run dev). The brain is the fake
 // `claude` in e2e/bin unless FM_E2E_REAL_BRAIN=1. Everything listens on 127.0.0.1, on ports of its own.
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -25,6 +25,9 @@ const DEFAULT_SETTINGS = {
   blocks: { blockMinutes: 120, passMinutes: 30, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedChannels: [], blockedWords: [] },
+  // The default split; reading's paces at 1 s, so the fake's 200 ms interval rules and the stream always costs less
+  // than the list (#513): a long spec's chat is never slowed to the real 20 s or 90 s.
+  youtube: { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 1, quietSeconds: 1, emptySeconds: 1 },
 };
 
 // Free ports from the OS: several CI jobs share one runner machine, and fixed ports made their stacks collide.
@@ -46,6 +49,11 @@ export type Stack = Awaited<ReturnType<typeof bootStack>>;
 // scene addresses, or the local public site the development radio pushes its feed to, #463).
 // Several workers start stacks at once: a start that lost one of its ports to another worker (EADDRINUSE in its
 // output) is retried once with fresh ports, after killing what it started.
+// Where a stack's records database writes its URL: next to its data folder, never inside it.
+export function databaseUrlFile(dataDir: string): string {
+  return `${dataDir}.db-url`;
+}
+
 export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void, extraEnv?: (ports: Record<string, number>) => Record<string, string>) {
   try {
     return await bootStack(mode, settings, seed, extraEnv);
@@ -68,10 +76,11 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
   const free = await freePorts(5);
   const ports = { scene: free[0], ws: free[1], control: free[2], youtube: free[3], grpc: free[4] };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-${mode}-`));
+  // The machine's runtime folder (#504, the watchdog's trigger files), apart from the data volume.
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-run-${mode}-`));
   const brainDir = path.join(dataDir, "fake-claude");
   fs.mkdirSync(brainDir, { recursive: true });
   fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
-  seed?.(dataDir);
   const logs: string[] = [];
   const children: ChildProcess[] = [];
 
@@ -88,12 +97,28 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     return child;
   }
 
+  // The records (#594): a throwaway PostgreSQL of this stack's own, up before the seed, which writes into it
+  // (e2e/helpers/records.mts finds it by the data folder: databaseUrlFile).
+  const urlFile = databaseUrlFile(dataDir);
+  run("db", ["e2e/helpers/db-server.mts", urlFile], {});
+  for (let i = 0; !fs.existsSync(urlFile); i++) {
+    if (i > 300) throw new StartError(`the records' database did not start\n${logs.slice(-20).join("\n")}`, [...logs]);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const databaseEnv = { FM_DATABASE_URL: fs.readFileSync(urlFile, "utf8"), FM_DATABASE_POOL_MAX: "1" };
+  seed?.(dataDir);
+  // A library seeded as library.json and bucket folders moves to the records and flat <sha256>.mp3 files before the
+  // radio starts, as infra/provision.sh runs npm run library:migrate (#596).
+  if (fs.existsSync(path.join(dataDir, "library", "library.json"))) execFileSync(process.execPath, ["e2e/helpers/library-seed.mts", "migrate", dataDir], { cwd: ROOT, stdio: "pipe" });
+
   // The fake CLI is spawned like the real one; production's API billing needs a key, which only the fake sees.
   // A process that does not come up fails the spec with its own output, not just a timeout.
   const started = (url: string) =>
     waitFor(url).catch((err: Error) => {
       for (const child of children) killGroup(child, "SIGKILL");
       fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(databaseUrlFile(dataDir), { force: true });
+      fs.rmSync(runDir, { recursive: true, force: true });
       throw new StartError(`${err.message} waiting for ${url}\n${logs.slice(-40).join("\n")}`, [...logs]);
     });
 
@@ -104,8 +129,12 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     FM_SCENE_PORT: String(ports.scene),
     FM_WS_PORT: String(ports.ws),
     FM_DATA_DIR: dataDir,
+    FM_RUN_DIR: runDir,
+    ...databaseEnv,
     // A fixed breezy reading from the fake: real Mar de Ajó wind would cap the waves a test expects.
     FM_WEATHER_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/forecast`,
+    // NOAA's lightning mapper, asked only in a storm (#634): the fake's, never the real bucket.
+    FM_GLM_BASE: `http://127.0.0.1:${ports.youtube}/glm`,
     ...brainEnv,
   };
 
@@ -155,12 +184,20 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     mode,
     ports,
     dataDir,
+    // FM_RUN_DIR: the watchdog's trigger files and infra/deploy.sh's status (#584).
+    runDir,
     controlUrl,
     // The scene as the VM's Chromium opens it, pointed at this stack's WebSocket.
     sceneUrl: `http://127.0.0.1:${ports.scene}/?ws=${encodeURIComponent(`ws://127.0.0.1:${ports.ws}`)}`,
     logs,
     get: (p: string) => api("GET", `${controlUrl}${p}`),
-    post: (p: string, body?: unknown) => api("POST", `${controlUrl}${p}`, body ?? {}),
+    // A settings save carries the revision it read (#597): one with no `rev` reads the current one first.
+    post: async (p: string, body?: unknown) => {
+      const value = (body ?? {}) as Record<string, unknown>;
+      const needsRev = p === "/api/settings" && typeof value === "object" && !Array.isArray(value) && !("rev" in value);
+      const sent = needsRev ? { ...value, rev: (await api("GET", `${controlUrl}/api/config`)).data.rev } : value;
+      return api("POST", `${controlUrl}${p}`, sent);
+    },
     config: async () => (await api("GET", `${controlUrl}/api/config`)).data,
 
     // The first event of the control center's stream: chat history, round reports, activity and state.
@@ -209,6 +246,8 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     youtube: {
       posts: async () => (await api("GET", `${youtube}/posts`)).data as { text: string; author: string }[],
       stats: async () => (await api("GET", `${youtube}/stats`)).data,
+      // The fake's weather (#634): "default", "2026-12-25-storm" or "2026-12-25-showers".
+      weather: (scenario: string) => api("POST", `${youtube}/weather`, { scenario }),
       fail: (mode: string, times = 1, on?: string) => api("POST", `${youtube}/fail`, { mode, times, on }),
       dropStreams: () => api("POST", `${youtube}/drop-streams`),
       revokeTokens: () => api("POST", `${youtube}/revoke-tokens`),
@@ -236,6 +275,8 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
       await Promise.race([Promise.all(children.map(exited)), new Promise((r) => setTimeout(r, process.env.NODE_V8_COVERAGE ? 5000 : 300))]);
       for (const child of children) killGroup(child, "SIGKILL");
       fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(databaseUrlFile(dataDir), { force: true });
+      fs.rmSync(runDir, { recursive: true, force: true });
     },
   };
   return stack;

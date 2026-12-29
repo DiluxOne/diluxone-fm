@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULTS, SettingsStore, brainStatus, expireBlocked, mergeSettings, validateSettings } from "../controller/settings.ts";
+import { DEFAULTS, SettingsStore, brainStatus, expireBlocked, factoryDefaults, mergeSettings, validateSettings, youtubeLive } from "../controller/settings.ts";
 import { ENGINE_DEFAULTS } from "../controller/engine-settings.ts";
 
 // Argentina is UTC−3: 2026-10-24 is a Saturday (day 6).
@@ -372,4 +372,238 @@ test("C5 (#486): with vote.mode open the next vote that opens is today's open vo
   settings.update({ vote: { mode: "closed" } });
   await clock.advance(30 * 60_000 + 2_000); // the next close
   assert.equal(lastVote().options.length, 3);
+});
+
+// #530 C4: "Estelita y la playa" — defaults are today's beach, and each out-of-range value is refused with its reason.
+test("C4 (#530): the beach settings default to today's beach and refuse out-of-range values with a reason", async () => {
+  assert.deepEqual(DEFAULTS.beach, { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 });
+  const reasons = (beach: unknown) => {
+    const r = validateSettings(mergeSettings(DEFAULTS, { beach } as any));
+    assert.equal(r.ok, false, JSON.stringify(beach));
+    return (r as { errors: string[] }).errors.join("; ");
+  };
+  assert.match(reasons({ peopleMax: 5 }), /beach\.peopleMax: an integer from 1 to 4/);
+  assert.match(reasons({ peopleMax: 0 }), /beach\.peopleMax/);
+  assert.match(reasons({ peopleMax: 2.5 }), /beach\.peopleMax/);
+  assert.match(reasons({ lifeDensity: 2.5 }), /beach\.lifeDensity: from 0 to 2, in steps of 0\.25/);
+  assert.match(reasons({ lifeDensity: -0.25 }), /beach\.lifeDensity/);
+  assert.match(reasons({ lifeDensity: 0.3 }), /beach\.lifeDensity/);
+  assert.match(reasons({ estelitaEverySec: 59 }), /beach\.estelitaEverySec: whole seconds from 60 to 900/);
+  assert.match(reasons({ estelitaEverySec: 901 }), /beach\.estelitaEverySec/);
+  assert.match(reasons({ friendPauseMin: 2 }), /beach\.friendPauseMin: whole minutes from 3 to 60/);
+  assert.match(reasons({ friendPauseMin: 61 }), /beach\.friendPauseMin/);
+  assert.match(reasons({ friends: "yes" }), /beach\.friends: true or false/);
+  // In range, every value is taken.
+  const ok = validateSettings(mergeSettings(DEFAULTS, { beach: { estelitaEverySec: 900, lifeDensity: 0.5, peopleMax: 3, friends: false, friendPauseMin: 60 } }));
+  assert.equal(ok.ok, true);
+  // A file from before the section loads with the defaults; a patch merges only the known keys.
+  const old = JSON.parse(JSON.stringify(DEFAULTS));
+  delete old.beach;
+  assert.deepEqual(mergeSettings(DEFAULTS, old).beach, DEFAULTS.beach);
+  assert.deepEqual(mergeSettings(DEFAULTS, { beach: { peopleMax: 3, extra: 1 } } as any).beach, { ...DEFAULTS.beach, peopleMax: 3 });
+
+  // The store refuses the whole patch with the reason and keeps what it had.
+  const store = new SettingsStore({});
+  assert.throws(() => store.update({ beach: { peopleMax: 9 } }), /beach\.peopleMax/);
+  assert.deepEqual(store.get().beach, DEFAULTS.beach);
+  store.update({ beach: { peopleMax: 3, lifeDensity: 0.5 } });
+  assert.deepEqual(store.get().beach, { ...DEFAULTS.beach, peopleMax: 3, lifeDensity: 0.5 });
+
+  // The scene re-checks what reaches it: the same ranges, a bad message dropped whole.
+  const { default: messages } = await import("../scene/messages.js");
+  const good = { type: "beach", ...DEFAULTS.beach };
+  assert.deepEqual(messages.validate(good), good);
+  for (const bad of [{ peopleMax: 5 }, { lifeDensity: 3 }, { estelitaEverySec: 30 }, { friendPauseMin: 61 }, { friends: 1 }]) assert.equal(messages.validate({ ...good, ...bad }), null, JSON.stringify(bad));
+});
+
+// #527 C3: the defaults Administración shows next to a changed setting and fills with "Valores de fábrica" come from
+// DEFAULTS, the one source, with the home target's zero infra rates; never the engine, the months entered or
+// moderation's dates.
+test("C3 (#527): factoryDefaults are DEFAULTS an admin can restore, with the home target's zero rates", () => {
+  const vm = factoryDefaults("vm");
+  const { engine, ...rest } = structuredClone(DEFAULTS) as any;
+  assert.equal(engine, null);
+  delete rest.moderation.blockedSince;
+  delete rest.moderation.blockedChannelsSince;
+  delete rest.infra.monthly;
+  assert.deepEqual(vm, rest);
+  assert.equal("engine" in vm, false);
+  assert.deepEqual(factoryDefaults(), vm, "the VM is the default target");
+  const home = factoryDefaults("home") as any;
+  assert.deepEqual(home.infra.rates, { vmPerHour: 0, egressGbPerHour: 0, egressPerGb: 0, diskIpPerMonth: 0 });
+  assert.deepEqual({ ...home, infra: null }, { ...vm, infra: null }, "only the rates differ");
+  // A copy: changing it never changes DEFAULTS.
+  (vm as any).blocks.blockMinutes = 99;
+  assert.equal(DEFAULTS.blocks.blockMinutes, 30);
+  // The store knows its target, so the control center sends the defaults that count there.
+  assert.equal(new SettingsStore({ target: "home" }).target, "home");
+  assert.equal(new SettingsStore().target, "vm");
+});
+
+// The YouTube quota's split and reading's paces (#513), in Administración > Chat.
+test("C5 (#513): the quota split is validated: over 10,000 or a negative share is refused, a valid one applies live", () => {
+  assert.deepEqual(DEFAULTS.youtube, {
+    marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300,
+    // #597: Al aire > YouTube, today's behaviour by default.
+    channelId: "", privacy: "copy", quotaPerDay: null, recoverAfterMin: 6, recoverCheckMin: 2, recoverIdleMaxMin: 30, recreateMinIntervalMin: 60,
+  });
+  const check = (youtube: Record<string, unknown>) => validateSettings(mergeSettings(DEFAULTS, { youtube } as any));
+  const refused = (youtube: Record<string, unknown>, reason: RegExp) => {
+    const r = check(youtube);
+    assert.equal(r.ok, false, JSON.stringify(youtube));
+    if (!r.ok) assert.match(r.errors.join("; "), reason);
+  };
+  refused({ marginUnits: 5_000, messagesUnits: 5_001 }, /youtube: the margin and the messages' share add up to 10,000 units at most/);
+  refused({ marginUnits: -1 }, /youtube\.marginUnits/);
+  refused({ messagesUnits: -20 }, /youtube\.messagesUnits/);
+  refused({ messagesUnits: 1.5 }, /youtube\.messagesUnits/);
+  refused({ activeSeconds: 0 }, /youtube\.activeSeconds/);
+  refused({ emptySeconds: 3_601 }, /youtube\.emptySeconds/);
+  assert.equal(check({ marginUnits: 5_000, messagesUnits: 5_000 }).ok, true, "exactly 10,000: reading gets nothing, but it is a split");
+  assert.equal(check({ marginUnits: 0, messagesUnits: 0 }).ok, true);
+  // A patch merges key by key, and only the section's keys.
+  assert.deepEqual(mergeSettings(DEFAULTS, { youtube: { marginUnits: 1_500, other: 1 } } as any).youtube, { ...DEFAULTS.youtube, marginUnits: 1_500 });
+
+  // Applied live: the store announces it, and a refused one changes nothing.
+  const store = new SettingsStore();
+  const seen: number[] = [];
+  store.on("change", (s) => seen.push(s.youtube.messagesUnits));
+  store.update({ youtube: { marginUnits: 1_500, messagesUnits: 2_500 } });
+  assert.deepEqual(seen, [2_500]);
+  assert.equal(store.get().youtube.marginUnits, 1_500);
+  assert.throws(() => store.update({ youtube: { messagesUnits: 9_000 } }), /10,000 units at most/);
+  assert.equal(store.get().youtube.messagesUnits, 2_500);
+  assert.deepEqual(seen, [2_500]);
+});
+
+test("C5 (#513): a settings file from before the split loads with its defaults", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-yt-"));
+  try {
+    const file = path.join(dir, "settings.json");
+    const { youtube: _gone, ...older } = DEFAULTS as any;
+    fs.writeFileSync(file, JSON.stringify({ ...older, rounds: { repliesPerDay: 120 } }));
+    const store = new SettingsStore({ file });
+    assert.equal(store.get().rounds.repliesPerDay, 120, "the file was read");
+    assert.deepEqual(store.get().youtube, DEFAULTS.youtube);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("C3: blockDays 7 keeps a blocked channel and name for 7 days and drops them after; 0 and 31 are refused, 30 kept", () => {
+  const DAY = 86_400_000;
+  const t = Date.parse("2026-12-01T12:00:00Z");
+  const store = new SettingsStore({ now: () => t });
+  store.update({ moderation: { blockDays: 7, blockedChannels: ["UC-troll"], blockedAuthors: ["@viejo"] } });
+  assert.deepEqual(expireBlocked(store.get(), t + 7 * DAY).moderation.blockedChannels, ["UC-troll"]);
+  assert.deepEqual(expireBlocked(store.get(), t + 7 * DAY).moderation.blockedAuthors, ["@viejo"]);
+  assert.deepEqual(expireBlocked(store.get(), t + 7 * DAY + 1).moderation.blockedChannels, []);
+  assert.deepEqual(expireBlocked(store.get(), t + 7 * DAY + 1).moderation.blockedAuthors, []);
+  assert.throws(() => store.update({ moderation: { blockDays: 31 } }), /moderation\.blockDays: whole days from 1 to 30/);
+  assert.throws(() => store.update({ moderation: { blockDays: 0 } }), /moderation\.blockDays/);
+  assert.equal(store.get().moderation.blockDays, 7);
+  assert.equal(store.update({ moderation: { blockDays: 30 } }).moderation.blockDays, 30);
+  assert.throws(() => store.update({ moderation: { strikesToBlock: 0 } }), /moderation\.strikesToBlock: an integer from 1 to 10/);
+  assert.throws(() => store.update({ moderation: { strikesToBlock: 11 } }), /moderation\.strikesToBlock/);
+  assert.equal(store.update({ moderation: { strikesToBlock: 2 } }).moderation.strikesToBlock, 2);
+  assert.deepEqual([DEFAULTS.moderation.strikesToBlock, DEFAULTS.moderation.blockDays], [3, 30]);
+});
+
+// ---- #515 C7: the bottom's timings are settings: the vote panel's moments and the band's order ----------------------
+
+test("#515 C7: the defaults carry the panel's moments and the band's order, the values of the issue", () => {
+  assert.deepEqual(DEFAULTS.screenMessages.panel, {
+    open: { enabled: true, sec: 15 },
+    moved: { enabled: true, sec: 20 },
+    beforeClose: { enabled: true, sec: 60 },
+    result: { enabled: true, sec: 15 },
+  });
+  assert.deepEqual(DEFAULTS.screenMessages.order, ["playing", "vote", "howto"]);
+  const vote = DEFAULTS.screenMessages.items.find((m) => m.id === "vote")!;
+  assert.deepEqual([vote.everySec, vote.showSec], [30, 8], "how often the band shows the vote, and how long");
+});
+
+test("#515 C7: a moment's seconds, the vote line's frequency and a band line's duration apply through the store; a bad value is refused with its reason and changes nothing", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-")), "settings.json");
+  const store = new SettingsStore({ file });
+  const changes: any[] = [];
+  store.on("change", (s: any) => changes.push(s));
+  const sm = store.get().screenMessages;
+  // Only the moments: the items and the order stay as they are.
+  const next = store.update({ screenMessages: { panel: { ...sm.panel, moved: { enabled: true, sec: 45 } } } } as any);
+  assert.equal(next.screenMessages.panel.moved.sec, 45);
+  assert.deepEqual(next.screenMessages.items, sm.items);
+  assert.deepEqual(next.screenMessages.order, sm.order);
+  // Only the items (what Mensajes en pantalla saved before #515): the moments stay.
+  const items = sm.items.map((m) => (m.id === "vote" ? { ...m, everySec: 90 } : m.id === "playing" ? { ...m, showSec: 12 } : m));
+  const after = store.update({ screenMessages: { items } } as any);
+  assert.equal(after.screenMessages.items.find((m) => m.id === "vote")!.everySec, 90);
+  assert.equal(after.screenMessages.items.find((m) => m.id === "playing")!.showSec, 12);
+  assert.equal(after.screenMessages.panel.moved.sec, 45);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).screenMessages.panel.moved.sec, 45, "saved");
+  assert.ok(changes.length >= 2, "each change is announced, so the scene gets it live");
+  // Refused with its reason; nothing changes.
+  const refused = (patch: unknown, reason: RegExp) => {
+    assert.throws(() => store.update({ screenMessages: patch } as any), reason, JSON.stringify(patch));
+    assert.equal(store.get().screenMessages.panel.moved.sec, 45);
+  };
+  refused({ panel: { ...sm.panel, moved: { enabled: true, sec: 4 } } }, /screenMessages\.panel\.moved\.sec: whole seconds from 5 to 300/);
+  refused({ panel: { ...sm.panel, moved: { enabled: true, sec: 301 } } }, /screenMessages\.panel\.moved\.sec: whole seconds from 5 to 300/);
+  refused({ panel: { ...sm.panel, open: { enabled: true, sec: 7.5 } } }, /screenMessages\.panel\.open\.sec/);
+  refused({ panel: { ...sm.panel, beforeClose: { enabled: true, sec: 9 } } }, /screenMessages\.panel\.beforeClose\.sec: whole seconds from 10 to 300/);
+  refused({ panel: { ...sm.panel, result: { enabled: "yes", sec: 15 } } }, /screenMessages\.panel\.result\.enabled: true or false/);
+  refused({ panel: { ...sm.panel, extra: { enabled: true, sec: 15 } } }, /screenMessages\.panel: open, moved, beforeClose and result/);
+  refused({ panel: { open: sm.panel.open } }, /screenMessages\.panel: open, moved, beforeClose and result/);
+  refused({ order: ["vote", "playing"] }, /screenMessages\.order: playing, vote and howto, each once/);
+  refused({ order: ["vote", "vote", "howto"] }, /screenMessages\.order/);
+  refused({ order: ["vote", "playing", "tips"] }, /screenMessages\.order/);
+  refused({ items: items.map((m) => (m.id === "vote" ? { ...m, everySec: 5 } : m)) }, /everySec: whole seconds from 10/);
+  refused({ items: items.map((m) => (m.id === "playing" ? { ...m, showSec: 2 } : m)) }, /showSec: whole seconds from 3/);
+  // The order applies whole.
+  assert.deepEqual(store.update({ screenMessages: { order: ["howto", "vote", "playing"] } } as any).screenMessages.order, ["howto", "vote", "playing"]);
+});
+
+test("#515 C7: a settings file saved before the panel's moments loads with their defaults, the rest kept, and is saved once with them", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-")), "settings.json");
+  const saved = JSON.parse(JSON.stringify(DEFAULTS));
+  delete saved.screenMessages.panel;
+  delete saved.screenMessages.order;
+  saved.screenMessages.items[0].texts = ["Música hecha con IA, al instante"];
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const logs: string[] = [];
+  const got = new SettingsStore({ file, log: (l: string) => logs.push(l) }).get();
+  assert.deepEqual(got.screenMessages.panel, DEFAULTS.screenMessages.panel);
+  assert.deepEqual(got.screenMessages.order, DEFAULTS.screenMessages.order);
+  assert.equal(got.screenMessages.items[0].texts[0], "Música hecha con IA, al instante");
+  assert.ok(!logs.some((l) => /ignored/.test(l)), logs.join("\n"));
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).screenMessages.panel, DEFAULTS.screenMessages.panel, "saved with them");
+});
+
+test("#597: Al aire > YouTube's values are checked against their bounds, and reach the client in ms", () => {
+  const check = (youtube: Record<string, unknown>) => validateSettings(mergeSettings(DEFAULTS, { youtube } as any));
+  const refused = (youtube: Record<string, unknown>, reason: RegExp) => {
+    const r = check(youtube);
+    assert.equal(r.ok, false, JSON.stringify(youtube));
+    if (!r.ok) assert.match(r.errors.join("; "), reason);
+  };
+  for (const [key, [min, max]] of Object.entries({ recoverAfterMin: [2, 30], recoverCheckMin: [1, 10], recoverIdleMaxMin: [5, 120], recreateMinIntervalMin: [30, 240] })) {
+    refused({ [key]: min - 1 }, new RegExp(`youtube\\.${key}`));
+    refused({ [key]: max + 1 }, new RegExp(`youtube\\.${key}`));
+    assert.equal(check({ [key]: min }).ok, true);
+    assert.equal(check({ [key]: max }).ok, true);
+  }
+  refused({ quotaPerDay: 999 }, /youtube\.quotaPerDay/);
+  refused({ quotaPerDay: 1_000_001 }, /youtube\.quotaPerDay/);
+  assert.equal(check({ quotaPerDay: 1_000 }).ok, true);
+  assert.equal(check({ quotaPerDay: null }).ok, true);
+  refused({ privacy: "secret" }, /youtube\.privacy/);
+  for (const privacy of ["copy", "public", "unlisted", "private"]) assert.equal(check({ privacy }).ok, true);
+  refused({ channelId: "UCshort" }, /youtube\.channelId/);
+  refused({ channelId: " UCabcdefghijklmnopqrstuv" }, /youtube\.channelId/);
+  assert.equal(check({ channelId: "UCabcdefghijklmnopqrstuv" }).ok, true);
+  assert.deepEqual(youtubeLive(mergeSettings(DEFAULTS, { youtube: { recoverAfterMin: 12, quotaPerDay: 50_000, privacy: "unlisted" } })), {
+    quotaPerDay: 50_000, recoverAfterMs: 12 * 60_000, recoverCheckMs: 2 * 60_000, recoverIdleMaxMs: 30 * 60_000, recreateMinIntervalMs: 60 * 60_000, privacy: "unlisted", channelId: "", streamKey: "live",
+  });
+  // The chosen stream key reaches the client too: the broadcast recovery stays off while it is the test key.
+  assert.equal(youtubeLive(mergeSettings(DEFAULTS, { transmission: { streamKey: "test" } })).streamKey, "test");
 });

@@ -4,11 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
-import { SimulatedChat } from "../../controller/chat.ts";
+import { SimulatedChat, type ChatSink, type ChatSource } from "../../controller/chat.ts";
 import { startController } from "../../controller/controller.ts";
-import { Library } from "../../controller/library.ts";
+import { openTestLibrary } from "./library-db.mts";
 import { SettingsStore } from "../../controller/settings.ts";
-import { libraryTrack, writeLibrary } from "./library-fixtures.mjs";
+import { libraryTrack } from "./library-fixtures.mjs";
 function fakeClock(start: number) {
   let now = start;
   let id = 0;
@@ -37,19 +37,28 @@ function fakeClock(start: number) {
   };
 }
 
-// A library with six approved tracks of each genre in every vibe.
-function libraryOf(t: { after: (fn: () => void) => void }, genres: string[]) {
+// A library with six approved tracks of each genre in each of `vibes` (every vibe by default), or in its own vibes
+// when `vibes` maps each genre to them (#605).
+async function libraryOf(t: { after: (fn: () => void) => void }, genres: string[], vibes: string[] | Record<string, string[]>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-vote-controller-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  writeLibrary(dir, genres.flatMap((g) => ["tranqui", "arriba", "de-noche"].flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
-  return new Library({ dir });
+  const vibesOf = (g: string) => (Array.isArray(vibes) ? vibes : vibes[g] || []);
+  return openTestLibrary(dir, genres.flatMap((g) => vibesOf(g).flatMap((v) => Array.from({ length: 6 }, (_, i) => libraryTrack(`${g}-${v}-0${i + 1}`)))));
 }
 
-export async function radioWith(t: { after: (fn: () => void) => void }, genres: string[], settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } })) {
+// `source`: where the chat comes from (a YouTube client in #587's tests); the simulated chat by default.
+export async function radioWith(
+  t: { after: (fn: () => void) => void },
+  genres: string[],
+  settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } }),
+  start = Date.now(),
+  vibes: string[] | Record<string, string[]> = ["tranqui", "arriba", "de-noche"],
+  source?: ChatSource & ChatSink,
+) {
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(start);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: libraryOf(t, genres) });
+  const controller = await startController({ chat: source ?? chat, sink: source ?? chat, brain, wsPort: 0, weather: false, log: () => {}, clock, settings, library: await libraryOf(t, genres, vibes) });
   const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   const messages: any[] = [];
   ws.on("message", (data) => messages.push(JSON.parse(String(data))));
