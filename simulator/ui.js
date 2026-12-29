@@ -165,7 +165,8 @@
   // and stays until its close button is pressed. A confirmation may carry one action ({ label, onClick }, #527:
   // "Deshacer"), a button that runs it and closes the toast. The stack holds at most 4, a toast with an action kept over
   // the plain ones. Returns the toast.
-  function toast(text, kind, { action, ms = prefs().toastSeconds * 1000 } = {}) {
+  function toast(text, kind, { action, ms } = {}) {
+    const stay = ms ?? prefs().toastSeconds * 1000;
     const box = $("toasts");
     const bad = kind === "bad";
     const t = el("div", `toast ${kind || ""}`, text);
@@ -187,7 +188,7 @@
         t.classList.remove("in");
         t.setAttribute("aria-hidden", "true"); // leaving: no longer read while it fades
         setTimeout(() => t.remove(), 400);
-      }, ms);
+      }, stay);
     // The status region comes before the alert one, so the oldest confirmation goes first and an error only
     // when the stack holds nothing but errors. A toast with a live action ("Deshacer") leaves only when every
     // other toast already has.
