@@ -236,6 +236,8 @@ export const MIGRATIONS: string[] = [
      updated_at bigint NOT NULL,
      updated_by text NOT NULL
    );`,
+  // 10: the vote announcements a pass reports (#518): counts sent and skipped by kind and reason; never their text.
+  `ALTER TABLE rounds ADD COLUMN announcements jsonb;`,
 ];
 
 async function ensureLedger(db: Db): Promise<void> {
