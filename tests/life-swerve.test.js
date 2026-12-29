@@ -332,6 +332,7 @@ function jogged(b, until = 60) {
 }
 
 test("C7: a jogger held by Estelita or by someone with a dog walks within 1 s, and jogs again once free", () => {
+  let heldByPair = 0;
   for (const dir of [1, -1]) {
     for (const seed of [3, 8, 21]) {
       // Held by her: no free lane round her.
@@ -363,10 +364,13 @@ test("C7: a jogger held by Estelita or by someone with a dog walks within 1 s, a
         if (d) Object.assign(d, { x: px - dir * 30, y: Math.min(py + 8, FM.life.LANE_BOTTOM), dir, heading: p.heading, vx: p.speed });
         const r = jogged(b, 40);
         if (!r.slowed) continue; // it found its way round them: nothing held it
+        heldByPair++;
         assert.ok(r.worstLag <= 1 + 1e-9, `${label}: still jogging ${r.worstLag.toFixed(2)} s after slowing to a walk`);
       }
     }
   }
+  // The leashed pair really held a jogger in some of the runs: the check above is not skipped in every one.
+  assert.ok(heldByPair >= 1, `no run had a jogger held by the leashed pair (${heldByPair} of 6)`);
 });
 
 test("C7: ten minutes of many joggers on a full beach: no footprints overlap", () => {
