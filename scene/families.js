@@ -806,7 +806,9 @@
         if (t >= nextAt) started = true;
         const now = staying().length;
         const due = t >= nextAt;
-        if (started && (now < plan.minGroups || (due && now < plan.maxGroups))) {
+        // A group on its way out is still on the beach: it counts against the most at a time until it is gone.
+        const roomFor = groups.length < plan.maxGroups;
+        if (started && roomFor && (now < plan.minGroups || due)) {
           const g = spawn(t, env, dog, c, pickActivity(plan), false);
           const wait = plan.rates[0] + rnd() * (plan.rates[1] - plan.rates[0]);
           nextAt = g ? t + (wait * 1000) / density : t + 5000;
