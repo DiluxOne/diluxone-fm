@@ -16,6 +16,7 @@
   - Harmful and sexual requests never reach the screen or the reply. A second test, marked `test.fail`, says insults, threats against people and sexual content should be filtered before the brain and recorded (#55).
   - Production refuses every development route, the scene drops its debug panel, and `npm run control` with `FM_MODE=development` refuses to start.
   - An expired token, a stream the server drops and a stream that fails to open don't lose messages; quota exhausted shows in the control center while the scene keeps going.
+- **Greetings to Estelita** (`greetings.spec.ts`, #514): "hola Estelita!" through the fake YouTube shows as a bubble in `#greetings` at the bottom right (production), and in development the scene's `FM.debug.state` reports her reaction while she is awake.
 - **Development** (`development.spec.ts`): `npm run dev`, in Laboratorio (`#/laboratorio`).
   - Emulated chat → round → reply in Laboratorio's chat.
   - Brain down by hand → autopilot and back.

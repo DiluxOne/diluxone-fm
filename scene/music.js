@@ -480,6 +480,7 @@
   // the meter (LOUDNESS_TARGET), so switching kinds never jumps in level.
   const LIBRARY_TRIM_DB = LOUDNESS_TARGET + 16;
   const LIBRARY_CROSSFADE = 4;
+  const SHEET_FADE_MAX = 8;
 
   // A small warm room as an impulse response, made here (no recording, nothing to license): early reflections
   // a little different left and right, then a dense tail that loses its highs as it decays.
@@ -1182,7 +1183,9 @@
         return;
       }
       if (lib) {
-        fadeOutVoice(lib, Number.isFinite(lib.msg.crossfadeSeconds) ? lib.msg.crossfadeSeconds : LIBRARY_CROSSFADE);
+        // A sheet after a library track comes from a change of the music's source or a library that cannot play
+        // (#569): the recorded voice gives way within SHEET_FADE_MAX seconds, whatever its crossfade.
+        fadeOutVoice(lib, Math.min(SHEET_FADE_MAX, Number.isFinite(lib.msg.crossfadeSeconds) ? lib.msg.crossfadeSeconds : LIBRARY_CROSSFADE));
         lib = null;
       }
       const old = engine;

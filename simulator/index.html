@@ -85,6 +85,27 @@
           <summary><b>Pasada y estado</b> <span id="monitor-status" class="muted"></span></summary>
           <div id="monitor-round" class="section"></div>
         </details>
+        <div class="card" id="watchdog-settings">
+          <h2>Reconexión y vigilancia</h2>
+          <p class="muted">Cuando la música se queda muda, la radio primero rehace el sonido de la escena y espera; si sigue muda, reinicia por pasos, de a uno, cada tanto.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="wd-grace">Espera después de rehacer el sonido (segundos, de 15 a 180)</label>
+              <input id="wd-grace" type="number" min="15" max="180" step="1">
+            </div>
+            <div class="field">
+              <label for="wd-ladder">Tiempo mínimo entre reinicios (minutos, de 5 a 60)</label>
+              <input id="wd-ladder" type="number" min="5" max="60" step="1">
+            </div>
+            <div class="field">
+              <label for="wd-recovered">Tiempo con sonido para volver a empezar (minutos, de 5 a 60)</label>
+              <input id="wd-recovered" type="number" min="5" max="60" step="1">
+            </div>
+          </div>
+          <details class="tech"><summary>Detalles técnicos</summary><p><code>REBUILD_GRACE_MS</code>, <code>BROWSER_RESTART_EVERY_MS</code> y <code>ON_AIR_RECOVERED_MS</code> en <code>controller/music-health.ts</code>.</p></details>
+          <div class="btn-row"><button id="wd-save" class="btn primary" type="button" disabled>Guardar</button> <button id="wd-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="wd-saved" class="muted" aria-live="polite"></p>
+        </div>
       </section>
 
       <!-- Música: the blocks and the vote, how Claude composes, the audio quality (#526) -->
@@ -96,7 +117,25 @@
           </div>
         </div>
         <div class="grid-2">
-          <div class="card">
+          <!-- "Qué música suena" (#569): settings.json library.source, applied live (the track on air is replaced) -->
+          <div class="card" id="music-source-card">
+            <h2>Qué música suena</h2>
+            <p class="muted">De dónde sale la música al aire, la elija el horario o el chat. Se aplica al instante: el tema que suena cambia en unos segundos.</p>
+            <div class="field">
+              <label for="music-source">Música al aire</label>
+              <select id="music-source" class="select">
+                <option value="library">Temas ya creados: solo los temas aprobados de la biblioteca</option>
+                <option value="live">Compuesta en tiempo real: cada tema se compone al momento</option>
+              </select>
+            </div>
+            <p id="music-source-now" class="pace" aria-live="polite"></p>
+            <p id="music-source-reason" class="field-error" role="status" hidden></p>
+            <div class="btn-row">
+              <button id="music-source-save" class="btn sm primary" type="button" disabled>Guardar</button>
+              <button id="music-source-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
+          <div class="card" id="blocks-card">
             <h2>Bloques y pasadas</h2>
             <p id="pace-now" class="pace" aria-live="polite"></p>
             <div class="form-row">
@@ -146,6 +185,10 @@
             </div>
             <p id="blocks-note" class="muted"></p>
             <p id="vote-note" class="muted"></p>
+            <div class="btn-row">
+              <button id="blocks-save" class="btn sm primary" type="button" disabled>Guardar</button>
+              <button id="blocks-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
           </div>
           <div class="card" id="admin-music-card">
             <h2>Música</h2>
@@ -193,6 +236,7 @@
             </div>
             <div class="btn-row">
               <button id="admin-music-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-music-defaults" class="btn sm" type="button">Valores de fábrica</button>
             </div>
             <p class="muted">Compará los modelos de oído con las notas de la Sala de escucha. El presupuesto diario y mensual sigue apagando a Claude.</p>
           </div>
@@ -274,13 +318,14 @@
               <button id="override-clear" class="btn sm ghost" type="button">Quitar excepción</button>
             </div>
           </div>
-          <div class="card">
+          <div class="card" id="schedule-card">
             <div class="card-head"><h2>Horario <span class="muted">(hora de Argentina)</span></h2></div>
             <label class="check"><input id="schedule-enabled" type="checkbox"> <span>Usar horario: Claude prendido solo en estas franjas</span></label>
             <ol id="windows" class="windows"></ol>
             <div class="btn-row">
               <button id="window-add" class="btn sm" type="button">Agregar franja</button>
               <button id="schedule-save" class="btn sm primary" type="button">Guardar horario</button>
+              <button id="schedule-defaults" class="btn sm" type="button">Valores de fábrica</button>
             </div>
             <p class="muted">Una franja que termina antes de empezar cruza la medianoche (viernes de 22:00 a 02:00). "24:00" es el fin del día.</p>
           </div>
@@ -297,7 +342,7 @@
               <div class="field"><label for="budget-monthly">Por mes (US$)</label><input id="budget-monthly" class="input" type="number" min="0" step="1"></div>
             </div>
             <label class="check"><input id="budget-stop" type="checkbox"> <span><b>Apagar Claude al llegar al presupuesto</b><br><span class="muted">La radio sigue sola en autopiloto hasta el día (o el mes) siguiente.</span></span></label>
-            <div class="btn-row"><button id="budget-save" class="btn primary" type="button">Guardar presupuesto</button></div>
+            <div class="btn-row"><button id="budget-save" class="btn primary" type="button">Guardar presupuesto</button> <button id="budget-defaults" class="btn" type="button">Valores de fábrica</button></div>
           </div>
         </div>
         <div class="card" id="account">
@@ -346,11 +391,116 @@
           <label class="check"><input type="checkbox" data-screen="greetings"> <span><b>Saludos</b><br><span class="muted">"Saludos desde Córdoba". Se detectan solos, sin gastar Claude.</span></span></label>
           <label class="check"><input type="checkbox" data-screen="kind"> <span><b>Mensajes lindos para Estelita</b><br><span class="muted">"Estelita sos la más linda". Los elige Claude, con las palabras exactas de quien lo escribió.</span></span></label>
           <label class="check"><input type="checkbox" data-screen="dedications"> <span><b>Dedicatorias</b><br><span class="muted">"Feliz cumple, ma". También las elige Claude.</span></span></label>
+          <div class="btn-row"><button id="screen-save" class="btn primary" type="button" disabled>Guardar</button> <button id="screen-defaults" class="btn" type="button">Valores de fábrica</button></div>
           <p id="screen-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <div class="card" id="beach-settings">
+          <h2>Estelita y la playa</h2>
+          <p class="muted">Cuánto se mueve la playa cuando nadie pide nada. Los cambios llegan al aire al guardar; el clima y la hora siguen siendo los reales.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="beach-estelita">Cada cuánto cambia Estelita de actividad (minutos, de 1 a 15)</label>
+              <input id="beach-estelita" type="number" min="1" max="15" step="0.5">
+            </div>
+            <div class="field">
+              <label for="beach-density">Cuánta gente y perros pasan</label>
+              <select id="beach-density"></select>
+            </div>
+            <div class="field">
+              <label for="beach-people">Personas a la vez (de 1 a 4)</label>
+              <input id="beach-people" type="number" min="1" max="4" step="1">
+            </div>
+          </div>
+          <label class="check"><input id="beach-friends" type="checkbox"> <span><b>Amigos que vienen a jugar solos</b><br><span class="muted">De día, cada tanto alguien trae a su perro y juegan un rato. De noche nunca.</span></span></label>
+          <div class="field">
+            <label for="beach-pause">Pausa mínima de día entre visitas de amigos (minutos, de 3 a 60; al amanecer es el doble y al atardecer, casi el doble; de noche no vienen)</label>
+            <input id="beach-pause" type="number" min="3" max="60" step="1">
+          </div>
+          <div class="btn-row"><button id="beach-save" class="btn primary" type="button" disabled>Guardar</button> <button id="beach-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="beach-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <div class="card" id="yt-live-settings">
+          <h2>YouTube</h2>
+          <p class="muted">El canal de la radio, la privacidad de una transmisión que la radio vuelve a crear cuando YouTube la termina, la cuota diaria y cuánto espera antes de crearla. Los cambios valen desde la próxima revisión, también si ya está esperando.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="yt-channel">Canal de la radio (vacío: cualquiera)</label>
+              <input id="yt-channel" type="text" maxlength="24" spellcheck="false" autocomplete="off" placeholder="UC…">
+            </div>
+            <div class="field">
+              <label for="yt-privacy">Privacidad de la transmisión que se vuelve a crear</label>
+              <select id="yt-privacy">
+                <option value="copy">La misma que tenía</option>
+                <option value="public">Pública</option>
+                <option value="unlisted">Oculta (solo con el enlace)</option>
+                <option value="private">Privada</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="yt-quota">Cuota diaria de YouTube (unidades, de 1.000 a 1.000.000; vacío: la del servidor)</label>
+              <input id="yt-quota" type="number" min="1000" max="1000000" step="1">
+              <p class="muted">En uso: <span id="yt-quota-effective">–</span> unidades por día.</p>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="yt-recover-after">Espera antes de crear otra transmisión (minutos, de 2 a 30)</label>
+              <input id="yt-recover-after" type="number" min="2" max="30" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-recover-check">Cada cuánto vuelve a mirar (minutos, de 1 a 10)</label>
+              <input id="yt-recover-check" type="number" min="1" max="10" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-recover-idle">Espera más larga cuando no hay nada que hacer (minutos, de 5 a 120)</label>
+              <input id="yt-recover-idle" type="number" min="5" max="120" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-recreate-every">Como mucho una transmisión nueva cada (minutos, de 30 a 240)</label>
+              <input id="yt-recreate-every" type="number" min="30" max="240" step="1">
+            </div>
+          </div>
+          <details class="tech"><summary>Detalles técnicos</summary><p>Canal: <code>snippet.channelId</code>; una transmisión de otro canal no se usa y queda un evento de seguridad. Privacidad: <code>status.privacyStatus</code> (<code>copy</code>, <code>public</code>, <code>unlisted</code>, <code>private</code>). Cuota: si no se guarda, <code>YT_QUOTA_PER_DAY</code> o 10.000. Tiempos: <code>recoverAfterMs</code>, <code>recoverCheckMs</code>, <code>recoverIdleMaxMs</code>, <code>recreateMinIntervalMs</code>.</p></details>
+          <div class="btn-row"><button id="yt-live-save" class="btn primary" type="button" disabled>Guardar</button> <button id="yt-live-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="yt-live-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <div class="card" id="transmission-settings">
+          <h2>Transmisión</h2>
+          <p class="muted">Lo que se manda a YouTube. Al guardar, la transmisión se reinicia sola y vuelve en unos segundos (un cambio de resolución reinicia también la pantalla).</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="tx-resolution">Resolución</label>
+              <select id="tx-resolution">
+                <option value="720p30">720p a 30 cuadros (la de siempre)</option>
+                <option value="1080p30">1080p a 30 cuadros</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tx-video">Calidad del video (kbps, de 1.500 a 6.000)</label>
+              <input id="tx-video" type="number" min="1500" max="6000" step="100">
+            </div>
+            <div class="field">
+              <label for="tx-audio">Calidad del sonido (kbps)</label>
+              <select id="tx-audio"><option value="96">96</option><option value="128">128</option><option value="160">160</option><option value="192">192</option></select>
+            </div>
+            <div class="field">
+              <label for="tx-keyframe">Cuadro completo cada (segundos, de 1 a 4)</label>
+              <input id="tx-keyframe" type="number" min="1" max="4" step="1">
+            </div>
+          </div>
+          <label class="check"><input id="tx-confirm1080" type="checkbox"> <span><b>Sí, quiero transmitir en 1080p</b><br><span class="muted">Hace falta para elegir 1080p: usa más máquina y más datos.</span></span></label>
+          <div class="field">
+            <label for="tx-key">Clave en uso</label>
+            <select id="tx-key"><option value="live">Real</option><option value="test">De prueba</option></select>
+            <p class="muted">Clave real: <span id="tx-key-live" class="cred">–</span> · Clave de prueba: <span id="tx-key-test" class="cred">–</span></p>
+          </div>
+          <details class="tech"><summary>Detalles técnicos</summary><p>Se guarda en <code>FM_RUN_DIR/stream.json</code> y lo lee <code>infra/stream.sh</code> al arrancar. Clave real: <code>YT_STREAM_KEY</code>; de prueba: <code>YT_TEST_STREAM_KEY</code>. El cambio reinicia por el disparador del navegador, o el de toda la pantalla si cambia la resolución.</p></details>
+          <div class="btn-row"><button id="tx-save" class="btn primary" type="button" disabled>Guardar</button> <button id="tx-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="tx-saved" class="muted" aria-live="polite"></p>
         </div>
         <div class="card">
           <h2>Consejos</h2>
-          <p class="lead">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita. Se configuran en <a href="#/mensajes">Mensajes en pantalla</a>, más abajo.</p>
+          <p class="lead"><span id="tips-sentence">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita.</span> Se configuran en <a href="#/mensajes">Mensajes en pantalla</a>, más abajo.</p>
         </div>
         <div class="section" id="screen-messages">
           <div>
@@ -358,12 +508,13 @@
             <p class="muted">Los mensajes que rotan en la franja de abajo a la izquierda: el aviso de inteligencia artificial, los consejos y la nota de siesta, más los que agregues. Cada uno se prende o se apaga, se escribe, y se elige cada cuánto sale y cuánto se queda. Pasan por el mismo control que el texto de pantalla: sin links, sin artistas y sin promoción. Los cambios llegan al aire al guardar.</p>
           </div>
         <div id="sm-list"></div>
+        <div id="sm-size" class="card" hidden></div>
         <div id="sm-panel" class="card"></div>
         <div class="card">
           <div class="form-row">
             <button id="sm-add" class="btn" type="button">Agregar mensaje</button>
             <button id="sm-save" class="btn primary" type="button">Guardar cambios</button>
-            <button id="sm-reset" class="btn" type="button">Restaurar valores por defecto</button>
+            <button id="sm-reset" class="btn" type="button">Valores de fábrica</button>
           </div>
           <p id="sm-saved" class="muted" aria-live="polite"></p>
         </div>
@@ -384,22 +535,145 @@
             <label for="replies-per-day">Respuestas del bot por día</label>
             <input id="replies-per-day" class="input" type="number" min="0" max="2000" step="10">
           </div>
-          <p class="muted">Como mucho una por pasada, y solo después de una pasada con pedidos.</p>
+          <p class="muted">Como mucho una por pasada, y solo después de una pasada con pedidos. Cada respuesta gasta 20 unidades de la parte de las respuestas de la cuota de YouTube: rige el menor de los dos límites.</p>
+          <p id="replies-note" class="muted" aria-live="polite"></p>
+          <h3>Textos de las respuestas</h3>
+          <p class="muted">Lo que la radio escribe en el chat cuando Claude no escribe la respuesta. Las palabras entre llaves se reemplazan solas; no se aceptan enlaces, nombres de artistas ni promoción.</p>
+          <div class="field">
+            <label for="reply-whatToAsk">Qué se puede pedir</label>
+            <input id="reply-whatToAsk" class="input" type="text" maxlength="200" data-reply-text="whatToAsk" aria-describedby="reply-whatToAsk-hint reply-whatToAsk-error">
+            <p class="muted" id="reply-whatToAsk-hint">Cuando alguien pregunta qué puede pedir.</p>
+            <p class="field-error" id="reply-whatToAsk-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-whatElse">Qué más se puede pedir</label>
+            <input id="reply-whatElse" class="input" type="text" maxlength="200" data-reply-text="whatElse" aria-describedby="reply-whatElse-hint reply-whatElse-error">
+            <p class="muted" id="reply-whatElse-hint">Va después de las opciones de la votación, cuando alguien pregunta.</p>
+            <p class="field-error" id="reply-whatElse-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-optionsLine">Las opciones de la votación</label>
+            <input id="reply-optionsLine" class="input" type="text" maxlength="200" data-reply-text="optionsLine" aria-describedby="reply-optionsLine-hint reply-optionsLine-error">
+            <p class="muted" id="reply-optionsLine-hint">Usá {opciones}: la lista sale sola, por ejemplo "cumbia (1), rock (2) o pop (3)". Con el texto de fábrica la radio alterna unas frases parecidas.</p>
+            <p class="field-error" id="reply-optionsLine-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-votedFor">Voto anotado</label>
+            <input id="reply-votedFor" class="input" type="text" maxlength="200" data-reply-text="votedFor" aria-describedby="reply-votedFor-hint reply-votedFor-error">
+            <p class="muted" id="reply-votedFor-hint">Cuando alguien vota una de las opciones. Usá {genero}.</p>
+            <p class="field-error" id="reply-votedFor-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-winCrowd">Ganó, con público grande</label>
+            <input id="reply-winCrowd" class="input" type="text" maxlength="200" data-reply-text="winCrowd" aria-describedby="reply-winCrowd-hint reply-winCrowd-error">
+            <p class="muted" id="reply-winCrowd-hint">Usá {cambios} y {votos}.</p>
+            <p class="field-error" id="reply-winCrowd-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-winFew">Ganó, con poco público</label>
+            <input id="reply-winFew" class="input" type="text" maxlength="200" data-reply-text="winFew" aria-describedby="reply-winFew-hint reply-winFew-error">
+            <p class="muted" id="reply-winFew-hint">Usá {cambios}.</p>
+            <p class="field-error" id="reply-winFew-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-held">Sigue lo que suena</label>
+            <input id="reply-held" class="input" type="text" maxlength="200" data-reply-text="held" aria-describedby="reply-held-hint reply-held-error">
+            <p class="muted" id="reply-held-hint">Usá {actual} y {pedido}.</p>
+            <p class="field-error" id="reply-held-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-tie">Empate</label>
+            <input id="reply-tie" class="input" type="text" maxlength="200" data-reply-text="tie" aria-describedby="reply-tie-hint reply-tie-error">
+            <p class="muted" id="reply-tie-hint">Usá {a} y {b}.</p>
+            <p class="field-error" id="reply-tie-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-tieCommands">Empate, con qué escribir</label>
+            <input id="reply-tieCommands" class="input" type="text" maxlength="200" data-reply-text="tieCommands" aria-describedby="reply-tieCommands-hint reply-tieCommands-error">
+            <p class="muted" id="reply-tieCommands-hint">Usá {a}, {b}, {comando_a} y {comando_b}.</p>
+            <p class="field-error" id="reply-tieCommands-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-realTime">El cielo y la hora son los de verdad</label>
+            <input id="reply-realTime" class="input" type="text" maxlength="200" data-reply-text="realTime" aria-describedby="reply-realTime-hint reply-realTime-error">
+            <p class="muted" id="reply-realTime-hint">Cuando piden otra hora del día.</p>
+            <p class="field-error" id="reply-realTime-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-visitCrowd">Muchas visitas</label>
+            <input id="reply-visitCrowd" class="input" type="text" maxlength="200" data-reply-text="visitCrowd" aria-describedby="reply-visitCrowd-hint reply-visitCrowd-error">
+            <p class="muted" id="reply-visitCrowd-hint">Cuando vienen muchos a saludar a Estelita.</p>
+            <p class="field-error" id="reply-visitCrowd-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-visitOne">Una visita</label>
+            <input id="reply-visitOne" class="input" type="text" maxlength="200" data-reply-text="visitOne" aria-describedby="reply-visitOne-hint reply-visitOne-error">
+            <p class="muted" id="reply-visitOne-hint">Usá {nombres}.</p>
+            <p class="field-error" id="reply-visitOne-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-visitMany">Varias visitas</label>
+            <input id="reply-visitMany" class="input" type="text" maxlength="200" data-reply-text="visitMany" aria-describedby="reply-visitMany-hint reply-visitMany-error">
+            <p class="muted" id="reply-visitMany-hint">Usá {nombres}.</p>
+            <p class="field-error" id="reply-visitMany-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-crowdFrom">Público grande desde <span class="muted">(personas en el chat)</span></label>
+            <input id="reply-crowdFrom" class="input" type="number" min="5" max="200" step="1" aria-describedby="reply-crowdFrom-error">
+            <p class="field-error" id="reply-crowdFrom-error" role="alert"></p>
+          </div>
+          <div class="btn-row"><button id="replies-save" class="btn primary" type="button" disabled>Guardar</button> <button id="replies-defaults" class="btn" type="button">Valores de fábrica</button></div>
+        </div>
+        <div class="card" id="youtube-quota-card">
+          <h2>Cuota de YouTube</h2>
+          <p class="muted">YouTube da 10.000 unidades por día. Se reparten en un margen que no se toca, la parte de las respuestas y la lectura del chat, que se queda con el resto.</p>
+          <div class="grid-2">
+            <div class="field">
+              <label for="yt-margin">Margen sin tocar <span class="muted">(unidades)</span></label>
+              <input id="yt-margin" class="input" type="number" min="0" max="10000" step="100">
+            </div>
+            <div class="field">
+              <label for="yt-messages">Para las respuestas <span class="muted">(unidades)</span></label>
+              <input id="yt-messages" class="input" type="number" min="0" max="10000" step="100">
+            </div>
+          </div>
+          <p id="yt-note" class="muted" aria-live="polite"></p>
+          <h3>Cada cuánto se lee el chat</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label for="yt-active">Con votación y mensajes recientes <span class="muted">(segundos)</span></label>
+              <input id="yt-active" class="input" type="number" min="1" max="3600" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-quiet">Con el chat tranquilo <span class="muted">(segundos)</span></label>
+              <input id="yt-quiet" class="input" type="number" min="1" max="3600" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-empty">Sin nadie mirando <span class="muted">(segundos)</span></label>
+              <input id="yt-empty" class="input" type="number" min="1" max="3600" step="1">
+            </div>
+          </div>
+          <p class="muted">Nunca más seguido de lo que pide YouTube. Si la lectura se acerca a su parte, lee más despacio.</p>
+          <div class="form-row">
+            <button id="yt-save" class="btn primary" type="button" disabled>Guardar</button>
+            <button id="yt-defaults" class="btn" type="button">Valores de fábrica</button>
+          </div>
         </div>
         <div class="card-head" id="moderation">
           <div>
             <h2>Moderación</h2>
             <p class="muted">Las palabras se buscan enteras, sin importar mayúsculas ni tildes.</p>
           </div>
-          <button id="moderation-save" class="btn primary" type="button">Guardar</button>
+          <div class="btn-row">
+            <button id="moderation-save" class="btn primary" type="button">Guardar</button>
+            <button id="moderation-defaults" class="btn" type="button">Valores de fábrica</button>
+          </div>
         </div>
-        <div class="grid-2">
+        <div class="grid-2" id="moderation-lists">
           <div class="card">
-            <div class="field">
-              <label for="blocked-authors">Usuarios bloqueados <span class="muted">(uno por línea)</span></label>
-              <textarea id="blocked-authors" class="input" rows="10" placeholder="@troll"></textarea>
-            </div>
-            <p class="muted">Cada bloqueo dura 30 días y después se borra solo, salvo que lo renueves.</p>
+            <h3 id="blocked-names-title">Usuarios bloqueados por nombre <span class="muted">(forma anterior, solo se quitan)</span></h3>
+            <p class="muted">Hoy se bloquea por canal, abajo. Estos nombres siguen bloqueados hasta que se venzan o los quites.</p>
+            <p class="muted" id="blocked-authors-note">Cada bloqueo dura 30 días y después se borra solo, salvo que lo renueves.</p>
             <div id="blocked-expiry"></div>
           </div>
           <div class="card">
@@ -409,9 +683,23 @@
             </div>
           </div>
         </div>
+        <div class="card" id="block-rules">
+          <h2>Cuándo y cuánto se bloquea</h2>
+          <div class="grid-2">
+            <div class="field">
+              <label for="strikes-to-block">Advertencias para bloquear el canal, en un día</label>
+              <input id="strikes-to-block" class="input" type="number" min="1" max="10" step="1" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label for="block-days">Días de bloqueo <span class="muted">(30 como máximo)</span></label>
+              <input id="block-days" class="input" type="number" min="1" max="30" step="1" inputmode="numeric">
+            </div>
+          </div>
+          <p class="muted">Se guardan con "Guardar" de Moderación. Los nombres y canales de YouTube se guardan 30 días como máximo; si bajás los días, los bloqueos más viejos se borran en el próximo repaso diario.</p>
+        </div>
         <div class="card">
           <h2>Canales bloqueados</h2>
-          <p class="muted">Un canal bloqueado sigue afuera aunque cambie de nombre. Se bloquea solo a la tercera advertencia del día, o desde la tabla de advertencias. También dura 30 días.</p>
+          <p class="muted" id="blocked-channels-note">Un canal bloqueado sigue afuera aunque cambie de nombre. Se bloquea solo a la tercera advertencia del día, o desde la tabla de advertencias. También dura 30 días.</p>
           <div id="blocked-channels"></div>
         </div>
         <div class="card">
@@ -621,7 +909,7 @@
         </div>
         <div class="grid-2">
           <div class="card"><h2>General</h2><dl id="config-general" class="kv"></dl><details class="tech" id="config-general-tech"><summary>Detalles técnicos</summary><dl id="config-tech" class="kv"></dl></details></div>
-          <div class="card">
+          <div class="card" id="retention-card">
             <h2>Retención de datos</h2>
             <p class="muted">El resumen diario guarda solo cuentas y pedidos resumidos: nunca textos del chat ni nombres. El registro de seguridad tiene nombres y textos del chat de YouTube, así que se guarda 30 días como máximo.</p>
             <div class="form-row">
@@ -629,12 +917,12 @@
               <div class="field"><label for="ret-security">Seguridad (días, hasta 30)</label><input id="ret-security" class="input" type="number" min="1" max="30" step="1"></div>
               <div class="field"><label for="ret-audit">Auditoría del panel (días)</label><input id="ret-audit" class="input" type="number" min="7" max="3650" step="1"></div>
             </div>
-            <div class="btn-row"><button id="retention-save" class="btn primary" type="button">Guardar retención</button></div>
+            <div class="btn-row"><button id="retention-save" class="btn primary" type="button">Guardar retención</button> <button id="retention-defaults" class="btn" type="button">Valores de fábrica</button></div>
             <h3>Base de datos</h3>
             <dl id="config-storage" class="kv"></dl>
           </div>
         </div>
-        <div class="card">
+        <div class="card" id="review-card">
           <h2>Lo entendió mal</h2>
           <p class="muted">En Registros, cada pasada reciente muestra qué entendió la radio de cada mensaje. Con esto prendido, el botón «Lo entendió mal» guarda el texto del mensaje (sin el @usuario), lo que entendió y lo que debía entender, para sumarlo a las pruebas. Guarda texto del chat: se borra solo a los días que elijas, 30 como máximo.</p>
           <label class="check"><input id="review-enabled" type="checkbox"> <span><b>Guardar los casos que marque</b></span></label>
@@ -643,6 +931,7 @@
           </div>
           <div class="btn-row">
             <button id="review-save" class="btn primary" type="button">Guardar</button>
+            <button id="review-defaults" class="btn" type="button">Valores de fábrica</button>
             <button id="review-export" class="btn" type="button">Exportar para las pruebas</button>
           </div>
           <div id="review-table"></div>
@@ -920,8 +1209,12 @@
   <script src="ui.js"></script>
   <script src="api.js"></script>
   <script src="home-cards.js"></script>
+  <script src="settings-form.js"></script>
   <script src="admin.js"></script>
+  <script src="strip-preview.js"></script>
   <script src="screen-messages.js"></script>
+  <script src="beach-settings.js"></script>
+  <script src="onair-settings.js"></script>
   <script src="listening.js"></script>
   <script src="lab.js"></script>
   <script src="live-events.js"></script>
