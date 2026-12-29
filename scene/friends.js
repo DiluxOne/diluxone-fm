@@ -104,6 +104,7 @@
   const BALL_WAIT_M = 1.8;
   const BALL_AT_M = 0.9; // the favourite this close to the ball is at it: the turns of #368 may start
   const BALL_AWAY_M = 0.15; // m past BALL_AT_M: the favourite has left the ball again (#646)
+  const ALONG_M = 1.2; // m beside the one bringing the ball back, square to its way, the other one trots (#646)
   const DUNE_CLEAR_M = 0.6; // m past the dune's foot the thrown ball lands, at the least
   // The repertoire: how long each routine lasts (s) and the moves in it.
   const ROUTINES = {
@@ -339,6 +340,24 @@
       const l = dist(a, b) || 1;
       return { X: a.X + ((b.X - a.X) / l) * d, Z: a.Z + ((b.Z - a.Z) / l) * d };
     };
+    // ALONG_M from the carrier c, square to its way to `to`, on the side o is on (the other side when that one is off
+    // the sand), and no further forward than o already is (level with c at the most, ALONG_M behind at the least):
+    // o behind the carrier steps out to the side, never catching up past its rear. With no way to speak of (at `to`
+    // already), toward o as before.
+    function beside(c, o, to, t, env) {
+      const l = dist(c, to);
+      if (l < 0.3) return toward(c, o, ALONG_M);
+      const ux = (to.X - c.X) / l;
+      const uz = (to.Z - c.Z) / l;
+      const side = Math.sign((o.X - c.X) * -uz + (o.Z - c.Z) * ux) || 1;
+      const ahead = clamp((o.X - c.X) * ux + (o.Z - c.Z) * uz, -ALONG_M, 0);
+      for (const sd of [side, -side]) {
+        const p = { X: c.X - uz * sd * ALONG_M + ux * ahead, Z: c.Z + ux * sd * ALONG_M + uz * ahead };
+        const q = onSand(p.X, p.Z, t, env);
+        if (dist(q, p) < 0.3) return q;
+      }
+      return toward(c, o, ALONG_M);
+    }
     const faceFrom = (a, b) => Math.atan2((P(b.X, b.Z)[1] - P(a.X, a.Z)[1]) / K, P(b.X, b.Z)[0] - P(a.X, a.Z)[0]);
 
     // The rest's spots (#611): a middle on open sand, each dog REST_GAP_M / 2 from it along the shore, both on
@@ -734,7 +753,10 @@
           const carrier = b.carrier === "her" ? her : fr;
           // Dropped at the owner's feet: it steps back a little, out of the owner's way, for the next throw.
           const back = { at: b.back ? toward(owner, s.ballFront, 1.6) : s.ballFront, gait: "trot", still: "stand", face: null };
-          const along = { at: toward(carrier, b.carrier === "her" ? fr : her, 1.2), gait: "trot", still: "alert", face: other };
+          // The other one alongside: ALONG_M beside the carrier, across its way to where it drops the ball, on the side
+          // it is already on (#646). A spot toward wherever it was lay on the carrier's own way when it was ahead: the
+          // friend then ran in her wake, its nose at her rear, and behind her the friend's spot was at her rear.
+          const along = { at: beside(carrier, b.carrier === "her" ? fr : her, back.at, t, env), gait: "trot", still: "alert", face: other };
           return b.carrier === "her" ? { her: back, friend: along } : { friend: back, her: along };
         }
         case "rest":
