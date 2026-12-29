@@ -46,6 +46,7 @@ async function setup(t: { after: (fn: () => Promise<void> | void) => void }, fak
       idlePollMs: 50,
       idleMaxMs: 100,
       quotaPerDay: 1_000_000,
+      paces: { activeMs: 0, quietMs: 0, emptyMs: 0 }, // YouTube's interval rules, not the chat's pace (#513)
       cacheFile,
       streamKey: keys.live,
       testStreamKey: keys.test,
@@ -163,7 +164,7 @@ test("C1: the recovery's calls are charged in the same quota budget", LIMIT, asy
 test("C1: nothing is created when the day's quota does not cover the whole sequence", LIMIT, async (t) => {
   const { fake, make, lines } = await setup(t);
   fake.endBroadcast(); // ended before the client starts: it waits from the first lookup
-  const chat = make({ quotaPerDay: 100 });
+  const chat = make({ quotaPerDay: 100, quotaShares: { marginUnits: 0, messagesUnits: 0 } });
   chat.start(() => {});
   await until(() => lines.some((l) => l.includes("not enough quota")));
   assert.ok(lines.includes("youtube: broadcast recovery: nothing to do (not enough quota left today)"));

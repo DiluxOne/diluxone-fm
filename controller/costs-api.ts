@@ -51,11 +51,11 @@ export async function handleCosts(route: string, url: URL, res: http.ServerRespo
   try {
     switch (route) {
       case "GET /api/costs":
-        json(200, ctx.storage.costs(q, ctx.store.get(), ctx.engine.get().billing));
+        json(200, await ctx.storage.costs(q, ctx.store.get(), ctx.engine.get().billing));
         return true;
 
       case "GET /api/costs.csv": {
-        const c = ctx.storage.costs(q, ctx.store.get(), ctx.engine.get().billing);
+        const c = await ctx.storage.costs(q, ctx.store.get(), ctx.engine.get().billing);
         const rows = c.days.map((d) => [
           d.date, d.claude.rounds_usd, d.claude.composer_usd, d.claude.equivalent_usd, d.claude.limit_warnings,
           d.claude.tokens.in, d.claude.tokens.out, d.claude.tokens.cache_read, d.claude.tokens.cache_write,
@@ -79,7 +79,7 @@ export async function handleCosts(route: string, url: URL, res: http.ServerRespo
           json(400, { error: (err as Error).message });
           return true;
         }
-        ctx.guard?.audit(ctx.who, "costs.budgets", { details: { changed: patch } });
+        await ctx.guard?.audit(ctx.who, "costs.budgets", { details: { changed: patch } });
         json(200, budgets(ctx));
         return true;
       }
@@ -98,7 +98,7 @@ export async function handleCosts(route: string, url: URL, res: http.ServerRespo
         const checked = validateEngineSettings({ billing: body.billing }, previous, ctx.mode);
         if (!checked.ok) {
           // The subscription in production, above all: refused and on the record.
-          ctx.guard?.audit(ctx.who, "account.refused", { details: { billing: String(body.billing).slice(0, 40), reason: checked.errors.join("; ") } });
+          await ctx.guard?.audit(ctx.who, "account.refused", { details: { billing: String(body.billing).slice(0, 40), reason: checked.errors.join("; ") } });
           json(400, { error: checked.errors.join("; ") });
           return true;
         }
@@ -109,7 +109,7 @@ export async function handleCosts(route: string, url: URL, res: http.ServerRespo
           }
           // Applies on the next call: the brain and the composer read the engine settings on every call.
           ctx.engine.set(checked.settings);
-          ctx.guard?.audit(ctx.who, "account.update", { details: { billing: checked.settings.billing, previous: previous.billing } });
+          await ctx.guard?.audit(ctx.who, "account.update", { details: { billing: checked.settings.billing, previous: previous.billing } });
         }
         json(200, account(ctx));
         return true;

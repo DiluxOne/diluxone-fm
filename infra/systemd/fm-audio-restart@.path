@@ -1,0 +1,11 @@
+# Station %i's the on-air ladder's second step (#414) (controller/music-health.ts, #599): the station's controller (as diluxone) writes
+# /run/diluxone/%i/audio-restart, and this starts fm-audio-restart@%i.service. It watches only its own station's file.
+[Unit]
+Description=DiloFM %i: watch for the music watchdog's audio restart request
+
+[Path]
+PathModified=/run/diluxone/%i/audio-restart
+Unit=fm-audio-restart@%i.service
+
+[Install]
+WantedBy=multi-user.target

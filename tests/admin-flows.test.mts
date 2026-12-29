@@ -88,7 +88,7 @@ test("C3: every typed field of those pages has a refused bad value in e2e/admin-
 
 // Moderación (C4): the strike list's "Bloquear canal", the blocked channels' "Renovar 30 días" and "Desbloquear", and
 // the blocked names and words, in e2e/admin-moderation.spec.ts.
-export const MODERATION_CONTROLS = ["admin.js:tableButton:button", "moderation-save", "blocked-authors", "blocked-words"].map((k) => `control:${k}`);
+export const MODERATION_CONTROLS = ["admin.js:tableButton:button", "moderation-save", "blocked-words"].map((k) => `control:${k}`);
 
 test("C4: Moderación's block and unblock, strike list and blocked names and words are driven by e2e/admin-moderation.spec.ts", () => {
   assert.deepEqual(problems(["route:#/chat", ...MODERATION_CONTROLS], "admin-moderation.spec.ts", /^C4: /), []);

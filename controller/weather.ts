@@ -11,6 +11,12 @@ const URL_BASE = "https://api.open-meteo.com/v1/forecast";
 const urlBase = () => process.env.FM_WEATHER_API_BASE || URL_BASE;
 const MAR_DE_AJO = { latitude: -36.7167, longitude: -56.6833 };
 const EVERY_MS = 10 * 60 * 1000;
+// The E2E stack polls its fake faster (FM_WEATHER_EVERY_MS), read only next to FM_WEATHER_API_BASE: production keeps
+// its 10 minutes.
+function everyMs(): number {
+  const ms = Number(process.env.FM_WEATHER_EVERY_MS);
+  return process.env.FM_WEATHER_API_BASE && Number.isInteger(ms) && ms >= 500 ? ms : EVERY_MS;
+}
 const TIMEOUT_MS = 10_000;
 
 export type Weather = Extract<SceneMessage, { type: "weather" }>;
@@ -85,17 +91,23 @@ export async function fetchWeather(fetcher: Fetch = fetch, at: Date = new Date()
   }
 }
 
-// Polls the weather and broadcasts each reading; a failed poll keeps the last one on screen.
-export function startWeather(broadcast: (message: Weather) => void, options: { fetch?: Fetch; everyMs?: number } = {}) {
+// Polls the weather and broadcasts each reading; a failed poll keeps the last one on screen. `check` (the
+// controller's controller/weather-check.ts, #634) checks each reading before it goes out; until it answers, what
+// is on air stays, and a check that fails leaves the reading as Open-Meteo gave it.
+export function startWeather(
+  broadcast: (message: Weather) => void,
+  options: { fetch?: Fetch; everyMs?: number; check?: (reading: Weather) => Promise<Weather> } = {},
+) {
   let last: Weather | null = null;
   async function poll() {
-    const reading = await fetchWeather(options.fetch);
-    if (!reading) return;
+    const fetched = await fetchWeather(options.fetch);
+    if (!fetched) return;
+    const reading = options.check ? await options.check(fetched).catch(() => fetched) : fetched;
     last = reading;
     broadcast(reading);
   }
   const ready = poll();
-  const timer = setInterval(poll, options.everyMs ?? EVERY_MS);
+  const timer = setInterval(poll, options.everyMs ?? everyMs());
   return {
     ready,
     last: () => last,
