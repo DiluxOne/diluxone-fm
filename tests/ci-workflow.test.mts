@@ -206,9 +206,12 @@ function laneProblems(text: string): string[] {
   if (key(lane, "queue") !== "max") problems.push("the group has no queue: max");
   const all = jobs(text);
   for (const [name, block] of all) if (/\n    concurrency:/.test(block)) problems.push(`${name} declares its own concurrency`);
-  for (const name of ["unit", "e2e"]) {
-    const block = all.get(name);
-    if (!block) { problems.push(`no ${name} job`); continue; }
+  // Every suite, the container's (#505) and any job added later, is gated on current; test and coverage have their
+  // own rule below.
+  const suites = [...all.keys()].filter((name) => !["current", "test", "coverage"].includes(name));
+  for (const name of ["unit", "e2e"]) if (!all.has(name)) problems.push(`no ${name} job`);
+  for (const name of suites) {
+    const block = all.get(name)!;
     if (!needs(block).includes("current")) problems.push(`${name} does not need current`);
     if (!/\n    if: \$\{\{ needs\.current\.outputs\.current == 'true' \}\}\s*\n/.test(block)) problems.push(`${name} does not run only when current`);
   }
