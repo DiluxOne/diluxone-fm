@@ -12,8 +12,10 @@ import { adminIdentityFromEnv, createAdminGuard, type AdminGuardOptions, type Ad
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
-import { Storage } from "../controller/storage.ts";
+import type { Storage } from "../controller/storage.ts";
+import { openTestStorage } from "./helpers/pg.mts";
 import { UsageLog } from "../controller/usage.ts";
+import { withRev } from "./helpers/settings-rev.mts";
 
 const NOW = Date.parse("2026-12-22T10:00:00-03:00");
 const ORIGIN = "https://dilofm-admin.azurewebsites.net";
@@ -49,10 +51,10 @@ const verifier = () => {
   return entra.createEntraVerifier({ tenantId: TENANT, clientId: CLIENT, fetch: fakeFetch, now: () => NOW });
 };
 
-// A production control server on 127.0.0.1 with an Entra guard, a real controller and in-memory storage.
+// A production control server on 127.0.0.1 with an Entra guard, a real controller and a throwaway PostgreSQL for the records.
 async function production(guardOptions: Partial<AdminGuardOptions> = {}) {
   const entraVerifier = verifier(); // before anything starts, so a missing module leaves nothing open
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
@@ -67,7 +69,7 @@ async function production(guardOptions: Partial<AdminGuardOptions> = {}) {
         res.on("data", (d) => (text += d));
         res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
       });
-      req.end(body);
+      req.end(withRev(method, path, body, controller.store));
     });
   return {
     storage,
@@ -93,11 +95,11 @@ function fakeRequest(remoteAddress: string, headers: Record<string, string>, met
   return { req, res, answer };
 }
 
-const entraGuard = (o: Partial<AdminGuardOptions> = {}) => {
-  const storage = Storage.open(":memory:");
+const entraGuard = async (o: Partial<AdminGuardOptions> = {}) => {
+  const storage = await openTestStorage();
   return { storage, guard: createAdminGuard({ mode: "production", storage, publicOrigin: ORIGIN, now: () => NOW, identity: ENTRA, entraVerifier: verifier(), ...o }) };
 };
-const failures = (storage: Storage) => storage.security.page({ type: "auth_failure" }, NOW).items;
+const failures = async (storage: Storage) => (await storage.security.page({ type: "auth_failure" }, NOW)).items;
 
 test("C1: Entra mode: an allowed user's token gets in, and the audit's actor is the email (or the oid without one)", async () => {
   const p = await production();
@@ -109,12 +111,12 @@ test("C1: Entra mode: an allowed user's token gets in, and the audit's actor is 
     assert.equal(changed.status, 200);
     assert.equal(JSON.parse(changed.body).settings.blocks.blockMinutes, 45);
 
-    const audit = p.storage.auditPage({}, NOW).items;
+    const audit = (await p.storage.auditPage({}, NOW)).items;
     const settings = audit.find((a) => a.action === "settings.update")!;
     assert.equal(settings.actor, "dilo@example.com");
     assert.equal(settings.ip, "127.0.0.1");
     assert.equal(audit.filter((a) => a.action === "login" && a.actor === "dilo@example.com").length, 1);
-    assert.equal(p.storage.security.page({ type: "admin_login" }, NOW).total, 1);
+    assert.equal((await p.storage.security.page({ type: "admin_login" }, NOW)).total, 1);
 
     // CSRF still holds with a good token: another origin is refused.
     assert.equal((await p.request("POST", "/api/settings", { ...json, origin: "https://evil.example" }, "{}")).status, 403);
@@ -123,7 +125,7 @@ test("C1: Entra mode: an allowed user's token gets in, and the audit's actor is 
     const noEmail = token({ oid: PABLO_OID, email: undefined });
     const r = await p.request("POST", "/api/settings", { ...json, "x-ms-token-aad-id-token": noEmail }, JSON.stringify({ blocks: { blockMinutes: 30 } }));
     assert.equal(r.status, 200);
-    assert.ok(p.storage.auditPage({}, NOW).items.some((a) => a.action === "settings.update" && a.actor === PABLO_OID));
+    assert.ok((await p.storage.auditPage({}, NOW)).items.some((a) => a.action === "settings.update" && a.actor === PABLO_OID));
   } finally {
     p.close();
   }
@@ -140,11 +142,11 @@ test("C2: Entra mode: another audience, issuer, an expired token or a bad signat
     ["not allowed", token({ oid: "77777777-1111-2222-3333-444444444444", email: "intruder@example.com" }), 403],
   ];
   for (const [what, t, status] of cases) {
-    const { storage, guard } = entraGuard();
+    const { storage, guard } = await entraGuard();
     const r = fakeRequest("203.0.113.9", { "x-ms-token-aad-id-token": t });
     assert.equal(await guard.check(r.req, r.res), null, what);
     assert.equal(r.answer.status, status, what);
-    const events = failures(storage);
+    const events = await failures(storage);
     assert.equal(events.length, 1, what);
     assert.equal(events[0].details.ip, "203.0.113.9", what);
     assert.equal(events[0].details.path, "/api/config", what);
@@ -155,12 +157,12 @@ test("C2: Entra mode: another audience, issuer, an expired token or a bad signat
     const again = fakeRequest("203.0.113.9", { "x-ms-token-aad-id-token": t });
     assert.equal(await guard.check(again.req, again.res), null, what);
     assert.equal(again.answer.status, status, what);
-    assert.equal(failures(storage).length, 1, what);
+    assert.equal((await failures(storage)).length, 1, what);
   }
 });
 
 test("Entra mode: the once-a-minute limit goes by peer and kind of failure, so one failing source behind the platform's proxy never hides another kind", async () => {
-  const { storage, guard } = entraGuard();
+  const { storage, guard } = await entraGuard();
   const tries: [Record<string, string>, number][] = [
     [{ "x-ms-token-aad-id-token": token({ exp: NOW / 1000 - 3600 }) }, 401],
     [{ "x-ms-token-aad-id-token": token({ exp: NOW / 1000 - 7200 }) }, 401], // the same kind again: nothing more
@@ -174,7 +176,7 @@ test("Entra mode: the once-a-minute limit goes by peer and kind of failure, so o
     assert.equal(await guard.check(r.req, r.res), null);
     assert.equal(r.answer.status, status);
   }
-  const reasons = failures(storage).map((e) => String(e.details.reason));
+  const reasons = (await failures(storage)).map((e) => String(e.details.reason));
   assert.equal(reasons.length, 4, reasons.join(" | "));
   assert.ok(reasons.some((x) => x.startsWith("exp")));
   assert.ok(reasons.includes("Entra user not allowed"));
@@ -187,13 +189,13 @@ test("C3: Entra mode: X-MS-CLIENT-PRINCIPAL-NAME or -ID of an allowed user witho
     { "x-ms-client-principal-name": "dilo@example.com" },
     { "x-ms-client-principal-name": "dilo@example.com", "x-ms-client-principal-id": PABLO_OID, "x-ms-client-principal-idp": "aad" },
   ]) {
-    const { storage, guard } = entraGuard();
+    const { storage, guard } = await entraGuard();
     const r = fakeRequest("203.0.113.9", headers);
     assert.equal(await guard.check(r.req, r.res), null);
     assert.equal(r.answer.status, 401);
-    assert.equal(failures(storage).length, 1);
-    assert.match(failures(storage)[0].details.reason, /missing Entra ID token/);
-    assert.ok(!storage.auditPage({}, NOW).items.some((a) => a.action === "login"));
+    assert.equal((await failures(storage)).length, 1);
+    assert.match((await failures(storage))[0].details.reason, /missing Entra ID token/);
+    assert.ok(!(await storage.auditPage({}, NOW)).items.some((a) => a.action === "login"));
   }
   // Through the real server too, the body says unauthorized.
   const p = await production();
@@ -259,16 +261,16 @@ test("C5: Cloudflare and Tailscale still answer 403 and ignore an Entra token", 
   const TEAM = "diluxone.cloudflareaccess.com";
   const access = createAccessVerifier({ teamDomain: TEAM, aud: "a1b2", fetch: fakeFetch, now: () => NOW });
   for (const identity of [undefined, { kind: "cloudflare" as const }]) {
-    const storage = Storage.open(":memory:");
+    const storage = await openTestStorage();
     const guard = createAdminGuard({ mode: "production", storage, verifier: access, now: () => NOW, identity });
     for (const headers of [{}, { "x-ms-token-aad-id-token": t }, { "cf-access-jwt-assertion": "a.b.c" }, { "cf-access-jwt-assertion": t }]) {
       const r = fakeRequest("127.0.0.1", headers);
       assert.equal(await guard.check(r.req, r.res), null);
       assert.equal(r.answer.status, 403);
     }
-    assert.match(failures(storage)[0].details.reason, /missing Access token/);
+    assert.match((await failures(storage))[0].details.reason, /missing Access token/);
   }
-  const storage = Storage.open(":memory:");
+  const storage = await openTestStorage();
   const guard = createAdminGuard({ mode: "production", storage, now: () => NOW, identity: { kind: "tailscale", allowedLogins: ["dilo@example.com"] } });
   for (const headers of [{ "tailscale-user-login": "intruder@example.com" }, { "x-ms-token-aad-id-token": t }, { "x-ms-client-principal-name": "dilo@example.com" }]) {
     const r = fakeRequest("127.0.0.1", headers);
@@ -299,39 +301,39 @@ test("C6: Entra mode: a missing, malformed, badly signed, wrong-issuer, wrong-au
     ["no oid", { "x-ms-token-aad-id-token": token({ oid: undefined }) }, /oid/],
   ];
   for (const [what, headers, reason] of cases) {
-    const { storage, guard } = entraGuard();
+    const { storage, guard } = await entraGuard();
     const r = fakeRequest("198.51.100.7", headers);
     assert.equal(await guard.check(r.req, r.res), null, what);
     assert.equal(r.answer.status, 401, what);
-    const events = failures(storage);
+    const events = await failures(storage);
     assert.equal(events.length, 1, what);
     assert.match(events[0].details.reason, reason, what);
   }
   // A guard with no verifier lets nobody in.
-  const { guard } = entraGuard({ entraVerifier: undefined });
+  const { guard } = await entraGuard({ entraVerifier: undefined });
   const r = fakeRequest("198.51.100.7", { "x-ms-token-aad-id-token": good });
   assert.equal(await guard.check(r.req, r.res), null);
   assert.equal(r.answer.status, 401);
   // The emergency door still opens on loopback without a token, never through Cloudflare or from afar.
-  const open = entraGuard({ localUntil: NOW + 3_600_000 });
+  const open = await entraGuard({ localUntil: NOW + 3_600_000 });
   const door = fakeRequest("127.0.0.1", {});
   assert.deepEqual(await open.guard.check(door.req, door.res), { actor: "local", ip: "127.0.0.1", local: true });
   const viaCf = fakeRequest("127.0.0.1", { "cf-ray": "x" });
   assert.equal(await open.guard.check(viaCf.req, viaCf.res), null);
   assert.equal(viaCf.answer.status, 401);
   // A forged forwarded address changes nothing: the event keeps the socket's peer.
-  const forged = entraGuard();
+  const forged = await entraGuard();
   const f = fakeRequest("198.51.100.8", { "x-forwarded-for": "10.0.0.1", "x-client-ip": "10.0.0.2", "cf-connecting-ip": "10.0.0.3" });
   assert.equal(await forged.guard.check(f.req, f.res), null);
-  assert.equal(failures(forged.storage)[0].details.ip, "198.51.100.8");
+  assert.equal((await failures(forged.storage))[0].details.ip, "198.51.100.8");
 });
 
 test("C7: Entra mode: a valid token whose oid and email are not allowed is 403; the oid alone or the email alone lets in", async () => {
-  const { storage, guard } = entraGuard();
+  const { storage, guard } = await entraGuard();
   const outsider = fakeRequest("192.0.2.4", { "x-ms-token-aad-id-token": token({ oid: "77777777-1111-2222-3333-444444444444", email: "someone@example.com" }) });
   assert.equal(await guard.check(outsider.req, outsider.res), null);
   assert.equal(outsider.answer.status, 403);
-  assert.match(failures(storage)[0].details.reason, /not allowed/);
+  assert.match((await failures(storage))[0].details.reason, /not allowed/);
   // preferred_username is never what lets someone in.
   const pref = fakeRequest("192.0.2.5", { "x-ms-token-aad-id-token": token({ oid: "77777777-1111-2222-3333-444444444444", email: undefined, preferred_username: "dilo@example.com" }) });
   assert.equal(await guard.check(pref.req, pref.res), null);

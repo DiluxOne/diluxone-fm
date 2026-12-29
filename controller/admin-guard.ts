@@ -1,5 +1,5 @@
 // The control center's door. In production every request must say who is asking, through one identity source
-// chosen by FM_ADMIN_IDENTITY (adminIdentityFromEnv), never both at once: on the VM, Cloudflare Tunnel + Access,
+// chosen by FM_ADMIN_IDENTITY (adminIdentityFromEnv), never two at once: on the VM, Cloudflare Tunnel + Access,
 // with a valid Access JWT (controller/access.ts) on every request; on the home target, Tailscale, where
 // `tailscale serve` (HTTPS mode, same machine) forwards to loopback with Tailscale-User-Login, trusted only from a
 // loopback peer with no sign of Cloudflare and only for a login in FM_TS_ALLOWED_LOGINS; or, behind Azure App Service
