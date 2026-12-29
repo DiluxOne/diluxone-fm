@@ -494,7 +494,8 @@
       input.setAttribute("aria-label", label);
       input.setAttribute("inputmode", "numeric");
       input.maxLength = 5;
-      input.addEventListener("change", () => (slot[key] = input.value.trim()));
+      // On every keystroke, so the card's "Guardar" follows the draft (#527) before the field loses focus.
+      for (const type of ["input", "change"]) input.addEventListener(type, () => (slot[key] = input.value.trim()));
       return input;
     };
     const genre = (n) =>
@@ -516,13 +517,35 @@
     $("admin-autopilot-add").disabled = draftSlots.length >= AUTOPILOT_SLOTS_MAX;
     form.changed("autopilot"); // adding or removing a row is a change its fields do not tell
   }
-  const autopilotDraft = () => ({ slots: copyTable(draftSlots), waves: Object.fromEntries(WAVE_PERIODS.map((p) => [p, Number($(`admin-autopilot-waves-${p}`).value)])) });
+  // "Agregar franja": a row that saves as it is. The table's first gap when it has one (rows whose times do not read
+  // yet left out), else the second half of the last slot, which then ends where the new row starts.
+  const DAY_MINUTES = 1440;
+  const minuteOf = (t) => (t === "24:00" ? DAY_MINUTES : /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : null);
+  const timeOf = (m) => `${String(Math.floor((m % DAY_MINUTES) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  function newSlot(slots) {
+    const timed = slots.map((x) => [minuteOf(x.from), minuteOf(x.to), x]).filter(([a, b]) => a !== null && b !== null && a % DAY_MINUTES !== b % DAY_MINUTES);
+    if (!timed.length) return { from: "00:00", to: "24:00" };
+    const cover = new Array(DAY_MINUTES).fill(false);
+    for (const [a, b] of timed) for (let k = 0, n = b > a ? b - a : b + DAY_MINUTES - a; k < n; k++) cover[(a + k) % DAY_MINUTES] = true;
+    const start = cover.findIndex((c, i) => !c && cover[(i + DAY_MINUTES - 1) % DAY_MINUTES]);
+    if (start >= 0) {
+      let end = start;
+      while (!cover[end % DAY_MINUTES] && end < start + DAY_MINUTES) end++;
+      return { from: timeOf(start), to: timeOf(end) };
+    }
+    const [a, b, last] = timed[timed.length - 1];
+    const length = b > a ? b - a : b + DAY_MINUTES - a;
+    if (length < 2) return { from: last.to, to: last.to }; // a one-minute slot cannot split: saving says why
+    const mid = timeOf(a + Math.floor(length / 2));
+    const to = last.to;
+    last.to = mid;
+    return { from: mid, to };
+  }
   function setupAutopilot() {
     for (const period of WAVE_PERIODS) $(`admin-autopilot-waves-${period}`).addEventListener("input", () => showWaves(period));
     for (const f of mixFields()) f.addEventListener("input", () => showMix(f));
     $("admin-autopilot-add").addEventListener("click", () => {
-      const last = draftSlots[draftSlots.length - 1];
-      draftSlots.push({ from: last ? last.to : "00:00", to: last ? last.to : "24:00", genres: ["lofi"], vibe: "chill" });
+      draftSlots.push({ ...newSlot(draftSlots), genres: [((app.state.config && app.state.config.catalog && app.state.config.catalog.genres) || ["lofi"])[0]], vibe: "chill" });
       renderSlots();
     });
   }

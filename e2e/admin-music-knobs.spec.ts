@@ -76,8 +76,11 @@ test("C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps t
   await slots.nth(3).getByLabel("Género 1").selectOption("cumbia");
   await slots.nth(3).getByLabel("Género 2").selectOption("");
   await slots.nth(3).getByLabel("Onda").selectOption("upbeat");
+  // "Agregar franja" fills the gap the edits left (23:00 to 06:00).
   await section.locator("#admin-autopilot-add").click();
   await expect(slots).toHaveCount(5);
+  await expect(slots.nth(4).getByLabel("Desde (HH:MM)")).toHaveValue("23:00");
+  await expect(slots.nth(4).getByLabel("Hasta (HH:MM o 24:00)")).toHaveValue("06:00");
   await slots.nth(4).getByLabel("Desde (HH:MM)").fill("23:00");
   await slots.nth(4).getByLabel("Hasta (HH:MM o 24:00)").fill("06:00");
   await slots.nth(4).getByLabel("Onda").selectOption("night");
@@ -106,10 +109,13 @@ test("C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps t
   // A slot is removed, and the factory values come back.
   await slots.nth(4).getByRole("button", { name: "Quitar" }).click();
   await expect(slots).toHaveCount(4);
+  // Valores de fábrica fills the card for review; Guardar saves it (#527's one save model).
   await section.locator("#admin-autopilot-defaults").click();
-  await expect(page.locator("#toasts .toast", { hasText: "Piloto automático de fábrica" })).toBeVisible();
   await expect(slots).toHaveCount(4);
   await expect(slots.nth(3).getByLabel("Género 1")).toHaveValue("lofi");
+  expect((await settings(stack)).autopilot).toEqual(stored);
+  await section.locator("#admin-autopilot-save").click();
+  await expect(page.locator("#toasts .toast", { hasText: "Piloto automático guardado" })).toBeVisible();
   expect((await settings(stack)).autopilot.slots[3]).toEqual({ from: "20:30", to: "06:00", genres: ["lofi", "electronic"], vibe: "night" });
   // The refused save's 400 is the only error the page logs.
   expect(errors.filter((e) => !e.includes("status of 400"))).toEqual([]);
@@ -140,7 +146,9 @@ test("C4: the volumes and Claude's Ajustes finos save, keep after a reload, refu
   await expect(section.locator("#admin-mix-effectsDb")).toHaveValue("3");
   expect((await settings(stack)).mix).toEqual({ musicDb: -6, effectsDb: 3 });
   await section.locator("#admin-mix-defaults").click();
-  await expect(page.locator("#toasts .toast", { hasText: "Volumen de fábrica" })).toBeVisible();
+  await expect(section.locator("#admin-mix-musicDb")).toHaveValue("0");
+  await section.locator("#admin-mix-save").click();
+  await expect(toast(page)).toContainText("Volumen guardado");
   expect((await settings(stack)).mix).toEqual({ musicDb: 0, effectsDb: 0 });
 
   section = await open(page, "claude");
@@ -164,7 +172,9 @@ test("C4: the volumes and Claude's Ajustes finos save, keep after a reload, refu
   await expect(refusal(page)).toContainText("tuning.brainTimeoutSeconds: an integer from 5 to 60");
   expect((await settings(stack)).tuning).toEqual(saved);
   await section.locator("#admin-tuning-defaults").click();
-  await expect(page.locator("#toasts .toast", { hasText: "Ajustes finos de fábrica" })).toBeVisible();
+  await expect(section.locator("#admin-tuning-brainTimeoutSeconds")).toHaveValue("20");
+  await section.locator("#admin-tuning-save").click();
+  await expect(page.locator("#toasts .toast", { hasText: "Ajustes finos guardados" })).toBeVisible();
   expect((await settings(stack)).tuning).toEqual({ clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 });
   const entries = await audited(stack, "settings.update");
   for (const sectionName of ["mix", "tuning"]) expect(entries.find((e) => (e.target || "").split(",").includes(sectionName))).toMatchObject({ actor: ADMIN });
