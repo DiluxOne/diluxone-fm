@@ -449,7 +449,7 @@ test("C7: a jogger slowed to a walk walks within 1 s, its planted feet never sli
   const dt = 1 / 30;
   const p = person(FM);
   for (let i = 0; i < 90; i++) p.step(dt, 2.8 / U, "jog", 0);
-  assert.ok(p.jog > 0.95, `jogging at 2.8 m/s, jog weight ${p.jog.toFixed(2)}`);
+  assert.ok(p.jog > 0.95, `jogging at 2.8 m/s, jog weight ${Number(p.jog).toFixed(2)}`);
   // Slowed over half a second to 1.0 m/s, then walked on: the planted feet, frame to frame, sweep back exactly the
   // ground the body covers.
   let slide = 0;
@@ -466,16 +466,16 @@ test("C7: a jogger slowed to a walk walks within 1 s, its planted feet never sli
     covered += ms * dt;
     prev = feet.map((f) => ({ f: f.f, lift: f.lift }));
     if (walkedAt === null && ms <= 1.6 && i >= 0) walkedAt = i; // a walking speed from this frame on
-    if (walkedAt !== null && i - walkedAt === 30) assert.ok(p.jog < 0.1, `1 s after slowing to a walk, jog weight ${p.jog.toFixed(2)}`);
+    if (walkedAt !== null && i - walkedAt === 30) assert.ok(p.jog < 0.1, `1 s after slowing to a walk, jog weight ${Number(p.jog).toFixed(2)}`);
   }
-  assert.ok(p.jog < 0.05, `walking, jog weight ${p.jog.toFixed(2)}`);
+  assert.ok(p.jog < 0.05, `walking, jog weight ${Number(p.jog).toFixed(2)}`);
   const walking = p.strideFor(1.0 / U) * U;
   // A walk's full cycle (two steps) at 1 m/s, never a jog's long one (about 1.7 m at that speed).
   assert.ok(walking < 1.3, `a walk's stride at 1 m/s: ${walking.toFixed(2)} m`);
   assert.ok(slide < 0.03 * covered, `planted feet slid ${(100 * slide).toFixed(1)} cm over ${covered.toFixed(1)} m`);
   // Free again: it runs.
   for (let i = 0; i < 30; i++) p.step(dt, Math.min(2.8, 1.0 + (1.8 * i) / 15) / U, "jog", 0);
-  assert.ok(p.jog > 0.9, `back at a jogging pace, jog weight ${p.jog.toFixed(2)}`);
+  assert.ok(p.jog > 0.9, `back at a jogging pace, jog weight ${Number(p.jog).toFixed(2)}`);
   // A walker never jogs, however fast it goes.
   const w = person(FM);
   for (let i = 0; i < 90; i++) w.step(dt, 2.8 / U, "walk", 0);

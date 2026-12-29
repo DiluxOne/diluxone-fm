@@ -406,6 +406,7 @@ test("C7: ten minutes of many joggers on a full beach: no footprints overlap", (
 
 test("easeSlow: after the pole lets go, a person who still holds the walker eases its pace back, never in a jump", () => {
   const FM = load(FILES, { random: seeded(11) });
+  assert.equal(typeof FM.life.easeSlow, "function", "life eases a held walker's pace");
   const e = { slowK: 1, heldBy: "static" };
   FM.life.easeSlow(e, 0.2, STEP); // held by a pile: slows at once
   assert.equal(e.slowK, 0.2);

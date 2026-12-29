@@ -290,6 +290,7 @@ test("C6: Alguien hacia Estelita walks at her on her row, curves round her aslee
     await openTool(page, "Playa y vida");
     await page.locator("#density").fill("0");
     await expect.poll(async () => (await sceneState(page)).density, { timeout: 5_000 }).toBe(0);
+    expect(Array.isArray((await sceneState(page)).walkers), "the scene's snapshot lists who walks past").toBe(true);
     // Asleep in her bed, on the walkers' lane band: the others go round her (#554).
     await openTool(page, "Estelita y visitas");
     await page.locator('[data-who="estelita"] [data-mode="manual"]').click();
@@ -299,7 +300,9 @@ test("C6: Alguien hacia Estelita walks at her on her row, curves round her aslee
     await openTool(page, "Playa y vida");
     await page.locator("#clear").click();
     await expect.poll(async () => (await sceneState(page)).walkers.length, { timeout: 5_000 }).toBe(0);
-    await page.locator("#kinds button", { hasText: "Alguien hacia Estelita" }).click();
+    const toward = page.locator("#kinds button", { hasText: "Alguien hacia Estelita" });
+    await expect(toward, "the dev center sends someone toward Estelita").toHaveCount(1);
+    await toward.click();
     await expectActivity(page, /Pasa alguien caminando/);
     await expect.poll(async () => (await sceneState(page)).walkers.length, { timeout: 5_000 }).toBe(1);
     const first = (await sceneState(page)).walkers[0];
