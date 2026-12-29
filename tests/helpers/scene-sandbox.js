@@ -74,9 +74,14 @@ function load(files, options = {}) {
   }
   // The beach's life brings Estelita's dog friends (scene/friends.js) and the beach groups (scene/families.js), loaded
   // before it as in index.html. The groups come only with a clock (FM.clock, from clock.js or the test).
-  const list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", "ball.js", "families.js", f] : [f])) : files;
+  let list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", "ball.js", "families.js", f] : [f])) : files;
+  // The pier asks the planner of its crowd (scene/pier-crowd.js), loaded before it as in index.html (#576).
+  if (list.includes("pier.js") && !list.includes("pier-crowd.js")) list = list.flatMap((f) => (f === "pier.js" ? ["pier-crowd.js", f] : [f]));
   for (const file of list) {
-    run(path.join(__dirname, "..", "..", "scene", file), sandbox);
+    const filename = path.join(__dirname, "..", "..", "scene", file);
+    // A scene file that does not exist yet loads nothing: the test then fails on what it asserts, not on a missing
+    // file (the "Test first" check runs a new test on the code before it).
+    if (fs.existsSync(filename)) run(filename, sandbox);
   }
   return sandbox.FM;
 }
