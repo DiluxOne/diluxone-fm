@@ -22,6 +22,7 @@ function night(seed, hours) {
   FM.activity = { emit: (e) => events.push({ ...e, at: now }) };
   const glances = [];
   FM.estelita.glance = (look, ms) => glances.push({ at: now, look, ms });
+  assert.ok(FM.pier.fishermen, "the pier keeps a list of the people fishing");
   FM.pier.fishermen.clear();
   const life = FM.life.create({ random: seeded(seed + 1) });
   const env = { period: "night", hour: 0, waves: 0.4, light: 0.1, weather: CLEAR };
@@ -80,6 +81,7 @@ test("C4: the line is the beach log's, accepted by the controller's check and th
 test("C4: a catch draws a bent rod and a fish on the line; nobody fishing means no catch", () => {
   const FM = load(["beach.js", "estelita.js", "human.js", "pier.js"]);
   const F = FM.pier.fishermen;
+  assert.ok(F, "the pier keeps a list of the people fishing");
   F.clear();
   assert.equal(F.catchFish(0), false, "an empty pier lands nothing");
   const human = { look: { H: 1.75 / FM.estelita.UNIT_M }, hand: null, step() {}, draw() {} };

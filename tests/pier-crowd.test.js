@@ -12,6 +12,8 @@ const RANGES = { night: [2, 4], dawn: [2, 5], dusk: [2, 5], day: [1, 3] };
 // The beach's life with the pier, its planner and the people, on a seeded random.
 function world(seed) {
   const FM = load(["beach.js", "estelita.js", "human.js", "pier.js", "life.js"], { random: seeded(seed) });
+  assert.ok(FM.pierCrowd, "the pier's crowd has its planner (scene/pier-crowd.js)");
+  assert.ok(FM.pier.fishermen, "the pier keeps a list of the people fishing");
   FM.pier.fishermen.clear();
   const life = FM.life.create({ random: seeded(seed + 1) });
   return { FM, life };
@@ -46,6 +48,7 @@ test("C1: in clear weather, through a simulated hour of each period, the people 
 test("C1: the planner's range by period, density and the top it never passes", () => {
   const FM = load(["pier-crowd.js"]);
   const PC = FM.pierCrowd;
+  assert.ok(PC, "the pier's crowd has its planner (scene/pier-crowd.js)");
   for (const [period, r] of Object.entries(RANGES)) assert.deepEqual([...PC.range(period, CLEAR, 1)], r);
   assert.deepEqual([...PC.range("night", CLEAR, 0)], [0, 0], "density 0 leaves the pier empty");
   assert.deepEqual([...PC.range("dusk", CLEAR, 2)], [2, 6], "density over 1.5 adds one");
@@ -173,6 +176,7 @@ test("C3: in rain alone 1 or 2 stay, in a hood and a raincoat, never under an um
 test("C3: below 8 °C one fewer at the top, in warm clothes; with no reading the hour alone decides", () => {
   const FM = load(["pier-crowd.js"]);
   const PC = FM.pierCrowd;
+  assert.ok(PC, "the pier's crowd has its planner (scene/pier-crowd.js)");
   assert.deepEqual([...PC.range("dawn", { ...CLEAR, temperature: 6 }, 1)], [2, 4]);
   assert.deepEqual([...PC.range("day", { ...CLEAR, temperature: 6 }, 1)], [1, 2]);
   assert.deepEqual([...PC.range("night", { ...CLEAR, storm: true, temperature: null, description: null }, 1)], [2, 4], "no reading: the hour alone");

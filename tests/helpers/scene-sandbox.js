@@ -77,7 +77,10 @@ function load(files, options = {}) {
   // The pier asks the planner of its crowd (scene/pier-crowd.js), loaded before it as in index.html (#576).
   if (list.includes("pier.js") && !list.includes("pier-crowd.js")) list = list.flatMap((f) => (f === "pier.js" ? ["pier-crowd.js", f] : [f]));
   for (const file of list) {
-    run(path.join(__dirname, "..", "..", "scene", file), sandbox);
+    const filename = path.join(__dirname, "..", "..", "scene", file);
+    // A scene file that does not exist yet loads nothing: the test then fails on what it asserts, not on a missing
+    // file (the "Test first" check runs a new test on the code before it).
+    if (fs.existsSync(filename)) run(filename, sandbox);
   }
   return sandbox.FM;
 }

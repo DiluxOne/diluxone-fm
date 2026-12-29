@@ -251,6 +251,7 @@ test("C6: three visits from the visit buttons: one walks in, the other two wait 
 // catch button gives one of them a bite. The scene's own state shows them fishing, and Actividad tells both lines.
 test("C6 (#576): at night the fisherman and catch buttons show people fishing on the pier, and Actividad says both lines", async () => {
   test.setTimeout(150_000); // a walk out along the deck to the spot, then the bite
+  expect(await sceneEval(page, () => Boolean((window as any).FM?.pier?.fishermen)), "the pier keeps a list of the people fishing").toBe(true);
   await openTool(page, "Hora y clima");
   const who = page.locator('[data-who="clock"]');
   await who.locator('[data-mode="manual"]').click();

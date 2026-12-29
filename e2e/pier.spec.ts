@@ -43,11 +43,12 @@ async function clockAt(hours: number[], period: string) {
       // the real sunset moves dusk: the next hour
     }
   }
-  throw new Error(`no hour of ${hours.join(", ")} is ${period}`);
+  expect((await pier())?.period, `no hour of ${hours.join(", ")} is ${period}`).toBe(period);
 }
 
 test("C5: the fullest pier at dusk, density 2 and the fisherman button to the cap, keeps the frame rate for 20 s", { tag: "@slow" }, async () => {
   test.setTimeout(330_000);
+  expect(await sceneEval(page, () => Boolean((window as any).FM?.pier?.fishermen)), "the pier keeps a list of the people fishing").toBe(true);
   // Clear weather, so nothing but the hour and the density sets how many may fish.
   await openTool(page, "Hora y clima");
   await page.locator('#weather-presets button[data-preset="dia_soleado"]').click();
