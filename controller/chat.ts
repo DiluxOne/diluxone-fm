@@ -81,6 +81,9 @@ export interface ChatSource {
 export interface ChatSink {
   // false when the reply was not posted (no live chat, no quota, an error); anything else means it went out.
   send(text: string): Promise<boolean | void> | boolean | void;
+  // The posts the sink can still pay for today and in a whole day (YouTube: the messages' share, #513), when it knows;
+  // the bot's daily room is the lower of this and repliesPerDay (#518).
+  room?(): { left: number; perDay: number };
 }
 
 // Production until YouTube is plugged in: no messages arrive, and replies only go to the log.
