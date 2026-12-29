@@ -444,7 +444,7 @@
     if (!draftWindows.length) list.append(el("li", "muted", "Sin franjas: con el horario activado, Claude no se prendería nunca."));
   }
   // The settings cards (#527): each one shows what is saved unless it has changes of its own (simulator/settings-form.js).
-  const SETTINGS_CARDS = ["source", "schedule", "blocks", "replies", "youtube", "screen", "moderation", "music", "audio", "autopilot", "mix", "tuning"];
+  const SETTINGS_CARDS = ["source", "schedule", "blocks", "replies", "youtube", "screen", "moderation", "music", "audio", "autopilot", "mix", "tuning", "estelita"];
   function renderSettings() {
     const { settings: s, brain } = app.state;
     const sw = $("brain-enabled");
@@ -454,7 +454,6 @@
     $("override-clear").disabled = !s.brain.override;
     renderBlocks(s.blocks);
     renderVote(s.vote, s.library);
-    if (s.estelita) $("estelita-liveliness").value = s.estelita.liveliness;
     renderBlocked(s.moderation);
     renderBlockNotes();
     for (const id of SETTINGS_CARDS) form.refresh(id);
@@ -813,15 +812,6 @@
     $("block-minutes").addEventListener("change", syncBlockOptions);
     $("replies-per-day").addEventListener("input", showRepliesCap);
     for (const [id] of YT_FIELDS) $(id).addEventListener("input", showYouTubeSplit);
-    // Estelita sola (#556): how lively she is on her own, applied live.
-    $("estelita-liveliness").addEventListener("change", async (e) => {
-      const res = await api.settings({ estelita: { liveliness: e.target.value } });
-      if (res && res.settings) {
-        const said = { calm: "tranquila", normal: "normal", lively: "animada" }[res.settings.estelita.liveliness];
-        $("estelita-liveliness-saved").textContent = `Guardado a las ${ui.clockTime(Date.now())}: Estelita ${said}.`;
-        ui.toast(`Estelita sola: ${said}`);
-      }
-    });
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
     $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);
     $("admin-music-claudeOnlyWithChat").addEventListener("change", showChatWindow);
@@ -839,6 +829,8 @@
     const d = app.state.settingsDefaults;
     return d && d[section] ? pick(d) : null;
   };
+  // How lively Estelita is on her own, in the admin's words.
+  const LIVELINESS_NAMES = { calm: "tranquila", normal: "normal", lively: "animada" };
   // A window as it reads in the hint: "todos los días de 18:00 a 24:00".
   const windowText = (w) => `${w.days.length === 7 ? "todos los días" : w.days.map((d) => ui.DAY_NAMES[d]).join(", ")} de ${w.from} a ${w.to}`;
   // Every settings card of Administración joins the one save model (#527). The immediate actions stay immediate:
@@ -858,6 +850,16 @@
       hints: [{ key: "windows", anchor: $("windows"), label: (list) => (list.length ? list.map(windowText).join(" · ") : "sin franjas") }],
       post: (v) => saveSettings({ brain: { schedule: { enabled: v.enabled, windows: v.windows } } }),
       done: "Horario guardado",
+    });
+    // Estelita sola (#556): how lively she is on her own, applied live on save.
+    form.register({
+      id: "estelita", root: $("estelita-liveliness-card"), save: $("estelita-liveliness-save"), status: $("estelita-liveliness-saved"),
+      factory: $("estelita-liveliness-defaults"),
+      fields: [{ key: "liveliness", node: $("estelita-liveliness"), label: (v) => LIVELINESS_NAMES[v] || v }],
+      saved: settingsOf((s) => (s.estelita ? { liveliness: s.estelita.liveliness } : null)),
+      defaults: defaultsOf("estelita", (d) => ({ liveliness: d.estelita.liveliness })),
+      post: (v) => saveSettings({ estelita: { liveliness: v.liveliness } }),
+      done: (v) => `Estelita sola: ${LIVELINESS_NAMES[v.liveliness] || v.liveliness}`,
     });
     form.register({
       id: "source", root: $("music-source-card"), save: $("music-source-save"),
