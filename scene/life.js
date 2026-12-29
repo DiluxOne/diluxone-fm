@@ -633,8 +633,14 @@
           } else if (headOn) shiftZ = clamp(e.dir === 1 ? nearer : farther, zLo, zHi);
           else if (o.static && e.detour) shiftZ = e.detour.Z;
           // A dog on the leash goes round the pole or the piles on its person's side: the other way, the rope
-          // would wrap round it and hold them both.
-          else if (o.static && e.leashed && e.owner) shiftZ = clamp(FM.space.toGround(e.owner.x, e.owner.y).Z >= g.Z ? farther : nearer, zLo, zHi);
+          // would wrap round it and hold them both. A big dog with no room on that side (its person passed between
+          // the pole and the band's edge, where it does not fit) takes the other: held there, it stood for good.
+          else if (o.static && e.leashed && e.owner) {
+            const own = FM.space.toGround(e.owner.x, e.owner.y).Z >= g.Z ? farther : nearer;
+            const other = own === farther ? nearer : farther;
+            const fits = (Z) => Z >= zLo && Z <= zHi;
+            shiftZ = fits(own) || !fits(other) ? clamp(own, zLo, zHi) : other;
+          }
           else {
             // Go around on the side with more room (people keep to the lane band above the overlay cards).
             const nearerY = FM.space.fromGround(me.X, Math.max(1, nearer))[1];
@@ -2716,7 +2722,7 @@
         const b = friend.ballPose();
         const ball = b && { state: b.state, carrier: b.carrier, back: b.back, x: b.x, y: b.y, shadowY: b.sy, r: b.r };
         const at = friend.dog ? { x: friend.dog.x, y: friend.dog.y } : { x: null, y: null };
-        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan], ball, fetches: { ...friend.fetches }, ...at };
+        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan], ball, fetches: { ...friend.fetches }, pose: friend.pose(), ...at };
       },
       // The beach groups (scene/families.js): { people, groups: [{ activity, state, members, ball, … }], departed }.
       get families() {
