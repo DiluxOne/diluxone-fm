@@ -7,9 +7,10 @@
 # Parallel runs (issue #644, in place of #547's one lane): the jobs run on GitHub's own runners, one machine per job,
 # so each pull request, merge group and branch has its own concurrency group and they go at the same time. A newer push
 # to a pull request cancels that pull request's older run, waiting or running; a run of the merge queue or of main is
-# never cancelled, and a second one of the same group waits in its queue (queue: max) instead of replacing the one
-# waiting. The short "current" job goes first: a run whose commit is no longer the tip of what it tests (a newer push,
-# a merge group the queue dropped) does not run the suites. If DX_RUNNER_HEAVY points back to the organisation's shared
+# never cancelled nor replaced, because each one has its own group by its commit (github.sha), so two never share one.
+# GitHub refuses a workflow that sets queue: max next to cancel-in-progress, so there is no queue. The short "current"
+# job goes first: a run whose commit is no longer the tip of what it tests (a newer push, a merge group the queue
+# dropped) does not run the suites. If DX_RUNNER_HEAVY points back to the organisation's shared
 # VM, the parallel runs bring back #547's load, and this needs revisiting.
 name: ci
 
@@ -23,9 +24,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-  queue: max
 
 jobs:
   # Whether this run's commit is still the tip of what it tests: for a pull request its head ref still points to the
