@@ -403,3 +403,19 @@ test("C7: ten minutes of many joggers on a full beach: no footprints overlap", (
   assert.ok(checks > 1000, `pairs checked: ${checks}`);
   assert.ok(worst < 0.08, `deepest overlap ${worst.toFixed(3)} m`);
 });
+
+test("easeSlow: after the pole lets go, a person who still holds the walker eases its pace back, never in a jump", () => {
+  const FM = load(FILES, { random: seeded(11) });
+  const e = { slowK: 1, heldBy: "static" };
+  FM.life.easeSlow(e, 0.2, STEP); // held by a pile: slows at once
+  assert.equal(e.slowK, 0.2);
+  e.heldBy = "walker";
+  FM.life.easeSlow(e, 0.6, STEP); // the pile lets go: up at once to what the person still allows
+  assert.equal(e.slowK, 0.6);
+  assert.equal(e.slowBy, "walker");
+  e.heldBy = null;
+  FM.life.easeSlow(e, 1, STEP); // free: gathers pace, never a jump
+  assert.ok(e.slowK > 0.6 && e.slowK < 0.75, `eased to ${e.slowK}`);
+  for (let i = 0; i < 60; i++) FM.life.easeSlow(e, 1, STEP);
+  assert.ok(e.slowK > 0.99);
+});

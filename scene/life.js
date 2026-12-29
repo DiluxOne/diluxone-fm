@@ -245,6 +245,19 @@
     return light >= 0.99 ? color : FM.beach.mixColor(color, "#1a2238", (1 - light) * 0.55);
   }
 
+  // The speed factor eased (#554): slowing down follows giveWay at once (it keeps them out of anyone's footprint,
+  // and vx eases the legs); walking on again it gathers pace over a fraction of a second, never in a jump. Held by
+  // the pole or the piles, it goes round them (holdOn's detour) at once. Whatever holds it as it changes becomes
+  // slowBy, so once the pole lets go, a person who still holds it eases its pace back as ever.
+  function easeSlow(e, k, dt) {
+    const was = e.slowK === null || e.slowK === undefined ? 1 : e.slowK;
+    if (k <= was || e.slowBy === "static") {
+      if (k !== was) e.slowBy = e.heldBy;
+      e.slowK = k;
+    } else e.slowK = k - (k - was) * Math.exp(-dt * 4);
+    return e.slowK;
+  }
+
   function create(options) {
     const opts = options || {};
     const rnd = opts.random || Math.random;
@@ -678,18 +691,6 @@
       else if (e.avoidY !== undefined && Math.abs(e.y - e.lane) > 0.5) e.avoidY = e.lane;
       else e.avoidY = undefined;
       return slow;
-    }
-
-    // The speed factor eased (#554): slowing down follows giveWay at once (it keeps them out of anyone's footprint,
-    // and vx eases the legs); walking on again it gathers pace over a fraction of a second, never in a jump. Held by
-    // the pole or the piles, it goes round them (holdOn's detour) at once.
-    function easeSlow(e, k, dt) {
-      const was = e.slowK === null || e.slowK === undefined ? 1 : e.slowK;
-      if (k <= was || e.slowBy === "static") {
-        if (k < was) e.slowBy = e.heldBy;
-        e.slowK = k;
-      } else e.slowK = k - (k - was) * Math.exp(-dt * 4);
-      return e.slowK;
     }
 
     // Is the lane at depth Z free from X0 to X1 along the beach (ground meters)? Nobody among bodies but the
@@ -2769,7 +2770,7 @@
   }
 
   FM.life = {
-    create, RATES, CAPS, BEACH, BEACH_RANGES, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M, OUTDOOR, OUTING_MS, OUTING_MAX_MS, STORM_OUTING_MS, STORM_OUTING_MAX_MS, REST_MS, dryLine, throwBounds, nameTag,
+    create, RATES, CAPS, BEACH, BEACH_RANGES, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M, OUTDOOR, OUTING_MS, OUTING_MAX_MS, STORM_OUTING_MS, STORM_OUTING_MAX_MS, REST_MS, dryLine, throwBounds, nameTag, easeSlow,
     trigger: (kind, options) => Boolean(live && live.trigger(kind, options)),
     interaction: (m) => Boolean(live && live.interaction(m)),
     // The chat asked for a state that takes her out in the rain (#618): an outing from under the umbrella.
