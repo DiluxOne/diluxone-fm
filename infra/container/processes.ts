@@ -55,6 +55,11 @@ function fresh(dir: string) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 }
 
+// The on-air frame stream.sh's ffmpeg writes (FM_ONAIR_FRAME), the one the image's health check reads.
+export function onairFrameFile(runDir: string): string {
+  return path.join(runDir, "onair", "frame.jpg");
+}
+
 export function processTable(env: Record<string, string | undefined>): ProcessTable {
   const display = env.DISPLAY || ":99";
   const runDir = env.FM_RUN_DIR || "/run/diluxone";
@@ -64,7 +69,7 @@ export function processTable(env: Record<string, string | undefined>): ProcessTa
   const wsPort = Number(env.FM_WS_PORT || 8081);
   const pulseDir = path.join(runDir, "pulse");
   const pulseServer = `unix:${pulseDir}/native`;
-  const frame = path.join(runDir, "onair", "frame.jpg");
+  const frame = onairFrameFile(runDir);
   const browserDir = path.join(runDir, "browser");
   const displayNumber = display.replace(/^:/, "").split(".")[0];
   // screen-size.sh and stream.sh read the station's FM_RUN_DIR/<station>/stream.json (#597, #599).

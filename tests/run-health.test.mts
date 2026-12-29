@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { runHealth, startRunHealth, writeRunHealth } from "../controller/run-health.ts";
 import { healthProblem } from "../infra/container/healthcheck.ts";
+import { onairFrameFile, processTable } from "../infra/container/processes.ts";
 
 const source = (clients: number, state: string) => ({ sceneClients: () => clients, musicHealth: () => ({ state, since: 1, lastRecovery: null }) });
 
@@ -62,4 +63,12 @@ test("the image's health check reads the station's health.json and the on-air fr
   assert.equal(healthProblem(env, now + 60_000), "health.json older than 30 s");
   // Another station's file is not this one's health.
   assert.equal(healthProblem({ FM_RUN_DIR: run }, now), "health.json missing or unreadable");
+});
+
+test("the health check reads the very frame the container's stream writes, from one shared path", () => {
+  const env = { FM_RUN_DIR: "/tmp/fm-run-x", FM_STATION_ID: "pinamar" };
+  const table = processTable(env);
+  assert.equal(onairFrameFile(env.FM_RUN_DIR), table.stream.env.FM_ONAIR_FRAME);
+  assert.equal(onairFrameFile(env.FM_RUN_DIR), table.round.env.FM_ONAIR_FRAME);
+  assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, "..", "infra", "container", "healthcheck.ts"), "utf8"), /"frame\.jpg"/);
 });

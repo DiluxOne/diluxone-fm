@@ -1,9 +1,9 @@
 // The image's HEALTHCHECK (#505): healthy while the station's health.json (controller/run-health.ts, at
-// controller/paths.ts' runHealthFile) and the on-air frame (infra/stream.sh) are both younger than 30 s. It reads
-// files only: no route, no guard to skip.
+// controller/paths.ts' runHealthFile) and the on-air frame (infra/stream.sh, at processes.ts' onairFrameFile) are
+// both younger than 30 s. It reads files only: no route, no guard to skip.
 import fs from "node:fs";
-import path from "node:path";
 import { DEFAULT_RUN_DIR, runDir, runHealthFile } from "../../controller/paths.ts";
+import { onairFrameFile } from "./processes.ts";
 
 export const FRESH_MS = 30_000;
 
@@ -26,7 +26,7 @@ export function healthProblem(env: Record<string, string | undefined>, now = Dat
     return "health.json missing or unreadable";
   }
   if (!Number.isFinite(at) || now - at > FRESH_MS) return "health.json older than 30 s";
-  const frame = age(path.join(run.FM_RUN_DIR, "onair", "frame.jpg"), now);
+  const frame = age(onairFrameFile(run.FM_RUN_DIR), now);
   if (frame === null) return "no on-air frame";
   if (frame > FRESH_MS) return "on-air frame older than 30 s";
   return null;
