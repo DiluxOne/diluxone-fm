@@ -70,6 +70,12 @@ export interface ChatSource {
   // Calls onMessage for every new chat message until stop().
   start(onMessage: (message: ChatMessage) => void): void;
   stop(): void;
+  // One fresh read right before the block's vote closes (#587): resolves once what it brought in was delivered, and
+  // never rejects. Without it the close goes on at once.
+  readNow?(): Promise<void>;
+  // True when each message's `at` is when the viewer wrote it (YouTube's publishedAt), not when it was read: the
+  // vote then counts it by that time (#587).
+  readonly publishedTimes?: boolean;
 }
 
 export interface ChatSink {

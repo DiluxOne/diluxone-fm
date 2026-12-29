@@ -3,7 +3,7 @@
 // columns x 427 to 853 for anything outside the strip (the strip itself reaches x 853, the left two thirds).
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { FRAME, RIGHT_MAX, SAFE, rule, px, strip } = require("./helpers/strip-layout");
+const { FRAME, RIGHT_MAX, SAFE, SIZES, rule, px, strip, band } = require("./helpers/strip-layout");
 const { loadBrowser } = require("./helpers/browser-module.js");
 const { fakeDocument } = require("./helpers/fake-dom.js");
 const stripMessages = require("../scene/strip-messages.js");
@@ -12,18 +12,19 @@ const ticker = require("../scene/ticker.js");
 const BAND = { top: FRAME.height / 3, bottom: (FRAME.height * 2) / 3 }; // 240..480
 const COLUMNS = { left: Math.floor(FRAME.width / 3), right: RIGHT_MAX }; // 427..853
 
-test("C6: the strip sits at the bottom left, within the left two thirds and below the middle band, even with two lines", () => {
+test("C6: the band sits at the bottom left, within the left two thirds and below the middle band, even lifted", () => {
   const s = strip();
   assert.equal(s.left, SAFE);
   assert.ok(s.right <= RIGHT_MAX, `right edge ${s.right}`);
-  const pad = s.rule.padding.split(/\s+/).map(px);
-  const tallest = 2 * px(s.rule["line-height"]) + pad[0] + pad[2];
-  const top = FRAME.height - px(s.rule.bottom) - tallest;
-  assert.ok(top >= BAND.bottom, `the strip's top at y ${top}`);
+  // #515, #564: lifted over the vote panel while it is up; a text that wraps to two still stays below, at every size.
+  for (const size of Object.keys(SIZES)) {
+    const top = band(size, 2).liftedTop;
+    assert.ok(top >= BAND.bottom, `${size}: the band's top at y ${top}`);
+  }
 });
 
-test("C6: every activity line fits the strip in two lines at most", () => {
-  const { twoLines, oneLine } = strip();
+test("C6: every activity line fits the band in two lines at its largest size", () => {
+  const { twoLines } = strip("xlarge");
   const vote = { closesAt: 200_000, endsAt: 500_000, fields: [{ field: "music.genre", values: [{ label: "cumbia santafesina", votes: 120 }, { label: "electrónica", votes: 99 }, { label: "chacarera", votes: 88 }] }] };
   const lines = [
     ...stripMessages.HOWTO,
@@ -35,7 +36,7 @@ test("C6: every activity line fits the strip in two lines at most", () => {
     assert.ok(line && line.length <= twoLines, `"${line}" (${line && line.length}) > ${twoLines}`);
     assert.ok(line.length <= stripMessages.LIMITS.textMax);
   }
-  for (const line of stripMessages.HOWTO) assert.ok(line.length <= oneLine, `how-to "${line}" takes one line`);
+  for (const line of stripMessages.HOWTO) assert.ok(line.length <= twoLines, `how-to "${line}" takes two lines at most`);
 });
 
 test("C6: the greeting bubbles sit at the bottom right, outside the middle columns and below the middle band", () => {
@@ -53,8 +54,8 @@ test("C6: the greeting bubbles sit at the bottom right, outside the middle colum
 });
 
 test("C6: the strip and the bubbles fade out while they overlap Estelita, the same in every activity kind", () => {
-  const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "strip-extra", "greetings", "panel"];
-  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "ticker.js", "overlay.js"], {
+  const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "greetings", "panel"];
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "overlay.js"], {
     requestAnimationFrame: () => {},
     setTimeout: () => {},
   });
@@ -77,8 +78,9 @@ test("C6: the strip and the bubbles fade out while they overlap Estelita, the sa
   ];
   let t = now;
   for (const [kind, start] of moments) {
+    // #636: a line hidden over Estelita leaves its place, and the next one comes after a short gap.
+    t += 1000;
     start();
-    t += 50;
     overlay.update(t, [estelitaLeft]);
     assert.ok(doc.nodes.strip.classList.contains("on"), `${kind}: the strip shows`);
     assert.ok(doc.nodes.strip.classList.contains("dodge"), `${kind}: the strip fades over Estelita`);

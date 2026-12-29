@@ -11,6 +11,7 @@ import path from "node:path";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
 import { retryOnTakenPort } from "./helpers/free-ports.mjs";
+import { startTestDatabaseServer } from "./helpers/pg-server.mts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const MIN = 60_000;
@@ -119,12 +120,14 @@ test("npm run dev without the site's URL and token: no feed, nothing pushed, it 
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve) => site.close(() => resolve())));
   const { FM_SITE_INGEST_URL: _u, FM_PUBLIC_FEED_TOKEN: _t, FM_MODE: _m, ...base } = process.env;
+  const dbServer = await startTestDatabaseServer(); // the simulator's records (#594)
+  t.after(() => dbServer.close());
   mkdirSync(path.join(dir, "data")); // an FM_DATA_DIR that is named is never created, only checked (#504)
   // The simulator needs its ports in its environment before it starts, so they are picked first: a port another
   // file took in between (EADDRINUSE, and it never started) starts it again on fresh ones, at most 3 times (#503).
   const started = await retryOnTakenPort(async ([scenePort, wsPort, simPort]: number[]) => {
     const sim = spawn(process.execPath, [path.join(ROOT, "controller/simulate.ts")], {
-      env: { ...base, FM_DATA_DIR: path.join(dir, "data"), FM_SCENE_PORT: String(scenePort), FM_WS_PORT: String(wsPort), FM_SIM_PORT: String(simPort) },
+      env: { ...base, ...dbServer.env, FM_DATA_DIR: path.join(dir, "data"), FM_SCENE_PORT: String(scenePort), FM_WS_PORT: String(wsPort), FM_SIM_PORT: String(simPort) },
       stdio: ["ignore", "pipe", "pipe"],
     });
     const run = { sim, out: "", exited: new Promise((resolve) => sim.on("exit", resolve)) };

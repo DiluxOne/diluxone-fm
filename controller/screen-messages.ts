@@ -5,17 +5,30 @@
 // from live data, howto has editable texts like the tips, and greetings, visits and reply only switch their line on
 // or off and say how long it stays (a greeting bubble at least 8 s).
 import stripMessages from "../scene/strip-messages.js";
+import votePanel from "../scene/vote-panel.js";
 import { screenTextProblem } from "./validation.ts";
 
 export type ScreenMessage = {
   id: string;
-  kind: "ai" | "tips" | "nap" | "playing" | "vote" | "howto" | "greetings" | "visits" | "reply" | "custom";
+  kind: "ai" | "tips" | "nap" | "playing" | "vote" | "howto" | "greetings" | "invite" | "visits" | "reply" | "custom";
   enabled: boolean;
   texts: string[]; // one, except the tips item, which rotates through all of them
   everySec: number;
   showSec: number;
+  firstSec?: number; // the invite kind only (#530): the first invitation after the scene starts
+  quietSec?: number; // the invite kind only: how long the greeting bubbles stay quiet before one shows
 };
-export type ScreenMessages = { items: ScreenMessage[] };
+// The vote panel's moments (#515, scene/vote-panel.js): each on or off with its seconds.
+export type PanelMoment = { enabled: boolean; sec: number };
+export type PanelMoments = { open: PanelMoment; moved: PanelMoment; beforeClose: PanelMoment; result: PanelMoment };
+export type BandKind = "playing" | "vote" | "howto";
+// The band's text size (#564): normal 24 px, large 28 px (the default), xlarge 32 px.
+export type BandSize = "normal" | "large" | "xlarge";
+// `order`: the activity kinds the band cycles through when nothing else is due, and the order the due ones go first.
+export type ScreenMessages = { items: ScreenMessage[]; panel: PanelMoments; order: BandKind[]; size: BandSize };
+const SIZES = stripMessages.SIZES as BandSize[];
+const MOMENTS = votePanel.MOMENTS as (keyof PanelMoments)[];
+const ORDER = stripMessages.ORDER as BandKind[];
 
 export const SCREEN_LIMITS = stripMessages.LIMITS as {
   textMax: number;
@@ -24,11 +37,52 @@ export const SCREEN_LIMITS = stripMessages.LIMITS as {
   everySec: [number, number];
   showSec: [number, number];
   showSecOf: Record<string, [number, number]>;
+  firstSec: [number, number];
+  quietSec: [number, number];
 };
 const ID = /^[a-z0-9-]{1,40}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
-export const screenMessageDefaults = (): ScreenMessages => ({ items: stripMessages.defaults() as ScreenMessage[] });
+export const screenMessageDefaults = (): ScreenMessages => ({
+  items: stripMessages.defaults() as ScreenMessage[],
+  panel: votePanel.defaults() as PanelMoments,
+  order: ORDER.slice(),
+  size: stripMessages.SIZE_DEFAULT as BandSize,
+});
+
+// A list saved before #515 gets the panel's moments and the band's order from the defaults, and one saved before #564
+// the band's size, so the file still loads.
+// The value is left as it is when it is not a list.
+export function withPanel(value: any): { value: any; added: string[] } {
+  if (!Array.isArray(value?.items)) return { value, added: [] };
+  const d = screenMessageDefaults();
+  const added = (["panel", "order", "size"] as const).filter((k) => value[k] === undefined);
+  if (!added.length) return { value, added };
+  return { value: { ...value, ...Object.fromEntries(added.map((k) => [k, d[k]])) }, added };
+}
+
+function validatePanel(panel: any, errors: string[]): void {
+  if (!panel || typeof panel !== "object" || Array.isArray(panel) || Object.keys(panel).sort().join() !== [...MOMENTS].sort().join()) {
+    errors.push(`screenMessages.panel: open, moved, beforeClose and result, each on or off with its seconds`);
+    return;
+  }
+  for (const k of MOMENTS) {
+    const m = panel[k];
+    const at = `screenMessages.panel.${k}`;
+    if (!m || typeof m !== "object" || Array.isArray(m) || Object.keys(m).sort().join() !== "enabled,sec") {
+      errors.push(`${at}: enabled and sec`);
+      continue;
+    }
+    if (typeof m.enabled !== "boolean") errors.push(`${at}.enabled: true or false`);
+    const [s0, s1] = votePanel.secRange(k) as [number, number];
+    if (!Number.isInteger(m.sec) || m.sec < s0 || m.sec > s1) errors.push(`${at}.sec: whole seconds from ${s0} to ${s1}`);
+  }
+}
+
+function validateOrder(order: any, errors: string[]): void {
+  const ok = Array.isArray(order) && order.length === ORDER.length && ORDER.every((k) => order.includes(k));
+  if (!ok) errors.push(`screenMessages.order: ${ORDER.slice(0, -1).join(", ")} and ${ORDER.at(-1)}, each once`);
+}
 
 // A text over the limit, shortened where a word ends (#373: saved under the old 110-character limit): no ellipsis
 // and no dangling separator; one word longer than the limit is cut at it.
@@ -114,6 +168,13 @@ export function validateScreenMessages(value: any): string[] {
     if (!Number.isInteger(m?.everySec) || m.everySec < e0 || m.everySec > e1) errors.push(`${at}.everySec: whole seconds from ${e0} to ${e1}`);
     const [s0, s1] = stripMessages.showRange(m?.kind);
     if (!Number.isInteger(m?.showSec) || m.showSec < s0 || m.showSec > s1) errors.push(`${at}.showSec: whole seconds from ${s0} to ${s1}`);
+    // The invitations to greet (#530): when the first one comes, and the quiet it waits for; no other kind has them.
+    for (const field of ["firstSec", "quietSec"] as const) {
+      const [lo, hi] = SCREEN_LIMITS[field];
+      if (m?.kind === "invite") {
+        if (!Number.isInteger(m[field]) || m[field] < lo || m[field] > hi) errors.push(`${at}.${field}: whole seconds from ${lo} to ${hi}`);
+      } else if (m && m[field] !== undefined) errors.push(`${at}.${field}: only the invite message has it`);
+    }
     if (stripMessages.NO_TEXT.includes(m?.kind)) {
       if (!Array.isArray(m.texts) || m.texts.length) errors.push(`${at}.texts: no text, the ${m.kind} message has no stored text`);
       return;
@@ -130,5 +191,13 @@ export function validateScreenMessages(value: any): string[] {
       });
   });
   for (const id of stripMessages.BUILT_IN) if (!ids.has(id)) errors.push(`screenMessages.items: the ${id} message cannot be removed`);
+  // The panel's moments and the band's order (#515): the settings always carry them (mergeSettings fills them from the
+  // current ones, a file saved before them gets the defaults); a bare list is checked for its items only.
+  if (value?.panel !== undefined) validatePanel(value.panel, errors);
+  if (value?.order !== undefined) validateOrder(value.order, errors);
+  // The band's size (#564): one of a closed list.
+  if (value?.size !== undefined && !SIZES.includes(value.size)) errors.push(`screenMessages.size: ${SIZES.slice(0, -1).join(", ")} or ${SIZES.at(-1)}`);
+  const extra = Object.keys(value || {}).filter((k) => !["items", "panel", "order", "size"].includes(k));
+  if (extra.length) errors.push(`screenMessages: items, panel, order and size only (not ${extra.join(", ")})`);
   return errors;
 }

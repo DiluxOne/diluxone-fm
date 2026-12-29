@@ -2,6 +2,7 @@
 // (it runs the hourly schedule of scene/autopilot.js by itself); a round that works takes it back.
 import sceneAutopilot from "../scene/autopilot.js";
 import clock from "../scene/clock.js";
+import type { Playable } from "./library.ts";
 import type { Music, Scene } from "./validation.ts";
 
 export const FAILURES_TO_AUTOPILOT = 3;
@@ -37,9 +38,12 @@ export class BrainHealth {
   }
 }
 
-// What the scene is showing while on autopilot, so the next round starts from there. `table`: the saved Piloto
-// automático table (settings.json's `autopilot`, the one the scene was sent); without one, or invalid, today's.
-export function autopilotState(now: number, table?: unknown): { scene: Scene; music: Music } {
+// What the scene is showing while on autopilot, so the next round starts from there. `playable`: what the library
+// plays per vibe (controller/library.ts libraryPlayable), so the hour plays the library when it can (#561).
+// `avoid` (#605): the music on air, never chosen again when the library has another bucket to play.
+// `everySec`: how often Estelita changes activity ("Estelita y la playa", #530), the scene's own step by default.
+// `table`: the saved Piloto automático table (#529, the one the scene was sent); without one, or invalid, today's.
+export function autopilotState(now: number, playable?: Playable, avoid?: { genre: string; style?: string; vibe: string }, everySec: number = sceneAutopilot.BLOCK_SECONDS, table?: unknown): { scene: Scene; music: Music } {
   const date = new Date(now);
-  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date), table);
+  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date, everySec), playable, avoid, table);
 }
