@@ -84,10 +84,12 @@
 
   // So the scene never stands still, Estelita changes state every few minutes: every BLOCK_SECONDS unless
   // "Estelita y la playa" (#530) saves another step (estelitaEverySec, passed to currentBlock).
+  // Looking at the sea stays her favourite: every period is at least 60% calm (watching_sea, sitting), and her
+  // whims alone (scene/whims.js) fill her quiet moments (#556).
   const ROUTINE = {
     dawn: ["watching_sea", "trotting", "sitting", "watching_sea"],
-    day: ["watching_sea", "trotting", "chasing_foam", "sitting", "trotting", "chasing_foam"],
-    dusk: ["sitting", "watching_sea", "trotting", "sitting"],
+    day: ["watching_sea", "trotting", "sitting", "watching_sea", "chasing_foam", "sitting"],
+    dusk: ["sitting", "watching_sea", "trotting", "watching_sea", "sitting"],
     night: ["sitting", "watching_sea", "sleeping", "sitting"],
   };
   const BLOCK_SECONDS = 150;
@@ -174,5 +176,5 @@
     return Math.floor((date || new Date()).getTime() / 1000 / step);
   }
 
-  return { DEFAULT_TABLE, tableErrors, validTable, musicAt, estelitaAt, proposal, currentBlock, BLOCK_SECONDS, CLOSEST_VIBES };
+  return { DEFAULT_TABLE, tableErrors, validTable, musicAt, estelitaAt, proposal, currentBlock, BLOCK_SECONDS, CLOSEST_VIBES, ROUTINE };
 });

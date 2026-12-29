@@ -617,6 +617,60 @@ test("C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequ
   }
 });
 
+test("C4 (#556): Al aire sets how lively Estelita is on her own, live on the scene, kept after a reload and audited", async ({ page, browser }) => {
+  const errors = consoleErrors(page);
+  const scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const frames: any[] = [];
+  scene.on("websocket", (ws) => ws.on("framereceived", (f) => {
+    try {
+      const m = JSON.parse(String(f.payload));
+      if (m.type === "liveliness") frames.push(m);
+    } catch {}
+  }));
+  try {
+    await scene.goto(stack.sceneUrl);
+    await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
+    await expect.poll(() => frames.length).toBeGreaterThan(0);
+    expect(frames.at(-1)).toEqual({ type: "liveliness", level: "normal" });
+    await expect.poll(() => scene.evaluate(() => (window as any).FM.estelita.liveliness())).toBe("normal");
+
+    let section = await open(page, "al-aire");
+    const select = section.locator("#estelita-liveliness");
+    await expect(select).toHaveValue("normal");
+    // One save model (#527): nothing is saved until "Guardar", which is enabled only while the card has changes.
+    const save = section.locator("#estelita-liveliness-save");
+    await expect(save).toBeDisabled();
+    for (const [level, said] of [["calm", "tranquila"], ["lively", "animada"]]) {
+      const sentBefore = frames.length;
+      await select.selectOption(level);
+      await expect(save).toBeEnabled();
+      await expect(section.locator("#estelita-liveliness-saved")).toHaveText("Hay cambios sin guardar.");
+      expect(frames.length).toBe(sentBefore);
+      await save.click();
+      await expect(toast(page)).toContainText(`Estelita sola: ${said}`);
+      await expect(save).toBeDisabled();
+      await expect(section.locator("#estelita-liveliness-saved")).toContainText("Guardado");
+      await expect.poll(async () => (await settings(stack)).estelita.liveliness).toBe(level);
+      // On the scene at once: the same socket, no reload.
+      await expect.poll(() => frames.at(-1).level).toBe(level);
+      await expect.poll(() => scene.evaluate(() => (window as any).FM.estelita.liveliness())).toBe(level);
+    }
+    section = await reload(page, "al-aire");
+    await expect(section.locator("#estelita-liveliness")).toHaveValue("lively");
+    await expect(section.locator('[data-factory-for="estelita-liveliness"]')).toHaveText("de fábrica: normal");
+    await expectAudited(page, "estelita");
+    // "Valores de fábrica" fills the default without saving it.
+    section = await open(page, "al-aire");
+    await section.locator("#estelita-liveliness-defaults").click();
+    await expect(section.locator("#estelita-liveliness")).toHaveValue("normal");
+    await expect(section.locator("#estelita-liveliness-save")).toBeEnabled();
+    expect((await settings(stack)).estelita.liveliness).toBe("lively");
+    expect(errors).toEqual([]);
+  } finally {
+    await scene.close();
+  }
+});
+
 // #564 C4: the band's size in Mensajes en pantalla (Normal, Grande, Muy grande): saved, audited, and applied on the scene
 // live (the same socket, no reload); a size the list does not have is refused and nothing is sent.
 test("C4 (#564): Mensajes en pantalla sets the band's size, live on the scene, refuses an unknown one and audits it", async ({ page, browser }) => {

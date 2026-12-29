@@ -282,6 +282,47 @@ test("C6: three visits from the visit buttons: one walks in, the other two wait 
   });
 });
 
+// Her moments on her own (#556): the line each one tells (scene/activity.js, the same as the public beach log).
+const WHIMS: Record<string, [string, string]> = {
+  dig: ["Cavar un pozo", "Estelita cava un pozo en la arena"],
+  roll: ["Revolcarse", "Estelita se revuelca en la arena"],
+  stretch: ["Estirarse y bostezar", "Estelita se estira y bosteza"],
+  scratch: ["Rascarse una oreja", "Estelita se rasca una oreja"],
+  stick: ["Palito o caracol", "Estelita encontró un palito y juega con él"],
+  gulls: ["Correr a las gaviotas", "Estelita corre a las gaviotas"],
+  joy_run: ["Correr de alegría", "Estelita corre de alegría"],
+  look_far: ["Mirar a lo lejos", "Estelita se queda mirando a lo lejos"],
+};
+
+test("C5 (#556): each Por su cuenta button makes Estelita do it on the scene, the Actividad feed tells it, with a screenshot of each", async ({}, testInfo) => {
+  test.setTimeout(240_000); // eight whims of 5 to 20 s each, on a machine the parallel suite loads
+  await openTool(page, "Estelita y visitas");
+  // A free beach first: a visit left by the test before (C6's last one) comes first and ends a whim at once.
+  await sceneStep(page, async () => {
+    await resetStream(page, stack);
+    await expect(stage(page)).toHaveAttribute("data-visit", "");
+  });
+  for (const [whim, [label, line]] of Object.entries(WHIMS)) {
+    const button = page.locator(`#whims button[data-whim="${whim}"]`);
+    await expect(button).toContainText(label);
+    await sceneStep(page, async () => {
+      await button.click();
+      await expect(button).toHaveClass(/busy/);
+      // She is doing it on the scene: read there first, since the feed's line goes through the controller and,
+      // on a loaded machine, can arrive after a short whim (scratch, about 5 s) is already over.
+      await expect.poll(async () => (await sceneState(page)).estelita.whim, { timeout: 10_000, intervals: [100, 250] }).toBe(whim);
+      await expectActivity(page, new RegExp(escape(line)), 10_000);
+    });
+    // The shot once she is past its start (in the middle of it, or already done with it).
+    await expect.poll(() => sceneEval(page, (id) => {
+      const s = (window as any).FM.estelita.sample();
+      return s.whim !== id || s.whimPhase !== (window as any).FM.whims.WHIMS[id].phases[0].id;
+    }, whim), { timeout: 10_000 }).toBe(true);
+    await expect(stage(page)).toHaveAttribute("data-connected", "true");
+    await testInfo.attach(`whim-${whim}.png`, { body: await page.locator("#lab-scene").screenshot(), contentType: "image/png" });
+  }
+});
+
 // #589: the tug's stick is a stick held in both mouths. "Tironeo" from the Laboratorio, then, during the pull, the
 // stick the scene drew last and the canvas's pixels of that same frame, read in one task of the scene's page.
 test("C4: during the tug's pull the stick sits between the two mouths at its fixed length, brown on the sand", async ({}, testInfo) => {

@@ -17,6 +17,8 @@ import sceneGenres from "../scene/genres.js";
 import { REPLY_DEFAULTS, REPLY_KEYS, replyTextErrors, retiredReplies, withCurrentReplies, type ReplyTexts } from "./reply-texts.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
 
+export const LIVELINESS = ["calm", "normal", "lively"] as const;
+export type Liveliness = (typeof LIVELINESS)[number];
 // The autopilot's table (#529, scene/autopilot.js): music slots by Argentina time and the waves per time of day.
 export type AutopilotSlot = { from: string; to: string; genres: string[]; vibe: "chill" | "upbeat" | "night" };
 export type AutopilotTable = { slots: AutopilotSlot[]; waves: { dawn: number; day: number; dusk: number; night: number } };
@@ -76,6 +78,8 @@ export type Settings = {
   // The block's music vote (#486): "closed" offers three numbered options among the genres the library plays (open
   // with fewer than 3), "open" takes any genre of the catalog; applied from the next vote that opens.
   vote: { mode: VoteMode };
+  // How lively Estelita is on her own (#556, scene/whims.js): about 3, 6 or 10 moments of her own an hour; applied live.
+  estelita: { liveliness: Liveliness };
   // The bot's vote announcements in the chat (#518, controller/announcements.ts): each kind on or off and its template,
   // and how often the reminder goes; read at each announcement, so a change applies to the next one.
   announcements: AnnouncementSettings;
@@ -137,6 +141,7 @@ export type SettingsPatch = {
   audio?: Partial<AudioQuality>;
   library?: Partial<Settings["library"]>;
   vote?: Partial<Settings["vote"]>;
+  estelita?: Partial<Settings["estelita"]>;
   announcements?: { [K in keyof AnnouncementSettings]?: Partial<AnnouncementSettings[K]> };
   autopilot?: AutopilotTable;
   tuning?: Partial<Settings["tuning"]>;
@@ -216,6 +221,7 @@ export const DEFAULTS: Settings = Object.freeze({
   audio: { ...AUDIO_DEFAULTS },
   library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4, source: "library" },
   vote: { mode: "closed" },
+  estelita: { liveliness: "normal" },
   announcements: JSON.parse(JSON.stringify(ANNOUNCEMENT_DEFAULTS)),
   autopilot: AUTOPILOT_DEFAULTS,
   tuning: { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 },
@@ -274,6 +280,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
   if (p.library) Object.assign(out.library, pick(p.library, [...Object.keys(LIBRARY_RANGES), "source"]));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
+  if (p.estelita) Object.assign(out.estelita, pick(p.estelita, ["liveliness"]));
   // Each kind merges key by key (a change sends only what it changes); unknown keys are left behind.
   if (p.announcements) {
     for (const kind of ANNOUNCEMENT_KINDS) {
@@ -461,6 +468,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   }
   if (!LIBRARY_SOURCES.includes(library.source)) errors.push(`library.source: ${LIBRARY_SOURCES.join(" or ")}`);
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
+  if (!(LIVELINESS as readonly string[]).includes(s.estelita?.liveliness)) errors.push(`estelita.liveliness: ${LIVELINESS.join(", ")}`);
   errors.push(...validateAnnouncements(s.announcements));
   // The autopilot plays a genre's own preset: only the enabled genres, never a style.
   errors.push(...sceneAutopilot.tableErrors(s.autopilot, sceneGenres.ORDER));

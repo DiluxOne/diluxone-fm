@@ -285,6 +285,10 @@
       if (!timing || timing.qualityErrors(m.quality).length) return null;
       return { type: "audio", quality: timing.quality(m.quality) };
     },
+    // How lively Estelita is on her own (#556, scene/whims.js): one of the three levels, or nothing.
+    liveliness(m) {
+      return LIVELINESS.includes(m.level) ? { type: "liveliness", level: m.level } : null;
+    },
     // The volumes (#529, settings.json's `mix`): two dB numbers from −24 to +6, or nothing.
     mix(m) {
       const ok = (v) => typeof v === "number" && Number.isFinite(v) && v >= -24 && v <= 6;
@@ -298,6 +302,8 @@
       return { type: "autopilot", table: JSON.parse(JSON.stringify(m.table)) };
     },
   };
+
+  const LIVELINESS = ["calm", "normal", "lively"];
 
   function validate(m) {
     if (!isObject(m) || !Object.hasOwn(validators, m.type)) return null;
