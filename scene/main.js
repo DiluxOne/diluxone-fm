@@ -98,6 +98,7 @@
 
   // Development only (the controller's hello says so): what the scene is doing right now, read-only, for the E2E
   // contract suite and anyone poking at the dev center. Production never defines it.
+  let lastPeriod = null; // the period of the day as of the last frame
   function debugState() {
     const e = estelita.info();
     return {
@@ -110,6 +111,8 @@
       density: FM.life.density,
       sheltering: life.sheltering, // under the umbrella from the rain (#634's E2E)
       clock: { ...state.clock },
+      // The people fishing on the pier (#576): how many, and what each is doing (no look, no position).
+      pier: FM.pier && FM.pier.fishermen ? { period: lastPeriod, count: FM.pier.fishermen.count(), fishing: FM.pier.fishermen.fishing(), states: FM.pier.fishermen.states().map((s) => ({ state: s.state, act: s.act, leaving: s.leaving })) } : null,
       track: { ...state.track },
       library: state.library ? { ...state.library } : null, // the library track on air (#561), its id alone
     };
@@ -742,6 +745,7 @@
 
     FM.skyWeather.update(dt, t);
     const period = periodNow();
+    lastPeriod = period;
     const P = FM.skyWeather.adjust(palette(period, now));
     const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
     estelita.update(dt, t, env);
