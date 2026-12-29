@@ -809,6 +809,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     passMinutes: () => current.blocks.passMinutes,
     lastBotAt: () => lastBotAt,
     remaining: () => limiter.remaining(),
+    dayCap: () => limiter.dayCap(),
     vote: voteNow,
     post: (kind, text) => {
       const r = runner;

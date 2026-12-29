@@ -33,7 +33,9 @@ export function nearlySame(a: string, b: string): boolean {
 // Announcements (controller/announcements.ts, #518) share the daily cap but skip the near-repeat check: they differ
 // only in numbers, and their own cadence keeps them from repeating; nor do they enter the replies' list.
 export type ReplyOptions = { announcement?: boolean };
-export type ReplyLimiter = ((text: string, options?: ReplyOptions) => Promise<boolean>) & { remaining(): number };
+// remaining: the bot's messages left today; dayCap: how many a whole day holds. Both are the lower of the daily cap
+// and what the sink can still pay for (YouTube's messages' share, #513), so the announcements see the real room (#518).
+export type ReplyLimiter = ((text: string, options?: ReplyOptions) => Promise<boolean>) & { remaining(): number; dayCap(): number };
 
 // max can be a function: the control center changes the daily cap while the radio runs. onCap hears, once per
 // Argentina day, that the cap was reached (a security event).
@@ -74,10 +76,11 @@ export function createReplyLimiter(
     // A sink that skipped or failed the post says false (controller/youtube.ts).
     return (await sink.send(text)) !== false;
   };
-  // The bot's messages left today.
+  // The bot's messages left today: the cap's, and never more than the sink can pay for.
   const remaining = () => {
     newDay(now());
-    return Math.max(0, cap() - count);
+    return Math.max(0, Math.min(cap() - count, sink.room?.().left ?? Infinity));
   };
-  return Object.assign(send, { remaining });
+  const dayCap = () => Math.max(0, Math.min(cap(), sink.room?.().perDay ?? Infinity));
+  return Object.assign(send, { remaining, dayCap });
 }

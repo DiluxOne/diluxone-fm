@@ -179,13 +179,17 @@ export const anyCounted = (c: AnnouncementCounts) => [...Object.values(c.sent), 
 
 // What room each kind needs among the day's replies left: the result always keeps its own.
 export const ROOM_NEEDED: Record<AnnouncementKind, number> = { result: 1, opening: 2, reminder: 3 };
+// The share of the day's messages the openings and reminders leave to the pass replies (and the results): they go
+// only while more than this share of the day's room is left, so they never starve the answers (review of #520).
+export const REPLIES_RESERVE = 0.5;
 
 export type AnnouncerDeps = {
   timers: Timers;
   settings: () => AnnouncementSettings;
   passMinutes: () => number;
   lastBotAt: () => number; // the last bot message that went out (a reply or an announcement), -Infinity for none
-  remaining: () => number; // the bot's messages left today (controller/reply.ts)
+  remaining: () => number; // the bot's messages left today (controller/reply.ts): the cap's or YouTube's share's
+  dayCap?: () => number; // the bot's messages in a whole day, the lower of the same two; half is kept for the replies
   vote: () => VoteNow; // the vote now, counts and labels only
   post: (kind: AnnouncementKind, text: string) => unknown; // sends it (controller/round.ts `announce`)
   skip: (kind: AnnouncementKind, reason: SkipReason) => void; // counts one that did not go
@@ -285,9 +289,12 @@ export class Announcer {
     this.#next();
   }
 
-  // Whether a kind may go now: room among the day's replies (the result keeps its own) and, unless exempt, the spacing.
+  // Whether a kind may go now: room among the day's replies (the result keeps its own; the opening and the reminders
+  // leave the replies' reserve) and, unless exempt, the spacing.
   #room(kind: AnnouncementKind, exempt: boolean): boolean {
-    if (this.#deps.remaining() < ROOM_NEEDED[kind]) {
+    const left = this.#deps.remaining();
+    const reserve = kind === "result" ? 0 : Math.floor((this.#deps.dayCap?.() ?? 0) * REPLIES_RESERVE);
+    if (left < ROOM_NEEDED[kind] || (reserve > 0 && left <= reserve)) {
       this.#deps.skip(kind, "quota");
       return false;
     }

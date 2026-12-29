@@ -232,6 +232,11 @@ export class QuotaBudget {
     return Math.max(0, left);
   }
 
+  // The posts the messages' share still pays for today, and in a whole day (#518: the bot's daily room).
+  posts(): { left: number; perDay: number } {
+    return { left: Math.floor(this.messagesLeft() / COSTS.insert), perDay: Math.floor(this.limits().messages / COSTS.insert) };
+  }
+
   // Whether one more reply fits the messages' share.
   canReply(): boolean {
     return this.messagesLeft() >= COSTS.insert;
@@ -582,6 +587,12 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     this.#client?.close();
     this.#client = null;
     this.#set("stopped", { nextPollAt: null });
+  }
+
+  // The posts the messages' share still pays for (none while YouTube refuses for quota), for the bot's daily room.
+  room(): { left: number; perDay: number } {
+    const posts = this.#quota.posts();
+    return this.#quota.exhaustedUntil() !== null ? { ...posts, left: 0 } : posts;
   }
 
   // One reply per round (the controller's limiter caps the day). Skipped, never queued, when there is no live

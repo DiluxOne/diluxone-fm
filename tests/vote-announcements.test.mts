@@ -90,7 +90,7 @@ function fakeTimers(start = 0) {
   };
 }
 
-function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number; remaining?: number; active?: () => boolean } = {}) {
+function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number; remaining?: number; dayCap?: number; active?: () => boolean } = {}) {
   const timers = fakeTimers();
   const sent: { kind: string; text: string; at: number }[] = [];
   const skipped: { kind: string; reason: string }[] = [];
@@ -106,6 +106,7 @@ function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number;
     passMinutes: () => 5,
     lastBotAt: () => (bot.length ? Math.max(...bot) : -Infinity),
     remaining: () => remaining,
+    ...(patch.dayCap !== undefined && { dayCap: () => patch.dayCap as number }),
     vote: () => counts,
     post: (kind, text) => {
       remaining--;
@@ -119,7 +120,7 @@ function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number;
     remaining--;
     bot.push(timers.now());
   };
-  return { timers, announcer, sent, skipped, bot, reply, settings, setRemaining: (n: number) => (remaining = n) };
+  return { timers, announcer, sent, skipped, bot, reply, settings, setRemaining: (n: number) => (remaining = n), remaining: () => remaining };
 }
 
 test("C2: a reminder never goes within passMinutes of another bot message: it waits for the gap, or is skipped and counted", async () => {
@@ -345,4 +346,47 @@ test("C4: the pass's log line carries the announcements' counts, no text", async
   const line = JSON.parse(logLine({ at: START, kind: "pass", accepted: [], dropped: [], greetings: [], mode: "normal", announcements } as any));
   assert.deepEqual(line.announcements, announcements);
   assert.equal(JSON.parse(logLine({ at: START, accepted: [], dropped: [], greetings: [], mode: "normal" } as any)).announcements, undefined);
+});
+
+// ---- the YouTube messages' share and the replies' reserve (C4, review of #520) -----------------------------------
+
+test("C4: the day's room is the lower of repliesPerDay and what the YouTube messages' share still pays for", async () => {
+  const { QuotaBudget, QUOTA_SHARES, COSTS } = await import("../controller/youtube.ts");
+  const { createReplyLimiter } = await import("../controller/reply.ts");
+  const budget = new QuotaBudget(10_000, () => START, () => QUOTA_SHARES);
+  // 3,000 units at 20 a post: 150 a day, fewer than the 300 replies the cap allows.
+  assert.deepEqual(budget.posts(), { left: 150, perDay: 150 });
+  budget.spend(COSTS.insert * 140, true);
+  assert.deepEqual(budget.posts(), { left: 10, perDay: 150 });
+  const sink = { send: () => true, room: () => budget.posts() };
+  const limiter = createReplyLimiter(sink, 300, () => START);
+  assert.equal(limiter.remaining(), 10, "the share rules, not the cap");
+  assert.equal(limiter.dayCap(), 150);
+  // A sink that says nothing of its room leaves the cap alone.
+  const plain = createReplyLimiter({ send: () => true }, 300, () => START);
+  assert.equal(plain.remaining(), 300);
+  assert.equal(plain.dayCap(), 300);
+});
+
+test("C4: openings and reminders keep half the day's messages for the pass replies; the result still goes", () => {
+  // The share pays 150 a day: with 76 left the opening goes, with 75 left (half) no opening nor reminder does.
+  const a = announcerWith({ everyMinutes: 10, remaining: 76, dayCap: 150 });
+  a.announcer.opened(25 * MIN);
+  assert.deepEqual(a.sent.map((s) => s.kind), ["opening"]);
+  a.timers.run(25 * MIN);
+  assert.deepEqual(a.sent.map((s) => s.kind), ["opening"], "75 left: the reminders keep them for the replies");
+  assert.deepEqual(a.skipped, [{ kind: "reminder", reason: "quota" }, { kind: "reminder", reason: "quota" }]);
+  a.announcer.closed({ label: "Pop", votes: 3, tie: false, startsAt: 0 });
+  assert.deepEqual(a.sent.map((s) => s.kind), ["opening", "result"], "the result keeps its room");
+  // A default day of 30-minute blocks (opening, 3 reminders and the result each) never takes more than half.
+  const b = announcerWith({ everyMinutes: 10, lastCallMinutes: 5, remaining: 150, dayCap: 150 });
+  for (let block = 0; block < 48; block++) {
+    b.announcer.opened(b.timers.now() + 30 * MIN, block > 0);
+    b.timers.run(b.timers.now() + 30 * MIN);
+    b.announcer.closed({ label: "Pop", votes: 3, tie: false, startsAt: 0 });
+  }
+  const used = 150 - b.remaining();
+  const results = b.sent.filter((s) => s.kind === "result").length;
+  assert.ok(used - results <= 75, `openings and reminders took ${used - results} of 150`);
+  assert.ok(b.remaining() >= 75 - results, "the replies keep half the day less the results");
 });
