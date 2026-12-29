@@ -8,6 +8,8 @@ const fmt = { n: (v) => String(v || 0), usd: (v) => `US$ ${v}`, clockTime: () =>
 const NOW = Date.UTC(2026, 9, 20, 15, 0);
 const music = (over = {}) => ({ state: "playing", onAir: { db: -20, at: NOW }, lastRecovery: null, lastRestart: null, ...over });
 const quota = (over = {}) => ({ state: "live", quota: { used: 100, perDay: 10_000, resetAt: NOW, exhaustedUntil: null }, ...over });
+const reading = (over = {}) => ({ state: "live", reading: { transport: "list", reason: null, everyMs: null, pace: "quiet", ...over }, quota: { used: 100, perDay: 10_000, resetAt: NOW } });
+const deploy = (over = {}) => ({ result: "deployed", commit: "abc1234", title: "feat: algo", deployedAt: "2026-10-20T12:00:00Z", checkedAt: "2026-10-20T12:05:00Z", refused: null, hold: null, ...over });
 const feed = (over = {}) => ({ sent: 3, failed: 0, retryMs: 0, errors: 0, dropped: { invalid: 0, overflow: 0, stale: 0, refused: 0 }, ...over });
 
 // Every card, in every state it can show: [kind, state, expected tone].
@@ -25,6 +27,20 @@ const CASES = [
   ["quota", quota(), "ok"],
   ["quota", quota({ quota: { used: 9000, perDay: 10_000, resetAt: NOW } }), "warn"],
   ["quota", quota({ state: "quota-exhausted" }), "danger"],
+  ["quota", quota({ state: "quota-exhausted", lastError: "readingShareSpent" }), "warn"],
+  ["reading", reading({ transport: "stream", pace: "active" }), "ok"],
+  ["reading", reading({ reason: "quota", everyMs: 30_000 }), "warn"],
+  ["reading", reading({ reason: "stream-failing", everyMs: 10_000 }), "warn"],
+  ["reading", reading({ reason: "configured" }), "ok"],
+  ["reading", reading({ reason: "cheaper", pace: "empty" }), "ok"],
+  ["musicSource", { playing: "composed", title: "Cumbia tranqui", reason: "no_approved" }, "warn"],
+  ["musicSource", { playing: "composed", title: "Cumbia tranqui", reason: "files_missing" }, "warn"],
+  ["librarySync", { storage: "unreachable", verified: 12, missing: 3 }, "warn"],
+  ["deploy", deploy(), "ok"],
+  ["deploy", deploy({ result: "unchanged", deployedAt: null }), "ok"],
+  ["deploy", deploy({ result: "rolled_back", refused: "def5678" }), "danger"],
+  ["deploy", deploy({ result: "held", hold: "abc1234" }), "warn"],
+  ["deploy", deploy({ result: "held" }), "warn"],
   ["silentChat", { at: NOW, silentMinutes: 130, viewers: 4, replaced: true }, "warn"],
   ["silentChat", { at: NOW, silentMinutes: 130, viewers: 1, replaced: false }, "warn"],
   ["broadcast", { outcome: "created", at: NOW, previousId: "a", newId: "b", restarted: false }, "warn"],
@@ -78,6 +94,26 @@ test("every kind has a case, and each card links to the page the Spec names", ()
   assert.equal(href("feed", feed()), "#/datos");
   assert.equal(href("door", { until: NOW }), "#/seguridad");
   assert.equal(href("broadcast", { outcome: "created", at: NOW, previousId: "a", newId: "b" }), "#/seguridad");
+});
+
+test("main's cards keep their words: the quota's shares, how the chat is read, the source, the sync and the deploy", () => {
+  const shares = { reading: { used: 1250, limit: 6000 }, messages: { used: 40, limit: 3000 }, margin: 1000 };
+  assert.match(homeCard("quota", quota({ quota: { used: 100, perDay: 10_000, resetAt: NOW, shares } }), fmt).detail, /Lectura 1250 \/ 6000 · respuestas 40 \/ 3000 · margen 1000 sin tocar\./);
+  assert.equal(homeCard("quota", quota({ state: "quota-exhausted", lastError: "readingShareSpent" }), fmt).value, "Lectura sin cuota");
+  const byQuota = homeCard("reading", reading({ reason: "quota", everyMs: 30_000 }), fmt);
+  assert.equal(byQuota.detail, "Por lista cada 30 s por la cuota: el stream vuelve cuando entre (se renueva a las 12:00). El chat está tranquilo.");
+  assert.equal(homeCard("reading", reading({ transport: "stream", pace: "active" }), fmt).detail, "Por stream, casi en tiempo real. El chat está votando.");
+  // The variable is for whoever runs the server: only in "Detalles técnicos".
+  const configured = homeCard("reading", reading({ reason: "configured" }), fmt);
+  assert.equal(configured.tech, "FM_YOUTUBE_TRANSPORT=list");
+  assert.doesNotMatch(configured.detail, /FM_/);
+  assert.equal(homeCard("musicSource", { reason: "files_missing" }, fmt).detail, "Se compone en tiempo real: Faltan los archivos de los temas.");
+  assert.match(homeCard("librarySync", { storage: "unreachable", verified: 12, missing: 3 }, fmt).detail, /\(12\); faltan 3 por traer/);
+  const back = homeCard("deploy", deploy({ result: "rolled_back", refused: "def5678" }), fmt);
+  assert.equal(back.href, "#/seguridad");
+  assert.match(back.detail, /def5678 no pasó la prueba al aire: se volvió a abc1234/);
+  assert.match(homeCard("deploy", deploy({ deployedAt: null }), fmt).detail, /Puesto a mano/);
+  assert.match(homeCard("deploy", deploy({ result: "held", hold: "abc1234" }), fmt).detail, /Fijado en abc1234/);
 });
 
 test("the YouTube card tells the silence limit it warns at", () => {

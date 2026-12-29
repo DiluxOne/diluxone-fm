@@ -56,7 +56,7 @@
   const homeCard = (kind, state) => drawCard(window.FMHomeCards.homeCard(kind, state, ui));
   // "Avisar si el chat calla (h)" on the chat's card: settings.youtube.silentWarnHours, applied live by the watchdog.
   function silenceField(hours) {
-    const form = el("div", "form-row");
+    const row = el("div", "form-row");
     const field = el("div", "field");
     const label = el("label", "", "Avisar si el chat calla (h)");
     label.htmlFor = "home-silent-hours";
@@ -71,62 +71,8 @@
       ui.toast("Aviso del chat guardado");
     });
     save.id = "home-silent-save";
-    form.append(field, save);
-    return form;
-  }
-  // main's cards drawn the #531 way: every card links to a page (Inicio when it names none).
-  const healthCard = (title, value, detail, tone, href, tech) => drawCard({ title, value, detail: detail || "", tone: tone || "", href: href || "#/inicio", todo: null, tech: tech || null });
-  // YouTube's quota (controller/youtube.ts, #357): the day's count against Google's limit, the reset (midnight in Los
-  // Angeles) in Argentina time, a warning above 80 % and danger while YouTube refuses for quota.
-  function quotaCard(yt) {
-    const q = yt.quota;
-    const pct = q.perDay > 0 ? Math.round((q.used / q.perDay) * 100) : 0;
-    const used = `${n(q.used)} / ${n(q.perDay)} unidades (${pct} %)`;
-    // The day's spend by share (#513): reading, the replies and the margin nobody spends.
-    const sh = q.shares;
-    const split = sh && sh.reading && sh.messages ? ` Lectura ${n(sh.reading.used)} / ${n(sh.reading.limit)} · respuestas ${n(sh.messages.used)} / ${n(sh.messages.limit)} · margen ${n(sh.margin)} sin tocar.` : "";
-    if (yt.state === "quota-exhausted" && yt.lastError === "readingShareSpent") return healthCard("Cuota de YouTube", "Lectura sin cuota", `${used} · la lectura del chat gastó su parte hasta las ${ui.clockTime(q.resetAt)}; las respuestas siguen con la suya.${split}`, "warn", "#/monitor");
-    if (yt.state === "quota-exhausted") return healthCard("Cuota de YouTube", "Sin cuota", `${used} · sin cuota hasta ${ui.clockTime(q.exhaustedUntil || q.resetAt)}; la radio sigue sonando.${split}`, "danger", "#/monitor");
-    const over = q.used > q.perDay * 0.8;
-    return healthCard("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${ui.clockTime(q.resetAt)}.${split}`, over ? "warn" : "ok", "#/monitor");
-  }
-  // How the chat is read (controller/youtube.ts status().reading, #513): the stream, near real time, or list polling
-  // every N s and why. Counts and fixed words only; a warning while list polling is not by configuration.
-  const READING_WHY = { quota: "por la cuota", "stream-failing": "el stream de YouTube falla y se vuelve a probar solo", configured: "como está configurado en el servidor", cheaper: "con este ritmo del chat cuesta menos que el stream" };
-  // How the chat is (#513), which sets how often the list looks.
-  const PACE_WORDS = { active: " El chat está votando.", quiet: " El chat está tranquilo.", empty: " No hay nadie mirando." };
-  function readingCard(yt) {
-    const r = yt.reading;
-    const pace = PACE_WORDS[r.pace] || "";
-    if (r.transport === "stream") return healthCard("Lectura del chat", "Por stream", `Por stream, casi en tiempo real.${pace}`, "ok", "#/monitor");
-    const every = typeof r.everyMs === "number" && Number.isFinite(r.everyMs) && r.everyMs > 0 ? ` cada ${n(Math.round(r.everyMs / 1000))} s` : "";
-    let detail = `Por lista${every}.`;
-    if (r.reason === "quota") detail = `Por lista${every} por la cuota: el stream vuelve cuando entre (se renueva a las ${ui.clockTime(yt.quota.resetAt)}).`;
-    else if (r.reason === "stream-failing") detail = `Por lista${every}: ${READING_WHY["stream-failing"]}.`;
-    else if (r.reason === "configured") detail = `Por lista${every}, ${READING_WHY.configured}.`;
-    else if (r.reason === "cheaper") detail = `Por lista${every}: ${READING_WHY.cheaper}.`;
-    detail += pace;
-    // The variable is for whoever runs the server: only inside the collapsed "Detalles técnicos".
-    const tech = r.reason === "configured" ? "FM_YOUTUBE_TRANSPORT=list" : null;
-    const fine = r.reason === "configured" || r.reason === "cheaper";
-    return healthCard("Lectura del chat", "Por lista", detail, fine ? "ok" : "warn", "#/monitor", tech);
-  }
-  // The deploy (infra/deploy.sh, 5 minutes after each run ends, #584): the commit on air and its title, when it went out, the last
-  // run's result and the pin. Only from a valid status file; every text through healthCard's textContent.
-  const DEPLOY_RESULTS = {
-    deployed: ["Desplegado", "ok"],
-    unchanged: ["Sin cambios", "ok"],
-    rolled_back: ["Revertido", "danger"],
-    held: ["Retenido", "warn"],
-  };
-  function deployCard(d) {
-    const [label, tone] = DEPLOY_RESULTS[d.result] || ["—", ""];
-    const parts = [`Al aire: ${d.commit}${d.title ? ` · ${d.title}` : ""}.`];
-    parts.push(d.deployedAt ? `Desplegado ${ui.dateTime(Date.parse(d.deployedAt))}.` : "Puesto a mano, sin despliegue automático todavía.");
-    if (d.refused) parts.push(`${d.refused} no pasó la prueba al aire: se volvió a ${d.commit} y no se reintenta hasta que main cambie.`);
-    if (d.result === "held") parts.push(d.hold ? `Fijado en ${d.hold}: no se despliega main hasta soltarlo.` : "Fijado a mano: no se despliega main hasta soltarlo.");
-    parts.push(`Revisado ${ui.dateTime(Date.parse(d.checkedAt))}.`);
-    return healthCard("Despliegue", label, parts.join(" "), tone, d.result === "rolled_back" ? "#/seguridad" : null, "infra/deploy.sh revisa main 5 minutos después de cada revisión (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");
+    row.append(field, save);
+    return row;
   }
   // "Qué música suena" (#569, controller musicSource): what plays now and, when it composes against "Temas ya
   // creados", why. Every text from these fixed labels or the title on air, through textContent.
@@ -156,15 +102,15 @@
     cards.push(homeCard("stream", { connected: h.sceneConnected }));
     cards.push(homeCard("music", h.music));
     // Composing against "Temas ya creados" (#569): the reason, as a line of its own.
-    if (h.musicSource && h.musicSource.reason) cards.push(healthCard("Qué música suena", "Compuesta en tiempo real", sourceReason(h.musicSource), "warn", "#/musica"));
+    if (h.musicSource && h.musicSource.reason) cards.push(homeCard("musicSource", h.musicSource));
     // The library's sync (#596): storage the radio cannot reach; it keeps playing what is on its disk. Counts only.
     const sync = h.librarySync;
-    if (sync && sync.storage === "unreachable") cards.push(healthCard("Biblioteca", "Sin acceso al almacenamiento", `Suenan los temas que ya están en la máquina (${sync.verified}); faltan ${sync.missing} por traer.`, "warn", "#/musica"));
+    if (sync && sync.storage === "unreachable") cards.push(homeCard("librarySync", sync));
     const silentWarnHours = (s.settings.youtube && s.settings.youtube.silentWarnHours) || 2;
     const chatState = { connected: h.chat.connected, source: h.chat.source, silentWarnHours };
     cards.push(drawCard(window.FMHomeCards.homeCard("chat", chatState, ui), silenceField(silentWarnHours)));
-    if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
-    if (s.youtube && s.youtube.reading && s.youtube.quota) cards.push(readingCard(s.youtube));
+    if (s.youtube && s.youtube.quota) cards.push(homeCard("quota", s.youtube));
+    if (s.youtube && s.youtube.reading && s.youtube.quota) cards.push(homeCard("reading", s.youtube));
     if (s.youtube && s.youtube.chatWarning) cards.push(homeCard("silentChat", s.youtube.chatWarning));
     if (s.youtube && s.youtube.broadcastRecovery) cards.push(homeCard("broadcast", s.youtube.broadcastRecovery));
     const b = s.brain;
@@ -180,7 +126,7 @@
     if (s.visits) cards.push(homeCard("visits", s.visits));
     cards.push(homeCard("nextPass", { running: s.running, nextAt: s.nextAt, blockLine: app.blockLine(s.block), round: s.lastReport && s.lastReport.round }));
     if ("publicFeed" in h) cards.push(homeCard("feed", h.publicFeed));
-    if (s.deploy) cards.push(deployCard(s.deploy));
+    if (s.deploy) cards.push(homeCard("deploy", s.deploy));
     if (s.storage) cards.push(homeCard("storage", s.storage));
 
     box.replaceChildren(...cards);

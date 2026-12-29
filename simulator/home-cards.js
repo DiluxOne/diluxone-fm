@@ -16,6 +16,13 @@
   const RESTART_SOURCES = { page: "la escena dejó de sonar", on_air: "no salía sonido al aire" };
   const ON_AIR_SILENT_DB = -70; // controller/music-health.ts: below it the air is fully silent, no waves either
   const dbText = (db) => `${Math.round(db) < 0 ? "−" : ""}${Math.abs(Math.round(db))} dB`;
+  // How the chat is read (#513): why it is read by list, and how the chat is, which sets how often the list looks.
+  const READING_WHY = { quota: "por la cuota", "stream-failing": "el stream de YouTube falla y se vuelve a probar solo", configured: "como está configurado en el servidor", cheaper: "con este ritmo del chat cuesta menos que el stream" };
+  const PACE_WORDS = { active: " El chat está votando.", quiet: " El chat está tranquilo.", empty: " No hay nadie mirando." };
+  // Why it composes against "Temas ya creados" (#569, controller musicSource).
+  const SOURCE_REASONS = { no_approved: "No hay temas aprobados", files_missing: "Faltan los archivos de los temas", library_error: "La biblioteca no se pudo leer" };
+  // The deploy's last run (infra/deploy.sh, #584).
+  const DEPLOY_RESULTS = { deployed: ["Desplegado", "ok"], unchanged: ["Sin cambios", "ok"], rolled_back: ["Revertido", "danger"], held: ["Retenido", "warn"] };
   const hours = (h) => String(h).replace(".", ",");
 
   const card = (title, value, detail, tone, href, todo, tech) => ({ title, value, detail: detail || "", tone: tone || "", href, todo: tone === "warn" || tone === "danger" ? todo : null, tech: tech || null });
@@ -58,10 +65,40 @@
       const q = yt.quota;
       const pct = q.perDay > 0 ? Math.round((q.used / q.perDay) * 100) : 0;
       const used = `${f.n(q.used)} / ${f.n(q.perDay)} unidades (${pct} %)`;
-      if (yt.state === "quota-exhausted") return card("Cuota de YouTube", "Sin cuota", `${used} · sin cuota hasta ${f.clockTime(q.exhaustedUntil || q.resetAt)}; la radio sigue sonando.`, "danger", "#/monitor", "No hace falta tocar nada: el chat vuelve solo cuando se renueva la cuota.");
+      // The day's spend by share (#513): reading, the replies and the margin nobody spends.
+      const sh = q.shares;
+      const split = sh && sh.reading && sh.messages ? ` Lectura ${f.n(sh.reading.used)} / ${f.n(sh.reading.limit)} · respuestas ${f.n(sh.messages.used)} / ${f.n(sh.messages.limit)} · margen ${f.n(sh.margin)} sin tocar.` : "";
+      if (yt.state === "quota-exhausted" && yt.lastError === "readingShareSpent") return card("Cuota de YouTube", "Lectura sin cuota", `${used} · la lectura del chat gastó su parte hasta las ${f.clockTime(q.resetAt)}; las respuestas siguen con la suya.${split}`, "warn", "#/monitor", "Si pasa seguido, dale más unidades a la lectura en Chat.");
+      if (yt.state === "quota-exhausted") return card("Cuota de YouTube", "Sin cuota", `${used} · sin cuota hasta ${f.clockTime(q.exhaustedUntil || q.resetAt)}; la radio sigue sonando.${split}`, "danger", "#/monitor", "No hace falta tocar nada: el chat vuelve solo cuando se renueva la cuota.");
       const over = q.used > q.perDay * 0.8;
-      return card("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${f.clockTime(q.resetAt)}.`, over ? "warn" : "ok", "#/monitor", "Si pasa seguido, bajá las respuestas por día en Chat.");
+      return card("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${f.clockTime(q.resetAt)}.${split}`, over ? "warn" : "ok", "#/monitor", "Si pasa seguido, bajá las respuestas por día en Chat.");
     },
+    // How the chat is read (controller/youtube.ts status().reading, #513): the stream, near real time, or list polling
+    // every N s and why. Counts and fixed words only; a warning while list polling is not by configuration.
+    reading: (yt, f) => {
+      const r = yt.reading;
+      const pace = PACE_WORDS[r.pace] || "";
+      if (r.transport === "stream") return card("Lectura del chat", "Por stream", `Por stream, casi en tiempo real.${pace}`, "ok", "#/monitor");
+      const every = typeof r.everyMs === "number" && Number.isFinite(r.everyMs) && r.everyMs > 0 ? ` cada ${f.n(Math.round(r.everyMs / 1000))} s` : "";
+      let detail = `Por lista${every}.`;
+      if (r.reason === "quota") detail = `Por lista${every} por la cuota: el stream vuelve cuando entre (se renueva a las ${f.clockTime(yt.quota.resetAt)}).`;
+      else if (r.reason === "stream-failing") detail = `Por lista${every}: ${READING_WHY["stream-failing"]}.`;
+      else if (r.reason === "configured") detail = `Por lista${every}, ${READING_WHY.configured}.`;
+      else if (r.reason === "cheaper") detail = `Por lista${every}: ${READING_WHY.cheaper}.`;
+      // The variable is for whoever runs the server: only inside the collapsed "Detalles técnicos".
+      const tech = r.reason === "configured" ? "FM_YOUTUBE_TRANSPORT=list" : null;
+      const fine = r.reason === "configured" || r.reason === "cheaper";
+      const todo = r.reason === "quota" ? "No hace falta tocar nada: el stream vuelve solo cuando se renueva la cuota." : "Si sigue así más de una hora, revisá en YouTube Studio que el chat esté abierto.";
+      return card("Lectura del chat", "Por lista", detail + pace, fine ? "ok" : "warn", "#/monitor", todo, tech);
+    },
+    // Composing against "Temas ya creados" (#569): shown only while there is a reason.
+    musicSource: (m) =>
+      card("Qué música suena", "Compuesta en tiempo real", `Se compone en tiempo real: ${SOURCE_REASONS[m.reason] || m.reason}.`, "warn", "#/musica",
+        "Aprobá temas en Sala de escucha o elegí \"Compuesta en tiempo real\" en Música."),
+    // The library's sync (#596): storage the radio cannot reach; it keeps playing what is on its disk. Counts only.
+    librarySync: (sync) =>
+      card("Biblioteca", "Sin acceso al almacenamiento", `Suenan los temas que ya están en la máquina (${sync.verified}); faltan ${sync.missing} por traer.`, "warn", "#/musica",
+        "No hace falta tocar nada: los temas que faltan se traen solos cuando vuelva el acceso."),
     // A long silence with viewers (controller/youtube.ts, #395): the chat id was re-resolved; counts only.
     silentChat: (w, f) => {
       const viewers = Number(w.viewers) || 0;
@@ -108,6 +145,19 @@
       const detail = `${f.n(fd.sent)} mensajes enviados · ${f.n(fd.failed)} envíos fallidos · descartados: ${f.n(d.invalid)} fuera de la lista permitida, ${f.n(d.overflow + d.stale)} viejos o de más, ${f.n(d.refused)} rechazados por el sitio.`;
       if (fd.retryMs > 0) return card("Sitio público", "Reintentando", `${detail} Próximo intento en ${Math.round(fd.retryMs / 1000)} s; la radio sigue igual.`, "warn", "#/datos", "Si sigue reintentando en una hora, revisá que el sitio esté andando.");
       return card("Sitio público", "Enviando", detail, d.invalid || fd.errors ? "warn" : "ok", "#/datos", "Revisá con quien mantiene el sitio por qué descarta o rechaza mensajes.");
+    },
+    // The deploy (infra/deploy.sh, 5 minutes after each run ends, #584): the commit on air and its title, when it went
+    // out, the last run's result and the pin. Only from a valid status file.
+    deploy: (d, f) => {
+      const [label, tone] = DEPLOY_RESULTS[d.result] || ["—", ""];
+      const parts = [`Al aire: ${d.commit}${d.title ? ` · ${d.title}` : ""}.`];
+      parts.push(d.deployedAt ? `Desplegado ${f.dateTime(Date.parse(d.deployedAt))}.` : "Puesto a mano, sin despliegue automático todavía.");
+      if (d.refused) parts.push(`${d.refused} no pasó la prueba al aire: se volvió a ${d.commit} y no se reintenta hasta que main cambie.`);
+      if (d.result === "held") parts.push(d.hold ? `Fijado en ${d.hold}: no se despliega main hasta soltarlo.` : "Fijado a mano: no se despliega main hasta soltarlo.");
+      parts.push(`Revisado ${f.dateTime(Date.parse(d.checkedAt))}.`);
+      const todo = d.result === "rolled_back" ? "Mirá en Seguridad por qué no pasó la prueba al aire; la radio sigue con la versión anterior." : "Soltalo cuando quieras que main vuelva a desplegarse solo.";
+      return card("Despliegue", label, parts.join(" "), tone, d.result === "rolled_back" ? "#/seguridad" : "#/monitor", todo,
+        "infra/deploy.sh revisa main 5 minutos después de cada revisión (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");
     },
     storage: (db, f) =>
       card("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${f.megabytes(db.bytes)} de ${f.n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${f.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/datos",
