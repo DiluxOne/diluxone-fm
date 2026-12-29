@@ -1,4 +1,4 @@
-// DiloFM's public page (#331): paints the radio's feed, live, into its panels. It listens on the site's
+// Dilo Radio's public page (#331): paints the radio's feed, live, into its panels. It listens on the site's
 // read-only WebSocket (/live): the first message is the last state ("snapshot"), then each message of the feed as
 // the radio sends it. Everything is painted with textContent and createElement, never innerHTML: the feed is an
 // allow-list of counts and catalog values, and even so no string from it is ever read as markup.

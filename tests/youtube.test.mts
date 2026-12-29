@@ -79,7 +79,7 @@ test("reads new messages in order across pages, skipping the backlog and its own
     const replies: any[] = [];
     chat.on("reply", (m) => replies.push(m));
     await chat.send("Ganaron las olas, @viewer1.");
-    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiloFM (IA): Ganaron las olas, @viewer1."]);
+    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 Dilo Radio (IA): Ganaron las olas, @viewer1."]);
     // The reply carries the broadcast's channel, the one the control center tells the bot by; viewers carry their own.
     assert.ok(chat.botChannel);
     assert.equal(replies[0].channel, chat.botChannel);
@@ -87,7 +87,7 @@ test("reads new messages in order across pages, skipping the backlog and its own
     fake.inject("@viewer13", "que duerma estelita");
     await until(() => got.length === 13);
     await new Promise((r) => setTimeout(r, 100));
-    assert.ok(!got.some((m) => m.author === "DiloFM (IA)"), "its own reply must not come back as a request");
+    assert.ok(!got.some((m) => m.author === "Dilo Radio (IA)"), "its own reply must not come back as a request");
   } finally {
     chat.stop();
     await fake.close();
@@ -122,8 +122,8 @@ test("every reply posted to YouTube starts with the bot's prefix, and so does th
     const replies: any[] = [];
     chat.on("reply", (m) => replies.push(m));
     await chat.send("Ganaron las olas.");
-    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiloFM (IA): Ganaron las olas."]);
-    assert.equal(replies[0].text, "🤖 DiloFM (IA): Ganaron las olas.");
+    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 Dilo Radio (IA): Ganaron las olas."]);
+    assert.equal(replies[0].text, "🤖 Dilo Radio (IA): Ganaron las olas.");
   } finally {
     chat.stop();
     await fake.close();
@@ -135,8 +135,8 @@ test("a SimulatedChat reply starts with the bot's prefix too", () => {
   const replies: any[] = [];
   sim.on("reply", (m) => replies.push(m));
   sim.send("Ganaron las olas.");
-  assert.equal(replies[0].text, "🤖 DiloFM (IA): Ganaron las olas.");
-  assert.equal(BOT_PREFIX, "🤖 DiloFM (IA): ");
+  assert.equal(replies[0].text, "🤖 Dilo Radio (IA): Ganaron las olas.");
+  assert.equal(BOT_PREFIX, "🤖 Dilo Radio (IA): ");
 });
 
 test("a reply too long for the prefix is cut at a word boundary and still starts with it", async () => {
@@ -245,7 +245,7 @@ test("replies are skipped, not sent, when there is no live chat or no quota for 
   try {
     await chat.send("primera");
     await chat.send("segunda"); // 1 + 5n + 20 already spent: no room for another 20
-    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiloFM (IA): primera"]);
+    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 Dilo Radio (IA): primera"]);
   } finally {
     chat.stop();
     await fake.close();

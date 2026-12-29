@@ -3,17 +3,17 @@
 import { EventEmitter } from "node:events";
 
 // How the bot's replies are named wherever the radio shows them: "(IA)" is part of the AI disclosure.
-export const BOT_NAME = "DiloFM (IA)";
+export const BOT_NAME = "Dilo Radio (IA)";
 // Every reply the bot posts starts with this: YouTube shows the streaming channel's name on the bot's lines, which
 // may be a person's, so the prefix is what tells viewers the AI wrote it.
 export const BOT_PREFIX = `🤖 ${BOT_NAME}: `;
 // YouTube's limit for a chat message, in characters (counted here in code points, the emoji being one).
 export const REPLY_MAX = 200;
 
-// The prefix from before the radio was renamed DiloFM (#421): recognised on the radio's own lines (the control center's
-// marking, the YouTube echo drop, the near-repeat check), never written.
-export const LEGACY_BOT_PREFIX = "🤖 DiluxOne FM (IA): ";
-const PREFIXES = [BOT_PREFIX, LEGACY_BOT_PREFIX];
+// The prefixes from before the radio was renamed Dilo Radio (#578) and, earlier, DiloFM (#421): recognised on the
+// radio's own lines (the control center's marking, the YouTube echo drop, the near-repeat check), never written.
+export const LEGACY_BOT_PREFIXES: readonly string[] = Object.freeze(["🤖 DiloFM (IA): ", "🤖 DiluxOne FM (IA): "]);
+const PREFIXES = [BOT_PREFIX, ...LEGACY_BOT_PREFIXES];
 
 export function hasBotPrefix(text: string): boolean {
   return PREFIXES.some((p) => text.startsWith(p));
