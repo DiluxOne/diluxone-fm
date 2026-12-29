@@ -1,0 +1,4 @@
+{
+  "rounds": { "repliesPerDay": 120 },
+  "vote": { "mode": "open" }
+}
