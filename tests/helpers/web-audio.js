@@ -49,8 +49,8 @@ require(path.join(ROOT, "scene", "music.js"));
 // Absent before #428: the tests that need it say so on an assertion rather than failing to load.
 if (require("node:fs").existsSync(path.join(ROOT, "scene", "render-cost.js"))) require(path.join(ROOT, "scene", "render-cost.js"));
 
-// Every preset in presets/genres/: each genre, and each style of it.
-const PRESETS = genres.ORDER.flatMap((genre) => (genres.STYLES[genre] ? genres.STYLES[genre].map((style) => ({ genre, style })) : [{ genre, style: null }]));
+// Every preset in presets/genres/ that can be composed (a library-only genre never is, #575): each genre, and each style of it.
+const PRESETS = genres.ORDER.filter(genres.composable).flatMap((genre) => (genres.STYLES[genre] ? genres.STYLES[genre].map((style) => ({ genre, style })) : [{ genre, style: null }]));
 const label = ({ genre, style }) => (style ? `${genre}/${style}` : genre);
 
 module.exports = { Tone, FM: root.FM, PRESETS, label, ROOT };

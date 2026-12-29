@@ -1,0 +1,56 @@
+{
+  "id": "reggaeton",
+  "name": "reggaetón",
+  "libraryOnly": true,
+  "mood": "Reggaetón con dembow para la noche de verano: sólo suena con temas grabados.",
+  "research": "reggaeton",
+  "tempo": {
+    "range": [
+      88,
+      94
+    ],
+    "sweet": 90,
+    "real": "♩ = 88-94"
+  },
+  "vibes": {
+    "chill": {
+      "bpm": 90,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 94,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 88,
+      "changes": "Sólo temas grabados: el tema trae su propio tempo.",
+      "mute": [],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "reggaeton",
+      "reggaetón",
+      "regueton",
+      "reguetón",
+      "reggaetonero"
+    ],
+    "en": [
+      "reggaeton"
+    ],
+    "pt": [
+      "reggaeton"
+    ],
+    "artists": []
+  },
+  "sources": [
+    "wiki_dembow",
+    "berklee_dembow",
+    "bandcamp_dembow"
+  ]
+}

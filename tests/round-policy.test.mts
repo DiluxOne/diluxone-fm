@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { RoundRunner, type RoundPolicy } from "../controller/round.ts";
 import { filterMessages } from "../controller/filter.ts";
 import { validateOnScreen } from "../controller/validation.ts";
@@ -272,4 +273,134 @@ test("decide: a new genre mostly asked as one artist carries that style and land
   assert.equal(plain.decision.music.bpm, 82);
   // No genre change, no style.
   assert.equal(decide(tally([readAsk({ author: "@a", text: "algo tipo Calamaro" }).ask]), { ...start, music: { genre: "rock", vibe: "chill", bpm: 82 } }).style, undefined);
+});
+
+test("a viewer who votes and then greets Estelita in one pass: one vote, the greeting on screen to her (#514 C2)", async () => {
+  const { runner, sent } = setup();
+  runner.receive({ ...msg("Dilo", "quiero pop"), channel: "UCdilo" });
+  runner.receive({ ...msg("Dilo", "y un saludo a estelita que esta lloviendo"), channel: "UCdilo" });
+  const report = await runner.runPass();
+  assert.deepEqual(runner.tally.counts("music")["music.genre"]!.map((c) => [c.value, c.votes]), [["pop", 1]]);
+  assert.equal(report.greetings.length, 1);
+  assert.equal(report.greetingsShown, 1);
+  assert.equal(report.dropped.filter((d) => d.reason === "repeat").length, 0);
+  const items = sent.filter((m) => m.type === "greetings").at(-1).items;
+  assert.deepEqual(items, [{ author: "Dilo", text: "y un saludo a estelita que esta lloviendo", toEstelita: true }]);
+});
+
+test("one vote per viewer a pass: a second vote is a repeat, up to 3 other messages are kept (#514 C3)", async () => {
+  const { runner } = setup();
+  const said = (text: string) => runner.receive({ ...msg("Ana", text), channel: "UCana" });
+  said("quiero pop");
+  said("quiero rock");
+  const chatter = ["que linda la playa", "estelita sos hermosa", "feliz cumple ma", "me encanta esta radio"];
+  for (const t of chatter) said(t);
+  const report = await runner.runPass();
+  const votes = Object.values(runner.tally.counts("music")).flat().reduce((n, c) => n + c!.votes, 0);
+  assert.equal(votes, 1);
+  assert.deepEqual(report.accepted.map((m) => m.text), ["quiero pop", ...chatter.slice(0, 3)]);
+  assert.deepEqual(report.dropped.map((d) => [d.message.text, d.reason]), [["quiero rock", "repeat"], [chatter[3], "repeat"]]);
+  // Two viewers' message to the brain counts people, not messages.
+  const { summarize } = await import("../controller/audience.ts");
+  const ana = { ...msg("Ana", "que linda la playa"), channel: "UCana" };
+  assert.deepEqual(summarize([ana, { ...ana, id: "x" }]).messages.map((m) => m.authors), [1]);
+});
+
+test("a greeting only Claude can read goes to the greetings queue (#514 C5)", async () => {
+  const unread = ["che estelita que linda que sos", "mandale un beso a la perra"];
+  let answer: any;
+  const { runner, sent, inputs } = setup({}, (input) => {
+    answer = {
+      resolved: input.messages.filter((m: any) => unread.includes(m.text)).map((m: any) => ({ id: m.id, greeting: "estelita" })),
+      screen: "Saludos para Estelita",
+      chat_reply: null,
+    };
+    return answer;
+  });
+  runner.receive({ ...msg("Ana", unread[0]), channel: "UCana" });
+  runner.receive({ ...msg("Leo", unread[1]), channel: "UCleo" });
+  const report = await runner.runPass();
+  // The code drops neither: the brain's input carries both.
+  assert.equal(inputs.length, 1);
+  assert.deepEqual(inputs[0].messages.map((m: any) => m.text).sort(), [...unread].sort());
+  // The answer is one the brain's schema accepts.
+  const Ajv2020 = (await import("ajv/dist/2020.js")).default as any;
+  const schema = JSON.parse(fs.readFileSync(new URL("../schema/brain.schema.json", import.meta.url), "utf8"));
+  const check = new Ajv2020({ allErrors: true, strict: false }).compile(schema);
+  assert.ok(check(answer), JSON.stringify(check.errors));
+  // The merge: both go to the greetings queue, to her, and vote for nothing.
+  assert.deepEqual(report.greetings.map((m) => m.text).sort(), [...unread].sort());
+  assert.equal(report.greetingsShown, 2);
+  const items = sent.filter((m) => m.type === "greetings").at(-1).items;
+  assert.deepEqual(items, [
+    { author: "Ana", text: unread[0], toEstelita: true },
+    { author: "Leo", text: unread[1], toEstelita: true },
+  ]);
+  assert.equal(Object.values(runner.tally.counts("music")).flat().length, 0);
+  // With greetings off the screen, none is shown; one to the radio has no toEstelita.
+  const off = setup({ onScreen: { greetings: false, kind: true, dedications: true } }, (input) => ({ resolved: input.messages.map((m: any) => ({ id: m.id, greeting: "estelita" })), screen: "x", chat_reply: null }));
+  off.runner.receive(msg("Ana", unread[0]));
+  assert.equal((await off.runner.runPass()).greetingsShown, 0);
+  assert.equal(off.sent.filter((m) => m.type === "greetings").length, 0);
+  const radio = setup({}, (input) => ({ resolved: input.messages.map((m: any) => ({ id: m.id, greeting: "radio" })), screen: "x", chat_reply: null }));
+  radio.runner.receive(msg("Ana", "que lindo todo lo que hacen chicos"));
+  await radio.runner.runRound();
+  assert.deepEqual(radio.sent.filter((m) => m.type === "greetings").at(-1).items, [{ author: "Ana", text: "que lindo todo lo que hacen chicos" }]);
+});
+
+test("only a bubble new in this message is marked toEstelita; a reconnecting scene gets none, a repeat later gets it again (#514)", async () => {
+  const { runner, sent } = setup();
+  runner.receive({ ...msg("Ana", "hola estelita"), channel: "UCana" });
+  await runner.runPass();
+  assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1).items, [{ author: "Ana", text: "hola estelita", toEstelita: true }]);
+  // A scene that reconnects gets the list to show, with nothing for her to react to.
+  assert.deepEqual(runner.snapshot().find((m) => m.type === "greetings"), { type: "greetings", items: [{ author: "Ana", text: "hola estelita" }] });
+  // Another greeting: the old bubble stays listed, unmarked.
+  runner.receive({ ...msg("Leo", "saludos desde Córdoba"), channel: "UCleo" });
+  await runner.runPass();
+  assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1).items, [{ author: "Ana", text: "hola estelita" }, { author: "Leo", text: "saludos desde Córdoba" }]);
+  // The same viewer greets her with the same words again while the first is still listed: she reacts again.
+  runner.receive({ ...msg("Ana", "hola estelita"), channel: "UCana" });
+  await runner.runPass();
+  assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1).items.at(-1), { author: "Ana", text: "hola estelita", toEstelita: true });
+  assert.equal(sent.filter((m) => m.type === "greetings").at(-1).items.filter((g: any) => g.toEstelita).length, 1);
+});
+
+test("a visit is not a vote: one viewer's vote and visit both count in a pass, in either order; two visits are one (#514)", async () => {
+  for (const order of [["quiero rock", "quiero tirarle la pelota a Estelita"], ["quiero tirarle la pelota a Estelita", "quiero rock"]]) {
+    const { runner } = setup();
+    for (const t of order) runner.receive({ ...msg("Ana", t), channel: "UCana" });
+    const report = await runner.runPass();
+    assert.deepEqual(report.dropped.map((d) => [d.message.text, d.reason]), [], order.join(" / "));
+    assert.deepEqual(runner.tally.counts("music")["music.genre"]!.map((c) => [c.value, c.votes]), [["rock", 1]]);
+    // Estelita's line (#619) started the visit as it was read: the pass plans no other.
+    assert.equal(report.visits!.requesters, 0);
+    assert.deepEqual(report.interactions!.map((i) => i.author), ["Ana"]);
+  }
+  // Two visits from one viewer: both are kept as messages, and still one visit.
+  const { runner } = setup();
+  runner.receive({ ...msg("Leo", "quiero tirarle la pelota a Estelita"), channel: "UCleo" });
+  runner.receive({ ...msg("Leo", "quiero jugar con estelita"), channel: "UCleo" });
+  const report = await runner.runPass();
+  assert.equal(report.visits!.requesters, 0);
+  assert.equal(report.interactions!.length, 1);
+});
+
+test("one vote per viewer in a whole round too: a vote the brain resolves replaces the viewer's own, never adds to it (#514)", async () => {
+  const unread = "algo para la previa";
+  const { runner, inputs } = setup({}, (input) => ({
+    resolved: input.messages.filter((m: any) => m.text === unread).map((m: any) => ({ id: m.id, genre: "cumbia" })),
+    screen: "Cumbia",
+    chat_reply: null,
+  }));
+  runner.receive({ ...msg("Ana", "quiero pop"), channel: "UCana" });
+  runner.receive({ ...msg("Ana", unread), channel: "UCana" });
+  runner.receive({ ...msg("Leo", unread), channel: "UCleo" });
+  const report = await runner.runRound();
+  // The unread message reached the brain, and nothing was dropped as a repeat.
+  assert.ok(inputs[0].messages.some((m: any) => m.text === unread));
+  assert.equal(report.dropped.filter((d) => d.reason === "repeat").length, 0);
+  // Two viewers, two votes: Ana's latest (the resolved one) wins over her pop.
+  const groups = report.decision!.groups.map((g) => [g.request, g.votes]);
+  assert.deepEqual(groups, [["cumbia", 2]]);
 });

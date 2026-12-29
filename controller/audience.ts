@@ -31,17 +31,19 @@ function isQuestion(text: string): boolean {
   return text.includes("?") || QUESTION.test(key(text));
 }
 
-// Expects one message per author (filterMessages already applied the one-vote rule).
+// A viewer may have a few messages in a pass (one vote and their others, #514): `authors` counts people, by channel.
 export function summarize(messages: ChatMessage[], hints = true): Summary {
-  const groups = new Map<string, Request & { question: boolean; order: number }>();
+  const groups = new Map<string, Request & { question: boolean; order: number; voters: Set<string> }>();
   for (const m of messages) {
     const k = key(m.text) || m.text;
     const g = groups.get(k);
     if (g) {
+      if (g.voters.has(voterKey(m))) continue;
+      g.voters.add(voterKey(m));
       g.authors++;
       if (g.sample_authors.length < SAMPLE_AUTHORS) g.sample_authors.push(m.author);
     } else {
-      groups.set(k, { text: m.text, authors: 1, sample_authors: [m.author], question: isQuestion(m.text), order: groups.size });
+      groups.set(k, { text: m.text, authors: 1, sample_authors: [m.author], question: isQuestion(m.text), order: groups.size, voters: new Set([voterKey(m)]) });
     }
   }
   const ranked = [...groups.values()].sort((a, b) => b.authors - a.authors || a.order - b.order);
