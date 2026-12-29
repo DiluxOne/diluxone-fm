@@ -46,8 +46,9 @@ const seen = () =>
 for (const [scenario, label] of [["2026-12-25-storm", "storm (code 95)"], ["2026-12-25-showers", "showers (code 80)"]] as const) {
   test(`C7: the recorded 2026-12-25 ${label} reaches the scene with no rain, no lightning, nublado and no shelter`, async () => {
     // From the fake's default afternoon first, so the line below is this scenario's reading.
+    // The fake's default is 17 °C, under the beach groups' 18 °C (#577).
     await stack.youtube.weather("default");
-    await expect(scene.locator("#weather-line")).toHaveText("18 °C · parcialmente nublado · Clima: Open-Meteo.com", { timeout: 20_000 });
+    await expect(scene.locator("#weather-line")).toHaveText("17 °C · parcialmente nublado · Clima: Open-Meteo.com", { timeout: 20_000 });
     const before = (await stack.youtube.stats()).weather;
     expect((await stack.youtube.weather(scenario)).status).toBe(200);
     // The recorded reading (22 °C) on the weather line, checked: overcast, not a storm or rain.

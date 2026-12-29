@@ -23,6 +23,7 @@
     wake: "Estelita se levantó varias veces",
     track_started: "Empezaron varios temas",
     visit: "Varios del chat saludaron a Estelita",
+    family: "Hay varias familias en la playa",
   };
   const has = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
 

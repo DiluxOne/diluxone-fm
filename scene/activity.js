@@ -23,6 +23,13 @@
     bark: "ladra", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea",
     sit: "se sienta", lie_down: "se acuesta", zoomies: "corre como loca", wander: "sale a pasear",
   };
+  // A beach group's moments (scene/families.js, #577), each one fixed line; the rest of their day says nothing.
+  const FAMILY = {
+    arrive: "Llega una familia a la playa",
+    sea: "Se meten al mar",
+    ball: "Juegan a la pelota en la orilla",
+    greet: "Una familia saluda a Estelita y se va",
+  };
   const VISIT_WHAT = { greet: "saludarla", play: "jugar con ella", treat: "darle un premio", pet: "acariciarla" };
   const GENRES = catalog.GENRE_LABELS;
   const VIBES = catalog.VIBE_LABELS;
@@ -55,6 +62,8 @@
         return e.phase === "petting" ? "Una persona acaricia a Estelita" : "Una persona espera para saludar a Estelita";
       case "fisherman":
         return "Llega un pescador al muelle";
+      case "family":
+        return Object.hasOwn(FAMILY, e.phase) ? FAMILY[e.phase] : "";
       case "bark":
         return e.asleep ? "Estelita está dormida: no ladra" : "Estelita ladró";
       case "estelita_action":
@@ -149,7 +158,7 @@
   // ---- the beach log (#332) --------------------------------------------------------------------------------
   // The kinds the public log tells; the rest (watchdog, manual control, clock, skipped tracks, bridges, friends,
   // the stuck watchdog) stay in the dev center.
-  const BEACH_KINDS = ["person", "dog", "birds", "greet", "fisherman", "bark", "estelita_action", "wake", "track_started", "visit"];
+  const BEACH_KINDS = ["person", "dog", "birds", "greet", "fisherman", "bark", "estelita_action", "wake", "track_started", "visit", "family"];
   // A viewer's visit (a greeting from the chat, a visit by name, a group, the whole audience) is told once, when it
   // arrives, with this one line built from the kind alone: never the viewer's name or words.
   const CHAT_VISIT_LINE = "Alguien del chat saludó a Estelita";
@@ -161,6 +170,7 @@
     if (!BEACH_KINDS.includes(kind)) return "";
     if ((kind === "estelita_action" && !Object.hasOwn(ACTIONS, e.action)) || (kind === "wake" && !Object.hasOwn(THEN, e.action))) return "";
     if (kind === "visit") return e.phase === "arriving" ? CHAT_VISIT_LINE : "";
+    if (kind === "family") return typeof e.phase === "string" && Object.hasOwn(FAMILY, e.phase) ? FAMILY[e.phase] : "";
     if (kind === "track_started") {
       // No title (a free text) and no number: the genre and the vibe from the catalog.
       if (!Object.hasOwn(GENRES, e.genre) || !Object.hasOwn(VIBES, e.vibe)) return "";
@@ -195,6 +205,7 @@
       estelita_action: each("estelita_action", Object.keys(ACTIONS).map((action) => ({ action }))),
       wake: each("wake", flags.flatMap((asleep) => Object.keys(THEN).map((action) => ({ action, asleep })))),
       visit: [CHAT_VISIT_LINE],
+      family: Object.values(FAMILY),
       track_started: each("track_started", Object.keys(GENRES).flatMap((genre) => Object.keys(VIBES).map((vibe) => ({ genre, vibe })))),
     };
     // A burst's summary (scene/group-log.js) is a line of its kind too.
@@ -286,5 +297,5 @@
   }
 
   const bus = createBus();
-  return { describe, createBus, report, embedFrom, newId, roundDb, source, on: bus.on, emit: bus.emit, BEACH_KINDS, BEACH_LINES, CHAT_VISIT_LINE, beachLine, isBeachLine, createBeachLog, groupLog: grouping.groupLog, BEACH_GAP_MS, BEACH_WINDOW_MS, BEACH_LIMIT, BEACH_BACKLOG };
+  return { FAMILY, describe, createBus, report, embedFrom, newId, roundDb, source, on: bus.on, emit: bus.emit, BEACH_KINDS, BEACH_LINES, CHAT_VISIT_LINE, beachLine, isBeachLine, createBeachLog, groupLog: grouping.groupLog, BEACH_GAP_MS, BEACH_WINDOW_MS, BEACH_LIMIT, BEACH_BACKLOG };
 });
