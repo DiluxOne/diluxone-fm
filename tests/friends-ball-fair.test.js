@@ -72,7 +72,7 @@ function playBallSeeded({ temperament, seed, seconds, force, onFrame, onFetched,
       life.draw(ctx, t, env, "front", dog.info().y);
     }
     const f = life.friend;
-    if (onFrame) onFrame({ FM, t, her: dog.info(), friend: life.entities.find((e) => e.kind === "dog" && e.friendSession && !e.leashed), routine: f && f.phase === "play" ? f.routine : null, ball: f && f.ball });
+    if (onFrame) onFrame({ FM, life, t, her: dog.info(), friend: life.entities.find((e) => e.kind === "dog" && e.friendSession && !e.leashed), routine: f && f.phase === "play" ? f.routine : null, ball: f && f.ball });
   }
   return out;
 }
@@ -174,5 +174,54 @@ test("C1: at 3 frames a second the drawn favourite still brings the ball back, a
       assert.deepEqual(out.wins, out.favs.slice(0, out.wins.length), `${tag}: the winners are the favourites`);
       assert.ok(longestRun(out.wins) <= 2 || force, `${tag}: ${out.wins.join(",")}`);
     }
+  }
+});
+
+// A friend's game froze on the live beach (tests/stuck-live-day-7): the owner threw the ball onto the feet of someone
+// sitting in a beach chair, where neither dog's mouth could get to it, and both stood still by it for 20 s. Someone
+// who stays put on the sand is no place for the thrown ball: here a chair sitter is held right where each throw is
+// aimed (the middle of its 4 to 7 m toward the dogs), and every ball lands clear of their body.
+test("a thrown ball never lands on someone sitting on the sand", () => {
+  for (const seed of [3, 8]) {
+    let sitter = null;
+    const misses = [];
+    let throws = 0;
+    playBall({
+      temperament: "playful",
+      seed,
+      seconds: 120,
+      onFrame: ({ FM, life, t, her, friend }) => {
+        const f = friend && friend.friendSession;
+        if (!f || !f.owner) return;
+        const G = FM.space.toGround;
+        if (!sitter) {
+          FM.life.trigger("chair");
+          sitter = { person: null };
+        }
+        if (!sitter.person) sitter.person = life.entities.find((e) => e.kind === "person" && e.style === "chair" && !e.friendSession) || null;
+        if (!sitter.person) return;
+        const ow = G(f.owner.x, f.owner.y);
+        const a = G(her.x, her.y);
+        const b = G(friend.x, friend.y);
+        const mid = { X: (a.X + b.X) / 2, Z: (a.Z + b.Z) / 2 };
+        const l = Math.hypot(mid.X - ow.X, mid.Z - ow.Z) || 1;
+        if (f.held) {
+          const at = { X: ow.X + ((mid.X - ow.X) / l) * 5.5, Z: ow.Z + ((mid.Z - ow.Z) / l) * 5.5 };
+          sitter.at = FM.space.fromGround(at.X, at.Z);
+        }
+        // Held there, seated, whatever the beach's own update made of them.
+        if (sitter.at) Object.assign(sitter.person, { x: sitter.at[0], y: sitter.at[1], sitAt: sitter.at[0], sit: 1, sitUntil: t + 1e9, want: 0, vx: 0 });
+        const ball = f.ball; // the session's own ball: where it lands (X, Z) and when it left the hand
+        if (ball && ball.state === "flying" && ball.since !== sitter.lastThrow) {
+          sitter.lastThrow = ball.since;
+          throws++;
+          const s = G(sitter.person.x, sitter.person.y);
+          const d = Math.hypot(ball.X - s.X, ball.Z - s.Z);
+          if (d < FM.space.FOOTPRINT.personSitting + 0.5) misses.push(d.toFixed(2));
+        }
+      },
+    });
+    assert.ok(throws >= 2, `seed ${seed}: ${throws} throws`);
+    assert.deepEqual(misses, [], `seed ${seed}: balls landed this close to the sitter (m)`);
   }
 });

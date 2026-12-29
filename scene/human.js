@@ -63,7 +63,8 @@
     return rnd() < 0.6 ? { hat: "none", umbrella: pick(rnd, UMBRELLAS) } : { hat: "hood", umbrella: null };
   }
 
-  // A random person. Night dresses darker and never wears shorts.
+  // A random person. Night dresses darker and never wears shorts. Two flags a scene may add (#576): raincoat (a
+  // coat down over the hips, worn with a hood) and warm (a scarf).
   // `rainy`: in the rain the few who are out carry an umbrella or wear a hood.
   // `options`: { beach: true } dresses them for a summer day at the beach (shorts or a swimsuit, bare arms, flip-flops,
   // some bare-chested); { child: true } makes a child, CHILD_SCALE of an adult's height (scene/families.js, #577).
@@ -467,13 +468,17 @@
           ctx.fill();
         };
         band(0.47, 0.6, tint(L.bottom));
-        band(0.6, 0.81, tint(L.top));
+        // A raincoat (L.raincoat) comes down over the hips; a shirt stops at the waist.
+        const hemAt = L.raincoat ? 0.47 : 0.6;
+        band(hemAt, 0.81, tint(L.top));
         // Hem and a little shading on the shirt.
-        const hem = project(torsoAt(0.6 * H)[0], 0, torsoAt(0.6 * H)[1], yawAt(0.38));
+        const hem = project(torsoAt(hemAt * H)[0], 0, torsoAt(hemAt * H)[1], yawAt(hemAt === 0.6 ? 0.38 : 0));
         ctx.fillStyle = shade(tint(L.top), 0.18);
         ctx.beginPath();
-        ctx.ellipse(hem[0], hem[1], 0.07 * H * b, 0.008 * H, 0, 0, Math.PI * 2);
+        ctx.ellipse(hem[0], hem[1], (L.raincoat ? 0.09 : 0.07) * H * b, 0.008 * H, 0, 0, Math.PI * 2);
         ctx.fill();
+        // Warm clothes (L.warm): a scarf around the neck, over the collar.
+        if (L.warm) band(0.76, 0.81, tint(L.scarf || "#8c2f2f"));
       }]);
 
       // Neck and head: steady, a little ahead of the shoulders when leaning.

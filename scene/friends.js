@@ -223,6 +223,19 @@
       }
       return p;
     }
+    // Nor anyone who stays put on the sand (options.stayingPut: someone in a beach chair, a beach group), for the
+    // thrown ball: on their feet no mouth gets to it, and both dogs stood by it, still, until the game ran out. A
+    // spot by one is pushed out to a dog's length from their body.
+    function clearOfStill(p) {
+      const still = options.stayingPut ? options.stayingPut() : [];
+      for (const b of still) {
+        const c = G(b.x, b.y);
+        const reach = b.r + PILE_CLEAR_M;
+        const d = dist(p, c);
+        if (d < reach) p = { X: c.X + ((p.X - c.X) / (d || 1)) * reach, Z: c.Z + ((p.Z - c.Z) / (d || 1)) * reach };
+      }
+      return p;
+    }
     // Nor the dune by the pier, for the thrown ball (#555): on its slope her mouth does not get down to it (she stands
     // higher than it lies), so a ball there only ever went to the friend. A spot on it moves along the shore to just
     // past its foot, on the beach's side.
@@ -610,7 +623,7 @@
           // On screen, on dry sand, within a person's throw (scene/ball.js aimThrow), out of the umbrella's shade.
           const bounds = FM.life.throwBounds(env);
           const aim = (g) => FM.ball.aimThrow(ow, g, bounds);
-          const target = aim(clearOfDune(clearOfPiles(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 })))));
+          const target = aim(clearOfDune(clearOfPiles(clearOfStill(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 }))))));
           s.ball = FM.ball.release(owner, target, t, "owner");
           s.fav = drawFavourite(rnd, s.ballWins, temper);
           s.held = false;

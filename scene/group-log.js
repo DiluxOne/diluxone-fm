@@ -18,6 +18,7 @@
     birds: "Llegaron varios pájaros",
     greet: "Varias personas saludaron a Estelita",
     fisherman: "Llegaron varios pescadores",
+    catch: "Hubo varios piques en el muelle",
     bark: "Estelita ladró varias veces",
     estelita_action: "Estelita anduvo de acá para allá",
     estelita_whim: "Estelita hizo varias cosas por su cuenta",
