@@ -239,6 +239,32 @@
       }
       return p;
     }
+    // Someone staying put whose body a spot is on (within a dog's length of it), else null.
+    function stillAt(p) {
+      const still = options.stayingPut ? options.stayingPut() : [];
+      for (const b of still) {
+        const c = G(b.x, b.y);
+        if (dist(p, c) < b.r + PILE_CLEAR_M - 0.01) return { c, reach: b.r + PILE_CLEAR_M };
+      }
+      return null;
+    }
+    // Where the thrown ball lands: clear of the umbrella, the people who stay put, the piles and the dune, within the
+    // throw (aim). The throw's bounds can pull a spot pushed off someone back onto them (by the edge of the frame or
+    // the dry sand's row): then the spot goes round them, the nearest place around their body that the throw keeps
+    // clear of it.
+    function throwSpot(g, aim) {
+      const place = (p) => aim(clearOfDune(clearOfPiles(clearOfStill(clearOfUmbrella(p)))));
+      const spot = place(g);
+      const on = stillAt(spot);
+      if (!on) return spot;
+      let best = null;
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const q = place({ X: on.c.X + Math.cos(a) * (on.reach + 0.1), Z: on.c.Z + Math.sin(a) * (on.reach + 0.1) });
+        if (!stillAt(q) && (!best || dist(q, spot) < dist(best, spot))) best = q;
+      }
+      return best || spot;
+    }
     // Nor the dune by the pier, for the thrown ball (#555): on its slope her mouth does not get down to it (she stands
     // higher than it lies), so a ball there only ever went to the friend. A spot on it moves along the shore to just
     // past its foot, on the beach's side.
@@ -628,7 +654,7 @@
           // On screen, on dry sand, within a person's throw (scene/ball.js aimThrow), out of the umbrella's shade.
           const bounds = FM.life.throwBounds(env);
           const aim = (g) => FM.ball.aimThrow(ow, g, bounds);
-          const target = aim(clearOfDune(clearOfPiles(clearOfStill(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 }))))));
+          const target = throwSpot(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 }), aim);
           s.ball = FM.ball.release(owner, target, t, "owner");
           s.fav = drawFavourite(rnd, s.ballWins, temper);
           s.held = false;
