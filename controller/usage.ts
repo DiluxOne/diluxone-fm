@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { voterKey } from "./chat.ts";
+import { ANNOUNCEMENT_KINDS, type AnnouncementCounts, type AnnouncementKind } from "./announcements.ts";
 
 export type Usage = {
   inputTokens: number;
@@ -65,6 +66,9 @@ export type DayStats = {
   costUsd: number;
   normalizations: number; // api engine answers trimmed to the schema's limits (see controller/normalize.ts), and dropped replies
   repliesDropped: number; // replies not posted: promotion, or a viewer quoted verbatim (the round stood)
+  // The bot's vote announcements in the chat (#518), sent and skipped by kind: counts only, never their text.
+  announcementsSent: Record<AnnouncementKind, number>;
+  announcementsSkipped: Record<AnnouncementKind, number>;
 };
 
 // What the round runner reports, as far as the summary cares.
@@ -85,6 +89,7 @@ export type UsageReport = {
   errors?: string[];
   brainMs?: number;
   usage?: Usage;
+  announcements?: AnnouncementCounts; // the pass log's and record's; the day counts each one as it goes (announcement())
 };
 
 // What plays and who decides, sampled once a minute by the controller.
@@ -139,6 +144,7 @@ export function emptyDay(date: string): DayStats {
     genreMinutes: {}, vibeMinutes: {}, brainOnMinutes: 0, brainOffMinutes: 0, autopilotMinutes: 0, autopilotEntries: 0,
     compositions: 0, compositionsByClaude: 0, compositionErrors: 0, composerMs: 0, repertoirePlays: 0,
     inputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0, costUsd: 0, normalizations: 0, repliesDropped: 0,
+    announcementsSent: { opening: 0, reminder: 0, result: 0 }, announcementsSkipped: { opening: 0, reminder: 0, result: 0 },
   };
 }
 
@@ -205,6 +211,15 @@ export class UsageLog {
     }
     this.#save(day);
     return { ...day };
+  }
+
+  // A vote announcement (#518), sent or skipped, on the Argentina day it happened: the pass that reports it may come
+  // after midnight. Counts only, never its text.
+  announcement(at: number, kind: AnnouncementKind, sent: boolean): void {
+    if (!(ANNOUNCEMENT_KINDS as readonly string[]).includes(kind)) return;
+    const day = this.day(argentinaDate(at));
+    (sent ? day.announcementsSent : day.announcementsSkipped)[kind]++;
+    this.#save(day);
   }
 
   // A track sheet: who wrote it, how long Claude took and what it cost (added to the day's tokens).
@@ -281,7 +296,12 @@ export class UsageLog {
 
   #merge(date: string, saved: DayStats | null): DayStats {
     const day = emptyDay(date);
-    return saved ? { ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy }, date } : day;
+    return saved
+      ? {
+          ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy },
+          announcementsSent: { ...day.announcementsSent, ...saved.announcementsSent }, announcementsSkipped: { ...day.announcementsSkipped, ...saved.announcementsSkipped }, date,
+        }
+      : day;
   }
 
   // The live record for a date (read from its file the first time; older files lack the newer fields). With an async

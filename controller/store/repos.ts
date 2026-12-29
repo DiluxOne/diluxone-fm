@@ -11,6 +11,7 @@ export type RoundInsert = {
   messages: number; valid: number; greetings: number; filtered: number;
   filteredBy: string; groups: string; decision: string | null; errors: string; brainMs: number | null;
   inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number; costUsd: number;
+  announcements: string | null;
 };
 
 export type RoundFilter = Window & { outcome?: "ok" | "skipped" | "error" | null; text?: string | null };
@@ -70,6 +71,7 @@ export class RoundsRepo extends Repo {
       at: r.at, day: r.day, round: r.round, skipped: r.skipped, mode: r.mode, messages: r.messages, valid: r.valid, greetings: r.greetings,
       filtered: r.filtered, filtered_by: r.filteredBy, groups: r.groups, decision: r.decision, errors: r.errors, brain_ms: r.brainMs,
       input_tokens: r.inputTokens, output_tokens: r.outputTokens, cache_read_tokens: r.cacheReadTokens, cache_creation_tokens: r.cacheCreationTokens, cost_usd: r.costUsd,
+      announcements: r.announcements,
     });
   }
   #where(f: RoundFilter) {

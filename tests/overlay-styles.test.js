@@ -50,7 +50,7 @@ test("C1: the overlay's font sizes meet the phone floors", () => {
   }
 });
 
-test("C3: \"Radio con IA\" is at least 0.85 opaque", () => {
+test("C3: \"Música y Contenido con IA\" is at least 0.85 opaque", () => {
   for (const selector of [".ai-note"]) {
     const opacity = Number(declarations(selector).opacity);
     assert.ok(opacity >= 0.85, `${selector} opacity is ${opacity}`);
@@ -61,11 +61,11 @@ test("C3: \"Radio con IA\" is at least 0.85 opaque", () => {
 const LINE_BOX = 1.2;
 
 // A proxy over the stylesheet's values only: the real overlap and middle checks are e2e/overlay.spec.ts.
-test("C2: \"Radio con IA\" sits under the bigger logo and the mute button under it", () => {
+test("C2: \"Música y Contenido con IA\" sits under the bigger logo and the mute button under it", () => {
   const aiNoteTop = px(".ai-note", "top");
   assert.ok(aiNoteTop >= px(".logo", "top") + px(".logo", "font-size") * LINE_BOX, ".ai-note overlaps the logo");
   const aiNoteBottom = aiNoteTop + px(".ai-note", "font-size") * LINE_BOX;
-  assert.ok(px(".mute", "top") >= aiNoteBottom, ".mute overlaps \"Radio con IA\"");
+  assert.ok(px(".mute", "top") >= aiNoteBottom, ".mute overlaps \"Música y Contenido con IA\"");
 });
 
 // #515: the vote panel takes the bottom slot and the band lifts over it while it is up (tests/strip-layout.test.js
@@ -80,7 +80,7 @@ test("C2: the lifted band clears the vote panel at its tallest, and the panel st
 });
 
 // #430: the pill covered the moon, so it is smaller and against the top edge. #435: the top left keeps only the logo,
-// at the pill's distance from the top, and "Radio con IA"; the weather left it (for a line under the pill, #437).
+// at the pill's distance from the top, and the line under it (#578: "Música y Contenido con IA"); the weather left it (for a line under the pill, #437).
 test("C1 (#430): the pill is about 22px against the top edge", () => {
   const live = px(".live", "font-size");
   assert.ok(live >= 20 && live <= 24, `.live font-size is ${live}px, not about 22px`);
@@ -88,19 +88,19 @@ test("C1 (#430): the pill is about 22px against the top edge", () => {
   assert.equal(declarations(".top").right, "var(--safe)");
 });
 
-test("C1 (#435): the top left shows only the logo, at the pill's distance from the top, and \"Radio con IA\"", () => {
+test("C1 (#435): the top left shows only the logo, at the pill's distance from the top, and \"Música y Contenido con IA\"", () => {
   assert.equal(px(".logo", "top"), px(".top", "top"), "the logo is not at the pill's distance from the top");
   assert.equal(px(".top", "top"), 14);
 
   const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
-  assert.match(html, /<div class="ai-note">Radio con IA<\/div>/, "\"Radio con IA\" with a capital R");
-  assert.doesNotMatch(html, /radio con IA/, "no lowercase \"radio con IA\" on screen");
+  assert.match(html, /<div class="ai-note">Música y Contenido con IA<\/div>/, "\"Música y Contenido con IA\", exactly so");
+  assert.doesNotMatch(html, /radio con IA/i, "no \"Radio con IA\" left on screen");
   assert.doesNotMatch(html, /class="credit"/, "no credit line at the top left");
   assert.deepEqual(declarations(".credit"), {}, "no .credit rule left");
 
   const aiNoteTop = px(".ai-note", "top");
-  assert.equal(aiNoteTop, px(".logo", "top") + 62, "\"Radio con IA\" 62px under the logo's top");
-  assert.ok(px(".mute", "top") >= aiNoteTop + px(".ai-note", "font-size") * LINE_BOX, "the mute button overlaps \"Radio con IA\"");
+  assert.equal(aiNoteTop, px(".logo", "top") + 62, "the line 62px under the logo's top");
+  assert.ok(px(".mute", "top") >= aiNoteTop + px(".ai-note", "font-size") * LINE_BOX, "the mute button overlaps the line");
 });
 
 // #437: the weather is back at the top right, as one fixed line right under the pill, smaller and fainter than it.
@@ -137,20 +137,27 @@ test("C1 (#369): nothing on air draws a pointer", () => {
   }
 });
 
-// #421: the radio is DiloFM on air. The logo is "Dilo" with the "FM" badge, "Radio con IA" stays under it, and the old
-// name is nowhere in the scene's served HTML.
-test("C1 (#421): the on-air logo reads DiloFM with \"Radio con IA\" under it, and no DiluxOne", () => {
+// #578: the radio is Dilo Radio on air. The logo is "Dilo" with the badge, which reads "Radio" in the page and shows
+// "RADIO" through text-transform (the same font, colours, padding and size as the old "FM" badge), "Música y Contenido
+// con IA" stays under it, and no old name is in the scene's served HTML.
+test("C1 (#578): the on-air logo reads Dilo Radio with the RADIO badge and \"Música y Contenido con IA\" under it", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
-  assert.match(html, /<title>DiloFM<\/title>/);
-  const logo = /<div class="logo">([^<]*)<span>([^<]*)<\/span><\/div>\s*<div class="ai-note">Radio con IA<\/div>/.exec(html);
-  assert.ok(logo, "the logo with its FM badge, then \"Radio con IA\"");
-  assert.equal(logo[2], "FM");
-  assert.equal(`${logo[1]}${logo[2]}`.replace(/\s+/g, ""), "DiloFM");
-  assert.doesNotMatch(html, /diluxone/i);
+  assert.match(html, /<title>Dilo Radio<\/title>/);
+  const logo = /<div class="logo">([^<]*)<span>([^<]*)<\/span><\/div>\s*<div class="ai-note">Música y Contenido con IA<\/div>/.exec(html);
+  assert.ok(logo, "the logo with its badge, then \"Música y Contenido con IA\"");
+  assert.equal(logo[1], "Dilo ");
+  assert.equal(logo[2], "Radio");
+  assert.equal(declarations(".logo span")["text-transform"], "uppercase", "the badge shows RADIO");
+  assert.equal(declarations(".logo span").background, "var(--sea)", "the badge keeps its colour");
+  assert.equal(declarations(".logo span").padding, "0 12px 4px", "the badge keeps its padding");
+  assert.equal(declarations(".logo span")["font-size"], undefined, "the badge keeps the logo's size");
+  assert.equal(px(".logo", "font-size"), 50, "the logo keeps --type-logo");
+  assert.equal(Number(declarations(".ai-note").opacity), 0.9, "the line keeps its 0.9 opacity");
+  assert.doesNotMatch(html, /diluxone|dilofm|\bFM</i);
 });
 
 // #430: AGENTS.md's overlay rule says where the pill is and that it never covers the sky's discs. #435: the logo at the
-// pill's distance from the top with "Radio con IA" under it. #437: the weather is one fixed line right under the pill,
+// pill's distance from the top with "Música y Contenido con IA" under it (#578). #437: the weather is one fixed line right under the pill,
 // with its attribution, and no longer a strip message.
 test("C6 (#437): AGENTS.md's overlay rule puts the weather in a fixed line under the pill, and the strip rule drops it", () => {
   const agents = fs.readFileSync(path.join(__dirname, "..", "AGENTS.md"), "utf8");
@@ -158,7 +165,7 @@ test("C6 (#437): AGENTS.md's overlay rule puts the weather in a fixed line under
   assert.ok(rule, "the overlay rule");
   assert.match(rule, /pill[^.]*top right[^.]*against the frame's top edge/, "the pill at the top right, against the top edge");
   assert.match(rule, /logo[^.]*same distance from the top as the pill/, "the logo at the pill's distance from the top");
-  assert.match(rule, /"Radio con IA"/, "\"Radio con IA\" with a capital R");
+  assert.match(rule, /"Música y Contenido con IA"/, "\"Música y Contenido con IA\", exactly so");
   assert.match(rule, /weather is one fixed[^.]*line right under the pill[^.]*"20 °C · parcialmente nublado · Clima: Open-Meteo\.com"[^.]*attribution/, "the weather as a fixed line under the pill with its attribution");
   assert.match(rule, /never covers the moon or the sun/, "the pill never covers the moon or the sun");
   assert.doesNotMatch(rule, /bottom strip message|no fixed weather line/, "no strip weather left in the overlay rule");
