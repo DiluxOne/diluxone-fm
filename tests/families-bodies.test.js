@@ -1,7 +1,8 @@
-// The beach groups' ball game with the whole body (#668, part P1 of #650): a pass is thrown with the turn and the step
+// The beach groups with the whole body (#650). Their ball game (#668, P1): a pass is thrown with the turn and the step
 // of #553 (a child's shorter) and caught, or missed, with both hands. And the contracts it brings: FM.bodyMoves
 // (scene/body-moves.js), the figure's `body` and joints (scene/human.js), the throw plan's child option,
-// FM.ball.retarget (scene/ball.js) and the groups' state (hands, move, caught).
+// FM.ball.retarget (scene/ball.js) and the groups' state (hands, move, caught). The castle and the sea (#670, P3): the
+// hands dig, pat and push the water, go up in a jump, and whoever floats lies on their back at the surface.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
@@ -14,18 +15,19 @@ const CLEAR = { temperature: 25, precipitation: 0, windKmh: 10, storm: false };
 const gap = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-// ---- a real group that throws ---------------------------------------------------------------------------------------
+// ---- a real group ---------------------------------------------------------------------------------------------------
 
-// A beach with one group playing ball by hand, drawn every frame. want(group) picks the group (its people); seeds go
-// up until one fits. Each member's figure keeps the options and the transform it was last drawn with (m.drawn).
-function game(want, { waves = 0.5, beach = false, from = 1 } = {}) {
+// A beach with one group, by default one that throws the ball by hand, drawn every frame. want(group) picks the group
+// (its people); seeds go up until one fits. Each member's figure keeps the options and the transform it was last drawn
+// with (m.drawn).
+function game(want, { waves = 0.5, beach = false, from = 1, activity = "ball" } = {}) {
   for (let seed = from; seed < from + 200; seed++) {
     const FM = load(["estelita.js", "human.js", "ball.js", "families.js"], { random: seeded(seed + 5000), beach });
     const fam = FM.families.create({ random: seeded(seed), stayS: [600, 600] });
     const env = { period: "day", waves, light: 1, weather: CLEAR };
     const dog = { x: 60, y: 640, asleep: true, speed: 0, r: 0.42 };
-    const g = fam.spawn(0, env, dog, { date: NOON, weather: CLEAR }, "ball", true);
-    if (!g || g.mode !== "throw" || !want(g)) continue;
+    const g = fam.spawn(0, env, dog, { date: NOON, weather: CLEAR }, activity, true);
+    if (!g || (activity === "ball" && g.mode !== "throw") || !want(g)) continue;
     const w = { FM, fam, env, dog, g, seed, t: 0, draws: 0, ctx: {} };
     const at = { x: 0, y: 0, s: 1 };
     const canvas = fakeContext({
@@ -40,16 +42,23 @@ function game(want, { waves = 0.5, beach = false, from = 1 } = {}) {
       };
     }
     // One frame: the update, what `each` sees before anything is drawn, then the drawing.
+    w.paint = () => {
+      for (const [, paint] of fam.items(canvas, w.t, env, () => true)) paint();
+    };
     w.frame = (draw = true) => {
       w.t += FRAME;
       fam.update(DT, w.t, env, dog, { date: NOON, weather: CLEAR, busy: false, near: [], visitors: [], visiting: false, ...w.ctx });
       w.state = fam.state.groups.find((x) => x.id === g.id);
-      if (draw) for (const [, paint] of fam.items(canvas, w.t, env, () => true)) paint();
+      if (draw) w.paint();
       return w.state;
     };
-    // Runs until done(state) is true.
-    w.until = (what, done, frames = 6000) => {
-      for (let i = 0; i < frames; i++) if (done(w.frame())) return w.state;
+    // Runs until done(state) is true; draw false: only that last frame is drawn, when what comes before does not matter.
+    w.until = (what, done, frames = 6000, draw = true) => {
+      for (let i = 0; i < frames; i++) {
+        if (!done(w.frame(draw))) continue;
+        if (!draw) w.paint();
+        return w.state;
+      }
       return assert.fail(`seed ${seed}: never ${what} in ${frames} frames`);
     };
     return w;
@@ -313,12 +322,238 @@ test("C2: on a miss both hands rise too, and the ball goes by without touching t
   }
 });
 
+// ---- C4: the castle and the sea ---------------------------------------------------------------------------------------
+
+// A member's joints as last drawn, in shares of their height from the ground under them: { joint: { side: [f, l, h] } }.
+function jointsOf(m) {
+  const share = (p) => p.map((v) => v / m.human.look.H);
+  return Object.fromEntries(Object.entries(plain(m.human.joints(m.drawn.o))).map(([name, p]) => [name, Array.isArray(p) ? { 0: share(p) } : { 1: share(p[1]), "-1": share(p[-1]) }]));
+}
+// A move is not over when the arms are left behind: half a second more of it, for what checkSmooth measures.
+const after = (w, m, all) => [all.at(-1), ...sampled(w, m, () => true, 15)];
+// Each frame from now on while during(their state) holds: what the drawing did with the body of the member m.
+function sampled(w, m, during, frames = 400) {
+  const out = [];
+  for (let me = w.state.members.find((x) => x.id === m.id); during(me) && out.length < frames; me = w.frame().members.find((x) => x.id === m.id)) {
+    out.push({ t: w.t, me, act: m.act && { ...m.act }, joints: jointsOf(m) });
+  }
+  return out;
+}
+// The largest distance between two places of a wrist, in the person's own frame: a jump's lift, a step or a turn is not
+// the hand's own.
+const span = (samples, side) => Math.max(...samples.flatMap((a) => samples.map((b) => gap(a.joints.hands[side], b.joints.hands[side]))));
+function checkHandsMove(samples, label) {
+  for (const side of [1, -1]) assert.ok(span(samples, side) >= 0.1, `${label}: hand ${side} moves ${span(samples, side).toFixed(3)} H`);
+}
+// No joint of theirs jumps from a frame to the next.
+function checkSmooth(samples, label) {
+  samples.slice(1).forEach((s, i) => {
+    for (const [name, points] of Object.entries(s.joints)) {
+      for (const [side, p] of Object.entries(points)) {
+        const d = gap(p, samples[i].joints[name][side]);
+        assert.ok(d < 0.12, `${label}, frame ${i}: ${name} ${side} went ${d.toFixed(3)} H`);
+      }
+    }
+    assert.ok(Math.abs(s.me.lift - samples[i].me.lift) < 0.12 * s.me.Hm, `${label}, frame ${i}: the lift jumped`);
+  });
+}
+// How far from level the line from the ankles to the neck is, in degrees.
+function tilt({ joints: { ankles, neck } }) {
+  const mid = ankles[1].map((v, i) => (v + ankles[-1][i]) / 2);
+  const d = neck[0].map((v, i) => v - mid[i]);
+  return (Math.atan2(Math.abs(d[2]), Math.hypot(d[0], d[1])) * 180) / Math.PI;
+}
+
+for (const who of ["a child", "a helping adult"]) {
+  test(`C4: ${who} at the castle digs, lifts and pats the sand with both hands`, () => {
+    const child = who === "a child";
+    let checked = 0;
+    for (let from = 1; checked < 3; checked++) {
+      const w = game((g) => g.members.some((m) => m.child), { activity: "sand", from });
+      from = w.seed + 1;
+      const digs = (x) => x.child === child && x.move === "dig";
+      w.until(`${who} digging`, (s) => s.members.some(digs), 9000, false);
+      const m = w.g.members.find((x) => x.id === w.state.members.find(digs).id);
+      const all = sampled(w, m, (me) => me.move === "dig", 200);
+      const label = `seed ${w.seed}, ${all.length} frames`;
+      assert.ok(all.length > 150, `${label}: they stay at it`);
+      checkSmooth(all, label);
+      sampled(w, m, (me) => me.move === "dig", 3000);
+      checkSmooth(after(w, m, sampled(w, m, () => true, 1)), `${label}, getting up`);
+      // Once down at it, any two seconds and a half (a whole cycle) show the hands in the sand and up with it.
+      const cycle = 75;
+      for (let i = 30; i + cycle <= all.length; i += 15) {
+        const part = all.slice(i, i + cycle);
+        checkHandsMove(part, `${label} from ${i}`);
+        for (const side of [1, -1]) {
+          const hs = part.map((s) => s.joints.hands[side][2]);
+          assert.ok(Math.min(...hs) < 0.07, `${label}: hand ${side} reaches the sand (${Math.min(...hs).toFixed(3)} H)`);
+          assert.ok(Math.max(...hs) > 0.17, `${label}: and lifts it (${Math.max(...hs).toFixed(3)} H)`);
+          assert.ok(part.every((s) => s.joints.hands[side][0] > 0.05), `${label}: in front of them`);
+        }
+      }
+      // Facing what they are making.
+      const { me } = all.at(-1);
+      const off = me.heading - Math.atan2(-(w.g.castleAt.Z - me.Z), w.g.castleAt.X - me.X);
+      assert.ok(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.1, `${label}: ${off.toFixed(2)} rad off the castle`);
+    }
+  });
+}
+
+test("C4: two children at a castle do not dig in step", () => {
+  const w = game((g) => g.members.filter((m) => m.child).length === 2, { activity: "sand" });
+  const both = (s) => s.members.filter((m) => m.move === "dig" && m.child).length === 2;
+  w.until("both digging", both, 6000, false);
+  const hands = [];
+  for (let i = 0; i < 120; i++) if (both(w.frame()) && i > 30) hands.push(w.g.members.filter((m) => m.child).map((m) => jointsOf(m).hands[1][2]));
+  assert.ok(hands.length > 40);
+  assert.ok(Math.max(...hands.map(([a, b]) => Math.abs(a - b))) > 0.08, "one hand is down while the other is up");
+});
+
+// Every act of this kind until enough are seen: someone in the sea, sampled from its first frame to its last.
+function* acts(kind, { child, waves = 0.2, count = 4 } = {}) {
+  let seen = 0;
+  for (let from = 1; seen < count;) {
+    const w = game((g) => g.members.some((m) => m.child === child), { activity: "sea", from, waves });
+    from = w.seed + 1;
+    for (let i = 0; i < 4000 && seen < count; i++) {
+      const me = w.frame(false).members.find((m) => m.act === kind && m.child === child);
+      if (!me) continue;
+      w.paint();
+      const m = w.g.members.find((x) => x.id === me.id);
+      seen++;
+      yield { w, m, all: sampled(w, m, (x) => x.act === kind), label: `seed ${w.seed}, ${kind} ${seen}` };
+    }
+  }
+}
+
+for (const who of ["an adult", "a child"]) {
+  test(`C4: ${who} in the sea moves both hands for the whole of a splash and of a jump`, () => {
+    const child = who === "a child";
+    for (const [kind, ms] of [["splash", 1500], ["jump", 700]]) {
+      for (const { w, m, all, label } of acts(kind, { child })) {
+        assert.ok(Math.abs(all.length * FRAME - ms) <= 2 * FRAME, `${label}: ${all.length} frames, the whole ${ms} ms`);
+        assert.deepEqual([...new Set(all.map((s) => s.me.move))], [kind], `${label}: the state tells it`);
+        checkHandsMove(all, label);
+        checkSmooth(all, label);
+        checkSmooth(after(w, m, all), `${label}, after`);
+        const top = (side) => Math.max(...all.map((s) => s.joints.hands[side][2]));
+        for (const side of [1, -1]) {
+          if (kind === "jump") assert.ok(top(side) > 0.9, `${label}: hand ${side} up over the head (${top(side).toFixed(2)} H)`);
+          else {
+            // Forward through the water: at some moment low and well ahead, then up out of it.
+            const water = all[0].me.depth / m.Hm;
+            assert.ok(Math.max(...all.map((s) => s.joints.hands[side][0])) > 0.25, `${label}: hand ${side} goes forward`);
+            assert.ok(top(side) > water + 0.05, `${label}: hand ${side} comes up out of the water`);
+          }
+        }
+        if (kind === "jump") assert.ok(Math.max(...all.map((s) => s.me.lift)) > 0.25 * m.scale, `${label}: and the body with them`);
+      }
+    }
+  });
+}
+
+test("C4: whoever floats lies on their back at the surface: 0.9 s down, 2.2 s level, 0.9 s up", () => {
+  for (const waves of [0.2, 0.5]) {
+    for (const { w, m, all, label } of acts("float", { child: false, waves })) {
+      const since = all[0].act.start;
+      assert.ok(Math.abs(all.length * FRAME - 4000) <= 2 * FRAME, `${label}: ${all.length} frames, the whole 4 s`);
+      assert.deepEqual([...new Set(all.map((s) => s.me.move))], ["float"], `${label}: the state tells it`);
+      checkHandsMove(all, label);
+      checkSmooth(all, label);
+      assert.ok(tilt(all[0]) > 80, `${label}: from standing`);
+      let level = 0;
+      for (const s of all) {
+        const at = s.t - since;
+        if (at < 900 || at > 3100) continue;
+        level++;
+        assert.ok(tilt(s) <= 20, `${label}, ${at.toFixed(0)} ms: ${tilt(s).toFixed(0)} degrees off level`);
+        assert.ok(s.joints.head[0][0] < s.joints.hips[1][0] && s.joints.toes[1][2] > s.joints.ankles[1][2], `${label}: on their back`);
+        // At the surface: the water covers next to nothing of them, and they are not over it.
+        assert.ok(s.me.cover >= 0 && s.me.cover < 0.12 * m.Hm, `${label}: ${(s.me.cover / m.Hm).toFixed(2)} H under`);
+        assert.ok(s.me.depth - s.me.lift > 0, `${label}: not over the water`);
+        // Along the beach, so the whole of them shows.
+        assert.ok(Math.abs(Math.cos(s.me.heading)) > 0.95, `${label}: seen from the side`);
+      }
+      assert.ok(level > 60, `${label}: ${level} frames level`);
+      for (const at of [450, 3550]) {
+        const mid = all.reduce((a, s) => (Math.abs(s.t - since - at) < Math.abs(a.t - since - at) ? s : a));
+        assert.ok(tilt(mid) > 20 && tilt(mid) < 70, `${label}: halfway at ${at} ms (${tilt(mid).toFixed(0)} degrees)`);
+      }
+      // They stay where they lie, and are up again soon after.
+      const [a, b] = [all[0].me, all.at(-1).me];
+      assert.ok(Math.hypot(a.X - b.X, a.Z - b.Z) < 0.08, `${label}: they stay there`);
+      assert.ok(all.every((s) => s.me.depth > 0.3), `${label}: the water does not go out under them`);
+      const up = after(w, m, all);
+      checkSmooth(up, `${label}, after`);
+      assert.ok(tilt(up.at(-1)) > 80, `${label}: up again`);
+    }
+  }
+});
+
+// Someone lying on the water, in the middle of a float.
+function floater() {
+  for (let from = 1; from < 40;) {
+    const w = game((g) => g.members.every((m) => !m.child), { activity: "sea", waves: 0.2, from });
+    from = w.seed + 1;
+    for (let i = 0; i < 3000; i++) {
+      const me = w.frame(false).members.find((x) => x.act === "float");
+      if (!me) continue;
+      for (let j = 0; j < 50; j++) w.frame();
+      return { w, m: w.g.members.find((x) => x.id === me.id) };
+    }
+  }
+  return assert.fail("nobody floats");
+}
+
+test("C4: a group that gathers in the middle of a float gets up before it walks out", () => {
+  const { w, m } = floater();
+  const lying = sampled(w, m, () => true, 1);
+  assert.ok(tilt(lying[0]) < 20, "lying on the water");
+  w.g.stay = 0;
+  const all = [...lying, ...sampled(w, m, () => true, 60).slice(1)];
+  checkSmooth(all, "getting up");
+  const up = all.findIndex((s) => tilt(s) > 80);
+  assert.ok(up > 8 && up < 30, `up in ${up} frames`);
+  for (const s of all.slice(0, up)) assert.ok(Math.hypot(s.me.X - lying[0].me.X, s.me.Z - lying[0].me.Z) < 1e-9, "nobody walks lying down");
+  assert.ok(Math.hypot(m.X - lying[0].me.X, m.Z - lying[0].me.Z) > 0.1, "then they walk out");
+  assert.equal(all.at(-1).me.move, "wade");
+});
+
+// Grown-ups: a child stays at the water's edge, where there is next to nothing to wade.
+test("C4: whoever wades raises both arms over the water, and lowers them once there", () => {
+  const wades = (x) => x.move === "wade";
+  for (let from = 1, checked = 0; checked < 3; checked++) {
+    const w = game(() => true, { activity: "sea", waves: 0.2, from });
+    from = w.seed + 1;
+    w.until("wading", (s) => s.members.some(wades));
+    const m = w.g.members.find((x) => x.id === w.state.members.find(wades).id);
+    const all = sampled(w, m, wades);
+    const label = `seed ${w.seed}, ${all.length} frames`;
+    checkSmooth(all, label);
+    // Knee deep, once they had the time to raise them.
+    const deep = all.filter((s, i) => i > 12 && s.me.depth > 0.15 * s.me.Hm);
+    assert.ok(deep.length > 5, `${label}: ${deep.length} knee deep`);
+    for (const { joints, me } of deep) {
+      for (const side of [1, -1]) {
+        const [, l, h] = joints.hands[side];
+        assert.ok(side * l > 0.2, `${label}: hand ${side} out to the side: ${l.toFixed(2)} H`);
+        assert.ok(h > 0.52 && h > me.depth / me.Hm, `${label}: hand ${side} raised, over the water: ${h.toFixed(2)} H`);
+      }
+    }
+    // Once there they come down (or go on to a jump, a splash or a float).
+    const then = after(w, m, all);
+    checkSmooth(then, `${label}, after`);
+    if (then.slice(1).every((s) => !s.me.move)) for (const side of [1, -1]) assert.ok(side * then.at(-1).joints.hands[side][1] < 0.2, `${label}: hand ${side} is down`);
+  }
+});
+
 // ---- the contracts ---------------------------------------------------------------------------------------------------
 
 test("FM.bodyMoves.create: a seeded body that eases from move to move, under 0.12 H a frame", () => {
   const { bodyMoves } = load(["estelita.js", "human.js", "body-moves.js"]);
   assert.ok(bodyMoves, "FM.bodyMoves");
-  assert.deepEqual([...bodyMoves.MOVES], ["rest", "throw", "catch", "miss"]);
+  for (const name of ["rest", "throw", "catch", "miss", "dig", "wade", "splash", "jump", "float"]) assert.ok(bodyMoves.MOVES.includes(name), `MOVES: ${name}`);
   const script = [["catch", 0.6], ["rest", 1], ["miss", 0.7, { f: 0.2, l: 0, h: 0.7 }], ["catch", 0.2], ["throw", 1], ["miss", 0.9, { f: 0.2, l: 0, h: 0.9 }], ["nonsense", 0.8]];
   const run = (seed, child = false, bad = false) => {
     const mover = bodyMoves.create({ seed, child });
@@ -347,6 +582,36 @@ test("FM.bodyMoves.create: a seeded body that eases from move to move, under 0.1
     for (const side of [1, -1]) assert.ok(gap(end.hands[side], bodyMoves.STAND[side]) < 0.02, "an unknown move ends standing");
     assert.equal(end.amount, 0, "and leaves the figure's own pose");
     for (const b of run(5, child, true)) assert.ok([...b.hands[1], ...b.hands[-1], b.lean, b.knees, b.amount].every(Number.isFinite), "a point that is not a number is ignored");
+  }
+  // The castle's and the sea's moves (#670), one after another and each cut into by the next.
+  const water = { f: 0, l: 0, h: 0.35 };
+  const sea = [["wade", 0.5, water], ["splash", 1.5, water], ["float", 4], ["wade", 0.3, water], ["float", 1.5], ["jump", 0.7], ["dig", 2.5, { f: 0.3, l: 0, h: 0.1 }], ["float", 1], ["dig", 0.5], ["jump", 0.3], ["splash", 1], ["rest", 1.5]];
+  for (const child of [false, true]) {
+    const mover = bodyMoves.create({ seed: 9, child });
+    let was = plain(mover.body);
+    let lay = 0;
+    for (const [move, seconds, at = null] of sea) {
+      for (let i = 0; i < seconds * 30; i++) {
+        const b = plain(mover.step(DT, { move, k: i / (seconds * 30), at }));
+        for (const side of [1, -1]) assert.ok(gap(b.hands[side], was.hands[side]) < 0.12, `${move}, frame ${i}: a hand went ${gap(b.hands[side], was.hands[side]).toFixed(3)} H`);
+        for (const key of ["lean", "knees", "lie"]) assert.ok(Math.abs(b[key] - was[key]) < 0.12, `${move}, frame ${i}: ${key}`);
+        assert.ok(b.lie >= 0 && b.lie <= 1 && (move === "float" || b.lie <= was.lie), `${move}, frame ${i}: only a float lies down`);
+        assert.ok(b.amount >= was.amount || was.lie < 0.1, `${move}, frame ${i}: nobody snaps upright`);
+        lay = Math.max(lay, b.lie);
+        was = b;
+      }
+    }
+    assert.ok(lay > 0.99 && was.amount === 0 && was.lie < 1e-3, "it lies down, and ends standing");
+    // A whole dig ends where it begins.
+    const at = { f: 0.3, l: 0, h: 0.1 };
+    const [from, to] = [0, 1].map((k) => plain(bodyMoves.goal("dig", { child, k, at })));
+    for (const side of [1, -1]) assert.ok(gap(from.hands[side], to.hands[side]) < 1e-9);
+    for (const name of ["dig", "wade", "splash", "jump", "float"]) {
+      for (const bad of [null, { f: NaN, l: 0, h: 1 }]) {
+        const g = plain(bodyMoves.goal(name, { child, k: 0.4, at: bad }));
+        assert.ok([...g.hands[1], ...g.hands[-1], g.lean, g.knees, g.lie].every(Number.isFinite), `${name} with no point`);
+      }
+    }
   }
   // A miss goes to the point it is given, in front of the chest or over it; with none, to where a catch does.
   const high = (at) => plain(bodyMoves.goal("miss", { k: bodyMoves.CONTACT, at }).hands[1]);
