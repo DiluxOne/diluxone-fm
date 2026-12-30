@@ -18,7 +18,8 @@
 //
 // scene/life.js owns one (create) and updates and draws it each frame; it works in Node for the tests. The groups
 // keep clear of Estelita and whoever is next to her, the pier's piles and the umbrella, and never cover her; a
-// viewer's visit is never held by them (life.js starts it as before), and whoever stands in its way steps aside.
+// viewer's visit is never held by them (life.js starts it as before), and whoever stands in its way steps aside as
+// soon as it is planned and stays aside until it ends (makeWay, #656).
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const W = 1280;
@@ -69,6 +70,20 @@
   const CASTLE_DZ = 0.3;
   const FLEE_M = 0.1; // running from the foam, a child goes back this far up the beach from their spot (and aside)
   const CHILD_R = 0.2; // a child's footprint
+  // Out of a visit's way (#656, makeWay): who steps aside goes WAY_M from its row in depth, ROOM_M at least where the
+  // beach has no more. Once aside they move again only when it comes within ASIDE_KEEP_M of them, or Estelita within
+  // HER_KEEP_M (CLEAR_M before), so nobody goes back and forth on the edge of the way. A child aside is at most
+  // KID_ASIDE_M from an adult (under KEEP_M). Whoever cannot get there (HELD_MS with no way on) stays where they are,
+  // for ASIDE_REST_MS at least.
+  const WAY_M = 1;
+  const ROOM_M = 0.7;
+  const ASIDE_KEEP_M = 0.8;
+  const HER_KEEP_M = 1.5;
+  const CROSS_M = 3; // nobody crosses the way in front of a visitor nearer than this
+  const KID_ASIDE_M = 2;
+  const ASIDE_GAP_M = 0.6; // between two of them aside
+  const HELD_MS = 700;
+  const ASIDE_REST_MS = 5000;
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -242,7 +257,7 @@
         id: nextId++, gid: g.id, child, scale: child ? CHILD_SCALE : 1, human: FM.human.create(look),
         X: FM.space.toGround(x0, FM.space.fromGround(0, g.camp.Z + SLOTS[i][1])[1]).X, Z: g.camp.Z + SLOTS[i][1], x: 0, y: 0,
         heading: g.dir === 1 ? 0 : Math.PI, v: 0, depth: 0, cover: 0, lift: 0, wet: 0, act: null, nextAct: 0,
-        crouch: 0, wave: 0, pet: 0, gesture: null, hand: null, holding: false, target: null,
+        crouch: 0, wave: 0, pet: 0, gesture: null, hand: null, holding: false, target: null, aside: null,
       };
       m.Hm = look.H * FM.estelita.UNIT_M;
       m.footM = FOOT_M * m.scale;
@@ -298,10 +313,24 @@
       return Math.abs(x - dog.x) < half;
     }
 
+    // One step of what the group is doing toward (X, Z), true once there. Whoever stepped aside for a visit (#656)
+    // stays there meanwhile, but on the way out they keep walking out, on the row aside; and until then an adult does
+    // not walk off from a child who stepped aside.
+    function walk(m, g, X, Z, speed, dt, env, dog) {
+      const out = g.state === "exit";
+      if (m.aside) {
+        if (!out) return false;
+        const off = Math.abs(m.aside.Z - m.Z);
+        return stepTo(m, g, off > 0.1 ? m.X + (Math.sign(X - m.X) || 1) * off : X, m.aside.Z, speed, dt, env, dog);
+      }
+      if (!out && m.wards && m.wards.some((w) => w.aside && dist(w.aside, { X, Z }) > KID_ASIDE_M)) return false;
+      return stepTo(m, g, X, Z, speed, dt, env, dog);
+    }
+
     // One step toward (X, Z) at speed (m/s): a child keeps near an adult of theirs, nobody steps on Estelita, goes
     // through the piles or the umbrella's pole, or stands in front of her; the step never exceeds MAX_STEP_MS.
     // Returns true once there.
-    function walk(m, g, X, Z, speed, dt, env, dog) {
+    function stepTo(m, g, X, Z, speed, dt, env, dog) {
       let tx = X;
       let tz = Math.max(Z, ZMIN());
       let sp = speed;
@@ -788,7 +817,8 @@
           break;
         case "exit": {
           const cx = g.members.reduce((s, m) => s + m.x, 0) / g.members.length;
-          if (!g.out) g.out = cx < W / 2 ? -1 : 1;
+          // By the nearer side; during a visit, by the one that does not take them past Estelita.
+          if (!g.out) g.out = cx < (ctx.visiting && dog ? dog.x : W / 2) ? -1 : 1;
           // Held on their way out for long (the way round taken), they leave by the other side.
           if (t - g.since > 45000) {
             g.out = -g.out;
@@ -825,7 +855,9 @@
     // ---- each frame ---------------------------------------------------------------------------------------
 
     // ctx: { date, weather, busy (a visit, the whole audience or a friend is with her), near (whoever is
-    // next to her: [{ x, y }]), visitors (a viewer on their way to her: [{ x, y }]) }.
+    // next to her: [{ x, y }]), visitors (a viewer on their way to her, where the next one in the line comes in, marked
+    // coming, the audience's spot and the owner of a friend asked for while they arrive: [{ x, y, coming }]), visiting
+    // (true until the visit is over) }.
     function update(dt, t, env, dog, ctx) {
       const c = ctx || {};
       lastEnv = env;
@@ -841,8 +873,8 @@
         if (!g.forced && g.state === "sea" && !plan.sea && !g.leaving) endActivity(g, t, false);
         if (!g.leaving && ACTIVITIES.includes(g.state) && t - g.settledAt >= g.stay) endActivity(g, t, false);
         stepGroup(g, dt, t, env, dog, c);
-        // A visit coming in: whoever stands in its way, or next to her, steps aside.
-        if (c.visitors && c.visitors.length) for (const m of g.members) stepAside(m, g, dt, env, dog, c.visitors);
+        // A visit planned or on: whoever stands in its way, or next to her, steps aside and stays there until it ends.
+        makeWay(g, dt, t, env, dog, c);
         for (const m of g.members) {
           // However many steps the frame took, they never cover more than MAX_STEP_MS: nobody jumps.
           const d = Math.hypot(m.X - m.fromX, m.Z - m.fromZ);
@@ -864,24 +896,106 @@
       }
     }
 
-    // The visit's way: from where the visitor is to her, a meter either side in depth, and CLEAR_M round her.
-    function stepAside(m, g, dt, env, dog, visitors) {
-      if (m.depth > 0.05 || !dog || !Number.isFinite(dog.x)) return;
-      const her = FM.space.toGround(dog.x, dog.y);
-      for (const v of visitors) {
-        const p = FM.space.toGround(v.x, v.y);
-        const lo = Math.min(p.X, her.X);
-        const hi = Math.max(p.X, her.X);
-        const inPath = m.X > lo - 0.5 && m.X < hi + 0.5 && Math.abs(m.Z - p.Z) < 1;
-        const nearHer = dist(m, her) < CLEAR_M;
-        if (!inPath && !nearHer) continue;
-        // Up the beach toward the water's edge, or along it away from her when there is no room up there.
-        const top = Zof(dryLine(env) + 6);
-        const away = Math.sign(m.X - her.X) || 1;
-        const goal = m.Z < top - 0.05 ? { X: m.X + (nearHer ? away * 0.5 : 0), Z: top } : { X: m.X + away * 1.5, Z: m.Z };
-        walk(m, g, goal.X, goal.Z, SPEED.walk, dt, env, dog);
+    // ---- out of a visit's way (#656) ----------------------------------------------------------------------
+
+    // Whoever is in a visit's way gets a place aside (m.aside) and walks to it, then waits there facing her until the
+    // visit is over, when what they were doing takes them back.
+    function makeWay(g, dt, t, env, dog, c) {
+      const visitors = c.visitors || [];
+      if (!(c.visiting || visitors.length) || !dog || !Number.isFinite(dog.x)) {
+        for (const m of g.members) m.aside = null;
         return;
       }
+      const her = FM.space.toGround(dog.x, dog.y);
+      const ways = visitors.map((v) => ({ ...FM.space.toGround(v.x, v.y), coming: Boolean(v.coming) }));
+      if (ways.length) for (const m of g.members) {
+        if (m.depth > 0.05 || ballComing(g, m) || (m.aside && t < m.aside.rest)) continue;
+        const to = placeAside(m, g, her, ways, env, dog);
+        if (to && !(m.aside && dist(to, m.aside) < 0.1)) sendAside(m, to, t);
+      }
+      keepTogether(g, her, t, dog);
+      if (g.state === "exit") return; // walk takes them out along the row aside
+      for (const m of g.members) {
+        if (!m.aside) continue;
+        if (stepTo(m, g, m.aside.X, m.aside.Z, SPEED.walk, dt, env, dog)) face(m, her.X, her.Z, dt);
+        const left = dist(m, m.aside);
+        // Pushed off it as Estelita goes by, they stay where that leaves them: no walking back to be pushed again.
+        if (m.aside.left < 0.05 && left >= 0.05) sendAside(m, m, t, m.aside.rest);
+        else if (left < 0.05 || left < m.aside.left - 0.02) Object.assign(m.aside, { left, since: t });
+        else if (t - m.aside.since > HELD_MS) sendAside(m, m, t, t + ASIDE_REST_MS);
+      }
+    }
+
+    // Their place aside: left and since tell whether they are still getting nearer to it.
+    function sendAside(m, to, t, rest = 0) {
+      m.aside = { X: to.X, Z: to.Z, left: Infinity, since: t, rest };
+    }
+
+    // Is the ball on its way to their hand or foot (a moment)? They take it first, so it never jumps to them.
+    function ballComing(g, m) {
+      const b = g.ball;
+      if (!b || b.chaser) return false;
+      if (b.state === "rolling") return b.to === m.id;
+      return b.state === "flying" && (b.kind === "throw" ? b.to : b.by) === m.id;
+    }
+
+    // Where they step aside to, { X, Z }, or null when they are out of the way: from each visitor to her, WAY_M either
+    // side of the visitor's row, and CLEAR_M round her (on their way out of the beach they only change row).
+    function placeAside(m, g, her, ways, env, dog) {
+      const between = ways.filter((p) => m.X > Math.min(p.X, her.X) - 0.5 && m.X < Math.max(p.X, her.X) + 0.5);
+      const inWay = between.some((p) => Math.abs(m.Z - p.Z) < (m.aside ? ASIDE_KEEP_M : WAY_M));
+      const nearHer = g.state !== "exit" && dist(m, her) < (m.aside ? HER_KEEP_M : CLEAR_M);
+      if (!inWay && !nearHer) return null;
+      const away = Math.sign(m.X - her.X) || 1;
+      let { X, Z } = m.aside || m;
+      if (inWay) {
+        // In depth to the side with room for them: toward the water's edge when WAY_M fits there, else toward the
+        // camera. Already aside they keep to their side; they cross to the other only when theirs has no room left
+        // and every visitor is still CROSS_M away or yet to come in.
+        const rows = between.map((p) => p.Z);
+        const [lo, hi] = [Math.min(...rows), Math.max(...rows)];
+        const up = { Z: Math.min(hi + WAY_M, Zof(dryLine(env) + SAND_ROW)) };
+        const down = { Z: Math.max(lo - WAY_M, ZMIN()) };
+        up.room = up.Z - hi;
+        down.room = lo - down.Z;
+        let side = [up, down].find((s) => s.room > WAY_M - 1e-6) || (up.room >= down.room ? up : down);
+        if (m.aside) {
+          const mine = Math.abs(up.Z - Z) < Math.abs(down.Z - Z) ? up : down;
+          if (mine.room >= ROOM_M || side.room < ROOM_M || between.some((p) => !p.coming && Math.abs(p.X - m.X) < CROSS_M)) side = mine;
+        }
+        Z = side.Z;
+        // No side has room: along the beach, away from her.
+        if (side.room < ROOM_M && !m.aside) X += away * 1.5;
+      }
+      // And along the beach until they are CLEAR_M from her.
+      if (nearHer) X = her.X + away * Math.max(Math.abs(X - her.X), Math.sqrt(Math.max(0, CLEAR_M ** 2 - (Z - her.Z) ** 2)));
+      while (g.members.some((o) => o !== m && o.aside && dist(o.aside, { X, Z }) < ASIDE_GAP_M)) X += away * ASIDE_GAP_M;
+      return standing(m, X, Z, away, dog);
+    }
+
+    // A place someone can stand on: in the frame when they are in it, never in front of Estelita, and clear of her,
+    // the piles and the umbrella.
+    function standing(m, X, Z, away, dog) {
+      let x = X;
+      if (m.x > 0 && m.x < W) {
+        const ppm = FM.space.ppm(FM.space.fromGround(0, Z)[1]);
+        x = clamp(X, (EDGE_PX / 2 - FM.space.CENTER_X) / ppm, (W - EDGE_PX / 2 - FM.space.CENTER_X) / ppm);
+      }
+      for (let i = 0; i < 20 && covers(m, x, Z, dog); i++) x += away * 0.15;
+      const [nx, nz] = keepOut(m, x, Z, dog);
+      return { X: nx, Z: nz };
+    }
+
+    // A child and their adult step aside together when only one of them would leave them too far apart.
+    function keepTogether(g, her, t, dog) {
+      const kids = g.members.filter((m) => m.child);
+      kids.forEach((m, i) => {
+        const a = nearestAdult(g, m);
+        if (!a || !(m.aside || a.aside) || dist(m.aside || m, a.aside || a) <= KID_ASIDE_M) return;
+        const [lead, other] = a.aside ? [a, m] : [m, a];
+        const away = Math.sign(lead.aside.X - her.X) || 1;
+        sendAside(other, standing(other, lead.aside.X + away * 0.8 * (1 + (other.child ? i : 0)), lead.aside.Z, away, dog), t);
+      });
     }
 
     // How the water covers them now: the depth where they stand, less a jump (more while floating).
@@ -1137,6 +1251,7 @@
           members: g.members.map((m) => ({
             id: m.id, child: m.child, x: m.x, y: m.y, X: m.X, Z: m.Z, heading: m.heading, hand: m.hand ? [...m.hand] : null, footM: m.footM,
             depth: m.depth, cover: m.cover, lift: m.lift, wet: m.wet, band: band(m.depth), act: m.act ? m.act.kind : null, Hm: m.Hm,
+            aside: m.aside ? { X: m.aside.X, Z: m.aside.Z } : null, // out of a visit's way (#656)
           })),
           ball: pose(g),
         })),

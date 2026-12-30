@@ -427,3 +427,138 @@ test("families.spawn brings a group of maxPeople at most, for what the plan and 
   assert.deepEqual([...sizes.values()], [1, 1, 2, 3, 4, 4], "and groups that large do come");
   assert.equal(FM.families.create({ random: seeded(1) }).spawn(1000, env, her, ctx, "castle", true), null, "an unknown activity");
 });
+
+// ---- out of a visit's way (#656) ----------------------------------------------------------------------------------
+
+// A group alone with a lying Estelita, at `row` and x 300, and the context a visit gives them: step(seconds, ctx,
+// each) runs frames.
+function withVisit(activity, { seed = 1, waves = 0.5, row = 600, options = {} } = {}) {
+  const FM = load(["estelita.js", "human.js", "life.js"], { random: seeded(seed + 7919) });
+  const fam = FM.families.create({ random: seeded(seed), ...options });
+  const env = { period: "day", waves, light: 1, weather: CLEAR_25 };
+  const dog = { x: 300, y: row, asleep: false, speed: 0, r: 0.42 };
+  const base = { date: new Date(JANUARY_15H), weather: CLEAR_25, busy: false, near: [], visitors: [], visiting: false };
+  let t = 0;
+  const g = fam.spawn(t, env, dog, base, activity, true);
+  assert.ok(g, "the group came");
+  const step = (seconds, ctx = {}, each = () => {}) => {
+    for (const end = t + seconds * 1000; t < end; ) {
+      t += 1000 / 30;
+      fam.update(1 / 30, t, env, dog, { ...base, ...ctx });
+      each(t);
+    }
+  };
+  // Puts a member at a point on the ground.
+  const put = (m, X, Z) => {
+    const [x, y] = FM.space.fromGround(X, Z);
+    Object.assign(m, { X, Z, x, y, aside: null });
+  };
+  return { FM, fam, env, dog, g, step, put, Zof: (y) => FM.space.toGround(0, y).Z, get t() { return t; } };
+}
+
+test("a member in a visit's way steps aside to the side with room, and stays there until the visit is over (#656)", () => {
+  // The visitor comes from the right on a row; the band's edges are the dry line and row 566.
+  const cases = [
+    { what: "toward the water's edge", waves: 0.2, row: 560, side: 1 },
+    { what: "toward the camera when the water is near", waves: 0.2, row: 510, side: -1 },
+  ];
+  for (const { what, waves, row, side } of cases) {
+    const w = withVisit("sand", { waves });
+    w.step(60);
+    const Z = w.Zof(row);
+    const visitors = [{ x: 1200, y: row }];
+    const ctx = { visiting: true, busy: true, visitors };
+    w.g.members.forEach((m, i) => w.put(m, 1 + i * 0.8, Z));
+    w.step(2.5, ctx);
+    const at = w.g.members.map((m) => {
+      assert.ok(Math.abs((m.Z - Z) * side - 1) < 0.1, `${what}: a meter from the row, at ${(m.Z - Z).toFixed(2)} m`);
+      return [m.X, m.Z];
+    });
+    // Nobody left to clear the way for (the visitor is with her, or on their way out): they wait where they are.
+    w.step(20, { visiting: true, busy: true });
+    assert.deepEqual(w.g.members.map((m) => [m.X, m.Z]), at, `${what}: they stay aside`);
+    assert.ok(w.fam.state.groups[0].members.every((m) => m.aside), "and say so");
+    w.step(10);
+    assert.ok(w.fam.state.groups[0].members.every((m) => m.aside === null), "the visit over, they go on");
+    assert.notDeepEqual(w.g.members.map((m) => [m.X, m.Z]), at);
+  }
+});
+
+test("with no meter free on either side they take what there is, along the beach too when that is little (#656)", () => {
+  // Waves at 1: the band is little more than a meter deep.
+  for (const [row, along] of [[552, true], [562, false]]) {
+    const w = withVisit("ball", { waves: 0.5 });
+    w.step(1);
+    w.env.waves = 1;
+    const Z = w.Zof(row);
+    const m = w.g.members[0];
+    w.g.members.forEach((o, i) => w.put(o, 1 + i * 1.5, Z));
+    w.step(3, { visiting: true, busy: true, visitors: [{ x: 1200, y: row }] });
+    assert.ok(Math.abs(m.Z - Z) > 0.5, `row ${row}: ${Math.abs(m.Z - Z).toFixed(2)} m aside`);
+    assert.equal(m.X > 1.5, along, `row ${row}: moved along the beach by ${(m.X - 1).toFixed(2)} m`);
+  }
+});
+
+test("stepping aside a child stays near an adult, whoever of them was in the way (#656)", () => {
+  for (const seed of [1, 2, 3, 4]) {
+    for (const who of ["child", "adult"]) {
+      const w = withVisit("sand", { seed });
+      w.step(60);
+      const Z = w.Zof(560);
+      const inWay = w.g.members.filter((m) => m.child === (who === "child"));
+      const rest = w.g.members.filter((m) => !inWay.includes(m));
+      inWay.forEach((m, i) => w.put(m, 0.5 + i * 0.7, Z));
+      rest.forEach((m, i) => w.put(m, 0.5 + i * 0.7, Z + 1.9));
+      const kids = w.g.members.filter((m) => m.child);
+      const check = () => {
+        for (const k of kids) {
+          const near = Math.min(...w.g.members.filter((a) => !a.child).map((a) => Math.hypot(a.X - k.X, a.Z - k.Z)));
+          assert.ok(near <= 3, `seed ${seed}, ${who}: a child ${near.toFixed(2)} m from the nearest adult`);
+        }
+      };
+      w.step(6, { visiting: true, busy: true, visitors: [{ x: 1200, y: 560 }] }, check);
+      assert.ok(inWay.every((m) => Math.abs(m.Z - Z) >= 0.95), `seed ${seed}, ${who}: out of the way`);
+    }
+  }
+});
+
+test("a group that is leaving still leaves during a visit, on the row aside, also with only its child in the way (#656)", () => {
+  for (const only of [null, "child"]) {
+    const w = withVisit("sand", { options: { stayS: [5, 5] } });
+    while (w.g.state !== "exit") w.step(1 / 30);
+    const row = 560;
+    const Z = w.Zof(row);
+    // About to walk out as the visit comes in.
+    w.g.members.forEach((m, i) => w.put(m, 0.5 + i * 0.7, only && !m.child ? Z + 1.2 : Z));
+    w.g.out = null;
+    w.step(40, { visiting: true, busy: true, visitors: [{ x: 1200, y: row }] });
+    assert.equal(w.fam.groups.length, 0, `${only || "everyone"} in the way: they left`);
+    const { x } = w.fam.state.departed[0];
+    assert.ok(x > 1280, `they left at x ${Math.round(x)}: away from her, not past her`);
+  }
+});
+
+test("whoever the ball is on its way to takes it before stepping aside: it never jumps to them (#656)", () => {
+  let waited = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const w = withVisit("ball", { seed });
+    for (let i = 0; i < 6000 && !(w.g.ball && w.g.ball.state === "flying" && w.g.ball.kind === "throw" && !w.g.ball.miss); i++) w.step(1 / 30);
+    if (!w.g.ball || w.g.ball.state !== "flying") continue; // this group kicks it
+    const to = w.g.members.find((m) => m.id === w.g.ball.to);
+    let last = w.fam.state.groups[0].ball;
+    const ctx = { visiting: true, busy: true, visitors: [{ x: 1200, y: to.y }, { x: 20, y: to.y }] };
+    w.dog.y = to.y;
+    w.step(4, ctx, () => {
+      const b = w.fam.state.groups[0].ball;
+      // Turning round takes it from one side of them to the other, under half a meter (50 px).
+      if (last && b) assert.ok(Math.hypot(b.x - last.x, b.y - last.y) < 70, `seed ${seed}: the ball jumped ${Math.hypot(b.x - last.x, b.y - last.y).toFixed(0)} px`);
+      if (b && b.state === "arc") {
+        waited++;
+        assert.equal(to.aside, null, `seed ${seed}: they left before it reached them`);
+      }
+      last = b;
+    });
+    assert.ok(to.aside, `seed ${seed}: then they step aside`);
+  }
+  assert.ok(waited > 0, "a ball was in the air");
+});
