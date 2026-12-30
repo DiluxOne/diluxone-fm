@@ -331,7 +331,6 @@ test("C5: a play visit throws with the whole body; Estelita looks at the ball be
     ({ samples: seen, shots } = await record());
   });
   for (const [name, url] of Object.entries(shots)) await testInfo.attach(`throw-${name}.png`, { body: Buffer.from(url!.split(",")[1], "base64"), contentType: "image/png" });
-  console.log("DBG", JSON.stringify(seen.filter((s, i) => i === 0 || s.state !== seen[i - 1].state || s.ball !== seen[i - 1].ball || s.step !== seen[i - 1].step)));
   const first = seen.findIndex((s) => s.ball === "flying");
   expect(first).toBeGreaterThan(0);
   const before = seen.slice(0, first);
