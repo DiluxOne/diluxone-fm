@@ -1,0 +1,10 @@
+{
+  "kind": "merge-decision",
+  "pull_request": 673,
+  "decided": "policy",
+  "rule": "scripts/autopilot.py#dependabot-decide",
+  "head": "d75566ed0967e14c32fae7937d4f11d64201eac5",
+  "policy": "DiluxOne/.github@34e275d07787e11e1fb626f3b77369174d57b48a",
+  "at": "2026-12-30T12:09:35Z",
+  "run": "https://github.com/DiluxOne/diluxone-fm/actions/runs/52746419503"
+}
