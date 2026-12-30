@@ -22,10 +22,13 @@ function fakeDog() {
   };
 }
 
-function simulate(period, minutes, seed, beach, everyMinute) {
+// clock: the date and hour the run starts at (the beach groups of summer come by it, #577); none by default.
+function simulate(period, minutes, seed, beach, everyMinute, clock) {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   const life = FM.life.create({ random: seeded(seed) });
   if (beach) FM.life.setBeach(beach);
+  let now = clock;
+  if (clock) FM.clock = { now: () => new Date(now) };
   const dog = fakeDog();
   const env = { period, waves: 0.5, light: period === "night" ? 0.4 : 1 };
   const stats = { maxPeople: 0, maxLooseDogs: 0, greetings: 0, birds: 0, kinds: new Set(), outOfLane: 0, arrivals: [], friendAt: null };
@@ -34,6 +37,7 @@ function simulate(period, minutes, seed, beach, everyMinute) {
   const ctx = fakeContext();
   for (let i = 0; i < 30 * 60 * minutes; i++) {
     const t = i * FRAME;
+    if (clock) now += FRAME;
     if (everyMinute && i > 0 && i % (30 * 60) === 0) everyMinute(FM);
     life.update(1 / 30, t, env, dog.info());
     const it = life.interest(dog.info().x, dog.info().y, t);
@@ -48,7 +52,7 @@ function simulate(period, minutes, seed, beach, everyMinute) {
     }
     if (stats.friendAt === null && life.friend) stats.friendAt = t / 60000;
     const people = life.entities.filter((e) => e.kind === "person");
-    stats.maxPeople = Math.max(stats.maxPeople, people.length);
+    stats.maxPeople = Math.max(stats.maxPeople, people.length + life.families.people);
     stats.maxLooseDogs = Math.max(stats.maxLooseDogs, life.entities.filter((e) => e.kind === "dog" && !e.leashed).length);
     for (const e of life.entities) {
       const kind = e.kind === "person" ? e.style : e.kind;
@@ -1148,13 +1152,15 @@ test("a beach chair the swash reaches is folded and picked up before stepping aw
 // #530 C2: "Estelita y la playa" in Administración sets the beach's life (FM.life.setBeach): how many come (density),
 // the most people at once, and whether friends come on their own and the least minutes between them.
 test("C2 (#530): setBeach caps the people at once and switches the friends' visits", () => {
-  const low = simulate("day", 60, 5, { density: 0.5, peopleMax: 3, friends: true, friendPauseMin: 6 });
+  // A January afternoon, so the beach groups come too: the cap counts the walkers and them (#655).
+  const january = new Date("2027-01-14T18:00:00Z").getTime();
+  const low = simulate("day", 60, 5, { density: 0.5, peopleMax: 3, friends: true, friendPauseMin: 6 }, null, january);
   assert.ok(low.maxPeople <= 3, `people at once: ${low.maxPeople}`);
   // At the busiest density the cap still holds, and it is reached.
-  const busy = simulate("day", 30, 7, { density: 2, peopleMax: 3, friends: true, friendPauseMin: 6 });
+  const busy = simulate("day", 30, 7, { density: 2, peopleMax: 3, friends: true, friendPauseMin: 6 }, null, january);
   assert.ok(busy.maxPeople <= 3, `people at once at density 2: ${busy.maxPeople}`);
   assert.equal(busy.maxPeople, 3, "three at once do come on a busy day");
-  const one = simulate("day", 30, 7, { density: 2, peopleMax: 1, friends: true, friendPauseMin: 6 });
+  const one = simulate("day", 30, 7, { density: 2, peopleMax: 1, friends: true, friendPauseMin: 6 }, null, january);
   assert.ok(one.maxPeople <= 1, `people at once with a cap of 1: ${one.maxPeople}`);
 
   // Friends on (today's default): one comes within the hour by day. Off: never.

@@ -231,7 +231,7 @@ export const DEFAULTS: Settings = Object.freeze({
   tuning: { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 },
   mix: { musicDb: 0, effectsDb: 0 },
   // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
-  beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 },
+  beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 3, friends: true, friendPauseMin: 6 },
   youtube: {
     silentWarnHours: 2,
     marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300,

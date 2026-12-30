@@ -14,7 +14,7 @@ import { chromium, type Browser } from "@playwright/test";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCENE = path.join(ROOT, "scene");
 // In the order scene/index.html loads them.
-const FILES = ["weather-model.js", "space.js", "body-space.js", "beach.js", "pier.js", "sky-weather.js", "type-scale.js", "estelita.js", "human.js", "friends.js", "ball.js", "life.js"];
+const FILES = ["weather-model.js", "space.js", "body-space.js", "beach.js", "pier.js", "sky-weather.js", "type-scale.js", "estelita.js", "human.js", "friends.js", "ball.js", "beach-turn.js", "life.js"];
 
 // Playwright's own Chromium when it is installed (`make pre-pr`, the e2e job), else the runner's Chrome or Chromium.
 function browserPath(): string | undefined {

@@ -1,0 +1,173 @@
+// One happening at a time (#655, part P2 of #652): scene/beach-turn.js (FM.beachTurn) is the only clock that brings
+// people, dogs, Estelita's friend and the beach groups. The hours below are measured from the outside, by who is
+// inside the frame, never by the planner's own state, with a real Estelita on the beach.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { load, seeded } = require("./helpers/scene-sandbox.js");
+
+const W = 1280;
+// Argentina is UTC−3: 15:00 there is 18:00 UTC.
+const JANUARY_15H = new Date("2027-01-14T18:00:00Z").getTime();
+const CLEAR_30 = { temperature: 30, precipitation: 0, windKmh: 10, storm: false };
+const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const FPS = 10;
+const HOUR_S = 3600;
+const FRAME_MS = 1000 / FPS;
+
+// Who is on the beach by its own, each under the happening it belongs to: a walker and their dog are one, the friend
+// and its owner one, a group one. { key, kind, x, person } each.
+function present(life) {
+  const out = [];
+  for (const e of life.entities) {
+    if (e.kind !== "person" && e.kind !== "dog") continue;
+    const lead = e.kind === "dog" && e.owner && !e.friendSession ? e.owner : e;
+    if (e.friendSession) out.push({ key: "friend", kind: "friend", x: e.x, person: e.kind === "person" });
+    else if (lead.kind === "dog") out.push({ key: `dog:${e.id}`, kind: "loose_dog", x: e.x, person: false });
+    else out.push({ key: `walker:${lead.id}`, kind: lead.greet ? "greeter" : lead.style === "leash" ? "walker_dog" : "passer", x: e.x, person: e.kind === "person" });
+  }
+  for (const g of life.families.groups) for (const m of g.members) out.push({ key: `group:${g.id}`, kind: "group", x: m.x, person: true });
+  return out;
+}
+
+// A simulated January hour at 15:00 and 30 °C: { most (happenings in the frame at once), people (at once on the
+// beach), cap, list ([{ key, kind, from, to }] by when each was in the frame, ms), stays (each group's, ms), alone (the
+// share of the hour with nobody in the frame) }.
+function hour(seed, density) {
+  const FM = load(["estelita.js", "human.js", "life.js"], { random: seeded(seed + 7919) });
+  let now = JANUARY_15H;
+  FM.clock = { now: () => new Date(now) };
+  const life = FM.life.create({ random: seeded(seed) });
+  if (density !== undefined) FM.life.setBeach({ density });
+  const estelita = FM.estelita.create({ random: seeded(seed + 1) });
+  const env = { estelita: "watching_sea", bpm: 84, period: "day", waves: 0.5, light: 1, weather: CLEAR_30, life };
+  const out = { seed, most: 0, people: 0, cap: FM.life.beach.peopleMax, list: [], stays: [], alone: 0 };
+  const seen = new Map();
+  const groups = new Map();
+  let empty = 0;
+  for (let i = 0; i < HOUR_S * FPS; i++) {
+    const t = i * FRAME_MS;
+    now += FRAME_MS;
+    estelita.update(1 / FPS, t, env);
+    life.update(1 / FPS, t, env, estelita.info());
+    const all = present(life);
+    const inFrame = all.filter((p) => p.x >= 0 && p.x <= W);
+    const keys = new Set(inFrame.map((p) => p.key));
+    out.most = Math.max(out.most, keys.size);
+    out.people = Math.max(out.people, all.filter((p) => p.person).length);
+    if (!keys.size) empty++;
+    for (const p of inFrame) {
+      let h = seen.get(p.key);
+      if (!h || (p.key === "friend" && t - h.to > 20000)) {
+        h = { key: p.key, kind: p.kind, from: t, to: t };
+        seen.set(p.key, h);
+        out.list.push(h);
+      }
+      h.to = t;
+    }
+    for (const g of life.families.groups) {
+      const s = groups.get(g.id) || {};
+      groups.set(g.id, s);
+      if (s.settled === undefined && g.state !== "arrive") s.settled = t;
+      if (s.left === undefined && g.leaving) {
+        s.left = t;
+        out.stays.push(s.left - s.settled);
+      }
+    }
+  }
+  out.alone = empty / (HOUR_S * FPS);
+  return out;
+}
+
+// The calms between two happenings, ms: from the last one's last moment in the frame to the next one's first.
+const calms = (h) => h.list.slice(1).map((x, i) => x.from - h.list[i].to);
+
+let shared = null;
+const hours = () => (shared = shared || SEEDS.map((seed) => hour(seed)));
+
+test("scene/index.html and the sandbox load the planner before life.js", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
+  const at = (file) => html.indexOf(`src="${file}"`);
+  assert.ok(at("beach-turn.js") > at("families.js"), "after families.js");
+  assert.ok(at("beach-turn.js") < at("life.js"), "before life.js");
+  assert.equal(typeof load(["estelita.js", "human.js", "life.js"]).beachTurn?.create, "function");
+});
+
+test("C1: a January hour at 30 °C over 10 seeds: never more than one happening at a time, nor more people than peopleMax", () => {
+  for (const h of hours()) {
+    assert.ok(h.list.length >= 10, `seed ${h.seed}: only ${h.list.length} happenings came`);
+    assert.equal(h.most, 1, `seed ${h.seed}: ${h.most} happenings in the frame at once`);
+    assert.equal(h.cap, 3, "peopleMax by default");
+    assert.ok(h.people <= h.cap, `seed ${h.seed}: ${h.people} people at once, over ${h.cap}`);
+  }
+});
+
+// ---- the planner itself ----------------------------------------------------------------------------------------
+
+const ALL = ["passer", "greeter", "walker_dog", "loose_dog", "friend", "group"];
+const SEC = 1000;
+
+// The planner with a hand on it: tick(seconds, { allowed, density, here }) and start.
+function planner(seed = 1) {
+  const FM = load(["beach-turn.js"]);
+  assert.ok(FM.beachTurn, "FM.beachTurn is there");
+  const turn = FM.beachTurn.create({ random: seeded(seed) });
+  return {
+    turn,
+    tick: (s, { allowed = ALL, density = 1, here = false } = {}) => ({ ...turn.tick(s * SEC, { allowed, density, inFrame: () => here }) }),
+    start: (kind, s) => turn.start(kind, [`${kind}@${s}`], s * SEC),
+    // The first second from `from` at which someone is due (null within an hour), with these options.
+    due(from, options) {
+      for (let s = from; s < from + 3600; s += 0.5) {
+        const r = this.tick(s, options);
+        if (r.due) return { s, kind: r.kind };
+      }
+      return null;
+    },
+  };
+}
+
+test("the planner holds one happening until it is out, then a calm; tick changes nothing until start", () => {
+  const p = planner();
+  assert.deepEqual(p.tick(0), { due: false, kind: null }, "it opens with a calm");
+  const first = p.due(0);
+  assert.ok(first.s >= 30 && first.s <= 90, `the first after ${first.s} s`);
+  assert.equal(p.tick(first.s + 5).due, true, "still due while nobody was started");
+  assert.equal(p.tick(first.s + 5, { allowed: [] }).due, false, "nobody allowed, nobody due");
+  assert.deepEqual(p.tick(first.s + 5, { allowed: ["passer"] }), { due: true, kind: "passer" }, "asked again without the rest");
+  p.start("passer", first.s + 5);
+  assert.equal(p.turn.state().on.kind, "passer");
+  for (let s = first.s + 6; s < first.s + 60; s++) assert.equal(p.tick(s, { here: true }).due, false, "one at a time");
+  const gone = first.s + 60;
+  assert.equal(p.tick(gone).due, false, "out of the frame: a calm");
+  const { on, calmUntil } = p.turn.state();
+  assert.equal(on, null);
+  assert.ok(calmUntil >= (gone + 30) * SEC && calmUntil <= (gone + 90) * SEC, `calm until ${calmUntil}`);
+  assert.equal(p.tick(calmUntil / SEC - 1).due, false);
+  assert.equal(p.tick(calmUntil / SEC + 1).due, true);
+});
+
+test("pause holds the turn, and resume starts a fresh calm", () => {
+  const p = planner(3);
+  p.tick(0);
+  p.turn.pause(20 * SEC);
+  assert.equal(p.due(20), null, "nobody is due while it is paused");
+  p.turn.resume(4000 * SEC);
+  const next = p.due(4000);
+  assert.ok(next.s >= 4030 && next.s <= 4090, `after a fresh calm: ${next.s - 4000} s`);
+  // Paused with someone on the beach: they still leave, and the calm is counted from resume.
+  p.start("passer", next.s);
+  p.turn.pause((next.s + 5) * SEC);
+  p.tick(next.s + 10, { here: false });
+  assert.equal(p.turn.state().on, null, "the one on the beach left meanwhile");
+  p.turn.resume((next.s + 40) * SEC);
+  const after = p.due(next.s + 40);
+  assert.ok(after.s >= next.s + 70 && after.s <= next.s + 130, `a fresh calm from resume: ${after.s - next.s - 40} s`);
+  // Resumed with them still there: the calm waits for them to leave.
+  p.start("passer", after.s);
+  p.turn.pause((after.s + 5) * SEC);
+  p.turn.resume((after.s + 10) * SEC);
+  assert.equal(p.tick(after.s + 200, { here: true }).due, false);
+  assert.equal(p.tick(after.s + 201).due, false, "gone now: the calm starts");
+});
