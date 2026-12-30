@@ -13,17 +13,13 @@ import { startStack, type Stack } from "./stack";
 let stack: Stack;
 let scene: Page;
 
-async function open(browser: Browser) {
-  // A reading every second from the fake, so a scenario reaches the scene at once.
-  stack = await startStack("development", {}, undefined, () => ({ FM_WEATHER_EVERY_MS: "1000" }));
+// A reading every second from the fake, so a scenario reaches the scene at once.
+const everySecond = () => ({ FM_WEATHER_EVERY_MS: "1000" });
+
+async function openScene(browser: Browser) {
   scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await scene.goto(stack.sceneUrl);
   await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
-}
-
-async function close() {
-  await scene?.close();
-  await stack?.stop();
 }
 
 test.afterEach(async ({}, testInfo) => {
@@ -48,8 +44,14 @@ const seen = () =>
 
 test.describe("2026-12-25 at 20:15", () => {
   test.describe.configure({ mode: "serial" });
-  test.beforeAll(({ browser }) => open(browser));
-  test.afterAll(close);
+  test.beforeAll(async ({ browser }) => {
+    stack = await startStack("development", {}, undefined, everySecond);
+    await openScene(browser);
+  });
+  test.afterAll(async () => {
+    await scene?.close();
+    await stack?.stop();
+  });
 
   for (const [scenario, label] of [["2026-12-25-storm", "storm (code 95)"], ["2026-12-25-showers", "showers (code 80)"]] as const) {
     test(`C7: the recorded 2026-12-25 ${label} reaches the scene with no rain, no lightning, nublado and no shelter`, async () => {
@@ -87,8 +89,14 @@ test.describe("2026-12-25 at 20:15", () => {
 });
 
 test.describe("2026-12-29 at 17:40", () => {
-  test.beforeAll(({ browser }) => open(browser));
-  test.afterAll(close);
+  test.beforeAll(async ({ browser }) => {
+    stack = await startStack("development", {}, undefined, everySecond);
+    await openScene(browser);
+  });
+  test.afterAll(async () => {
+    await scene?.close();
+    await stack?.stop();
+  });
 
   test("C8: the storm of 2026-12-29 under a full sun, with the satellite down, reaches the scene as despejado, dry and with no shelter", async ({}, testInfo) => {
     const LINE = "28 °C · despejado · Clima: Open-Meteo.com";
