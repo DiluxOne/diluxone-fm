@@ -1157,9 +1157,8 @@ test("C2 (#530): setBeach caps the people at once and switches the friends' visi
   const low = simulate("day", 60, 5, { density: 0.5, peopleMax: 3, friends: true, friendPauseMin: 6 }, null, january);
   assert.ok(low.maxPeople <= 3, `people at once: ${low.maxPeople}`);
   // At the busiest density the cap still holds, and it is reached.
-  const busy = simulate("day", 30, 7, { density: 2, peopleMax: 3, friends: true, friendPauseMin: 6 }, null, january);
-  assert.ok(busy.maxPeople <= 3, `people at once at density 2: ${busy.maxPeople}`);
-  assert.equal(busy.maxPeople, 3, "three at once do come on a busy day");
+  const busy = [7, 8, 9].map((seed) => simulate("day", 60, seed, { density: 2, peopleMax: 3, friends: true, friendPauseMin: 6 }, null, january).maxPeople);
+  assert.equal(Math.max(...busy), 3, `at density 2 three at once do come, and never more: ${busy}`);
   const one = simulate("day", 30, 7, { density: 2, peopleMax: 1, friends: true, friendPauseMin: 6 }, null, january);
   assert.ok(one.maxPeople <= 1, `people at once with a cap of 1: ${one.maxPeople}`);
 
