@@ -2043,7 +2043,9 @@
       p.pickAdj = adj;
       p.reachingFor = p.crouch > 0.97 ? [at.x, at.y] : null; // where the hand is going (scene/ball.js, before it is drawn)
       const u = (at.x + adj[0] - p.x) / s;
-      const h = (at.sy - at.y) / s;
+      // Its height above the sand under their feet (raised by the dune by `lift`): counted from the flat row, the dune
+      // under them would read as height and push the reach that far ahead of the ball, out of the hand's reach (#553).
+      const h = (at.sy - lift - at.y) / s;
       const z = ((at.y + adj[1] - (p.y - lift)) / s + h) / FM.estelita.K;
       const c = Math.cos(p.heading);
       const sn = Math.sin(p.heading);

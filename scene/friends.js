@@ -98,6 +98,7 @@
   const BALL_MARGIN_M = 0.6;
   const BALL_WAIT_M = 1.8;
   const TUG_RUN_MAX_MS = 7000; // a tug's run with the stick lasts this long at most before they pull again
+  const TUG_GRAB_MAX_MS = 6000; // ... and its grab this long: mouths that never settle on the stick end it in a run (#553)
   const BALL_AT_M = 0.9; // the favourite this close to the ball is at it: the turns of #368 may start
   const DUNE_CLEAR_M = 0.6; // m past the dune's foot the thrown ball lands, at the least
   // The repertoire: how long each routine lasts (s) and the moves in it.
@@ -402,6 +403,7 @@
     function grabStick(r, t, env, her, fr) {
       r.mode = "grab";
       r.nearSince = 0;
+      r.grabSince = t;
       r.side = her.X < fr.X ? 1 : -1;
       r.off0 = NOSE_TO_NOSE + STICK_M;
       if (!r.off) r.off = r.off0;
@@ -606,10 +608,14 @@
             }
           }
           const drifted = r.mode === "pull" && gap !== null && gap > (1 + STICK_DRIFT) * STICK_M;
-          if (r.mode === "pull" && (t > r.until2 || drifted)) {
+          // A grab whose mouths never settle on the stick's length (a head turned away, a friend parked at its spot's
+          // limit) would hold both dogs still: after TUG_GRAB_MAX_MS the one carrying the stick runs off with it.
+          const stalled = r.mode === "grab" && t - r.grabSince > TUG_GRAB_MAX_MS;
+          if ((r.mode === "pull" && (t > r.until2 || drifted)) || stalled) {
+            const carrier = stalled && s.stick !== "between" ? s.stick : null;
             r.mode = "run";
             r.runSince = t;
-            r.winner = rnd() < 0.5 ? "her" : "friend";
+            r.winner = carrier || (rnd() < 0.5 ? "her" : "friend");
             const w = r.winner === "her" ? her : fr;
             const side = rnd() < 0.5 ? -1 : 1;
             const run = 2.5 + rnd() * 1.5;
