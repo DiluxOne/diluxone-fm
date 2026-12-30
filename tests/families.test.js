@@ -371,3 +371,30 @@ test("groups asked for by hand, one after the other, keep to 8 people of the gro
     assert.ok(most <= 8, `seed ${seed}: ${most} people of the groups at once`);
   }
 });
+
+test("every camp is at least 3 m from Estelita and leaves a free way across the beach (#654)", () => {
+  let camps = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const FM = load(["estelita.js", "human.js", "ball.js", "families.js"]);
+    const families = FM.families.create({ random: seeded(seed), stayS: [60, 120] });
+    const env = { period: "day", waves: 0.5, light: 1 };
+    const her = { x: 300 + seed * 120, y: 540, asleep: false, r: 0.42 };
+    const ctx = { date: new Date(JANUARY_15H), weather: CLEAR_25, density: 2, busy: false, near: [], visitors: [] };
+    const seen = new Set();
+    const dt = 0.1;
+    for (let t = dt * 1000; t < 1800000; t += dt * 1000) {
+      families.update(dt, t, env, her, ctx);
+      for (const g of families.groups) {
+        if (seen.has(g.id)) continue;
+        seen.add(g.id);
+        camps++;
+        const at = FM.space.toGround(her.x, her.y);
+        const d = Math.hypot(g.camp.X - at.X, g.camp.Z - at.Z);
+        assert.ok(d >= FM.families.CLEAR_M, `seed ${seed}: a camp ${d.toFixed(2)} m from Estelita`);
+        const lane = typeof families.freeLane === "function" ? families.freeLane() : null;
+        assert.ok(lane && lane.z1 - lane.z0 >= FM.families.LANE_M - 1e-9, `seed ${seed}: a camp left no free way across: ${JSON.stringify(lane)}`);
+      }
+    }
+  }
+  assert.ok(camps >= 12, `camps checked: ${camps}`);
+});
