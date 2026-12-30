@@ -12,6 +12,12 @@
 // - Greetings: FM.human.greeting(rnd, now) plans a short gesture (a wave, a raised hand or a nod, 1–3 s, with
 //   its own start, speed and phase, so people never wave in sync); FM.human.gestureAt(g, now) says how far
 //   into it they are ({ kind, amount, swing }). draw takes it as o.gesture, with o.wave as the arm's share.
+// - A body from outside (#668, scene/body-moves.js): o.body goes over the figure's own pose and under the throw's. In
+//   shares of H, every key optional and a missing one leaving that part as it is: hands and feet ({ 1: [f, l, h],
+//   -1: [f, l, h] }: the wrists and the soles, from the ground under the person along their heading), knees (how far
+//   the hips go down), shift (the hips' [f, l]), lean, shoulderYaw and pelvisYaw (radians), head ({ turn, dip }), lie
+//   (0 standing to 1 lying on their back) and amount (0..1, 1 by default: how much of it goes over the own pose).
+//   joints(o) gives the joints that pose is drawn with, and handPoints(o) both hand tips, without drawing.
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const K = 0.32; // same ground foreshortening as Estelita
@@ -83,11 +89,13 @@
       other: [[0.22, -0.12, -0.05], [-0.06, -0.17, -0.27]],
     },
   };
+  const CHILD_PACE = 0.85; // a child's throw takes this much of a grown-up's
   const UNDERARM_MAX_M = 5; // a toss up to about this far, a throw beyond (each person's own threshold ±1 m)
 
   // A throw planned from the person's own stream `rnd` (always three draws, so the beach's luck never moves):
   // the style from the distance to the landing spot, the person's timing (±10%) and hand height (±8% of H).
-  function throwPlan(rnd, { distM } = {}) {
+  // A child's throw is shorter in time (`child`), from the same three draws.
+  function throwPlan(rnd, { distM, child = false } = {}) {
     const threshold = UNDERARM_MAX_M + (rnd() * 2 - 1);
     const pace = 1 + (rnd() * 2 - 1) * 0.1;
     const lift = (rnd() * 2 - 1) * 0.08;
@@ -96,7 +104,7 @@
     const s0 = S.release - S.span / 2;
     const s1 = S.release + S.span / 2;
     return {
-      style, durMs: Math.round(S.durMs * pace), release: S.release, lift,
+      style, durMs: Math.round(S.durMs * pace * (child ? CHILD_PACE : 1)), release: S.release, lift,
       phases: { windup: [0, s0], step: [s0 - 0.15, S.release - 0.08], swing: [s0, s1], settle: [s1, 1] },
     };
   }
@@ -379,6 +387,23 @@
     return ankleH + Math.sqrt(Math.max(0, leg * leg - ankleF * ankleF));
   }
 
+  // ---- a body from outside (#668) ------------------------------------------------------------------------
+
+  const ANKLE_H = 0.045; // the ankle over the sole
+  const LYING_H = 0.07; // the hips over the ground, lying on their back
+
+  // The body an option asks for and how much of it (0..1); null when none of it shows.
+  function bodyOf(o) {
+    const k = o.body ? clamp(o.body.amount === undefined ? 1 : o.body.amount, 0, 1) : 0;
+    return k > 0 ? { ...o.body, k } : null;
+  }
+  // The figure's own value with the body's over it; one that is not given, or not a number, leaves the own.
+  const over = (own, value, k) => (Number.isFinite(value) ? lerp(own, value, k) : own);
+  const pointOf = (points, side) => {
+    const p = points && points[side];
+    return p && [0, 1, 2].every((i) => Number.isFinite(p[i])) ? p : null;
+  };
+
   // ---- the person --------------------------------------------------------------------------------------
 
   // A tennis ball of radius r (6.7 cm across in real life), lit from the top left.
@@ -468,6 +493,11 @@
       const duty = lerp(0.6, 0.36, jog);
       // A throw (#553): the front foot (the one opposite the throwing hand) steps toward the target and back.
       const tp = o.throwPlan && o.throwK > 0 && sit < 0.5 ? throwPose(o.throwPlan, o.throwK) : null;
+      const B = bodyOf(o);
+      const lie = B ? clamp(over(0, B.lie, B.k), 0, 1) : 0;
+      const shiftF = B && B.shift ? over(0, B.shift[0] * H, B.k) : 0;
+      const shiftL = B && B.shift ? over(0, B.shift[1] * H, B.k) : 0;
+      const hipW = 0.05 * H * Math.min(1.15, L.bulk);
 
       // Feet: left at phase p, right half a cycle later. Standing still they rest side by side.
       const feet = [0, 0.5].map((off, i) => {
@@ -484,47 +514,136 @@
         f = lerp(f, 0.3 * H + side * 0.01 * H, sit);
         h = lerp(h, 0.045 * H, sit);
         pitch = lerp(pitch, 0, sit);
+        let l = side * hipW;
+        const sole = B && pointOf(B.feet, side);
+        if (sole) {
+          const [tf, th] = unlay(sole[0] * H, (sole[2] + ANKLE_H) * H, lie);
+          f = lerp(f, tf, B.k);
+          h = lerp(h, th, B.k);
+          l = lerp(l, sole[1] * H, B.k);
+          pitch *= 1 - B.k;
+        }
         if (tp && side === -1) {
           f += tp.step * H;
           h += tp.stepLift * H;
         }
-        return { side, f, h, pitch, lift };
+        return { side, f, h, pitch, lift, l };
       });
 
       const standHip = STAND_HIP * H;
-      let hipH = Math.min(standHip, reach(H, feet[0].f, feet[0].h), reach(H, feet[1].f, feet[1].h));
+      // How far each foot is from under its hip: only a body's shift or feet take it to the side.
+      const away = (ft) => (B ? Math.hypot(ft.f - shiftF, ft.l - ft.side * hipW - shiftL) : ft.f);
+      let hipH = Math.min(standHip, reach(H, away(feet[0]), feet[0].h), reach(H, away(feet[1]), feet[1].h));
       hipH = lerp(hipH, 0.27 * H, crouch);
       hipH = lerp(hipH, 0.27 * H, sit);
-      const hipF = lerp(0, -0.12 * H, crouch) + lerp(0, -0.02 * H, sit) + (tp ? tp.hips * H : 0);
+      if (B) hipH = Math.max(0.12 * H, hipH - over(0, B.knees * H, B.k));
+      const hipF = lerp(0, -0.12 * H, crouch) + lerp(0, -0.02 * H, sit) + shiftF + (tp ? tp.hips * H : 0);
       // Pelvis and shoulders counter-rotate a little with the walk (never more than about 10° apart), and turn
       // with a throw; the whole body otherwise shares one heading.
       const cyc = p * Math.PI * 2;
-      const pelvisYaw = 0.07 * Math.sin(cyc) * moving + (tp ? tp.pelvisYaw : 0);
-      const shoulderYaw = -0.1 * Math.sin(cyc) * moving + (tp ? tp.shoulderYaw : 0);
-      const hipW = 0.05 * H * Math.min(1.15, L.bulk);
+      const walkYaw = -0.1 * Math.sin(cyc) * moving;
+      const ownYaw = B ? over(walkYaw, B.shoulderYaw, B.k) : walkYaw;
+      const walkPelvis = 0.07 * Math.sin(cyc) * moving;
+      const pelvisYaw = (B ? over(walkPelvis, B.pelvisYaw, B.k) : walkPelvis) + (tp ? tp.pelvisYaw : 0);
+      const shoulderYaw = ownYaw + (tp ? tp.shoulderYaw : 0);
       for (const ft of feet) {
         ft.hip = [hipF + Math.sin(pelvisYaw) * ft.side * hipW * 0.8, hipH];
-        [ft.knee, ft.ankle] = solve(ft.hip, [ft.f, ft.h], 0.225 * H, 0.235 * H, 1);
+        // A leg out to the side is as long as ever: less of it shows from the side.
+        ft.hipL = ft.side * hipW + shiftL;
+        const shows = B ? Math.sqrt(1 - Math.min(0.9, Math.abs(ft.l - ft.hipL) / (0.46 * H)) ** 2) : 1;
+        [ft.knee, ft.ankle] = solve(ft.hip, [ft.f, ft.h], 0.225 * H * shows, 0.235 * H * shows, 1);
+        ft.kneeL = lerp(ft.hipL, ft.l, 0.225 / 0.46);
       }
-      return { feet, hipH, hipF, moving, pelvisYaw, shoulderYaw, throw: tp };
+      // turned: how much of the shoulders' yaw is the body's, which the arms' own swing does not count.
+      return { feet, hipH, hipF, hipL: shiftL, hipW, moving, pelvisYaw, shoulderYaw, turned: ownYaw - walkYaw, lie, throw: tp };
     }
+
+    // Lying down (a body's `lie`): the whole figure turns back about the hips, which come down to the ground.
+    const hipLevel = (lie) => lerp(STAND_HIP, LYING_H, lie) * H;
+    function lay(f, h, lie) {
+      if (!lie) return [f, h];
+      const a = (lie * Math.PI) / 2;
+      const up = h - STAND_HIP * H;
+      return [f * Math.cos(a) - up * Math.sin(a), hipLevel(lie) + f * Math.sin(a) + up * Math.cos(a)];
+    }
+    function unlay(f, h, lie) {
+      if (!lie) return [f, h];
+      const a = (lie * Math.PI) / 2;
+      const up = h - hipLevel(lie);
+      return [f * Math.cos(a) + up * Math.sin(a), STAND_HIP * H - f * Math.sin(a) + up * Math.cos(a)];
+    }
+
+    // A point of a part turned by `yaw` over the heading (the shoulders, the head), in the person's own frame: from the
+    // ground under them, along their heading.
+    function ownPoint([f, l, h], yaw, lie) {
+      const c = Math.cos(yaw);
+      const s = Math.sin(yaw);
+      const [bf, bh] = lay(f * c - l * s, h, lie);
+      return [bf, f * s + l * c, bh];
+    }
+
+    // The same point on screen, for a part drawn along `hd`.
+    function onScreen(f, l, h, hd, heading, lie) {
+      return lie ? project(...ownPoint([f, l, h], hd - heading, lie), heading) : project(f, l, h, hd);
+    }
+
+    // Draws an upright part of someone lying: turned with them about the point (f, l, h) of it.
+    function drawLaid(ctx, [f, l, h], hd, heading, lie, paint) {
+      if (!lie) {
+        paint();
+        return;
+      }
+      const a = project(f, l, h, hd);
+      const b = onScreen(f, l, h, hd, heading, lie);
+      const top = onScreen(f, l, h + 1, hd, heading, lie);
+      const up = [top[0] - b[0], top[1] - b[1]];
+      const long = Math.hypot(up[0], up[1]);
+      const wide = long > 1e-3 ? [-up[1] / long, up[0] / long] : [1, 0];
+      ctx.save();
+      ctx.transform(wide[0], wide[1], -up[0], -up[1], b[0] - wide[0] * a[0] + up[0] * a[1], b[1] - wide[1] * a[0] + up[1] * a[1]);
+      paint();
+      ctx.restore();
+    }
+
+    // The whole pose for these options, once: the legs, the torso's lean, the neck, the head and the arms. draw, arms,
+    // joints and handPoints all read it, so what is measured is what is drawn. torsoAt(h) is a point of the torso at
+    // the height h on the body standing up: it keeps its length when the hips go down.
+    function posture(o) {
+      const P = legs(o);
+      const crouch = o.crouch || 0;
+      const sit = o.sit || 0;
+      const B = bodyOf(o);
+      const own = lerp(0.04, 0.16, state.jog) * P.moving + crouch * 0.85 - sit * 0.05 + reachLean(o, crouch);
+      const lean = (B ? over(own, B.lean, B.k) : own) + (P.throw ? P.throw.lean : 0);
+      const torsoAt = (h) => [P.hipF + (h - STAND_HIP * H) * Math.sin(lean), P.hipH + (h - STAND_HIP * H) * Math.cos(lean)];
+      // Neck and head: steady, a little ahead of the shoulders when leaning.
+      const neckBase = torsoAt(0.81 * H);
+      const head = (B && B.head) || {};
+      const dip = nodDip(o) + (B ? over(0, head.dip * H, B.k) : 0);
+      const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H + dip * 0.6;
+      const headH = neckBase[1] + 0.12 * H - dip;
+      const headTurn = B ? over(o.lookTurn || 0, head.turn, B.k) : o.lookTurn || 0;
+      const chains = armChains(o, { ...P, body: B, lean, neckBase, headF, headH, jog: state.jog, cyc: state.phase * Math.PI * 2, heading: o.heading, throwPose: P.throw });
+      return { ...P, lean, torsoAt, neckBase, headF, headH, headTurn, chains };
+    }
+
+    // Sideways by the hips' shift, for a part turned by `yaw` over the heading: what its points add to f and l.
+    const aside = (hipL, yaw) => (hipL ? [hipL * Math.sin(yaw), hipL * Math.cos(yaw)] : [0, 0]);
+
+    // The tip of a foot, from its ankle [f, h] and pitch (drawn as far as this from the ankle).
+    const toeOf = (ankle, pitch) => [ankle[0] + 0.115 * H * Math.cos(pitch), ankle[1] - 0.04 * H + 0.115 * H * Math.sin(pitch) + 0.012 * H];
 
     // Draws the person with their feet on the ground at the current transform (origin on the ground, units).
     // o: { heading, light, crouch, wave, sit, pet, prop: "mate" | "chair" | "flashlight" | null, holdOut,
     //      chairInHand, chairOpen (the beach chair: folded in the hand, or on the sand opened 0..1),
-    //      pick: [f, l, h] the hand on something on the sand, pickK: how far it goes there }
+    //      pick: [f, l, h] the hand on something on the sand, pickK: how far it goes there,
+    //      body (a body from outside, above), ballR (the ball in the hand drawn centred on it, with this radius) }
     function draw(ctx, o) {
       const light = o.light === undefined ? 1 : o.light;
       const tint = (c) => (light >= 0.99 ? c : FM.beach.mixColor(c, "#1a2238", (1 - light) * 0.55));
       const heading = o.heading;
-      const crouch = o.crouch || 0;
-      const wave = o.wave || 0;
-      const sit = o.sit || 0;
-      const jog = state.jog;
-      const cyc = state.phase * Math.PI * 2;
-      const { feet, hipH, hipF, moving, pelvisYaw, shoulderYaw, throw: tp } = legs(o);
-      const lean = lerp(0.04, 0.16, jog) * moving + crouch * 0.85 - sit * 0.05 + reachLean(o, crouch) + (tp ? tp.lean : 0);
-      const hipW = 0.05 * H * Math.min(1.15, L.bulk);
+      const { feet, hipH, hipL, pelvisYaw, shoulderYaw, lie, torsoAt, neckBase, headF, headH, headTurn, chains } = posture(o);
+      const at = (f, l, h, hd) => onScreen(f, l, h, hd, heading, lie);
 
       const parts = [];
       const legColor = tint(L.shorts ? L.skin : L.bottom);
@@ -532,15 +651,14 @@
 
       // Legs.
       for (const ft of feet) {
-        const l = ft.side * hipW;
         const hipFwd = ft.hip[0];
-        const top = project(hipFwd, l, hipH, heading);
+        const top = at(hipFwd, ft.hipL, hipH, heading);
         parts.push([top[2], () => {
           const near = top[2] >= 0;
           const { knee, ankle } = ft;
-          const a = project(hipFwd, l, hipH, heading);
-          const b = project(knee[0], l, knee[1], heading);
-          const c = project(ankle[0], l, ankle[1], heading);
+          const a = at(hipFwd, ft.hipL, hipH, heading);
+          const b = at(knee[0], ft.kneeL, knee[1], heading);
+          const c = at(ankle[0], ft.l, ankle[1], heading);
           const dark = near ? 0 : 0.22;
           const thighW = 0.062 * H * L.bulk;
           // Thigh in shorts or pants; shin in pants or skin.
@@ -554,21 +672,21 @@
           ctx.fillStyle = shade(L.shorts ? skin : tint(L.bottom), dark);
           bone(ctx, b, c, 0.045 * H * L.bulk, 0.026 * H);
           // Calf.
-          const calf = project(lerp(knee[0], ankle[0], 0.3) - 0.012 * H, l, lerp(knee[1], ankle[1], 0.3), heading);
+          const calf = at(lerp(knee[0], ankle[0], 0.3) - 0.012 * H, lerp(ft.kneeL, ft.l, 0.3), lerp(knee[1], ankle[1], 0.3), heading);
           ctx.beginPath();
           ctx.ellipse(calf[0], calf[1], 0.03 * H * L.bulk, 0.06 * H, Math.atan2(c[1] - b[1], c[0] - b[0]) + Math.PI / 2, 0, Math.PI * 2);
           ctx.fill();
-          drawFoot(ctx, ankle, ft.pitch, l, heading, dark);
+          drawFoot(ctx, ankle, ft.pitch, ft.l, heading, dark);
         }]);
       }
 
       function drawFoot(ctx2, ankle, pitch, l, hd, dark) {
         const cp = Math.cos(pitch);
         const sp = Math.sin(pitch);
-        const toeLen = 0.115 * H;
         const heelLen = 0.035 * H;
-        const heel = project(ankle[0] - heelLen * cp, l, ankle[1] - 0.04 * H - heelLen * sp, hd);
-        const toe = project(ankle[0] + toeLen * cp, l, ankle[1] - 0.04 * H + toeLen * sp + 0.012 * H, hd);
+        const heel = at(ankle[0] - heelLen * cp, l, ankle[1] - 0.04 * H - heelLen * sp, hd);
+        const [toeF, toeH] = toeOf(ankle, pitch);
+        const toe = at(toeF, l, toeH, hd);
         const w = Math.abs(Math.sin(hd));
         if (L.shoes === "flipflops") {
           ctx2.fillStyle = shade(skin, dark);
@@ -584,16 +702,18 @@
       }
 
       // Torso: a vertical tube, pants below the hem and the shirt above, leaning with the walk or the crouch.
-      // h is the height on the body standing up: the torso keeps its length when the hips go down.
-      const torsoAt = (h) => [hipF + (h - STAND_HIP * H) * Math.sin(lean), hipH + (h - STAND_HIP * H) * Math.cos(lean)];
       const b = L.bulk;
       const sh = L.shoulders;
       const rings = [
         [0.47, 0.085 * b, 0.06 * b, -0.004], [0.53, 0.096 * b, 0.066 * b, -0.008], [0.6, 0.083 * b, 0.058 * b, 0],
         [0.68, 0.09 * b * sh, 0.064 * b, 0.008], [0.76, 0.104 * sh, 0.06 * b, 0.006], [0.81, 0.1 * sh, 0.05, 0],
       ];
+      const sideways = (h, yaw) => {
+        const [df, dl] = aside(hipL, yaw);
+        return [torsoAt(h)[0] + df, dl];
+      };
       const yawAt = (u) => heading + lerp(pelvisYaw, shoulderYaw, u);
-      parts.push([0, () => {
+      parts.push([0, () => drawLaid(ctx, [...sideways(0.6 * H, 0), torsoAt(0.6 * H)[1]], heading, heading, lie, () => {
         const band = (from, to, color) => {
           const left = [];
           const right = [];
@@ -601,8 +721,8 @@
             if (hf < from - 0.001 || hf > to + 0.001) continue;
             const u = (hf - 0.47) / 0.34;
             const hd = yawAt(u);
-            const [tf, th] = torsoAt(hf * H);
-            const cpt = project(tf + fo * H, 0, th, hd);
+            const [tf, tl] = sideways(hf * H, hd - heading);
+            const cpt = project(tf + fo * H, tl, torsoAt(hf * H)[1], hd);
             const w = Math.sqrt((rf * H * Math.cos(hd)) ** 2 + (rl * H * Math.sin(hd)) ** 2);
             left.push([cpt[0] - w, cpt[1]]);
             right.push([cpt[0] + w, cpt[1]]);
@@ -631,35 +751,32 @@
         const hemAt = L.raincoat ? 0.47 : 0.6;
         band(hemAt, 0.81, tint(L.top));
         // Hem and a little shading on the shirt.
-        const hem = project(torsoAt(hemAt * H)[0], 0, torsoAt(hemAt * H)[1], yawAt(hemAt === 0.6 ? 0.38 : 0));
+        const hemYaw = yawAt(hemAt === 0.6 ? 0.38 : 0);
+        const hem = project(...sideways(hemAt * H, hemYaw - heading), torsoAt(hemAt * H)[1], hemYaw);
         ctx.fillStyle = shade(tint(L.top), 0.18);
         ctx.beginPath();
         ctx.ellipse(hem[0], hem[1], (L.raincoat ? 0.09 : 0.07) * H * b, 0.008 * H, 0, 0, Math.PI * 2);
         ctx.fill();
         // Warm clothes (L.warm): a scarf around the neck, over the collar.
         if (L.warm) band(0.76, 0.81, tint(L.scarf || "#8c2f2f"));
-      }]);
+      })]);
 
-      // Neck and head: steady, a little ahead of the shoulders when leaning.
-      const neckBase = torsoAt(0.81 * H);
-      const dip = nodDip(o);
-      const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H + dip * 0.6;
-      const headH = neckBase[1] + 0.12 * H - dip;
-      const headHeading = heading + (o.lookTurn || 0);
-      const headPart = project(headF, 0, headH, headHeading);
-      parts.push([headPart[2] + 0.5, () => drawHead(ctx, neckBase, headF, headH, headHeading, tint, skin)]);
+      // Neck and head.
+      const headHeading = heading + headTurn;
+      const [headDf, headL] = aside(hipL, headTurn);
+      const headPart = at(headF + headDf, headL, headH, headHeading);
+      parts.push([headPart[2] + 0.5, () => drawLaid(ctx, [headF + headDf, headL, headH], headHeading, heading, lie, () => drawHead(ctx, neckBase, headF, headH, headHeading, tint, skin, [headDf, headL]))]);
 
       // Arms: each hand goes to a target for the pose or activity, and a two-bone IK places the elbow
       // hanging down, back and a little out (up and out when waving). Hands are always drawn.
-      const chains = armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog, cyc, shoulderYaw, feet, hipW, heading, throwPose: tp });
       for (const arm of chains) {
         const hd = heading + shoulderYaw;
-        const top = project(arm.S[0], arm.S[1], arm.S[2], hd);
+        const top = at(arm.S[0], arm.S[1], arm.S[2], hd);
         parts.push([top[2] + 0.2, () => {
           const near = top[2] >= 0;
-          const a = project(arm.S[0], arm.S[1], arm.S[2], hd);
-          const e = project(arm.E[0], arm.E[1], arm.E[2], hd);
-          const w = project(arm.W[0], arm.W[1], arm.W[2], hd);
+          const a = at(arm.S[0], arm.S[1], arm.S[2], hd);
+          const e = at(arm.E[0], arm.E[1], arm.E[2], hd);
+          const w = at(arm.W[0], arm.W[1], arm.W[2], hd);
           const dark = near ? 0 : 0.2;
           const top2 = shade(tint(L.top), dark);
           const skin2 = shade(skin, dark);
@@ -686,7 +803,7 @@
           const hand = drawHand(ctx, e, w, skin2, arm.side, hd);
           if (arm.side === 1) state.hand = [hand[0], hand[1]];
           state.palms[arm.side] = [(hand[0] + w[0]) / 2, (hand[1] + w[1]) / 2];
-          drawHeld(ctx, arm.holds, hand, e, w, tint);
+          drawHeld(ctx, arm.holds, hand, e, w, tint, o.ballR);
         }]);
       }
       state.handsDrawn = chains.length;
@@ -698,13 +815,14 @@
       for (const part of parts) part[1]();
     }
 
-    function drawHead(ctx, neckBase, headF, headH, hd, tint, skin) {
+    // side: what the hips' shift adds to its points, [f, l].
+    function drawHead(ctx, neckBase, headF, headH, hd, tint, skin, [df, dl]) {
       const c = Math.cos(hd);
       const s = Math.sin(hd);
-      const P = (f, l, h) => project(headF + f * H, l * H, headH + h * H, hd);
+      const P = (f, l, h) => project(headF + df + f * H, dl + l * H, headH + h * H, hd);
       const across = (rf, rl) => Math.sqrt((rf * H * c) ** 2 + (rl * H * s) ** 2);
       // Neck.
-      const n0 = project(neckBase[0], 0, neckBase[1] - 0.01 * H, hd);
+      const n0 = project(neckBase[0] + df, dl, neckBase[1] - 0.01 * H, hd);
       const n1 = P(-0.01, 0, -0.06);
       ctx.fillStyle = shade(skin, 0.08);
       bone(ctx, n0, n1, 0.032 * H, 0.03 * H);
@@ -912,6 +1030,7 @@
       const crouch = o.crouch || 0;
       const wave = o.wave || 0;
       const sit = o.sit || 0;
+      const [offF, offL] = aside(b.hipL, b.shoulderYaw);
       const now = o.time !== undefined ? o.time : o.waveT || 0;
       const shoulderW = 0.112 * H * L.shoulders;
       const shoulderH = b.neckBase[1] - 0.02 * H;
@@ -940,8 +1059,8 @@
         const l = side * shoulderW;
         const near = Math.cos(b.heading || 0) >= 0 ? 1 : -1; // the arm on the camera's side
         const tp = b.throwPose;
-        const sf = b.neckBase[0] + Math.sin(b.shoulderYaw - (tp ? tp.shoulderYaw : 0)) * l * 0.6; // the walk's counter-swing
-        const S = [sf, l, shoulderH];
+        const sf = b.neckBase[0] + Math.sin(b.shoulderYaw - (tp ? tp.shoulderYaw : 0) - b.turned) * l * 0.6; // the walk's counter-swing
+        const S = [sf + offF, l + offL, shoulderH];
         // Walking swing (forward kinematics), the base for everything else.
         const legPhase = side === 1 ? b.cyc : b.cyc + Math.PI;
         const flex = -Math.cos(legPhase) * lerp(0.38, 0.6, b.jog) * b.moving;
@@ -949,7 +1068,7 @@
         const dirAt = (a) => [Math.sin(a), -Math.cos(a)];
         const [du, dh] = dirAt(flex);
         const [fu, fh] = dirAt(flex + elbow);
-        let T = [sf + du * upper + fu * fore, l + side * 0.01 * H, shoulderH + dh * upper + fh * fore];
+        let T = [sf + offF + du * upper + fu * fore, l + offL + side * 0.01 * H, shoulderH + dh * upper + fh * fore];
         let pole = [-0.45, side * 0.35, -1];
         let holds = null;
         const to = (target, k) => {
@@ -1026,6 +1145,15 @@
           to(o.reach ? [o.reach[0] - 0.045 * H, o.reach[1], o.reach[2] - 0.01 * H] : [b.hipF + 0.34 * H, l * 0.3, b.hipH + 0.07 * H], o.offer);
           holds = "treat";
         }
+        // A body from outside (#668) takes the hand where it says, over all of the above; the point is along the
+        // person's heading and the arm's chain is in the shoulders' frame (turned by the yaw).
+        const target = b.body && pointOf(b.body.hands, side);
+        if (target) {
+          const [f, h] = unlay(target[0] * H, target[2] * H, b.lie);
+          const c = Math.cos(b.shoulderYaw);
+          const s = Math.sin(b.shoulderYaw);
+          to([f * c + target[1] * H * s, -f * s + target[1] * H * c, h], b.body.k);
+        }
         // A ball in hand; throwing it (#553): both arms follow the throw's pose (throwPose), the throwing hand
         // along the swing and the other arm forward for balance, then tucked in; the ball leaves at the release.
         if (o.ball && side === 1) holds = tp && !tp.holds ? null : "ball";
@@ -1037,7 +1165,7 @@
           const pt = side === 1 ? tp.hand : tp.other;
           const w = side === 1 ? tp.handK : tp.otherK;
           // From the neck, or (an overarm hand) from the shoulder as it turns.
-          const base = side === 1 && tp.fromShoulder ? [S[0] * c - S[1] * s, S[0] * s + S[1] * c] : [b.neckBase[0], 0];
+          const base = side === 1 && tp.fromShoulder ? [S[0] * c - S[1] * s, S[0] * s + S[1] * c] : [b.neckBase[0], b.hipL];
           const goal = [base[0] + pt[0] * H, base[1] + pt[1] * H, shoulderH + pt[2] * H].map((v, i) => lerp(rest[i], v, w));
           T = [goal[0] * c + goal[1] * s, -goal[0] * s + goal[1] * c, goal[2]]; // armIK keeps it within reach
           if (side === 1) pole = [lerp(pole[0], -0.2, w), lerp(pole[1], side * 0.6, w), lerp(pole[2], -0.5, w)]; // eased: the elbow never jumps
@@ -1081,9 +1209,10 @@
         }
 
         // Waving: hand up beside the head, elbow out, forearm swinging.
-        if (armWave > 0.01 && side === 1 && sit < 0.5) {
-          to([sf + 0.05 * H, l + 0.13 * H + 0.04 * H * swingOf(greet), shoulderH + 0.2 * H], armWave);
-          pole = [lerp(pole[0], 0, armWave), side, lerp(pole[2], -0.3, armWave)];
+        const waving = target ? armWave * (1 - b.body.k) : armWave; // a body's hand is not waving
+        if (waving > 0.01 && side === 1 && sit < 0.5) {
+          to([sf + 0.05 * H, l + 0.13 * H + 0.04 * H * swingOf(greet), shoulderH + 0.2 * H], waving);
+          pole = [lerp(pole[0], 0, waving), side, lerp(pole[2], -0.3, waving)];
         }
 
         const { E, W } = armIK(S, T, upper, fore, pole);
@@ -1111,11 +1240,17 @@
       ctx.beginPath();
       ctx.ellipse(tx, ty, 0.017 * H, 0.009 * H, ang - 0.6 * n, 0, Math.PI * 2);
       ctx.fill();
-      return [w[0] + c * 0.05 * H, w[1] + s * 0.05 * H];
+      return handTip(e, w);
+    }
+
+    // The tip of a hand on screen: past the wrist w, along the forearm from the elbow e.
+    function handTip(e, w) {
+      const ang = Math.atan2(w[1] - e[1], w[0] - e[0]);
+      return [w[0] + Math.cos(ang) * 0.05 * H, w[1] + Math.sin(ang) * 0.05 * H];
     }
 
     // What a hand holds, drawn at the hand.
-    function drawHeld(ctx, holds, hand, e, w, tint) {
+    function drawHeld(ctx, holds, hand, e, w, tint, ballR) {
       if (!holds) return;
       if (holds === "umbrella") {
         // The shaft up from the hand and the canopy over the head.
@@ -1230,7 +1365,8 @@
           }
         }
       } else if (holds === "ball") {
-        drawBall(ctx, hand[0], hand[1] - 0.01 * H, 0.02 * H, tint);
+        if (ballR > 0) drawBall(ctx, hand[0], hand[1], ballR, tint);
+        else drawBall(ctx, hand[0], hand[1] - 0.01 * H, 0.02 * H, tint);
       }
       // "leash": the scene draws the leash from this hand.
     }
@@ -1287,23 +1423,45 @@
     }
 
     // The arm chains for a pose, as draw computes them (for tests).
-    function arms(o) {
-      const crouch = o.crouch || 0;
-      const sit = o.sit || 0;
-      const { feet, hipH, hipF, moving, shoulderYaw, throw: tp } = legs(o);
-      const hipW = 0.05 * H * Math.min(1.15, L.bulk);
-      const lean = lerp(0.04, 0.16, state.jog) * moving + crouch * 0.85 - sit * 0.05 + reachLean(o, crouch) + (tp ? tp.lean : 0);
-      // h is the height on the body standing up: the torso keeps its length when the hips go down.
-      const torsoAt = (h) => [hipF + (h - STAND_HIP * H) * Math.sin(lean), hipH + (h - STAND_HIP * H) * Math.cos(lean)];
-      const neckBase = torsoAt(0.81 * H);
-      const dip = nodDip(o);
-      const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H + dip * 0.6;
-      const headH = neckBase[1] + 0.12 * H - dip;
-      return armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog: state.jog, cyc: state.phase * Math.PI * 2, shoulderYaw, feet, hipW, heading: o.heading, throwPose: tp });
+    const arms = (o) => posture(o).chains;
+
+    // The joints of a pose, as draw places them: [f, l, h] from the ground under the person along their heading, in the
+    // drawing's units; the sided ones keyed 1 and -1 (hands: the wrists).
+    function joints(o) {
+      const P = posture(o);
+      const own = (p, yaw = 0) => ownPoint(p, yaw, P.lie);
+      const part = (f, h, yaw) => {
+        const [df, dl] = aside(P.hipL, yaw);
+        return own([f + df, dl, h], yaw);
+      };
+      const out = {
+        neck: part(P.neckBase[0], P.neckBase[1], P.shoulderYaw), head: part(P.headF, P.headH, P.headTurn),
+        hips: {}, shoulders: {}, elbows: {}, hands: {}, knees: {}, ankles: {}, toes: {},
+      };
+      for (const { side, S, E, W } of P.chains) {
+        out.shoulders[side] = own(S, P.shoulderYaw);
+        out.elbows[side] = own(E, P.shoulderYaw);
+        out.hands[side] = own(W, P.shoulderYaw);
+      }
+      for (const ft of P.feet) {
+        const [toeF, toeH] = toeOf(ft.ankle, ft.pitch);
+        out.hips[ft.side] = own([ft.hip[0], ft.hipL, ft.hip[1]]);
+        out.knees[ft.side] = own([ft.knee[0], ft.kneeL, ft.knee[1]]);
+        out.ankles[ft.side] = own([ft.ankle[0], ft.l, ft.ankle[1]]);
+        out.toes[ft.side] = own([toeF, ft.l, toeH]);
+      }
+      return out;
+    }
+
+    // Where draw puts both hand tips for a pose, { 1: [x, y], -1: [x, y] } in the drawing's local pixels, without drawing.
+    function handPoints(o) {
+      const { chains, shoulderYaw, lie } = posture(o);
+      const at = (p) => onScreen(p[0], p[1], p[2], o.heading + shoulderYaw, o.heading, lie);
+      return Object.fromEntries(chains.map((arm) => [arm.side, handTip(at(arm.E), at(arm.W))]));
     }
 
     return {
-      step, draw, legs, arms, look: L, strideFor,
+      step, draw, legs, arms, joints, handPoints, look: L, strideFor,
       get hand() { return state.hand; },
       // The middle of each palm as last drawn ({ 1: [x, y], -1: [x, y] }, local units).
       get palms() { return state.palms; },

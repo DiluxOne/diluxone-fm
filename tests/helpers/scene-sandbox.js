@@ -48,8 +48,8 @@ const FAST_GLOBALS = ["Math", "Object", "Array", "Number", "Boolean"];
 // options.beach: load the real scene/beach.js (umbrella, dune, the real shoreline) in place of the minimal stub.
 // options.random: a random function (e.g. seeded(n)) the scene's Math.random uses, so a run repeats exactly; the
 // sandbox then gets its own Math (the real one as its prototype), and the test's Math is left untouched.
-// options.document: the page's document for the scene's offscreen canvases (e.g. a fake createElement); without it the
-// scene finds none and draws directly.
+// options.document: what the scene finds as `document` (its createElement makes the offscreen canvases); none by
+// default, so the scene draws straight onto the context it is given.
 function load(files, options = {}) {
   const math = typeof options.random === "function" ? Object.create(Math, { random: { value: options.random } }) : Math;
   const sandbox = { Math: math, console, setTimeout: () => 0 };
@@ -84,6 +84,8 @@ function load(files, options = {}) {
   let list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", "ball.js", "families.js", f] : [f])) : files;
   // Whose turn it is on the beach (scene/beach-turn.js, #655), before life.js wherever it is loaded.
   if (list.includes("life.js") && !list.includes("beach-turn.js")) list = list.flatMap((f) => (f === "life.js" ? ["beach-turn.js", f] : [f]));
+  // The groups' bodies (scene/body-moves.js, #668), before families.js wherever it is loaded, as in index.html.
+  if (list.includes("families.js") && !list.includes("body-moves.js")) list = list.flatMap((f) => (f === "families.js" ? ["body-moves.js", f] : [f]));
   // The pier asks the planner of its crowd (scene/pier-crowd.js), loaded before it as in index.html (#576).
   if (list.includes("pier.js") && !list.includes("pier-crowd.js")) list = list.flatMap((f) => (f === "pier.js" ? ["pier-crowd.js", f] : [f]));
   for (const file of list) {
