@@ -720,12 +720,13 @@ test("C3: the measured sky replaces the fog in every band, and its low visibilit
   assert.equal(at(7999), undefined);
 });
 
-test("C3: a wet reading and a storm with lightning go out as they were at any share, which the log still keeps", () => {
+test("C3: under a share of 0.60 a wet reading and a storm with lightning go out as they were, and the log keeps the share", () => {
   present();
   measured();
   const fourRain = models([0.31, 0.8, 0.2, 1.5, 0, 0]);
   const flash = view({ ok: true, flashes: 1, near: 0, newestEnd: STORM_AT });
-  for (const [shortwave] of BANDS) {
+  // From 0.60 up the sun rules the rain and the storm (#660, C4 below).
+  for (const [shortwave] of BANDS.filter(([w]) => w < 600)) {
     const sun = shareOf(shortwave);
     for (const [from, count, satellite] of [[dryDefault, fourRain, null], [rainyDefault, null, null], [stormDefault, sixClear, flash], [stormDefault, null, null]] as const) {
       const label = `${shortwave / 1000} over "${from.description}"`;
@@ -870,4 +871,133 @@ test("C6: the models' clouds come in the request already made, counted apart fro
   const sunny = decideWeather(dryDefault, answer, null, STORM_AT, { share: 0.74, ageMin: 19 });
   assert.equal(sunny.reading.cloud, 5);
   assert.equal(sunny.record.sky, "sun");
+});
+
+// ---- #660: a measured sun keeps the rain and a far storm off the air ---------------------------------------------------
+test("C1: the answers of 2026-12-29 at 17:40, with the lightning satellite failing, are despejado with no rain and no storm", async () => {
+  present();
+  measured();
+  const now = local("2026-12-29", "17:40");
+  const satellites: [string, (init?: RequestInit) => Promise<Response>][] = [
+    ["503", async () => new Response("down", { status: 503 })],
+    ["no answer in time", (init) => new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)))],
+  ];
+  for (const [failure, satellite] of satellites) {
+    // The default as it was written down, and with the 2 mm the log of 17:39 had.
+    for (const mm of [null, 2]) {
+      const label = `${failure}, ${mm ?? "its own"} mm`;
+      let lightningAsks = 0;
+      const fetcher = async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes("noaa-goes19")) {
+          lightningAsks += 1;
+          return satellite(init);
+        }
+        const body = recorded(isRadiation(u) ? "radiation-2026-12-29.json" : `open-meteo-2026-12-29-${u.includes("models=") ? "models" : "default"}-by-hand.json`);
+        if (mm !== null && body.current) Object.assign(body.current, { precipitation: mm, rain: mm, showers: 0 });
+        return new Response(JSON.stringify(body), { status: 200 });
+      };
+      const records: Recorded[] = [];
+      const sent: Weather[] = [];
+      const weather = startWeather((m) => sent.push(m), {
+        fetch: fetcher,
+        everyMs: 60_000,
+        check: createWeatherCheck({ fetch: fetcher, now: () => now, satelliteTimeoutMs: 100, record: (r) => records.push(r) }).check,
+      });
+      await weather.ready;
+      weather.stop();
+      assert.ok(lightningAsks > 0, `${label}: the satellite was asked`);
+      assert.equal(sent.length, 1, label);
+      const [reading] = sent;
+      assert.equal(reading.code, 0, label);
+      assert.equal(weatherModel.lineText(reading), "28 °C · despejado · Clima: Open-Meteo.com", label);
+      assert.deepEqual(reading.precipitation, { rain: 0, showers: 0, snow: 0 }, label);
+      noStorm(reading, label);
+      assert.equal(weatherModel.visuals(reading).rain, 0, `${label}: no rain drawn`);
+      assert.deepEqual(records, [{
+        models: { answered: 6, rain: 3 }, satellite: "asked", flashes: null, near: null, storm: "unchecked",
+        share: 551 / 747.9, ageMin: 20, sky: "sun", decided: "despejado", default: "tormenta", defaultMm: mm ?? 0.88,
+      }], label);
+    }
+  }
+});
+
+// Every shape of rain: the count over a dry default, and a wet default counted dry, counted wet or not counted.
+const snowyDefault: Weather = { ...rainyDefault, description: "nieve", code: 73, precipitation: { rain: 0, showers: 0, snow: 0.4 } };
+const sixRain = models([1, 1, 1, 1, 1, 1]);
+const noRain = { rain: 0, showers: 0, snow: 0 };
+
+test("C4: under a measured sun of 0.60 a flash 10 km away is a storm, and one 11 km away is neither a storm nor rain", async () => {
+  present();
+  measured();
+  // The file's first flash is 10 km away at 23:00:00, and its second 11 km away 20 s later: 15 minutes after the first
+  // both are in the window, and 10 s after that only the second one is.
+  const run = async (time: string) => {
+    const net = bucket(["23:00:20", "23:14:40"]);
+    const radiation: Radiation = {
+      hourly: { time: ["19:35", "19:45", "19:55"].map((t) => `2026-12-25T${t}`), shortwave_radiation: [600, 600, 600], terrestrial_radiation: [1000, 1000, 1000] },
+    };
+    const fetcher = async (url: string | URL | Request, init?: RequestInit) => {
+      if (isRadiation(url)) return new Response(JSON.stringify(radiation), { status: 200 });
+      if (String(url).includes("models=")) return new Response(JSON.stringify(answerOf([1, 1, 1, 1, 1, 1])), { status: 200 });
+      return net.fetch(url, init);
+    };
+    const records: Recorded[] = [];
+    const { check } = createWeatherCheck({ fetch: fetcher, now: () => at(time), record: (r) => records.push(r) });
+    return { reading: await check(stormDefault), record: records[0] };
+  };
+  const near = await run("23:15:00");
+  assert.deepEqual(near.reading, stormDefault, "10 km: the storm as it came");
+  assert.equal(weatherModel.visuals(near.reading).storm, true);
+  assert.deepEqual(near.record, { ...near.record, flashes: 2, near: 1, storm: "lightning", share: 0.6, sky: "default" });
+  const far = await run("23:15:10");
+  noStorm(far.reading, "11 km");
+  assert.deepEqual(far.reading.precipitation, noRain, "11 km: no rain, with the 6 models saying rain");
+  assert.equal(weatherModel.visuals(far.reading).rain, 0);
+  assert.equal(far.reading.description, "mayormente despejado");
+  assert.deepEqual(far.record, {
+    models: { answered: 6, rain: 6 }, satellite: "asked", flashes: 1, near: 0, storm: "no lightning",
+    share: 0.6, ageMin: 20, sky: "sun", decided: "mayormente despejado", default: "tormenta", defaultMm: 0.6,
+  });
+});
+
+test("C4: from a share of 0.60 up nothing rains and only a flash within 10 km is a storm; 0.001 under it the count and 30 km rule", () => {
+  present();
+  measured();
+  const seen = (flashes: number, near: number) => view({ ok: true, flashes, near, newestEnd: STORM_AT });
+  for (const [shortwave, description, code, cloud] of BANDS.filter(([w]) => w >= 600)) {
+    const sun = shareOf(shortwave);
+    const clear = (from: Weather) => ({ ...from, description, code, cloud, precipitation: noRain });
+    // Any default and any count, no count included.
+    for (const from of [dryDefault, rainyDefault, snowyDefault]) {
+      for (const count of [sixRain, sixClear, models([1, 1, 1]), null]) {
+        const label = `${shortwave / 1000} over "${from.description}", ${count?.rainy.length ?? "no"} models with rain`;
+        const { reading, record } = decideWeather(from, count, null, STORM_AT, sun);
+        assert.deepEqual(reading, clear(from), label);
+        assert.equal(record.sky, "sun", label);
+        assert.equal(record.storm, null, label);
+      }
+    }
+    // A storm: with the lightning near it stays whatever the models say, else it is that same clear sky.
+    for (const count of [sixRain, sixClear, null]) {
+      const label = `${shortwave / 1000} over a storm`;
+      const near = decideWeather(stormDefault, count, seen(1, 1), STORM_AT, sun);
+      assert.deepEqual(near.reading, stormDefault, label);
+      assert.equal(near.record.storm, "lightning", label);
+      const far = decideWeather(stormDefault, count, seen(5, 0), STORM_AT, sun);
+      assert.deepEqual(far.reading, clear(stormDefault), label);
+      assert.equal(far.record.storm, "no lightning", label);
+      for (const [failure, answer] of unconfirmed) {
+        const { reading, record } = decideWeather(stormDefault, count, view(answer), STORM_AT, sun);
+        assert.deepEqual(reading, clear(stormDefault), `${label}, ${failure}`);
+        assert.equal(record.storm, "unchecked", `${label}, ${failure}`);
+      }
+    }
+  }
+  // 0.599, or no measurement: a flash within 30 km keeps the storm, and the count is the rain.
+  for (const sun of [shareOf(599), null]) {
+    assert.deepEqual(decideWeather(stormDefault, sixClear, seen(1, 0), STORM_AT, sun).reading, stormDefault);
+    assert.equal(decideWeather(dryDefault, sixRain, null, STORM_AT, sun).reading.precipitation?.rain, 1);
+    assert.deepEqual(decideWeather(rainyDefault, null, null, STORM_AT, sun).reading, rainyDefault);
+  }
 });
