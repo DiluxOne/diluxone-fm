@@ -412,7 +412,7 @@ test("#531 C3: youtube.silentWarnHours is 2 by default, from 0.5 to 24, saved an
 
 // #530 C4: "Estelita y la playa" — defaults are today's beach, and each out-of-range value is refused with its reason.
 test("C4 (#530): the beach settings default to today's beach and refuse out-of-range values with a reason", async () => {
-  assert.deepEqual(DEFAULTS.beach, { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 });
+  assert.deepEqual(DEFAULTS.beach, { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 3, friends: true, friendPauseMin: 6 });
   const reasons = (beach: unknown) => {
     const r = validateSettings(mergeSettings(DEFAULTS, { beach } as any));
     assert.equal(r.ok, false, JSON.stringify(beach));
@@ -436,14 +436,14 @@ test("C4 (#530): the beach settings default to today's beach and refuse out-of-r
   const old = JSON.parse(JSON.stringify(DEFAULTS));
   delete old.beach;
   assert.deepEqual(mergeSettings(DEFAULTS, old).beach, DEFAULTS.beach);
-  assert.deepEqual(mergeSettings(DEFAULTS, { beach: { peopleMax: 3, extra: 1 } } as any).beach, { ...DEFAULTS.beach, peopleMax: 3 });
+  assert.deepEqual(mergeSettings(DEFAULTS, { beach: { peopleMax: 4, extra: 1 } } as any).beach, { ...DEFAULTS.beach, peopleMax: 4 });
 
   // The store refuses the whole patch with the reason and keeps what it had.
   const store = new SettingsStore({});
   assert.throws(() => store.update({ beach: { peopleMax: 9 } }), /beach\.peopleMax/);
   assert.deepEqual(store.get().beach, DEFAULTS.beach);
-  store.update({ beach: { peopleMax: 3, lifeDensity: 0.5 } });
-  assert.deepEqual(store.get().beach, { ...DEFAULTS.beach, peopleMax: 3, lifeDensity: 0.5 });
+  store.update({ beach: { peopleMax: 2, lifeDensity: 0.5 } });
+  assert.deepEqual(store.get().beach, { ...DEFAULTS.beach, peopleMax: 2, lifeDensity: 0.5 });
 
   // The scene re-checks what reaches it: the same ranges, a bad message dropped whole.
   const { default: messages } = await import("../scene/messages.js");

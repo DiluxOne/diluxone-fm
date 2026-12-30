@@ -207,28 +207,28 @@ test("C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of
   let section = await open(page, "al-aire");
   await expect(section.locator("#beach-estelita")).toHaveValue("2.5");
   await expect(section.locator("#beach-density")).toHaveValue("1");
-  await expect(section.locator("#beach-people")).toHaveValue("2");
+  await expect(section.locator("#beach-people")).toHaveValue("3");
   await expect(section.locator("#beach-friends")).toBeChecked();
   await expect(section.locator("#beach-pause")).toHaveValue("6");
   await expect(section.locator("#tips-sentence")).toContainText("Cada unos 3 minutos");
 
   await section.locator("#beach-estelita").fill("5");
   await section.locator("#beach-density").selectOption("0.5");
-  await section.locator("#beach-people").fill("3");
+  await section.locator("#beach-people").fill("2");
   await section.locator("#beach-pause").fill("20");
   await expect(section.locator("#beach-saved")).toHaveText("Hay cambios sin guardar.");
   await section.locator("#beach-friends").uncheck();
   await expect(section.locator("#beach-pause")).toBeDisabled();
   await section.locator("#beach-save").click();
   await expect(section.locator("#beach-saved")).toContainText("Guardado");
-  const saved = { estelitaEverySec: 300, lifeDensity: 0.5, peopleMax: 3, friends: false, friendPauseMin: 20 };
+  const saved = { estelitaEverySec: 300, lifeDensity: 0.5, peopleMax: 2, friends: false, friendPauseMin: 20 };
   expect((await settings(stack)).beach).toEqual(saved);
   await expect.poll(() => heard.filter((m) => m.type === "beach").at(-1)).toEqual({ type: "beach", ...saved });
 
   section = await reload(page, "al-aire");
   await expect(section.locator("#beach-estelita")).toHaveValue("5");
   await expect(section.locator("#beach-density")).toHaveValue("0.5");
-  await expect(section.locator("#beach-people")).toHaveValue("3");
+  await expect(section.locator("#beach-people")).toHaveValue("2");
   await expect(section.locator("#beach-friends")).not.toBeChecked();
   await expect(section.locator("#beach-pause")).toHaveValue("20");
   await expectAudited(page, "beach");
@@ -236,10 +236,10 @@ test("C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of
   // defaults without saving.
   section = await open(page, "al-aire");
   await expect(section.locator("#beach-save")).toBeDisabled();
-  await expect(section.locator('[data-factory-for="beach-people"]')).toHaveText("de fábrica: 2");
+  await expect(section.locator('[data-factory-for="beach-people"]')).toHaveText("de fábrica: 3");
   await expect(section.locator('[data-factory-for="beach-estelitaEverySec"]')).toHaveText("de fábrica: 2.5 minutos");
   await section.locator("#beach-defaults").click();
-  await expect(section.locator("#beach-people")).toHaveValue("2");
+  await expect(section.locator("#beach-people")).toHaveValue("3");
   await expect(section.locator("#beach-pause")).toBeEnabled();
   await expect(section.locator("#beach-save")).toBeEnabled();
   expect((await settings(stack)).beach).toEqual(saved);

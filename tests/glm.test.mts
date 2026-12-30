@@ -32,9 +32,9 @@ const storm: Weather = {
   precipitation: { rain: 0.6, showers: 0, snow: 0 }, wind: { speed: 17, direction: 137, gusts: 29 },
 };
 const models = (values: number[]) => readModels({ minutely_15: Object.fromEntries(MODELS.map((m, i) => [`precipitation_${m}`, [values[i]]])) });
-const satellite = (flashes: number) => ({ asked: true, at: NOW, answer: { ok: true as const, flashes, newestEnd: NOW - MIN } });
+const satellite = (flashes: number) => ({ asked: true, at: NOW, answer: { ok: true as const, flashes, near: 0, newestEnd: NOW - MIN } });
 
-test("C4: a flash counts within 30 km and 15 minutes, both inclusive", () => {
+test("#634 C4: a flash counts within 30 km and 15 minutes, both inclusive", () => {
   present();
   const at30 = north(30);
   assert.ok(distanceKm(at30, BEACH.longitude) <= 30 && distanceKm(at30, BEACH.longitude) > 29.999);
@@ -48,7 +48,7 @@ test("C4: a flash counts within 30 km and 15 minutes, both inclusive", () => {
   assert.equal(one(BEACH.latitude, NOW), 1);
 });
 
-test("C4: the edges in a real GLM file: a flash at 30 km counts at 15 minutes, not at 16, and one at 31 km never", () => {
+test("#634 C4: the edges in a real GLM file: a flash at 30 km counts at 15 minutes, not at 16, and one at 31 km never", () => {
   present();
   const edges = readFlashes(arrayBuffer("glm-edges.nc"));
   const t0 = Date.parse("2026-12-25T23:00:00Z");
@@ -65,7 +65,7 @@ test("C4: the edges in a real GLM file: a flash at 30 km counts at 15 minutes, n
   assert.throws(() => readFlashes(new ArrayBuffer(64)));
 });
 
-test("C4: the listing's keys are matched strictly, and the window lists the hour before when it crosses it", () => {
+test("#634 C4: the listing's keys are matched strictly, and the window lists the hour before when it crosses it", () => {
   present();
   const files = parseListing(fs.readFileSync(fixture("glm-listing.xml"), "utf8"));
   assert.equal(files.length, 4, "the odd key is left out");
@@ -79,7 +79,7 @@ test("C4: the listing's keys are matched strictly, and the window lists the hour
   ]);
 });
 
-test("C4: the satellite check reads the files of the window from the bucket", async () => {
+test("#634 C4: the satellite check reads the files of the window from the bucket", async () => {
   present();
   const listing = fs.readFileSync(fixture("glm-listing.xml"), "utf8");
   const asked: string[] = [];
@@ -90,16 +90,52 @@ test("C4: the satellite check reads the files of the window from the bucket", as
     // The first file holds the edges; the others are the recorded quiet one.
     return new Response(fs.readFileSync(fixture(u.includes("s20263592300000") ? "glm-edges.nc" : "glm-no-flash.nc")), { status: 200 });
   };
-  assert.deepEqual(await checkSatellite(fetcher, NOW), { ok: true, flashes: 1, newestEnd: Date.parse("2026-12-25T23:01:20Z") });
+  assert.deepEqual(await checkSatellite(fetcher, NOW), { ok: true, flashes: 1, near: 0, newestEnd: Date.parse("2026-12-25T23:01:20Z") });
   assert.equal(asked.length, 5, "one listing and the 4 files");
   assert.ok(asked.every((u) => u.startsWith("https://noaa-goes19.s3.amazonaws.com/")));
   // 16 minutes after the flash, the first file is out of the window, and the flash is not counted.
   asked.length = 0;
   const later = await checkSatellite(fetcher, Date.parse("2026-12-25T23:16:00Z"));
-  assert.deepEqual(later, { ok: true, flashes: 0, newestEnd: Date.parse("2026-12-25T23:01:20Z") });
+  assert.deepEqual(later, { ok: true, flashes: 0, near: 0, newestEnd: Date.parse("2026-12-25T23:01:20Z") });
 });
 
-test("C4: a storm with no flash within 30 km in 15 minutes is no storm, and the rain is the models' count", () => {
+test("C7: near counts the flashes within 10 km, inclusive, next to the ones within 30 km", () => {
+  present();
+  const { NEAR_KM, RADIUS_KM } = glm!;
+  assert.deepEqual([NEAR_KM, RADIUS_KM], [10, 30]);
+  const at = (km: number, radius?: number) => countFlashes({ lat: [north(km)], lon: [BEACH.longitude], time: [NOW] }, NOW, radius);
+  assert.ok(distanceKm(north(9.9999), BEACH.longitude) <= 10);
+  assert.equal(at(9.9999, NEAR_KM), 1);
+  assert.equal(at(10.001, NEAR_KM), 0);
+  assert.equal(at(10.001), 1, "30 km with no radius given");
+  assert.equal(at(30.001), 0);
+  // The limit itself counts: a flash measured at exactly the radius.
+  const d = distanceKm(north(10), BEACH.longitude);
+  assert.equal(at(10, d), 1);
+  assert.equal(at(10, d - 1e-9), 0);
+});
+
+test("C7: glm-near.nc has a flash at 10 km and one at 11 km 20 s later, and the window leaves the second alone", async () => {
+  present();
+  const near = readFlashes(arrayBuffer("glm-near.nc"));
+  const t0 = Date.parse("2026-12-25T23:00:00Z");
+  assert.deepEqual([near.time[0], near.time[1]], [t0, t0 + 20_000]);
+  const [ten, eleven] = [0, 1].map((i) => distanceKm(near.lat[i], near.lon[i]));
+  assert.ok(ten <= 10 && ten > 9.999, `${ten} km`);
+  assert.ok(Math.abs(eleven - 11) < 0.001, `${eleven} km`);
+  const listing = "<ListBucketResult><Contents><Key>GLM-L2-LCFA/2026/359/23/OR_GLM-L2-LCFA_G19_s20263592300000_e20263592300200_c20263592300223.nc</Key></Contents></ListBucketResult>";
+  const fetcher = async (url: string | URL | Request) => new Response(String(url).includes("list-type=2") ? listing : fs.readFileSync(fixture("glm-near.nc")), { status: 200 });
+  const newestEnd = t0 + 20_000;
+  // The same answers with the files kept from one ask to the next, and with none.
+  const kept = new Map();
+  for (const files of [undefined, kept, kept]) {
+    assert.deepEqual(await checkSatellite(fetcher, t0 + 15 * MIN, undefined, files), { ok: true, flashes: 2, near: 1, newestEnd });
+    assert.deepEqual(await checkSatellite(fetcher, t0 + 15 * MIN + 10_000, undefined, files), { ok: true, flashes: 1, near: 0, newestEnd });
+  }
+  assert.equal(kept.size, 1);
+});
+
+test("#634 C4: a storm with no flash within 30 km in 15 minutes is no storm, and the rain is the models' count", () => {
   present();
   // 2 of 6 say rain: no rain, no storm, the sky by cloud cover.
   const dry = decideWeather(storm, models([0.31, 0.08, 0, 0, 0, 0.2]), satellite(0), NOW);

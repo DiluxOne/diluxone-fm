@@ -79,6 +79,8 @@ function load(files, options = {}) {
   // The beach's life brings Estelita's dog friends (scene/friends.js) and the beach groups (scene/families.js), loaded
   // before it as in index.html. The groups come only with a clock (FM.clock, from clock.js or the test).
   let list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", "ball.js", "families.js", f] : [f])) : files;
+  // Whose turn it is on the beach (scene/beach-turn.js, #655), before life.js wherever it is loaded.
+  if (list.includes("life.js") && !list.includes("beach-turn.js")) list = list.flatMap((f) => (f === "life.js" ? ["beach-turn.js", f] : [f]));
   // The pier asks the planner of its crowd (scene/pier-crowd.js), loaded before it as in index.html (#576).
   if (list.includes("pier.js") && !list.includes("pier-crowd.js")) list = list.flatMap((f) => (f === "pier.js" ? ["pier-crowd.js", f] : [f]));
   for (const file of list) {
