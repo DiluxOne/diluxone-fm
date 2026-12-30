@@ -33,7 +33,7 @@ const dryDefault: Weather = {
   precipitation: { rain: 0, showers: 0, snow: 0 }, wind: { speed: 17, direction: 137, gusts: 29 },
 };
 
-test("C1: a rainy default reading with 2 or 3 of 6 models saying rain draws no rain, and 4 of 6 rain with their median", () => {
+test("#634 C1: a rainy default reading with 2 or 3 of 6 models saying rain draws no rain, and 4 of 6 rain with their median", () => {
   present();
   for (const values of [[0.31, 0.08, 0, 0, 0, 0], [0.31, 0.2, 0.15, 0, 0, 0]]) {
     const { reading } = decideWeather(rainyDefault, models(values));
@@ -58,7 +58,7 @@ test("C1: a rainy default reading with 2 or 3 of 6 models saying rain draws no r
   assert.deepEqual(reading.wind, rainyDefault.wind);
 });
 
-test("C1: the median, the cloud cover's sky and the rain's description", () => {
+test("#634 C1: the median, the cloud cover's sky and the rain's description", () => {
   present();
   assert.equal(median([0.3, 0.1, 0.2]), 0.2);
   assert.equal(median([0.1, 0.2, 0.25, 0.4]), 0.23);
@@ -83,7 +83,7 @@ test("C1: the median, the cloud cover's sky and the rain's description", () => {
   assert.deepEqual(decideWeather(fog, models([0, 0, 0, 0, 0, 0])).reading, fog);
 });
 
-test("C1: the models are asked for their current 15 minutes at Mar de Ajó", async () => {
+test("#634 C1: the models are asked for their current 15 minutes at Mar de Ajó", async () => {
   present();
   let asked = "";
   const answer = await fetchModels(async (url) => {
@@ -97,7 +97,7 @@ test("C1: the models are asked for their current 15 minutes at Mar de Ajó", asy
   assert.match(asked, /models=ecmwf_ifs025%2Cgfs_seamless%2Cicon_seamless%2Cgem_seamless%2Cmeteofrance_seamless%2Cukmo_seamless/);
 });
 
-test("C2: a dry default reading with 4 of 6 models saying rain rains with their median", () => {
+test("#634 C2: a dry default reading with 4 of 6 models saying rain rains with their median", () => {
   present();
   const { reading } = decideWeather(dryDefault, models([0.31, 0.12, 0, 0.4, 0, 2]));
   // Rainy 0.12, 0.31, 0.4, 2: the median is the mean of 0.31 and 0.4.
@@ -114,7 +114,7 @@ test("C2: a dry default reading with 4 of 6 models saying rain rains with their 
   assert.equal(five.description, "lluvia");
 });
 
-test("C3: with 3 models or fewer answering, or the request failing, the rain is the default reading's", async () => {
+test("#634 C3: with 3 models or fewer answering, or the request failing, the rain is the default reading's", async () => {
   present();
   for (const answer of [models([0.31, 0.2, 0.15, null, null, null]), models([0, 0, 0, null, null, null]), models([]), null]) {
     assert.deepEqual(decideWeather(rainyDefault, answer).reading, rainyDefault);
@@ -126,7 +126,7 @@ test("C3: with 3 models or fewer answering, or the request failing, the rain is 
   assert.deepEqual(await fetchModels(async () => new Response("{}", { status: 200 })), { answered: 0, rainy: [] });
 });
 
-test("C3: the request given up after its timeout leaves the default rain, and the radio goes on", async () => {
+test("#634 C3: the request given up after its timeout leaves the default rain, and the radio goes on", async () => {
   present();
   const hang = (_url: string | URL | Request, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
@@ -157,44 +157,120 @@ test("C3: the request given up after its timeout leaves the default rain, and th
 const stormDefault: Weather = { ...rainyDefault, description: "tormenta", code: 95 };
 const sixDry = () => answerOf([0, 0, 0, 0, 0, 0]);
 
-test("C5: with the satellite failing, late or stale, a storm stays a storm", async () => {
+// The six ways the satellite can leave a storm unconfirmed.
+const STORM_AT = Date.parse("2026-12-25T23:15:00Z");
+const unconfirmed: [string, SatelliteAnswer | null][] = [
+  ["no answer", null],
+  ["http", { ok: false, reason: "http" }],
+  ["timeout", { ok: false, reason: "timeout" }],
+  ["parse", { ok: false, reason: "parse" }],
+  ["empty", { ok: false, reason: "empty" }],
+  // Its newest file ended more than 15 minutes ago, even with flashes in it.
+  ["stale", { ok: true, flashes: 3, near: 1, newestEnd: STORM_AT - 15 * 60_000 - 1 }],
+];
+const view = (answer: SatelliteAnswer | null) => ({ asked: true, at: STORM_AT, answer });
+const noStorm = (reading: Weather, label: string) => {
+  assert.ok(![95, 96, 99].includes(reading.code), `${label}: never a storm code`);
+  assert.equal(weatherModel.visuals(reading).storm, false, `${label}: no storm drawn`);
+  assert.doesNotMatch(weatherModel.lineText(reading), /tormenta/, `${label}: the weather line says no storm`);
+};
+
+test("C5: with the satellite failing, late or stale there is never a storm, and the rain is the models' count", () => {
   present();
-  const now = Date.parse("2026-12-25T23:15:00Z");
-  const view = (answer: SatelliteAnswer | null) => ({ asked: true, at: now, answer });
-  for (const answer of [
-    null,
-    { ok: false as const, reason: "http" as const },
-    { ok: false as const, reason: "timeout" as const },
-    { ok: false as const, reason: "parse" as const },
-    { ok: false as const, reason: "empty" as const },
-    // Its newest file ended more than 15 minutes ago, even with no flash.
-    { ok: true as const, flashes: 0, newestEnd: now - 15 * 60_000 - 1 },
-  ]) {
-    const { reading, record } = decideWeather(stormDefault, models([0, 0, 0, 0, 0, 0]), view(answer), now);
-    assert.deepEqual(reading, stormDefault, JSON.stringify(answer));
-    assert.equal(record.storm, "unchecked");
-    assert.equal(weatherModel.visuals(reading).storm, true);
+  for (const [label, answer] of unconfirmed) {
+    // A dry count: no rain, the sky by cloud cover.
+    const dry = decideWeather(stormDefault, models([0.31, 0.2, 0, 0, 0, 0]), view(answer), STORM_AT);
+    noStorm(dry.reading, `${label}, dry`);
+    assert.equal(dry.reading.description, "nublado", label);
+    assert.deepEqual(dry.reading.precipitation, { rain: 0, showers: 0, snow: 0 }, label);
+    // The log still tells an unconfirmed storm from one the satellite denied.
+    assert.equal(dry.record.storm, "unchecked", label);
+    assert.equal(dry.record.flashes, null, label);
+    assert.equal(dry.record.near, null, label);
+    assert.equal(dry.record.decided, "nublado", label);
+    assert.equal(dry.record.default, "tormenta", label);
+    // A rainy count: rain at the median of the rainy ones.
+    const wet = decideWeather(stormDefault, models([0.31, 0.8, 0.2, 1.5, 0, 0]), view(answer), STORM_AT);
+    noStorm(wet.reading, `${label}, rainy`);
+    assert.equal(wet.reading.description, "lluvia", label);
+    assert.deepEqual(wet.reading.precipitation, { rain: 0.56, showers: 0, snow: 0 }, label);
+    // No count (3 models, or none): the default's own rain, never as a storm.
+    for (const few of [models([0, 0, 0, null, null, null]), null]) {
+      const uncounted = decideWeather(stormDefault, few, view(answer), STORM_AT);
+      noStorm(uncounted.reading, `${label}, no count`);
+      assert.equal(uncounted.reading.description, "lluvia", label);
+      assert.deepEqual(uncounted.reading.precipitation, { rain: 0.6, showers: 0, snow: 0 }, label);
+    }
+    // No count and no rain in the default either: its sky by cloud cover.
+    const dryStorm = decideWeather({ ...stormDefault, precipitation: undefined, cloud: 50 }, null, view(answer), STORM_AT);
+    noStorm(dryStorm.reading, `${label}, no count, no rain`);
+    assert.equal(dryStorm.reading.description, "parcialmente nublado", label);
   }
-  // The newest file ended exactly 15 minutes ago: fresh, and no flash means no storm.
-  const edge = decideWeather(stormDefault, models([0, 0, 0, 0, 0, 0]), view({ ok: true, flashes: 0, newestEnd: now - 15 * 60_000 }), now);
-  assert.equal(edge.reading.description, "nublado");
+  // The newest file ended exactly 15 minutes ago: fresh, so its flash keeps the storm and none denies it.
+  const edge = (flashes: number) => decideWeather(stormDefault, models([0, 0, 0, 0, 0, 0]), view({ ok: true, flashes, near: 0, newestEnd: STORM_AT - 15 * 60_000 }), STORM_AT);
+  assert.deepEqual(edge(1).reading, stormDefault);
+  assert.equal(edge(0).reading.description, "nublado");
+  assert.equal(edge(0).record.storm, "no lightning");
 });
 
-test("C5: through the check, a satellite that throws or does not answer in time keeps the storm", async () => {
+test("C5: through the check, a satellite that rejects, throws or never answers leaves no storm, and the models still count", async () => {
+  present();
+  const fetcher = async () => new Response(JSON.stringify(answerOf([0.31, 0.8, 0.2, 1.5, 0, 0])), { status: 200 });
+  const satellites: [string, () => Promise<SatelliteAnswer>][] = [
+    ["rejects", async () => { throw new Error("offline"); }],
+    ["throws", () => { throw new Error("bug"); }],
+    ["never answers", () => new Promise<SatelliteAnswer>(() => {})],
+  ];
+  for (const [label, satellite] of satellites) {
+    const records: { storm: string | null; models: unknown }[] = [];
+    const { check } = createWeatherCheck({ fetch: fetcher, satelliteTimeoutMs: 30, satellite, record: (r) => records.push(r) });
+    const reading = await check(stormDefault);
+    noStorm(reading, label);
+    assert.deepEqual(reading.precipitation, { rain: 0.56, showers: 0, snow: 0 }, `${label}: the count's median`);
+    assert.equal(records[0].storm, "unchecked", label);
+    assert.deepEqual(records[0].models, { answered: 6, rain: 4 }, label);
+  }
+});
+
+test("C5: the check itself throwing takes a storm off the air, and leaves any other reading as it came", async () => {
   present();
   const fetcher = async () => new Response(JSON.stringify(sixDry()), { status: 200 });
-  const never = () => new Promise<SatelliteAnswer>(() => {});
-  const late = createWeatherCheck({ fetch: fetcher, timeoutMs: 30, satellite: never });
-  assert.deepEqual(await late.check(stormDefault), stormDefault);
-  const throws = createWeatherCheck({ fetch: fetcher, satellite: async () => { throw new Error("offline"); } });
-  assert.deepEqual(await throws.check(stormDefault), stormDefault);
+  const { check } = createWeatherCheck({
+    fetch: fetcher,
+    satellite: async () => ({ ok: false, reason: "http" }),
+    record: () => { throw new Error("bug"); },
+  });
+  const stormy = await check(stormDefault);
+  noStorm(stormy, "the check throws");
+  assert.equal(stormy.description, "lluvia");
+  assert.deepEqual(stormy.precipitation, { rain: 0.6, showers: 0, snow: 0 }, "the default's own rain");
+  assert.deepEqual(await check(rainyDefault), rainyDefault);
+  assert.deepEqual(await check(dryDefault), dryDefault);
+  // Through the poll, a check that rejects, or throws before it starts.
+  for (const failing of [async () => { throw new Error("bug"); }, () => { throw new Error("bug"); }]) {
+    for (const [code, rain, description] of [[95, 0.6, "lluvia"], [96, 0, "nublado"], [61, 0.6, "lluvia"], [45, 0, "niebla"]] as const) {
+      const body = { current: { temperature_2m: 22, weather_code: code, cloud_cover: 100, rain, showers: 0, snowfall: 0 } };
+      const sent: Weather[] = [];
+      const weather = startWeather((m) => sent.push(m), { fetch: async () => new Response(JSON.stringify(body), { status: 200 }), everyMs: 60_000, check: failing });
+      await weather.ready;
+      weather.stop();
+      assert.equal(sent.length, 1, `${code}: the reading goes out`);
+      noStorm(sent[0], `${code}`);
+      assert.equal(sent[0].description, description);
+      assert.deepEqual(sent[0].precipitation, { rain, showers: 0, snow: 0 });
+    }
+  }
+});
+
+test("#634 C5: the satellite's answer when the bucket fails, has nothing recent or serves a broken file", async () => {
+  present();
   // The satellite itself: the bucket failing, answering an error, a listing with nothing in the window, a broken file.
   const now = Date.parse("2026-12-25T23:15:00Z");
   const listing = `<ListBucketResult><Contents><Key>GLM-L2-LCFA/2026/359/23/OR_GLM-L2-LCFA_G19_s20263592314000_e20263592314200_c20263592314220.nc</Key></Contents></ListBucketResult>`;
   assert.deepEqual(await checkSatellite(async () => { throw new Error("offline"); }, now), { ok: false, reason: "http" });
   assert.deepEqual(await checkSatellite(async () => new Response("no", { status: 503 }), now), { ok: false, reason: "http" });
   assert.deepEqual(await checkSatellite(async () => new Response("<ListBucketResult/>", { status: 200 }), now), { ok: false, reason: "empty" });
-  // Only a file that ended 16 minutes ago: nothing in the window, the storm stays.
+  // Only a file that ended 16 minutes ago: nothing in the window.
   const stale = listing.replace(/s20263592314000_e20263592314200/, "s20263592258400_e20263592259000");
   assert.deepEqual(await checkSatellite(async () => new Response(stale, { status: 200 }), now), { ok: false, reason: "empty" });
   const broken = async (url: string | URL | Request) => new Response(String(url).includes("list-type") ? listing : "not hdf5", { status: 200 });
@@ -208,7 +284,7 @@ test("C5: through the check, a satellite that throws or does not answer in time 
   assert.deepEqual(await checkSatellite(async (_u, init) => { init?.signal?.throwIfAborted(); return new Response(""); }, now, aborted), { ok: false, reason: "timeout" });
 });
 
-test("C6: a reading a minute for 60 minutes asks the satellite never with no storm, and at most 12 times in one", async () => {
+test("#634 C6: a reading a minute for 60 minutes asks the satellite never with no storm, and at most 12 times in one", async () => {
   present();
   const fetcher = async () => new Response(JSON.stringify(sixDry()), { status: 200 });
   for (const [reading, most, label] of [[rainyDefault, 0, "no storm"], [stormDefault, 12, "storm"]] as const) {
@@ -220,7 +296,7 @@ test("C6: a reading a minute for 60 minutes asks the satellite never with no sto
       satellite: async (at) => {
         asked += 1;
         // Every other ask fails: a failed ask counts as an ask all the same.
-        return asked % 2 ? { ok: true, flashes: 0, newestEnd: at - 60_000 } : { ok: false, reason: "http" };
+        return asked % 2 ? { ok: true, flashes: 0, near: 0, newestEnd: at - 60_000 } : { ok: false, reason: "http" };
       },
     });
     for (let minute = 0; minute < 60; minute++) {
@@ -234,7 +310,7 @@ test("C6: a reading a minute for 60 minutes asks the satellite never with no sto
   }
 });
 
-// ---- C7: the readings recorded on 2026-12-25 at 20:15 ------------------------------------------------------------
+// ---- #634 C7: the readings recorded on 2026-12-25 at 20:15 ------------------------------------------------------------
 const recorded = (name: string) => JSON.parse(fs.readFileSync(new URL(`./fixtures/weather/${name}`, import.meta.url), "utf8"));
 const glmKey = (end: number) => {
   const d = new Date(end);
@@ -277,7 +353,7 @@ function shelters(reading: Weather): boolean {
   return life.sheltering;
 }
 
-test("C7: the readings of 2026-12-25 at 20:15 (code 95 and code 80) reach the scene with no rain, no lightning, nublado and no shelter", async () => {
+test("#634 C7: the readings of 2026-12-25 at 20:15 (code 95 and code 80) reach the scene with no rain, no lightning, nublado and no shelter", async () => {
   present();
   const now = Date.parse("2026-12-25T23:15:00Z");
   for (const code of [95, 80]) {
@@ -314,4 +390,155 @@ test("C7: the readings of 2026-12-25 at 20:15 (code 95 and code 80) reach the sc
   await raw.ready;
   raw.stop();
   assert.equal(shelters(raw.last()!), true);
+});
+
+// ---- C7: what a lightning ask costs --------------------------------------------------------------------------------
+const FIXTURE = (name: string) => fs.readFileSync(new URL(`./fixtures/weather/${name}`, import.meta.url));
+const at = (time: string) => Date.parse(`2026-12-25T${time}Z`);
+// Two flashes in it: 10 km from the beach at 23:00:00, and 11 km at 23:00:20.
+const NEAR_FILE = glmKey(at("23:00:20"));
+
+// A bucket whose listing the test grows, with the forecast models dry: `downloads` holds the keys asked since the last
+// `take`, and `serve` may answer a file in its own way (a failure, or never).
+function bucket(ends: string[]) {
+  const net = {
+    keys: ends.map((e) => glmKey(at(e))),
+    listings: 0,
+    downloads: [] as string[],
+    signals: [] as AbortSignal[],
+    serve: (_key: string): Response | Promise<Response> | null => null,
+    add: (...more: string[]) => net.keys.push(...more.map((e) => glmKey(at(e)))),
+    take: () => net.downloads.splice(0).sort(),
+    fetch: async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const u = String(url);
+      if (u.includes("models=")) return new Response(JSON.stringify(sixDry()), { status: 200 });
+      if (init?.signal) net.signals.push(init.signal);
+      if (u.includes("list-type=2")) {
+        // The hour before, asked while the window crosses it, has no file.
+        const keys = net.keys.filter((k) => u.endsWith(`prefix=${k.slice(0, 24)}`));
+        if (keys.length) net.listings += 1;
+        return new Response(`<ListBucketResult>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join("")}</ListBucketResult>`, { status: 200 });
+      }
+      const key = u.slice(u.indexOf("GLM-L2-LCFA/"));
+      net.downloads.push(key);
+      return (await net.serve(key)) ?? new Response(FIXTURE(key === NEAR_FILE ? "glm-near.nc" : "glm-no-flash.nc"), { status: 200 });
+    },
+  };
+  return net;
+}
+type Checked = { satellite: string; flashes: number | null; near: number | null; storm: string | null };
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+// Lets the fake network go on until `done`, a bounded number of turns: a check that never gets there fails, not hangs.
+async function reach(done: () => boolean, what: string) {
+  for (let i = 0; i < 2000 && !done(); i++) await settled();
+  assert.ok(done(), what);
+}
+
+test("C7: a second lightning check 5 minutes later downloads only the files the first did not read, and still counts theirs", async () => {
+  present();
+  const net = bucket(["23:00:20", "23:00:40", "23:04:40"]);
+  let clock = at("23:05:00");
+  const records: Checked[] = [];
+  const { check, satelliteAsks } = createWeatherCheck({ fetch: net.fetch, now: () => clock, record: (r) => records.push(r) });
+  assert.deepEqual(await check(stormDefault), stormDefault, "lightning: a storm");
+  assert.deepEqual(net.take(), [...net.keys].sort(), "the first reads every file");
+  net.add("23:05:00", "23:09:40");
+  clock += 5 * 60_000;
+  assert.deepEqual(await check(stormDefault), stormDefault);
+  assert.deepEqual(net.take(), ["23:05:00", "23:09:40"].map((e) => glmKey(at(e))), "the second reads only the new ones");
+  assert.equal(net.listings, 2, "the listing is asked again");
+  assert.equal(satelliteAsks(), 2);
+  // The flashes of a file the first read still count, as the window moves over them.
+  clock = at("23:15:10");
+  await check(stormDefault);
+  assert.deepEqual(net.take(), []);
+  assert.deepEqual(records.map((r) => [r.satellite, r.flashes, r.near, r.storm]), [
+    ["asked", 2, 1, "lightning"],
+    ["asked", 2, 1, "lightning"],
+    ["asked", 1, 0, "lightning"],
+  ]);
+  // Out of the window: no lightning any more, and no storm.
+  net.add("23:20:00");
+  clock = at("23:20:41");
+  noStorm(await check(stormDefault), "the flashes are old");
+  assert.deepEqual(records[3], { ...records[3], flashes: 0, near: 0, storm: "no lightning" });
+});
+
+test("C7: a file that failed is asked again, a broken one is never kept, and one out of the window is forgotten", async () => {
+  present();
+  const net = bucket(["23:00:20", "23:00:40", "23:01:00"]);
+  const [near, second, third] = net.keys;
+  const files: Parameters<typeof checkSatellite>[3] = new Map();
+  net.serve = (key) => (key === second ? new Response("gone", { status: 503 }) : null);
+  assert.deepEqual(await checkSatellite(net.fetch, at("23:05:00"), undefined, files), { ok: false, reason: "http" });
+  await reach(() => files.size === 2, "the files asked with the one that failed are kept");
+  assert.ok(!files.has(second), "a failed download is not kept");
+  net.take();
+  net.serve = (key) => (key === second ? new Response("not hdf5", { status: 200 }) : null);
+  assert.deepEqual(await checkSatellite(net.fetch, at("23:05:00"), undefined, files), { ok: false, reason: "parse" });
+  assert.deepEqual(net.take(), [second], "only the one that failed is asked again");
+  assert.deepEqual([...files.keys()].sort(), [near, third].sort(), "a broken file is not kept");
+  net.serve = () => null;
+  assert.deepEqual(await checkSatellite(net.fetch, at("23:05:00"), undefined, files), { ok: true, flashes: 2, near: 1, newestEnd: at("23:01:00") });
+  assert.deepEqual(net.take(), [second]);
+  // 23:15:30: the first file ended more than 15 minutes ago.
+  assert.deepEqual(await checkSatellite(net.fetch, at("23:15:30"), undefined, files), { ok: true, flashes: 0, near: 0, newestEnd: at("23:01:00") });
+  assert.deepEqual([...files.keys()].sort(), [second, third].sort());
+  assert.deepEqual(net.take(), []);
+  // Nothing left in the window: nothing kept.
+  assert.deepEqual(await checkSatellite(net.fetch, at("23:30:00"), undefined, files), { ok: false, reason: "empty" });
+  assert.equal(files.size, 0);
+});
+
+test("C7: a lightning check is waited for up to 25 seconds, then given up with no storm, keeping the files it read", async (t) => {
+  present();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const net = bucket(["23:00:20", "23:00:40"]);
+  let clock = at("23:05:00");
+  const records: Checked[] = [];
+  const { check } = createWeatherCheck({ fetch: net.fetch, now: () => clock, record: (r) => records.push(r) });
+  assert.deepEqual(await check(stormDefault), stormDefault);
+  const [first] = net.signals;
+  t.mock.timers.tick(60_000);
+  assert.equal(first.aborted, false, "an ask that was answered leaves no timer behind");
+  net.take();
+  net.signals.length = 0;
+  // The second one: a new file comes, and another never does, whatever its signal says.
+  net.add("23:05:00", "23:09:40");
+  const [, , come, hung] = net.keys;
+  net.serve = (key) => (key === hung ? new Promise<Response>(() => {}) : null);
+  clock += 5 * 60_000;
+  let reading: Weather | null = null;
+  const checking = check(stormDefault).then((r) => { reading = r; });
+  await reach(() => net.downloads.length === 2, "the two new files are asked for");
+  t.mock.timers.tick(24_999);
+  for (let i = 0; i < 5; i++) await settled();
+  assert.equal(reading, null, "still waited for at 24.999 s");
+  assert.ok(net.signals.every((s) => !s.aborted));
+  t.mock.timers.tick(1);
+  await checking;
+  noStorm(reading!, "given up at 25 s");
+  assert.equal(reading!.description, "nublado");
+  assert.ok(net.signals.length > 0 && net.signals.every((s) => s.aborted), "its requests are aborted");
+  assert.deepEqual(records[1], { ...records[1], satellite: "asked", flashes: null, near: null, storm: "unchecked" });
+  assert.deepEqual(net.take(), [come, hung].sort());
+  // The next one goes on from what it had read.
+  net.serve = () => null;
+  clock += 5 * 60_000;
+  await check(stormDefault);
+  assert.deepEqual(net.take(), [hung]);
+});
+
+test("C7: two checks at once share one lightning ask and its answer", async () => {
+  present();
+  const net = bucket(["23:00:20", "23:00:40"]);
+  const records: Checked[] = [];
+  const { check, satelliteAsks } = createWeatherCheck({ fetch: net.fetch, now: () => at("23:05:00"), record: (r) => records.push(r) });
+  const readings = await Promise.all([check(stormDefault), check(stormDefault)]);
+  assert.deepEqual(readings, [stormDefault, stormDefault], "both wait for the lightning");
+  assert.equal(satelliteAsks(), 1);
+  assert.equal(net.listings, 1);
+  assert.equal(net.take().length, 2);
+  assert.deepEqual(records.map((r) => r.satellite).sort(), ["asked", "cached"]);
+  assert.ok(records.every((r) => r.flashes === 2 && r.near === 1));
 });
