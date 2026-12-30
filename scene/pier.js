@@ -26,7 +26,7 @@
     slab: 0.35,
     girder: 0.45, // the beams along both edges, under the slab
     beam: 0.35, // the beam across each row of piles
-    cap: { h: 0.5, x: 1.0, z: 0.8 }, // the block on top of each pile
+    cap: { h: 0.5, x: 1.0, z: 0.8 }, // the block on each pile: its bottom under the beam, its side; z: how deep the beam is
     pile: 0.5, // across: they are round
     inset: 0.25, // piles stand this far inside the deck edges
     rail: 1.0,
@@ -48,7 +48,7 @@
   const CAP_BOTTOM = BEAM_BOTTOM - M.cap.h;
   const PILE_X = [OUTER + M.inset, M.inner - M.inset]; // where their tops are
   const LEAN = Math.tan((7 * Math.PI) / 180); // the piles open outward toward the bottom, like the real ones
-  const BLOCK = 1.0; // m: the side of the square block on each pile, from its top up to the girder
+  const BLOCK = M.cap.x; // m: the side of the square block on each pile, from its top up to the girder
   const FISH_X = M.inner - 1.0; // where the fisherman walks and stands, a step from the near rail
   const REF_Z = 8; // gradients along the pier start here (the part before it is above the frame)
 
