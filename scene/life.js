@@ -906,10 +906,11 @@
         return false;
       }
       e.herSince = null;
-      // Held by a beach group's body or castle (#654): with no free way across, a free walker turns back at once;
-      // else it stands FAMILY_GIVE_UP_MS at most, takes the detour, and held again so long, turns back.
+      // Held by a beach group's body or castle (#654): with no free way across, a free walker turns back at once (once
+      // only); else it stands FAMILY_GIVE_UP_MS at most, takes the detour, and held again so long, turns back.
       if (free && e.kind === "person" && byGroup(e)) {
-        if (noWay()) {
+        if (!e.wayTurned && noWay()) {
+          e.wayTurned = true;
           turnBack(e, t);
           return true;
         }
@@ -1706,7 +1707,11 @@
         // Visits and a friend's owner on their way in never turn back: held, they wait for her where they are.
         p.free = (!p.visit || p.visit.state === "leaving") && !p.friendSession;
         // No free way past the beach groups and one of them still ahead (#654): a free walker turns back and leaves.
-        if (p.free && !(t - p.turnedAt < GIVE_UP_MS) && groupAhead(p) && noWay()) turnBack(p, t);
+        // Once only: between two groups, it never turns to and fro.
+        if (p.free && !p.wayTurned && !(t - p.turnedAt < GIVE_UP_MS) && groupAhead(p) && noWay()) {
+          p.wayTurned = true;
+          turnBack(p, t);
+        }
         speed = holdOn(p, k, t, env, p.free) ? 0 : speed * k;
         if (!p.free && t - (p.blockedSince ?? t) > GIVE_UP_MS && p.x > 80 && p.x < W - 80 && !underShade(p)) {
           if (p.visit && p.visit.state === "walking") {
