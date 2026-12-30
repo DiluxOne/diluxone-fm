@@ -7,13 +7,14 @@
 //   runs for it. The ball is always in a hand, at a foot, rolling, or on an arc with its shadow (scene/ball.js).
 // - "sand": the children dig a castle by the edge and run from the foam; the adults stay a step away.
 //
-// After 3 to 10 minutes the group gathers and leaves: about one in two stops by Estelita on the way (she comes and
-// one of them pets her), the others wave and go. Every group ends past the frame's edge.
+// 2 to 4 minutes after settling the group gathers and leaves: about one in two stops by Estelita on the way (she
+// comes and one of them pets her), the others wave and go. Every group ends past the frame's edge.
 //
-// When they come is the real date, hour and weather (groupPlan): December to March by day, 1 to 3 groups; November
-// and April at most 1; none from May to October, at dusk (the ones there finish and leave) or at night. The sea only
-// with 22 °C or more, no rain and wind under 40 km/h; from 18 to 22 °C only the ball and the sand. Rain empties the
-// beach. A hard cap of MAX_PEOPLE counts children too; walkers keep their own caps (scene/life.js CAPS).
+// Whether one may come is the real date, hour and weather (groupPlan): November to April by day; none from May to
+// October, at dusk (the ones there finish and leave) or at night. The sea only with 22 °C or more, no rain and wind
+// under 40 km/h; from 18 to 22 °C only the ball and the sand. Rain empties the beach. When one comes is the beach's
+// turn (scene/beach-turn.js, #655), one group at a time with at most the people the settings allow: there is no clock
+// here. Only the Laboratorio's buttons may bring more, up to MAX_GROUPS groups and MAX_PEOPLE people.
 //
 // scene/life.js owns one (create) and updates and draws it each frame; it works in Node for the tests. The groups
 // keep clear of Estelita and whoever is next to her, the pier's piles and the umbrella, and never cover her; a
@@ -24,8 +25,10 @@
   const LANE_BOTTOM = 566; // as scene/life.js: feet never go lower (the overlay cards live below)
   const OFF_PX = 70; // past the frame's edge by this much, a group is gone
   const EDGE_PX = 110; // spots stay this far inside the frame
+  const GROUP_MAX = 4; // the most people in a group, children included
+  // By hand (the Laboratorio): the most groups on the beach at once, and the most of their people.
   const MAX_GROUPS = 3;
-  const MAX_PEOPLE = 8; // of these groups on the beach at once, children included
+  const MAX_PEOPLE = 8;
   const SLOPE = 0.15; // meters of depth per meter past the foam line
   const BANDS = { knee: 0.5, waist: 0.9, chest: 1.3 };
   const CHILD_MAX_DEPTH = BANDS.knee;
@@ -38,19 +41,17 @@
   const CAMP_GAP_M = 2.5; // and from another group's spot
   const SPEED = { walk: 1.2, run: 2.6, wade: 0.6, follow: 2.9 }; // m/s
   const MAX_STEP_MS = 3.5; // nobody moves faster than this, whatever pushes them: they never jump
-  const STAY_S = [180, 600];
+  const STAY_S = [120, 240]; // from settling on the towel to gathering
   const SEA_C = 22;
   const GAMES_C = 18;
   const WIND_KMH = 40;
-  const HIGH = [12, 1, 2, 3];
-  const LOW = [11, 4];
+  const MONTHS = [11, 12, 1, 2, 3, 4];
   const ACTIVITIES = ["sea", "ball", "sand"];
   const MIN_SIZE = { sea: 1, ball: 2, sand: 2 }; // the fewest an activity takes (two players; a child and an adult)
   const GREET_WAIT_MS = 25000;
   const PET_MS = 3500;
   const WAVE_MS = 2200;
   const GATHER_MS = 30000;
-  const WRAP_UP_MS = 30000; // the activity ends this long before the stay does: gathering, greeting, walking out
   const MISS = 0.2; // a throw or a kick that goes past the one it was meant for
   const FOOT_M = 0.22; // the ball at a foot: this far ahead of an adult's feet
   // A free way across (#654): the groups keep a strip of the walkers' lane band at least LANE_M deep (meters in
@@ -92,31 +93,20 @@
     return Boolean(w && ((w.precipitation || 0) > 0.03 || w.drizzle || (w.snow || 0) > 0.03 || w.storm));
   }
 
-  // When groups come, for the scene's date and hour (FM.clock), its weather (null with no reading) and the period
-  // of the day: { maxGroups, minGroups, sea, rates: [min, max] seconds between arrivals, leave, wet }. leave: the
-  // groups on the beach finish and go (dusk, night, rain); wet: they come out and go now.
+  // Whether a group may come and what it may do, for the scene's date and hour (FM.clock), its weather (null with no
+  // reading) and the period of the day: { may, sea, leave, wet }. sea: they may go into the water; leave: the groups
+  // on the beach finish and go (dusk, night, rain); wet: they come out and go now.
   function groupPlan(date, hour, weather, period) {
-    const none = { maxGroups: 0, minGroups: 0, sea: false, rates: null, leave: false, wet: false };
+    const none = { may: false, sea: false, leave: false, wet: false };
     if (!date || typeof date.getTime !== "function" || !Number.isFinite(date.getTime())) return none;
-    const at = argentina(date);
-    const h = Number.isFinite(hour) ? hour : at.hour;
     const w = weather || null;
     if (raining(w)) return { ...none, leave: true, wet: true };
     if (period !== "day") return { ...none, leave: true };
-    const high = HIGH.includes(at.month);
-    if (!high && !LOW.includes(at.month)) return none;
+    if (!MONTHS.includes(argentina(date).month)) return none;
     const temp = w && typeof w.temperature === "number" && Number.isFinite(w.temperature) ? w.temperature : null;
     if (temp !== null && temp < GAMES_C) return none;
     const wind = w && Number.isFinite(w.windKmh) ? w.windKmh : 0;
-    const peak = h >= 11 && h < 19;
-    return {
-      maxGroups: high ? (peak ? MAX_GROUPS : 2) : 1,
-      minGroups: high ? 1 : 0,
-      sea: (temp === null || temp >= SEA_C) && wind < WIND_KMH,
-      rates: high ? (peak ? [60, 180] : [240, 600]) : [300, 900],
-      leave: false,
-      wet: false,
-    };
+    return { may: true, sea: (temp === null || temp >= SEA_C) && wind < WIND_KMH, leave: false, wet: false };
   }
 
   // How deep the water is (meters) where someone stands at screen (x, y): meters past the foam line there, along a
@@ -139,11 +129,9 @@
     const opts = options || {};
     const rnd = opts.random || Math.random;
     const report = opts.report || (() => {});
-    const stayS = opts.stayS || STAY_S; // how long a group stays, seconds [min, max] (shorter only in the tests)
+    const stayS = opts.stayS || STAY_S; // how long a group stays once settled, seconds [min, max] (shorter only in the tests)
     const groups = [];
     const departed = []; // the latest groups that left: { id, greeted, x }
-    let nextAt = null;
-    let started = false;
     let nextId = 1;
     let lastEnv = null;
     let lastT = 0;
@@ -179,12 +167,15 @@
       }
       if (activity === "ball" && c.adults + c.kids < 2) return null;
       if (!c.kids && c.kind === "family") c.kind = c.adults === 2 ? "couple" : "solo";
+      if (c.adults + c.kids === 1) c.kind = "solo";
       return c;
     }
 
-    function pickActivity(plan) {
-      const choices = [["ball", 0.3], ["sand", 0.2]];
-      if (plan.sea) choices.unshift(["sea", 0.5]);
+    // What a group of `size` people at most does, of what the plan allows; null when there is nothing for them.
+    function pickActivity(plan, size) {
+      if (!plan.may) return null;
+      const choices = [["sea", 0.5], ["ball", 0.3], ["sand", 0.2]].filter(([a]) => size >= MIN_SIZE[a] && (a !== "sea" || plan.sea));
+      if (!choices.length) return null;
       const total = choices.reduce((s, c) => s + c[1], 0);
       let r = rnd() * total;
       for (const [a, w] of choices) {
@@ -259,21 +250,22 @@
       return m;
     }
 
-    // A group comes in for an activity, or null when there is no room (people or spot). forced: asked for by hand.
-    function spawn(t, env, dog, ctx, activity, forced) {
+    // A group of maxPeople at most comes in for an activity, or null when there is no room (people or spot). forced:
+    // asked for by hand.
+    function comeIn(t, env, dog, ctx, activity, forced, maxPeople) {
       const present = forced ? groups.filter((g) => !g.leaving) : groups;
       // A group asked for by hand leaves room for a smallest group (2) in each group slot still free, so the next
       // buttons fit in the 8 too.
       const reserve = forced ? 2 * Math.max(0, MAX_GROUPS - present.length - 1) : 0;
       const room = Math.max(MAX_PEOPLE - count(present) - reserve, Math.min(MIN_SIZE[activity], MAX_PEOPLE - count(present)));
-      const comp = compose(activity, room);
+      const comp = compose(activity, Math.min(room, maxPeople));
       if (!comp) return null;
       const camp = campSpot(env, dog, ctx, forced, comp.adults + comp.kids, activity);
       if (!camp) return null;
       const campX = FM.space.fromGround(camp.X, camp.Z)[0];
       const dir = campX < W / 2 ? 1 : -1; // from the nearer side
       const g = {
-        id: nextId++, kind: comp.kind, activity, state: "arrive", since: t, start: t, forced: Boolean(forced),
+        id: nextId++, kind: comp.kind, activity, state: "arrive", since: t, settledAt: null, forced: Boolean(forced),
         greets: rnd() < 0.5, greeted: false, leaving: false, wet: false,
         stay: (stayS[0] + rnd() * (stayS[1] - stayS[0])) * 1000, camp, dir, members: [], ball: null, castle: 0,
         mode: activity === "ball" ? (rnd() < 0.4 ? "kick" : "throw") : null, towel: TOWELS[Math.floor(rnd() * TOWELS.length)],
@@ -710,7 +702,7 @@
           // Held on the way (someone stands on their spot), they settle where they are after a while.
           if (toCamp(g, dt, env, dog, SPEED.walk) || t - g.since > 40000) {
             g.state = "settle";
-            g.since = t;
+            g.since = g.settledAt = t;
           }
           break;
         case "settle":
@@ -832,30 +824,13 @@
 
     // ---- each frame ---------------------------------------------------------------------------------------
 
-    // ctx: { date, weather, density, busy (a visit, the whole audience or a friend is with her), near (whoever is
+    // ctx: { date, weather, busy (a visit, the whole audience or a friend is with her), near (whoever is
     // next to her: [{ x, y }]), visitors (a viewer on their way to her: [{ x, y }]) }.
     function update(dt, t, env, dog, ctx) {
       const c = ctx || {};
       lastEnv = env;
       lastT = t;
       const plan = groupPlan(c.date, null, c.weather, env.period);
-      const density = Number.isFinite(c.density) ? c.density : 1;
-      if (plan.maxGroups > 0 && density > 0) {
-        if (nextAt === null) nextAt = t + (5 + rnd() * 15) * 1000;
-        if (t >= nextAt) started = true;
-        const now = staying().length;
-        const due = t >= nextAt;
-        // A group on its way out is still on the beach: it counts against the most at a time until it is gone.
-        const roomFor = groups.length < plan.maxGroups;
-        if (started && roomFor && (now < plan.minGroups || due)) {
-          const g = spawn(t, env, dog, c, pickActivity(plan), false);
-          const wait = plan.rates[0] + rnd() * (plan.rates[1] - plan.rates[0]);
-          nextAt = g ? t + (wait * 1000) / density : t + 5000;
-        } else if (due) nextAt = t + ((plan.rates[0] + rnd() * (plan.rates[1] - plan.rates[0])) * 1000) / density;
-      } else if (plan.maxGroups === 0) {
-        nextAt = null;
-        started = false;
-      }
       for (const g of groups) {
         for (const m of g.members) {
           m.fromX = m.X;
@@ -864,7 +839,7 @@
         }
         if (!g.forced && plan.leave && !g.leaving) endActivity(g, t, plan.wet);
         if (!g.forced && g.state === "sea" && !plan.sea && !g.leaving) endActivity(g, t, false);
-        if (!g.leaving && t - g.start > g.stay - WRAP_UP_MS && ACTIVITIES.includes(g.state)) endActivity(g, t, false);
+        if (!g.leaving && ACTIVITIES.includes(g.state) && t - g.settledAt >= g.stay) endActivity(g, t, false);
         stepGroup(g, dt, t, env, dog, c);
         // A visit coming in: whoever stands in its way, or next to her, steps aside.
         if (c.visitors && c.visitors.length) for (const m of g.members) stepAside(m, g, dt, env, dog, c.visitors);
@@ -1171,18 +1146,22 @@
 
     return {
       update,
-      // A group for an activity right away, whatever the date, hour and weather (the Laboratorio). With no room,
-      // the oldest group asked for by hand leaves first (or the oldest one).
-      spawn(activity, t, env, dog, ctx) {
-        if (!ACTIVITIES.includes(activity)) return false;
-        let g = spawn(t, env, dog, ctx || {}, activity, true);
-        if (!g) {
-          const stay = staying();
-          const oldest = stay.filter((x) => x.forced)[0] || stay[0];
-          if (oldest) endActivity(oldest, t, false);
-          g = spawn(t, env, dog, ctx || {}, activity, true);
-        }
-        return Boolean(g);
+      // A group comes in: 1 to maxPeople (4 at most) of them, for an activity or, with none given, one that the plan
+      // (groupPlan) and their number allow. Returns the group, or null when none can come. forced: by hand (the
+      // Laboratorio), whatever the date, hour and weather; with no room, the oldest group asked for by hand leaves first
+      // (or the oldest one).
+      spawn(t, env, dog, ctx, activity, forced, options) {
+        const c = ctx || {};
+        const max = Number(options && options.maxPeople);
+        const size = Number.isFinite(max) ? clamp(Math.floor(max), 1, GROUP_MAX) : GROUP_MAX;
+        const what = activity || pickActivity(groupPlan(c.date, null, c.weather, env.period), size);
+        if (!ACTIVITIES.includes(what)) return null;
+        const g = comeIn(t, env, dog, c, what, forced, size);
+        if (g || !forced) return g;
+        const stay = staying();
+        const oldest = stay.filter((x) => x.forced)[0] || stay[0];
+        if (oldest) endActivity(oldest, t, false);
+        return comeIn(t, env, dog, c, what, forced, size);
       },
       bodies,
       freeLane: (extra) => freeLane(extra),
@@ -1192,13 +1171,6 @@
       items,
       clear() {
         groups.length = 0;
-        nextAt = null;
-        started = false;
-      },
-      // The arrivals start over (a density change).
-      reschedule() {
-        nextAt = null;
-        started = false;
       },
       get state() {
         return state();

@@ -170,8 +170,9 @@ export const SILENT_WARN_HOURS = [0.5, 24] as const;
 export const TUNING_RANGES = { clearConfidence: [0.5, 0.95, false], brainTimeoutSeconds: [5, 60, true], failuresToAutopilot: [1, 10, true], holdMinutes: [0, 30, true] } as const;
 // The volumes (#529): at most +6 dB, so the limiter and the soft clipper keep the peaks under −1 dBFS.
 export const MIX_RANGES = { musicDb: [-24, 6], effectsDb: [-24, 6] } as const;
-// "Estelita y la playa" (#530): seconds between Estelita's activities, the life density (0 nobody, 1 normal, 2 busy),
-// people at once, and minutes between friends' visits. scene/messages.js and scene/life.js keep the same ranges.
+// "Estelita y la playa" (#530): seconds between Estelita's activities, the life density (0 nobody, 1 normal, 2 half the
+// calm between two happenings), people at once (walkers and beach groups), and minutes between friends' visits.
+// scene/messages.js and scene/life.js keep the same ranges.
 export const BEACH_RANGES = { estelitaEverySec: [60, 900], lifeDensity: [0, 2], peopleMax: [1, 4], friendPauseMin: [3, 60] } as const;
 export const BEACH_KEYS = ["estelitaEverySec", "lifeDensity", "peopleMax", "friends", "friendPauseMin"] as const;
 // Where the music comes from (#569): the library's approved tracks, or composed in real time.
@@ -231,7 +232,7 @@ export const DEFAULTS: Settings = Object.freeze({
   tuning: { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 },
   mix: { musicDb: 0, effectsDb: 0 },
   // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
-  beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 },
+  beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 3, friends: true, friendPauseMin: 6 },
   youtube: {
     silentWarnHours: 2,
     marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300,
