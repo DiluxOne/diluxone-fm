@@ -448,12 +448,13 @@ test("at play both dogs carry the tail up and wag it fast, in every routine", ()
 // every few seconds of the routine, so it holds wherever the game has them.
 test("put nose to rear behind her in wrestle or the ball, the friend is clear of her rear within 1 s", () => {
   // And with the people's own draws pinned (human.js is not seeded by the beach's seed): after the ball is dropped
-  // the other one's spot lay on the carrier's way, so these two held its nose at her rear 1.7 s (#646).
+  // the other one's spot lay on the carrier's way, so these two held its nose at her rear 1.7 s (#646). With 13 and
+  // 148 the wash is under them as it brings the ball back: off the dry sand, it once had no side to step to.
   const real = Math.random;
-  for (const draw of [null, 76, 115]) {
+  for (const [draw, routines] of [[null, ["wrestle", "ball"]], [76, ["wrestle", "ball"]], [115, ["wrestle", "ball"]], [13, ["ball"]], [148, ["ball"]]]) {
     if (draw !== null) Math.random = seeded(draw);
     try {
-      for (const routine of ["wrestle", "ball"]) {
+      for (const routine of routines) {
         const took = [];
         let placed = null;
         let next = null;

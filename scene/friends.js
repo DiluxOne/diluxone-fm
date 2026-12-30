@@ -1462,7 +1462,8 @@
     // her and keeping its heading (turned toward her, a running chaser would steer back in behind her). Every frame,
     // so no draw of the random puts it there for long. Not while it takes the ball off the sand nearer to it than
     // she is, never into keepApart's gap round her body (which runs after it), and never off the sand or past the
-    // screen's clamp.
+    // screen's clamp. Already off it (the wash came up under them as it brought the ball back), it steps where it is
+    // no farther off than it stands: with both sides refused there, its nose stayed at her rear until they walked out.
     function keepOffRear(d, dt, t, env, dogInfo, picking) {
       if (s.phase !== "play" || picking || !Number.isFinite(dogInfo.heading)) return;
       const h = dogInfo.heading;
@@ -1482,12 +1483,13 @@
       const across = (nose.X - rear.X) * -az + (nose.Z - rear.Z) * ax;
       const step = Math.min(REAR_CLEAR_M - near, STEP_BACK_MS * dt);
       const me = G(d.x, d.y);
+      const off = Math.max(0.01, dist(onSand(me.X, me.Z, t, env), me));
       const gap = (dogInfo.r || FM.space.FOOTPRINT.estelita) + (d.breed || breed).withers * 0.7;
       for (const side of across >= 0 ? [1, -1] : [-1, 1]) {
         const to = { X: me.X - az * side * step, Z: me.Z + ax * side * step };
         if (dist(to, her) < Math.min(gap, dist(me, her))) continue; // never onto her body: keepApart's gap
         const kept = onSand(to.X, to.Z, t, env);
-        if (dist(kept, to) > 0.01) continue; // off the sand that way: the other side
+        if (dist(kept, to) > off) continue; // off the sand that way, or farther off it: the other side
         const [x, y] = P(to.X, to.Z);
         if (x < 20 || x > W - 20 || y > FM.life.LANE_BOTTOM) continue;
         d.x = x;
