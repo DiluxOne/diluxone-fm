@@ -273,6 +273,23 @@ test("C2: the ball meets the hands of someone who shifts while it flies, and of 
   for (let i = 0; i < 3; i++) checkCatch(d, flight(d));
 });
 
+test("C2: frames that take long still find both hands up when the ball arrives", () => {
+  const w = game((g) => g.members.length === 2);
+  const { fam, env, dog } = w;
+  let caught = 0;
+  // Two frames a second: the scene moves the beach 0.1 s in each (scene/main.js), and its clock half a second.
+  for (let i = 0; i < 1200 && caught < 5; i++) {
+    w.t += 500;
+    fam.update(0.1, w.t, env, dog, { date: NOON, weather: CLEAR });
+    const s = fam.state.groups[0];
+    if (!s.caught || s.caught.at !== w.t) continue;
+    caught++;
+    const m = s.members.find((x) => x.id === s.caught.by);
+    for (const side of [1, -1]) assert.ok((m.y - m.hands[side][1]) / (m.Hm * w.FM.space.ppm(m.y)) > 0.55, `seed ${w.seed}: hand ${side} is up`);
+  }
+  assert.equal(caught, 5);
+});
+
 test("C2: on a miss both hands rise too, and the ball goes by without touching them", () => {
   let checked = 0;
   for (let from = 1; checked < 12; from++) {

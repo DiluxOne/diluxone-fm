@@ -91,7 +91,8 @@
   // it goes to (the game's own pace, as before the wind-up), and only once the thrower faces them within FACING rad.
   const RELEASE_MS = 1200;
   const FACING = 0.5;
-  const REACH_MS = 700; // a catch (or a miss) from the hands starting up to the ball drawn in (FM.bodyMoves.CONTACT of it is the ball's arrival)
+  // A catch, or a miss, from the hands starting up to the ball drawn in; it arrives at FM.bodyMoves.CONTACT of it.
+  const REACH_MS = 700;
   const MISS_GAP_M = 0.3; // a ball that is missed goes by at least this far from the hands, where there is room
   const LAST_MS = 100; // the ball goes to where the hands will be, and in its last moment to where they are
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
@@ -659,8 +660,9 @@
 
     // ---- the bodies (#668) ------------------------------------------------------------------------------
 
-    // What each member's body does this frame, and where that puts both their hands.
-    function moveBodies(g, dt, t) {
+    // What each member's body does this frame, and where that puts both their hands. elapsed: seconds on the clock since
+    // the last frame, dt or more.
+    function moveBodies(g, dt, elapsed, t) {
       const ready = ballReady(g);
       for (const m of g.members) {
         const w = m.throw;
@@ -673,7 +675,7 @@
         const reach = m.reach && FM.bodyMoves.CONTACT + (t - m.reach.at) / REACH_MS; // how far into a catch or a miss
         if (m.reach && reach >= 1) m.reach = null;
         m.move = m.throw ? "throw" : m.reach ? m.reach.move : null;
-        m.body = m.mover.step(dt, { move: m.move || "rest", k: m.throw ? m.throw.k : m.reach ? reach : 0, t, at: m.reach ? m.reach.point : null });
+        m.body = m.mover.step(elapsed, { move: m.move || "rest", k: m.throw ? m.throw.k : m.reach ? reach : 0, t, at: m.reach ? m.reach.point : null });
         setHands(g, m, t);
       }
     }
@@ -1002,6 +1004,9 @@
     function update(dt, t, env, dog, ctx) {
       const c = ctx || {};
       lastEnv = env;
+      // The ball flies by the clock (t), while a frame that took long moves the beach less than that (dt, scene/main.js):
+      // the hands go up by the clock too, so they are there when the ball arrives.
+      const elapsed = Math.max(dt, lastT ? (t - lastT) / 1000 : 0);
       lastT = t;
       const plan = groupPlan(c.date, null, c.weather, env.period);
       for (const g of groups) {
@@ -1027,7 +1032,7 @@
           }
           water(m, dt, t, env);
         }
-        moveBodies(g, dt, t);
+        moveBodies(g, dt, elapsed, t);
         if (g.state === "ball") ballTurn(g, t, env);
         else if (g.ball && !g.members.some((m) => m.throw)) g.ball = null;
       }
