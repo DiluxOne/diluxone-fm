@@ -653,3 +653,110 @@ test("C2: the times not measured yet, the ones to come and the odd ones are skip
     assert.equal(readSun(odd, local(day, "17:40")), null, JSON.stringify(odd));
   }
 });
+
+const sixClear = models([0, 0, 0, 0, 0, 0]);
+// A share as readSun gives it: 3 readings of `shortwave` under 1000 W/m², the newest 10 minutes old.
+const shareOf = (shortwave: number) => {
+  const time = ["17:10", "17:20", "17:30"].map((t) => `2026-12-29T${t}`);
+  return readSun({ hourly: { time, shortwave_radiation: [shortwave, shortwave, shortwave], terrestrial_radiation: [1000, 1000, 1000] } }, local("2026-12-29", "17:40"));
+};
+const BANDS = [
+  [700, "despejado", 0, 5],
+  [699, "mayormente despejado", 1, 30],
+  [600, "mayormente despejado", 1, 30],
+  [599, "parcialmente nublado", 2, 60],
+  [450, "parcialmente nublado", 2, 60],
+  [449, "nublado", 3, 95],
+] as const;
+
+test("C3: each limit of the measured share, and 0.001 under it, gives its sky and its cloud", () => {
+  present();
+  measured();
+  // A dry default, one the count dries, and a storm the satellite denies: the same sky for the three.
+  const denied = view({ ok: true, flashes: 0, near: 0, newestEnd: STORM_AT });
+  for (const [shortwave, description, code, cloud] of BANDS) {
+    const sun = shareOf(shortwave);
+    assert.deepEqual(sun, { share: shortwave / 1000, ageMin: 10 });
+    for (const [from, satellite] of [[dryDefault, null], [rainyDefault, null], [stormDefault, denied]] as const) {
+      const label = `${shortwave / 1000} over "${from.description}"`;
+      const { reading, record } = decideWeather(from, sixClear, satellite, STORM_AT, sun);
+      assert.deepEqual(reading, { ...from, description, code, cloud, precipitation: { rain: 0, showers: 0, snow: 0 } }, label);
+      assert.equal(record.sky, "sun", label);
+      assert.equal(record.share, shortwave / 1000, label);
+      assert.equal(record.ageMin, 10, label);
+      assert.equal(record.decided, description, label);
+      assert.equal(record.default, from.description, label);
+    }
+  }
+  // More than all of it (the edge of a cloud adds light) is a clear sky too, and none of it an overcast one.
+  assert.equal(decideWeather(dryDefault, sixClear, null, STORM_AT, { share: 1.05, ageMin: 10 }).reading.description, "despejado");
+  assert.equal(decideWeather(dryDefault, sixClear, null, STORM_AT, { share: 0, ageMin: 10 }).reading.description, "nublado");
+});
+
+test("C3: the measured sky replaces the fog in every band, and its low visibility goes with any sun", () => {
+  present();
+  measured();
+  for (const [shortwave, description, code, cloud] of BANDS) {
+    for (const fogCode of [45, 48]) {
+      const fog: Weather = { ...dryDefault, code: fogCode, description: "niebla", cloud: 100, visibility: 400 };
+      const { reading } = decideWeather(fog, sixClear, null, STORM_AT, shareOf(shortwave));
+      const label = `${shortwave / 1000}, code ${fogCode}`;
+      assert.equal(reading.description, description, label);
+      assert.equal(reading.code, code, label);
+      assert.equal(reading.cloud, cloud, label);
+      if (shortwave >= 450) {
+        assert.ok(!("visibility" in reading), `${label}: no visibility`);
+        assert.equal(weatherModel.visuals(reading).fog, 0, `${label}: no fog drawn`);
+      } else {
+        assert.equal(reading.visibility, 400, label);
+        assert.ok(weatherModel.visuals(reading).fog > 0, `${label}: the mist is still drawn`);
+      }
+      assert.equal(fog.visibility, 400, "the reading that came is not changed");
+    }
+  }
+  // 8 km is the limit: from there the visibility stays.
+  const at = (visibility: number) => decideWeather({ ...dryDefault, visibility }, sixClear, null, STORM_AT, shareOf(700)).reading.visibility;
+  assert.equal(at(8000), 8000);
+  assert.equal(at(7999), undefined);
+});
+
+test("C3: a wet reading and a storm with lightning go out as they were at any share, which the log still keeps", () => {
+  present();
+  measured();
+  const fourRain = models([0.31, 0.8, 0.2, 1.5, 0, 0]);
+  const flash = view({ ok: true, flashes: 1, near: 0, newestEnd: STORM_AT });
+  for (const [shortwave] of BANDS) {
+    const sun = shareOf(shortwave);
+    for (const [from, count, satellite] of [[dryDefault, fourRain, null], [rainyDefault, null, null], [stormDefault, sixClear, flash], [stormDefault, null, null]] as const) {
+      const label = `${shortwave / 1000} over "${from.description}"`;
+      const without = decideWeather(from, count, satellite, STORM_AT);
+      const { reading, record } = decideWeather(from, count, satellite, STORM_AT, sun);
+      assert.deepEqual(reading, without.reading, label);
+      assert.deepEqual(record, { ...without.record, share: shortwave / 1000, ageMin: 10 }, label);
+      assert.equal(record.sky, "default", label);
+    }
+  }
+});
+
+test("C3: the answers of 2026-12-29 give despejado, without the storm the default said", async () => {
+  present();
+  measured();
+  const now = local("2026-12-29", "17:39");
+  const fetcher = async (url: string | URL | Request) =>
+    new Response(JSON.stringify(recorded(isRadiation(url) ? "radiation-2026-12-29.json" : "open-meteo-2026-12-29-models-by-hand.json")), { status: 200 });
+  const fromDefault = async () => new Response(JSON.stringify(recorded("open-meteo-2026-12-29-default-by-hand.json")), { status: 200 });
+  const records: Recorded[] = [];
+  const { check } = createWeatherCheck({ fetch: fetcher, now: () => now, satellite: async () => ({ ok: false, reason: "timeout" }), record: (r) => records.push(r) });
+  const sent: Weather[] = [];
+  const weather = startWeather((m) => sent.push(m), { fetch: fromDefault, everyMs: 60_000, check });
+  await weather.ready;
+  weather.stop();
+  assert.equal(weatherModel.lineText(sent[0]), "28 °C · despejado · Clima: Open-Meteo.com");
+  assert.equal(sent[0].cloud, 5);
+  assert.deepEqual(sent[0].precipitation, { rain: 0, showers: 0, snow: 0 });
+  noStorm(sent[0], "2026-12-29");
+  assert.deepEqual(records[0], {
+    models: { answered: 6, rain: 3 }, satellite: "asked", flashes: null, near: null, storm: "unchecked",
+    share: 551 / 747.9, ageMin: 19, sky: "sun", decided: "despejado", default: "tormenta", defaultMm: 0.88,
+  });
+});

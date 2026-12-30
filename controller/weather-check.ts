@@ -90,13 +90,24 @@ export type CheckRecord = {
   defaultMm: number;
 };
 
-// The cloud cover the measured share draws; its name is the one `cloudCode` gives it.
-const cloudOf = (share: number) => (share < 0.45 ? 95 : null);
+// The sky the measured share gives (#659): its cloud cover from each limit up, named by `cloudCode` ("despejado",
+// "mayormente despejado", "parcialmente nublado"). Under the last limit it is overcast.
+const SUN_SKY = [[0.7, 5], [0.6, 30], [0.45, 60]] as const;
+const OVERCAST = 95;
+const FOG_VISIBILITY_M = 8_000; // under it the scene draws fog (scene/weather-model.js)
 
 const withCloud = (reading: Weather, cloud: number): Weather => {
   const code = cloudCode(cloud);
   return { ...reading, cloud, code, description: describeWeather(code)! };
 };
+
+function measuredSky(reading: Weather, share: number): Weather {
+  const cloud = SUN_SKY.find(([from]) => share >= from)?.[1];
+  const sky = withCloud(reading, cloud ?? OVERCAST);
+  // The sun gets through: no fog is drawn under it. Under an overcast sky the mist stays.
+  if (cloud !== undefined && (sky.visibility ?? FOG_VISIBILITY_M) < FOG_VISIBILITY_M) delete sky.visibility;
+  return sky;
+}
 
 // Every rule of the check: the checked reading, and what the log keeps of it. `now` is the time of the check,
 // for the satellite's staleness.
@@ -117,9 +128,8 @@ export function decideWeather(reading: Weather, models: ModelsAnswer | null, sat
   // The rain and the storm are settled by now: only a dry sky follows the sun.
   const done = (decided: Weather) => {
     let out = decided;
-    const cloud = sun ? cloudOf(sun.share) : null;
-    if (!wet(decided) && cloud !== null) {
-      out = withCloud(decided, cloud);
+    if (sun && !wet(decided)) {
+      out = measuredSky(decided, sun.share);
       record.sky = "sun";
     }
     record.decided = out.description;
