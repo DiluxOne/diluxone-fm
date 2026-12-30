@@ -7,8 +7,8 @@
 //   runs for it. The ball is always in a hand, at a foot, rolling, or on an arc with its shadow (scene/ball.js).
 // - "sand": the children dig a castle by the edge and run from the foam; the adults stay a step away.
 //
-// 2 to 4 minutes after settling the group gathers and leaves: about one in two stops by Estelita on the way (she comes and
-// one of them pets her), the others wave and go. Every group ends past the frame's edge.
+// 2 to 4 minutes after settling the group gathers and leaves: about one in two stops by Estelita on the way (she
+// comes and one of them pets her), the others wave and go. Every group ends past the frame's edge.
 //
 // Whether one may come is the real date, hour and weather (groupPlan): November to April by day; none from May to
 // October, at dusk (the ones there finish and leave) or at night. The sea only with 22 °C or more, no rain and wind
