@@ -132,6 +132,7 @@ test("#531 C3: Inicio's cards link to their page and the chat card saves the sil
   const chat = cards.locator(".card", { has: page.locator("h2", { hasText: /^Chat de YouTube$/ }) });
   const hours = chat.getByLabel("Avisar si el chat calla (h)");
   await expect(hours).toHaveValue("2");
+  await expect(chat.locator("#home-silent-save")).toBeDisabled();
   await hours.fill("1.5");
   await chat.locator("#home-silent-save").click();
   await expect(page.locator("#toasts")).toContainText("Aviso del chat guardado");
@@ -139,6 +140,15 @@ test("#531 C3: Inicio's cards link to their page and the chat card saves the sil
   const audit = await audited(stack, "settings.update");
   expect(audit[0].actor).toBe(ADMIN);
   expect(audit[0].details.changed).toEqual({ youtube: { silentWarnHours: 1.5 } });
+  // The one save model (#527): the factory value beside the field, "Valores de fábrica" to review, and Deshacer.
+  await expect(chat.locator(".factory-hint")).toHaveText("de fábrica: 2");
+  await page.locator("#toasts").getByRole("button", { name: "Deshacer" }).click();
+  await expect.poll(async () => (await stack.config()).settings.youtube.silentWarnHours).toBe(2);
+  await expect(hours).toHaveValue("2");
+  await hours.fill("5");
+  await chat.locator("#home-silent-defaults").click();
+  await expect(hours).toHaveValue("2");
+  await expect(chat.locator("#home-silent-save")).toBeDisabled();
   await chat.getByRole("link", { name: "Ver más" }).click();
   await expect(page.locator('section.page[data-page="chat"]')).toBeVisible();
   expect(errors).toEqual([]);

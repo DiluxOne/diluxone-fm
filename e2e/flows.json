@@ -328,6 +328,9 @@
     "control:estelita-liveliness-save": [
       "C4 (#556): Al aire sets how lively Estelita is on her own, live on the scene, kept after a reload and audited"
     ],
+    "control:home-silent-defaults": [
+      "#531 C3: Inicio's cards link to their page and the chat card saves the silence warning"
+    ],
     "control:home-silent-hours": [
       "#531 C3: Inicio's cards link to their page and the chat card saves the silence warning"
     ],

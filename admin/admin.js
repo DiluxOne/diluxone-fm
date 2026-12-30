@@ -24,28 +24,23 @@
 
   // ---- Inicio --------------------------------------------------------------------------------------------
   let securityToday = null; // { total }, or null when it could not be read
+  // Puts `nodes` in `parent` in their order. `kept`, one of them, is never moved once it is there: what is being
+  // written in it keeps its focus while everything around it is redrawn.
+  function redrawAround(parent, nodes, kept) {
+    if (kept.parentNode !== parent) return parent.replaceChildren(...nodes);
+    for (const child of [...parent.childNodes]) if (child !== kept) child.remove();
+    const at = nodes.indexOf(kept);
+    kept.before(...nodes.slice(0, at));
+    kept.after(...nodes.slice(at + 1));
+  }
   // Inicio's cards say what they say in admin/home-cards.js (#531); here they are only drawn. Every card links to
   // its page and, in trouble, says what to do. A card with something interactive in it (its "Detalles técnicos", the
   // chat's silence field) is not a link as a whole (a link holds nothing interactive): its link goes under it.
-  function drawCard(c, extra) {
+  function drawCard(c) {
     const card = el("div", "card");
-    const head = el("div", "card-head");
-    const badge = el("span", `badge ${c.tone || ""}`);
-    badge.append(el("span", "dot"), document.createTextNode(c.value));
-    head.append(el("h2", "", c.title), badge);
-    card.append(head);
-    if (c.detail) card.append(el("p", "muted", c.detail));
-    if (c.todo) {
-      const todo = el("p", "todo");
-      todo.append(el("span", "todo-label", "Qué hacer: "), document.createTextNode(c.todo));
-      card.append(todo);
-    }
-    if (c.tech || extra) {
-      if (c.tech) card.append(ui.tech(c.tech));
-      if (extra) card.append(extra);
-      const more = el("a", "", "Ver más");
-      more.href = c.href;
-      card.append(more);
+    card.append(...cardParts(c));
+    if (c.tech) {
+      card.append(ui.tech(c.tech), moreLink(c));
       return card;
     }
     const a = el("a", "card-link");
@@ -53,26 +48,60 @@
     a.append(card);
     return a;
   }
+  function moreLink(c) {
+    const more = el("a", "", "Ver más");
+    more.href = c.href;
+    return more;
+  }
+  function cardParts(c) {
+    const head = el("div", "card-head");
+    const badge = el("span", `badge ${c.tone || ""}`);
+    badge.append(el("span", "dot"), document.createTextNode(c.value));
+    head.append(el("h2", "", c.title), badge);
+    const parts = [head];
+    if (c.detail) parts.push(el("p", "muted", c.detail));
+    if (c.todo) {
+      const todo = el("p", "todo");
+      todo.append(el("span", "todo-label", "Qué hacer: "), document.createTextNode(c.todo));
+      parts.push(todo);
+    }
+    return parts;
+  }
   const homeCard = (kind, state) => drawCard(window.FMHomeCards.homeCard(kind, state, ui));
-  // "Avisar si el chat calla (h)" on the chat's card: settings.youtube.silentWarnHours, applied live by the watchdog.
-  function silenceField(hours) {
-    const row = el("div", "form-row");
+  // "Avisar si el chat calla (h)" on the chat's card: settings.youtube.silentWarnHours, applied live by the watchdog. A
+  // settings card like the others (#527, setupForms), so its card and form are made once and stay across the redraws.
+  function silenceForm() {
+    const row = el("div");
     const field = el("div", "field");
     const label = el("label", "", "Avisar si el chat calla (h)");
     label.htmlFor = "home-silent-hours";
     const input = el("input", "input");
     input.id = "home-silent-hours";
-    Object.assign(input, { type: "number", min: "0.5", max: "24", step: "0.5", value: String(hours) });
+    Object.assign(input, { type: "number", min: "0.5", max: "24", step: "0.5" });
     field.append(label, input);
-    const save = ui.button("Guardar", async () => {
-      const value = Number(input.value);
-      if (input.value === "" || !(value >= 0.5 && value <= 24)) return ui.toast("Poné entre 0,5 y 24 horas.", "bad");
-      if ((await api.settings({ youtube: { silentWarnHours: value } })).error) return;
-      ui.toast("Aviso del chat guardado");
-    });
+    const save = el("button", "btn primary", "Guardar");
     save.id = "home-silent-save";
-    row.append(field, save);
-    return row;
+    Object.assign(save, { type: "button", disabled: true });
+    const factory = el("button", "btn", "Valores de fábrica");
+    factory.id = "home-silent-defaults";
+    factory.type = "button";
+    const buttons = el("div", "form-row");
+    buttons.append(save, factory);
+    row.append(field, buttons);
+    return { card: el("div", "card"), row, input, save, factory };
+  }
+  const silence = silenceForm();
+  function saveSilence({ silentWarnHours }) {
+    if (silentWarnHours === null || !(silentWarnHours >= 0.5 && silentWarnHours <= 24)) {
+      ui.toast("Poné entre 0,5 y 24 horas.", "bad");
+      return false;
+    }
+    return saveSettings({ youtube: { silentWarnHours } });
+  }
+  function drawChatCard(state) {
+    const c = window.FMHomeCards.homeCard("chat", state, ui);
+    redrawAround(silence.card, [...cardParts(c), silence.row, moreLink(c)], silence.row);
+    return silence.card;
   }
   // "Qué música suena" (#569, controller musicSource): what plays now and, when it composes against "Temas ya
   // creados", why. Every text from these fixed labels or the title on air, through textContent.
@@ -91,8 +120,6 @@
     const s = app.state;
     if (!s.settings) return;
     const box = $("home-cards");
-    // Never redrawn under the admin's typing: the silence field keeps what is being written.
-    if (box.contains(document.activeElement) && document.activeElement.matches("input")) return;
     box.classList.add("health");
     const cards = [];
     // The emergency door (FM_ALLOW_LOCAL_UNTIL): first, while it is open.
@@ -108,7 +135,7 @@
     if (sync && sync.storage === "unreachable") cards.push(homeCard("librarySync", sync));
     const silentWarnHours = (s.settings.youtube && s.settings.youtube.silentWarnHours) || 2;
     const chatState = { connected: h.chat.connected, source: h.chat.source, silentWarnHours };
-    cards.push(drawCard(window.FMHomeCards.homeCard("chat", chatState, ui), silenceField(silentWarnHours)));
+    cards.push(drawChatCard(chatState));
     if (s.youtube && s.youtube.quota) cards.push(homeCard("quota", s.youtube));
     if (s.youtube && s.youtube.reading && s.youtube.quota) cards.push(homeCard("reading", s.youtube));
     if (s.youtube && s.youtube.chatWarning) cards.push(homeCard("silentChat", s.youtube.chatWarning));
@@ -129,7 +156,7 @@
     if (s.deploy) cards.push(homeCard("deploy", s.deploy));
     if (s.storage) cards.push(homeCard("storage", s.storage));
 
-    box.replaceChildren(...cards);
+    redrawAround(box, cards, silence.card);
     $("home-updated").textContent = `Actualizado ${ui.clockTime(Date.now(), true)}`;
   }
   // ---- the on-air frame (#392) ---------------------------------------------------------------------------
@@ -366,7 +393,7 @@
     if (!draftWindows.length) list.append(el("li", "muted", "Sin franjas: con el horario activado, Claude no se prendería nunca."));
   }
   // The settings cards (#527): each one shows what is saved unless it has changes of its own (admin/settings-form.js).
-  const SETTINGS_CARDS = ["source", "schedule", "blocks", "announcements", "replies", "youtube", "screen", "moderation", "music", "audio", "autopilot", "mix", "tuning", "estelita"];
+  const SETTINGS_CARDS = ["silence", "source", "schedule", "blocks", "announcements", "replies", "youtube", "screen", "moderation", "music", "audio", "autopilot", "mix", "tuning", "estelita"];
   function renderSettings() {
     const { settings: s, brain } = app.state;
     const sw = $("brain-enabled");
@@ -772,6 +799,14 @@
   // Every settings card of Administración joins the one save model (#527). The immediate actions stay immediate:
   // Claude's switch and its exceptions, the billing account and the blocked channels' table.
   function setupForms() {
+    form.register({
+      id: "silence", root: silence.row, save: silence.save, factory: silence.factory,
+      fields: [{ key: "silentWarnHours", node: silence.input }],
+      saved: settingsOf((s) => (s.youtube ? { silentWarnHours: s.youtube.silentWarnHours } : null)),
+      defaults: defaultsOf("youtube", (d) => ({ silentWarnHours: d.youtube.silentWarnHours })),
+      post: saveSilence,
+      done: "Aviso del chat guardado",
+    });
     form.register({
       id: "schedule", root: $("schedule-card"), save: $("schedule-save"),
       fields: [{ key: "enabled", node: $("schedule-enabled") }],

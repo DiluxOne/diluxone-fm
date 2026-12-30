@@ -120,12 +120,14 @@ export function settingsChanges(patch: SettingsPatch, before: Settings, after: S
   return out;
 }
 
-// "Presupuesto por día: US$ 2 → US$ 3; Votación: abierta → cerrada", at most 200 characters.
+// "Presupuesto por día: US$ 2 → US$ 3; Votación: abierta → cerrada", at most 200 characters. A list edited without
+// changing its length says so, "Palabras bloqueadas: 2, con cambios", never "2 → 2".
 export function settingsChangeText(changes: SettingsChange[]): string {
   const text = changes
     .map((c) => {
       const entry = LABELS[c.path];
       const format = entry?.count || c.count ? plain : (entry?.format ?? plain);
+      if (c.count && c.from === c.to) return `${entry?.label ?? c.path}: ${format(c.to)}, con cambios`;
       return `${entry?.label ?? c.path}: ${format(c.from)} → ${format(c.to)}`;
     })
     .join("; ");

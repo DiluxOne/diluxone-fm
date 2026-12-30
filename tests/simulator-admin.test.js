@@ -730,6 +730,64 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   assert.match(p.text("home-cards"), /Sin escena/);
 });
 
+// The chat card's silence warning is a settings card (#527): Guardar only with changes, Deshacer, the factory value.
+const youtube = (silentWarnHours) => ({ marginUnits: 1000, messagesUnits: 3000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300, silentWarnHours });
+const silenceState = (hours) => ({ settings: { ...settings(), youtube: youtube(hours) }, settingsDefaults: { youtube: youtube(2) } });
+
+test("#531 C3: Inicio's silence warning saves on the one save model, with its factory value and Deshacer", async () => {
+  const p = await open({ state: silenceState(3), routes: { "POST /api/settings": ok() } });
+  await p.show("inicio");
+  const input = p.$("home-silent-hours");
+  assert.equal(input.value, "3");
+  assert.equal(p.$("home-silent-save").disabled, true, "nothing to save yet");
+  const hint = p.$("home-cards").querySelector("[data-factory-for=home-silent-hours]");
+  assert.equal(hint.hidden, false);
+  assert.equal(hint.textContent, "de fábrica: 2");
+  // Out of range: said here, nothing sent, the draft stays.
+  p.type(input, "30");
+  p.click(p.$("home-silent-save"));
+  await settle();
+  assert.match(p.text("toasts"), /Poné entre 0,5 y 24 horas/);
+  assert.equal(p.sent("POST", "/api/settings").length, 0);
+  p.type(input, "1.5");
+  assert.deepEqual([...p.window.FMSettingsForm.unsaved()], ["silence"], "leaving the page asks first");
+  p.click(p.$("home-silent-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { youtube: { silentWarnHours: 1.5 } });
+  const undo = [...p.$("toasts").querySelectorAll("button")].find((b) => b.textContent === "Deshacer");
+  assert.ok(undo, "the toast offers Deshacer");
+  p.click(undo);
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { youtube: { silentWarnHours: 3 } });
+  // "Valores de fábrica" fills the default to review, without saving.
+  const posts = p.sent("POST", "/api/settings").length;
+  p.click(p.$("home-silent-defaults"));
+  assert.equal(input.value, "2");
+  assert.equal(p.$("home-silent-save").disabled, false);
+  assert.equal(p.sent("POST", "/api/settings").length, posts);
+});
+
+test("#531 C3: Inicio goes on updating its cards while the silence warning is being written, focus and draft kept", async () => {
+  const p = await open({ state: silenceState(2) });
+  await p.show("inicio");
+  const input = p.reveal(p.$("home-silent-hours"));
+  input.focus();
+  p.type(input, "4");
+  p.app.state.running = true;
+  p.app.state.health = { sceneConnected: false, chat: { source: "youtube", connected: false } };
+  p.handlers.state();
+  p.handlers.settings();
+  assert.match(p.text("home-cards"), /Sin escena/);
+  assert.match(p.text("home-cards"), /Decidiendo…/);
+  assert.match(p.text("home-cards"), /Desconectado/, "the chat's own card too");
+  assert.equal(p.document.activeElement, input);
+  assert.equal(p.$("home-silent-hours"), input);
+  assert.equal(input.value, "4");
+  const titles = [...p.$("home-cards").querySelectorAll("h2")].map((h) => h.textContent);
+  assert.deepEqual(titles.slice(0, 3), ["Transmisión", "Música", "Chat de YouTube"], "in their order");
+  assert.equal(new Set(titles).size, titles.length, "no card twice");
+});
+
 test("C3: Inicio shows the composer model and the average cost per track today, or — with no track", async () => {
   const music = { creativity: 0.7, repetition: 0.4, complexity: 0.6, model: "sonnet" };
   const today = { brainCalls: 2, inputTokens: 100, cacheCreationTokens: 10, cacheReadTokens: 5, outputTokens: 40, costUsd: 0.5, brainMs: 5000, skippedOff: 1 };

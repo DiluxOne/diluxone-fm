@@ -47,6 +47,14 @@ test("lists and maps give counts only: never a handle, a channel id, a word or a
   assert.match(settingsChangeText(messages), /^Mensajes en pantalla: \d+ → 0$/);
 });
 
+test("a list edited without changing its length says it changed, still by its count", () => {
+  const before = clone(DEFAULTS);
+  before.moderation.blockedWords = ["feo", "malo"];
+  const changes = change({ moderation: { blockedWords: ["feo", "horrible"] } }, before);
+  assert.equal(settingsChangeText(changes), "Palabras bloqueadas: 2, con cambios");
+  assert.ok(!JSON.stringify(changes).includes("horrible"));
+});
+
 test("moderation's numbers give their old and new value, the lists beside them still counts", () => {
   const changes = change({ moderation: { blockDays: 7, strikesToBlock: 5, blockedWords: ["feo"] } });
   assert.deepEqual(changes, [
