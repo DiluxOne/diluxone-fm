@@ -116,6 +116,9 @@ function inTheWay(b, v) {
   return null;
 }
 
+// Does a visit pause the beach's turn now?
+const paused = (b) => (b.life.turn ? b.life.turn.paused : null);
+
 // Frames from the ask to the visitor on the beach.
 function startsIn(b, item) {
   b.FM.life.interaction(item);
@@ -268,14 +271,14 @@ test("C6: another state does not pause the turn, and a Laboratorio button brings
   b.env.estelita = "sitting";
   b.FM.life.setDensity(2);
   b.step();
-  assert.equal(b.life.turn.paused, false, "a state that brings nobody leaves the turn alone");
+  assert.equal(paused(b), false, "a state that brings nobody leaves the turn alone");
   assert.ok(b.run(5, () => others(b).length > 0), "whoever was due came");
 
   const c = beach(2);
   c.run(30);
   c.FM.life.interaction(GREET);
   c.run(1);
-  assert.equal(c.life.turn.paused, true);
+  assert.equal(paused(c), true);
   c.FM.life.trigger("person");
   c.step();
   assert.equal(others(c).length, 1, "the person came in on the next frame");
@@ -294,9 +297,9 @@ test("the turn as the debug view shows it: who is on, whether it is paused and u
   // "Despejar la playa" in the middle of a visit ends its pause.
   b.FM.life.interaction(GREET);
   b.step();
-  assert.equal(b.life.turn.paused, true);
+  assert.equal(paused(b), true);
   assert.equal(b.life.turn.calmUntil, null, "no calm while it is paused");
   b.FM.life.clear();
   b.step();
-  assert.equal(b.life.turn.paused, false);
+  assert.equal(paused(b), false);
 });
