@@ -1,0 +1,11 @@
+{
+  "about": "Open-Meteo's satellite radiation (satellite_radiation_seamless, W/m²) for Mar de Ajó on 2026-12-29 from 16:50 to 17:20 (Argentina time), read from its archive for #659: a full sun, while the default reading said storm.",
+  "latitude": -36.7167,
+  "longitude": -56.6833,
+  "timezone": "America/Argentina/Buenos_Aires",
+  "hourly": {
+    "time": ["2026-12-29T16:50", "2026-12-29T17:00", "2026-12-29T17:10", "2026-12-29T17:20"],
+    "shortwave_radiation": [658, 615, 578, 551],
+    "terrestrial_radiation": [869.1, 829.6, 789.2, 747.9]
+  }
+}

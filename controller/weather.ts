@@ -9,7 +9,7 @@ const weatherModel = require("../scene/weather-model.js");
 const URL_BASE = "https://api.open-meteo.com/v1/forecast";
 // The E2E stack points this at its fake, so the waves a test expects do not depend on the real wind.
 const urlBase = () => process.env.FM_WEATHER_API_BASE || URL_BASE;
-const MAR_DE_AJO = { latitude: -36.7167, longitude: -56.6833 };
+export const MAR_DE_AJO = { latitude: -36.7167, longitude: -56.6833 };
 const EVERY_MS = 10 * 60 * 1000;
 // The E2E stack polls its fake faster (FM_WEATHER_EVERY_MS), read only next to FM_WEATHER_API_BASE: production keeps
 // its 10 minutes.
