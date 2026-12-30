@@ -1199,7 +1199,7 @@
       x: 700, y: 600, heading: -1.1, speed: 0, omega: 0, phase: 0, run: 0, gait: "trot",
       still: { name: "alert", from: ALERT, k: 1, down: false }, stillPose: ALERT, pose: { ...ALERT },
       sleepTimer: 0, sleepDepth: { x: 0, v: 0 }, wet: 0, shake: 0, drops: [], exertion: 0,
-      bend: { x: 0, v: 0 }, headTurn: { x: 0, v: 0 }, neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 },
+      bend: { x: 0, v: 0 }, headTurn: { x: 0, v: 0 }, neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 }, stoop: { x: 0, v: 0 },
       roll: { x: 0, v: 0 }, tail: { x: ALERT.tail, v: 0 }, tailAmp: { x: 0, v: 0 }, tailHz: { x: 1, v: 0 }, tailPhase: 0, wagS: { x: 0, v: 0 }, earNear: { x: 1, v: 0 }, earFar: { x: 1, v: 0 },
       excite: { x: 0, v: 0 }, eyelid: { x: 0, v: 0 },
       goal: null, goalState: null, goalUntil: 0, pauseUntil: 0,
@@ -2215,6 +2215,11 @@
       const fidget = interest && interest.kind === "visit" ? fidgetAt(interest.fidget, t) : null;
       dog.fidgetNow = fidget ? interest.fidget.t0 : null;
       pose = { ...pose, hip: [pose.hip[0] - 1.2 * bark, pose.hip[1] - (fidget ? fidget.hip : 0)], ...(fidget && fidget.paw && { fl: [pose.fl[0] + fidget.paw, pose.fl[1]] }) };
+      // Picking something up on the dune (#553): on the flat her last steps toward the camera bring her mouth down onto
+      // it, but the dune rises under those steps as much as they lower her, so there she goes down on her elbows for it.
+      spring(dog.stoop, dog.picking && onDune(...dog.picking)[0] + onDune(dog.x, dog.y)[0] > 0 ? 1 : 0, dt, 40, 12);
+      const stoop = clamp01(dog.stoop.x);
+      if (stoop > 0.001) pose = mixPose(pose, { ...pose, hip: BOW.hip, tilt: BOW.tilt, fl: BOW.fl, fr: BOW.fr, pastL: BOW.pastL, pastR: BOW.pastR }, stoop);
       dog.pose = pose;
 
       // ---- headings: shoulders lead, hips follow, the head leads them all ---------------------------
