@@ -60,9 +60,14 @@
   const LANE_GAP_M = 0.05; // kept between the strip and what it is free of
   const CASTLE_R_M = 0.45;
   const TOWEL_Z = [-0.1, 0.55]; // the towel's extent in depth from the camp's spot (drawGround)
-  const PLAY_ROW = 4; // the sand game and the ball game: at the lane band's top (dryLine + PLAY_ROW), by the water
-  const CASTLE_DZ = 0.3; // the castle, this far seaward of the children digging it
-  const FLEE_M = 0.15; // running from the foam, a child goes back this far up the beach from their spot (and aside)
+  // The games, by the water past the lane band's top (#654): the ball line on row dryLine + BALL_ROW (every other
+  // player BALL_DZ seaward of it), the children digging on dryLine + SAND_ROW with their castle CASTLE_DZ seaward.
+  const BALL_ROW = 3;
+  const BALL_DZ = 0.3;
+  const SAND_ROW = 2;
+  const CASTLE_DZ = 0.3;
+  const FLEE_M = 0.1; // running from the foam, a child goes back this far up the beach from their spot (and aside)
+  const CHILD_R = 0.2; // a child's footprint
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -205,9 +210,15 @@
       const r = FM.space.FOOTPRINT.person;
       const out = [[Z + TOWEL_Z[0], Z + TOWEL_Z[1]]];
       for (let i = 0; i < size; i++) out.push([Z + SLOTS[i][1] - r, Z + SLOTS[i][1] + r]);
-      const play = Zof(dryLine(env) + PLAY_ROW);
-      if (activity === "ball") out.push([play - r, play + 0.5 + r]);
-      if (activity === "sand") out.push([play - FLEE_M - r, play + CASTLE_DZ + CASTLE_R_M]);
+      if (activity === "ball") {
+        const line = Zof(dryLine(env) + BALL_ROW);
+        out.push([line - r, line + BALL_DZ + r]);
+      }
+      if (activity === "sand") {
+        // The children (and running from the foam), the adult minding them beside them, and the castle.
+        const dig = Zof(dryLine(env) + SAND_ROW);
+        out.push([Math.min(dig - FLEE_M - CHILD_R, dig - r), dig + CASTLE_DZ + CASTLE_R_M]);
+      }
       return out;
     }
 
@@ -429,7 +440,7 @@
       const xs = [0];
       for (let i = 1; i < line.length; i++) xs.push(xs[i - 1] + gapAfter(i - 1));
       const span = xs[xs.length - 1];
-      const Z = Zof(dryLine(env) + PLAY_ROW);
+      const Z = Zof(dryLine(env) + BALL_ROW);
       const row = FM.space.fromGround(0, Z)[1];
       const ppm = FM.space.ppm(row);
       const lo = (EDGE_PX - FM.space.CENTER_X) / ppm;
@@ -438,7 +449,7 @@
       const cx = clamp(g.camp.X, Math.max(lo, minX) + span / 2, hi - span / 2);
       return g.members.map((m) => {
         const i = line.indexOf(m);
-        return { X: cx - span / 2 + xs[i], Z: Z + (i % 2 ? 0.5 : 0) };
+        return { X: cx - span / 2 + xs[i], Z: Z + (i % 2 ? BALL_DZ : 0) };
       });
     }
 
@@ -601,7 +612,7 @@
     function sandStep(g, dt, t, env, dog) {
       const kids = g.members.filter((m) => m.child);
       if (!g.spots) {
-        const Z = Zof(dryLine(env) + PLAY_ROW);
+        const Z = Zof(dryLine(env) + SAND_ROW);
         g.spots = kids.map((m, i) => ({ X: g.camp.X + (i - (kids.length - 1) / 2) * 0.9, Z }));
         g.castleAt = { X: g.camp.X, Z: Z + CASTLE_DZ };
       }
@@ -638,7 +649,7 @@
         if (m.wards && m.wards.length) {
           const c = wardsCenter(m);
           // Beside them along the beach, a step away, not in the walkers' way behind them (#654).
-          const there = walk(m, g, c.X + 1.1, Math.max(ZMIN(), c.Z), SPEED.walk, dt, env, dog);
+          const there = walk(m, g, c.X + 1.1, Math.max(c.Z, g.spots.length ? g.spots[0].Z : c.Z), SPEED.walk, dt, env, dog);
           if (there) face(m, c.X, c.Z, dt);
           // Now and then they crouch to help with the castle.
           if (t > (m.nextHelp || 0)) {
@@ -928,7 +939,7 @@
       for (const g of groups) {
         for (const m of g.members) {
           if (m.depth > 0.05 || m.x < -40 || m.x > W + 40) continue;
-          out.push({ id: `family:${m.id}`, kind: "person", x: m.x, y: m.y, z: m.Z, r: m.child ? 0.2 : m.crouch > 0.3 ? FM.space.FOOTPRINT.personCrouching : FM.space.FOOTPRINT.person, static: true });
+          out.push({ id: `family:${m.id}`, kind: "person", x: m.x, y: m.y, z: m.Z, r: m.child ? CHILD_R : m.crouch > 0.3 ? FM.space.FOOTPRINT.personCrouching : FM.space.FOOTPRINT.person, static: true });
         }
         if (g.castle > 0.02 && g.castleAt) {
           const [x, y] = FM.space.fromGround(g.castleAt.X, g.castleAt.Z);
