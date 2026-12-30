@@ -1,6 +1,8 @@
 // Laboratorio · Playa y vida (#577): the three beach-group buttons, at any hour and date, each bring a group that does
 // its thing on the scene (read from FM.life.families, never pixels) and an Actividad line. And the ball group's passes
-// with the whole body (#668): thrown and caught with the hands, with a screenshot of each for the review.
+// with the whole body (#668): thrown and caught with the hands, with a screenshot of each for the review. And the castle
+// and the sea with both hands (#670), with a screenshot of each move seen.
+import type { TestInfo } from "@playwright/test";
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 import { expectActivity, openLab, openTool, sceneEval, sceneState, sceneStep } from "./helpers/lab";
@@ -133,4 +135,91 @@ test("C2: the ball group throws and catches with its hands: the ball leaves one 
   expect(seen.left, "px from the hand as it leaves").toBeLessThanOrEqual(4);
   expect(seen.caught, "px from the hand as it arrives").toBeLessThanOrEqual(4);
   for (const h of seen.raised) expect(h, "both hands up in front of the chest").toBeGreaterThan(0.55);
+});
+
+// Brings a group with a button of Playa y vida, again until one fits, to a beach with nobody else on it.
+async function bring(label: string, fits: "with a child" | "grown-ups") {
+  await expect.poll(async () => {
+    await sceneEval(page, () => {
+      const { life } = (window as any).FM;
+      life.setDensity(0);
+      life.clear();
+    });
+    await page.locator("#kinds button", { hasText: label }).click();
+    await expect.poll(() => sceneEval(page, () => (window as any).FM.life.families.groups.length), { timeout: 10_000 }).toBe(1);
+    return sceneEval(page, () => ((window as any).FM.life.families.groups[0].members.some((m: any) => m.child) ? "with a child" : "grown-ups"));
+  }, { timeout: 120_000, message: `a group ${fits}` }).toBe(fits);
+}
+
+// Watches the group on every frame of the scene: for each move (of a child only, if asked), how far both hands of whoever
+// does it went up and down, in shares of their height, without the body's own lift; and the canvas halfway through it.
+async function watchMoves(childOnly: boolean) {
+  await sceneEval(page, (only: boolean) => {
+    const w = window as any;
+    const { life, space } = w.FM;
+    const rec: any = { order: [] as string[], spans: {}, shots: {}, on: true };
+    w.__moves = rec;
+    const canvas = document.getElementById("canvas") as HTMLCanvasElement;
+    const now: any = {}; // by member: the move under way, its frames and where each hand has been
+    const tick = () => {
+      if (w.__moves !== rec || !rec.on) return;
+      requestAnimationFrame(tick);
+      const g = life.families.groups[0];
+      for (const m of g ? g.members : []) {
+        if (!m.move || (only && !m.child)) {
+          delete now[m.id];
+          continue;
+        }
+        if (!rec.order.includes(m.move)) rec.order.push(m.move);
+        const at = now[m.id] && now[m.id].move === m.move ? now[m.id] : (now[m.id] = { move: m.move, frames: 0, lo: [9, 9], hi: [-9, -9] });
+        at.frames++;
+        const size = m.Hm * space.ppm(m.y);
+        [1, -1].forEach((side, i) => {
+          const h = (m.y - m.hands[side][1]) / size - m.lift / m.Hm;
+          at.lo[i] = Math.min(at.lo[i], h);
+          at.hi[i] = Math.max(at.hi[i], h);
+        });
+        const span = at.hi.map((h: number, i: number) => h - at.lo[i]);
+        if (!rec.spans[m.move] || Math.min(...span) > Math.min(...rec.spans[m.move])) rec.spans[m.move] = span;
+        if (at.frames === 12) {
+          const copy = Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height });
+          copy.getContext("2d")!.drawImage(canvas, 0, 0);
+          rec.shots[m.move] = rec.shots[m.move] || copy;
+        }
+      }
+    };
+    requestAnimationFrame(tick);
+  }, childOnly);
+}
+
+// The moves both hands went at least 0.1 of the height in, so far.
+const movesDone = () => sceneEval(page, () => Object.entries((window as any).__moves.spans).filter(([, span]) => Math.min(...(span as number[])) >= 0.1).map(([move]) => move));
+
+// Ends the watching: the moves in the order they came, with a screenshot of each attached.
+async function movesSeen(testInfo: TestInfo): Promise<string[]> {
+  const { order, shots } = await sceneEval(page, () => {
+    const rec = (window as any).__moves;
+    rec.on = false;
+    return { order: rec.order as string[], shots: Object.fromEntries(Object.entries(rec.shots).map(([name, copy]) => [name, (copy as HTMLCanvasElement).toDataURL("image/png")])) };
+  });
+  for (const [name, url] of Object.entries(shots)) await testInfo.attach(`${name}.png`, { body: Buffer.from(url.split(",")[1], "base64"), contentType: "image/png" });
+  return order;
+}
+
+test("C4: a child digs at the castle with both hands, and someone wades into the sea and then jumps, splashes or floats, with a screenshot of each", async ({}, testInfo) => {
+  test.setTimeout(480_000);
+  await openTool(page, "Playa y vida");
+  await sceneStep(page, async () => {
+    await bring("Chicos en la arena", "with a child");
+    await watchMoves(true);
+    await expect.poll(movesDone, { timeout: 120_000, message: "a child digs with both hands" }).toContain("dig");
+    expect(await movesSeen(testInfo)).toContain("dig");
+
+    await bring("Una familia al mar", "grown-ups");
+    await watchMoves(false);
+    const acts = ["jump", "splash", "float"]; // whichever comes: it is drawn by lot
+    await expect.poll(async () => (await movesDone()).filter((move) => acts.includes(move)).length, { timeout: 150_000, message: "a jump, a splash or a float with both hands" }).toBeGreaterThan(0);
+    const order = await movesSeen(testInfo);
+    expect(order[0], "they wade in first").toBe("wade");
+  });
 });
