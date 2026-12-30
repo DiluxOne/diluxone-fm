@@ -116,7 +116,7 @@ export function startFakeYouTube(options = {}) {
       viewers: 1, // the video's concurrentViewers; null leaves the figure out, as YouTube sometimes does
       hideActive: false, // the video answers without activeLiveChatId while live
       failures: [], // queued failures: { mode, times, on }
-      weather: { scenario: "default", forecast: 0, models: 0, glmListings: 0, glmFiles: 0 }, // #634
+      weather: { scenario: "default", forecast: 0, models: 0, glmListings: 0, glmFiles: 0, radiation: 0 }, // #634, #659
     };
     newBroadcast();
   }
@@ -329,6 +329,12 @@ export function startFakeYouTube(options = {}) {
         current: { temperature_2m: 17, weather_code: 2, cloud_cover: 40, precipitation: 0, rain: 0, showers: 0, snowfall: 0, wind_speed_10m: 25, wind_direction_10m: 90, wind_gusts_10m: 30, visibility: 20000, is_day: 1 },
         daily: { sunrise: ["2026-10-25T06:20"], sunset: ["2026-10-25T19:45"] },
       });
+    }
+
+    // The satellite radiation (#659): an empty series, so no measurement, and the sky is the forecast's.
+    if (route === "GET /v1/archive") {
+      state.weather.radiation++;
+      return json(res, 200, { hourly: { time: [], shortwave_radiation: [], terrestrial_radiation: [] } });
     }
 
     // ---- NOAA's GOES-19 lightning mapper (#634) ------------------------------------------------------

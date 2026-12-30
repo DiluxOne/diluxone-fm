@@ -1,14 +1,16 @@
 // Checks each Open-Meteo reading before it goes on air (#634). Open-Meteo's default current conditions are one
-// forecast model's output, not a measurement: on 2026-12-25 they drew a storm over a dry, overcast beach. Two
+// forecast model's output, not a measurement: on 2026-12-25 they drew a storm over a dry, overcast beach. Three
 // automatic checks, with no control for anybody:
 //   - It rains only when most of 6 forecast models agree (each one's current 15 minutes, 0.1 mm or more).
 //   - A storm needs real lightning: NOAA's GOES-19 lightning mapper (controller/glm.ts), asked only while the
 //     default reading says storm and at most once every 5 minutes. With no lightning, or nobody to confirm it (the
 //     satellite failing, late or stale, #658), there is no storm and the rain is the models' count.
+//   - A dry sky is the measured sun's (controller/sun.ts, #659).
 // Every rule is in the pure `decideWeather`; `createWeatherCheck` does the asking. Without the models the rain is the
 // default reading's, a failure never leaves a storm on air, and nothing here stops the radio.
-import { dry, isStorm, precipitationMm, rainy, withoutStorm, type Weather } from "./weather.ts";
+import { MAR_DE_AJO, cloudCode, describeWeather, dry, isStorm, precipitationMm, rainy, withoutStorm, type Weather } from "./weather.ts";
 import { checkSatellite, type Flashes, type SatelliteAnswer } from "./glm.ts";
+import { fetchSun, type SunAnswer } from "./sun.ts";
 
 export { cloudCode } from "./weather.ts";
 
@@ -17,8 +19,7 @@ type Fetch = (url: string | URL | Request, init?: RequestInit) => Promise<Respon
 export const MODELS = ["ecmwf_ifs025", "gfs_seamless", "icon_seamless", "gem_seamless", "meteofrance_seamless", "ukmo_seamless"] as const;
 const URL_BASE = "https://api.open-meteo.com/v1/forecast";
 const urlBase = () => process.env.FM_WEATHER_API_BASE || URL_BASE;
-const MAR_DE_AJO = { latitude: -36.7167, longitude: -56.6833 };
-export const TIMEOUT_MS = 10_000; // the models' request
+export const TIMEOUT_MS = 10_000; // the models' request, and the measured sun's
 export const SATELLITE_TIMEOUT_MS = 25_000; // the whole lightning ask, which often takes 6 to 10 s (#658)
 export const RAIN_MM = 0.1; // a model says rain with this much or more in its current 15 minutes
 export const MIN_MODELS = 4; // fewer answering: the rain stays the default reading's
@@ -81,25 +82,46 @@ export type CheckRecord = {
   near: number | null; // the ones within 10 km
   // "unchecked": nobody could confirm it, so it is off the air like "no lightning"; null: the default had no storm.
   storm: "lightning" | "no lightning" | "unchecked" | null;
+  share: number | null; // the sunlight that reaches the ground, measured; null: no usable measurement
+  ageMin: number | null; // how old it is
+  sky: "sun" | "models" | "default"; // whose sky goes out; a wet reading keeps the default's
   decided: string;
   default: string;
   defaultMm: number;
 };
 
+// The cloud cover the measured share draws; its name is the one `cloudCode` gives it.
+const cloudOf = (share: number) => (share < 0.45 ? 95 : null);
+
+const withCloud = (reading: Weather, cloud: number): Weather => {
+  const code = cloudCode(cloud);
+  return { ...reading, cloud, code, description: describeWeather(code)! };
+};
+
 // Every rule of the check: the checked reading, and what the log keeps of it. `now` is the time of the check,
 // for the satellite's staleness.
-export function decideWeather(reading: Weather, models: ModelsAnswer | null, satellite: SatelliteView | null = null, now = Date.now()): { reading: Weather; record: CheckRecord } {
+export function decideWeather(reading: Weather, models: ModelsAnswer | null, satellite: SatelliteView | null = null, now = Date.now(), sun: SunAnswer | null = null): { reading: Weather; record: CheckRecord } {
   const record: CheckRecord = {
     models: models ? { answered: models.answered, rain: models.rainy.length } : null,
     satellite: satellite ? (satellite.asked ? "asked" : "cached") : "not asked",
     flashes: null,
     near: null,
     storm: null,
+    share: sun?.share ?? null,
+    ageMin: sun?.ageMin ?? null,
+    sky: "default",
     decided: reading.description,
     default: reading.description,
     defaultMm: precipitationMm(reading),
   };
-  const done = (out: Weather) => {
+  // The rain and the storm are settled by now: only a dry sky follows the sun.
+  const done = (decided: Weather) => {
+    let out = decided;
+    const cloud = sun ? cloudOf(sun.share) : null;
+    if (!wet(decided) && cloud !== null) {
+      out = withCloud(decided, cloud);
+      record.sky = "sun";
+    }
     record.decided = out.description;
     return { reading: out, record };
   };
@@ -131,7 +153,7 @@ export type WeatherCheckOptions = {
   satellite?: (now: number, signal: AbortSignal) => Promise<SatelliteAnswer>;
 };
 
-// The check the poll runs on each reading: the models (given up after 10 s) and, in a storm and at most once every 5
+// The check the poll runs on each reading: the models and the measured sun (each given up after 10 s) and, in a storm and at most once every 5
 // minutes, the satellite (after 25 s), in parallel. A failed or late ask counts as an ask.
 export function createWeatherCheck(options: WeatherCheckOptions = {}) {
   const now = options.now ?? Date.now;
@@ -170,11 +192,12 @@ export function createWeatherCheck(options: WeatherCheckOptions = {}) {
   async function check(reading: Weather): Promise<Weather> {
     try {
       const at = now();
-      const [models, sat] = await Promise.all([
+      const [models, sun, sat] = await Promise.all([
         fetchModels(options.fetch, options.timeoutMs),
+        fetchSun(options.fetch ?? fetch, at, options.timeoutMs ?? TIMEOUT_MS),
         isStorm(reading.code) ? askSatellite(at) : Promise.resolve(null),
       ]);
-      const { reading: out, record } = decideWeather(reading, models, sat, now());
+      const { reading: out, record } = decideWeather(reading, models, sat, now(), sun);
       options.record?.(record);
       return out;
     } catch {

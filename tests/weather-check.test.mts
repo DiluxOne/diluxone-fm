@@ -8,11 +8,15 @@ import type { Weather } from "../controller/weather.ts";
 // Loaded so the tests fail on an assertion, not an import, where the check does not exist yet (test first).
 const weatherCheck = await import("../controller/weather-check.ts").catch(() => null);
 const glm = await import("../controller/glm.ts").catch(() => null);
+const sunModule = await import("../controller/sun.ts").catch(() => null);
 const present = () => assert.ok(weatherCheck && glm, "controller/weather-check.ts and controller/glm.ts check each reading (#634)");
 const { decideWeather, median, cloudCode, readModels, fetchModels, createWeatherCheck, MODELS } = (weatherCheck ?? {}) as typeof import("../controller/weather-check.ts");
 type ModelsAnswer = import("../controller/weather-check.ts").ModelsAnswer;
 const { checkSatellite } = (glm ?? {}) as typeof import("../controller/glm.ts");
 type SatelliteAnswer = import("../controller/glm.ts").SatelliteAnswer;
+
+const measured = () => assert.ok(sunModule, "controller/sun.ts reads the measured sun (#659)");
+const { readSun, fetchSun } = (sunModule ?? {}) as typeof import("../controller/sun.ts");
 
 const require = createRequire(import.meta.url);
 const weatherModel = require("../scene/weather-model.js");
@@ -541,4 +545,111 @@ test("C7: two checks at once share one lightning ask and its answer", async () =
   assert.equal(net.take().length, 2);
   assert.deepEqual(records.map((r) => r.satellite).sort(), ["asked", "cached"]);
   assert.ok(records.every((r) => r.flashes === 2 && r.near === 1));
+});
+
+// ---- #659: the sky follows the measured sun --------------------------------------------------------------------------
+type Radiation = { hourly: { time: string[]; shortwave_radiation: (number | null)[]; terrestrial_radiation: (number | null)[] } };
+type Recorded = import("../controller/weather-check.ts").CheckRecord;
+const isRadiation = (url: string | URL | Request) => String(url).includes("shortwave_radiation");
+// Argentina's local time (UTC-3), as the answers carry it.
+const local = (day: string, time: string) => Date.parse(`${day}T${time}:00-03:00`);
+
+test("C2: the answers of 2026-12-25 checked at 17:40 give nublado, with no storm and no rain, from the measured sun", async () => {
+  present();
+  measured();
+  const now = local("2026-12-25", "17:40");
+  for (const code of [95, 80]) {
+    // As recorded, and with a clear sky in the default, so the name can only come from the measurement.
+    for (const cloud of [100, 10]) {
+      const label = `code ${code}, cloud ${cloud}`;
+      const asked: string[] = [];
+      const base = recordedFetch(code, now, asked);
+      const fetcher = async (url: string | URL | Request) => {
+        if (isRadiation(url)) return new Response(JSON.stringify(recorded("radiation-2026-12-25.json")), { status: 200 });
+        const answer = await base(url);
+        if (!String(url).includes("current=")) return answer;
+        const body = (await answer.json()) as { current: { cloud_cover: number } };
+        body.current.cloud_cover = cloud;
+        return new Response(JSON.stringify(body), { status: 200 });
+      };
+      const records: Recorded[] = [];
+      const sent: Weather[] = [];
+      const weather = startWeather((m) => sent.push(m), {
+        fetch: fetcher,
+        everyMs: 60_000,
+        check: createWeatherCheck({ fetch: fetcher, now: () => now, record: (r) => records.push(r) }).check,
+      });
+      await weather.ready;
+      weather.stop();
+      const [reading] = sent;
+      assert.equal(reading.description, "nublado", label);
+      assert.equal(reading.code, 3, label);
+      assert.equal(reading.cloud, 95, label);
+      assert.deepEqual(reading.precipitation, { rain: 0, showers: 0, snow: 0 }, label);
+      noStorm(reading, label);
+      const [record] = records;
+      assert.equal(record.sky, "sun", label);
+      assert.ok(Math.abs(record.share! - 195 / 699.7) < 1e-12, `${label}: the share, unrounded: ${record.share}`);
+      assert.equal(record.ageMin, 10, label);
+      assert.equal(record.decided, "nublado", label);
+      assert.equal(record.storm, code === 95 ? "no lightning" : null, label);
+    }
+  }
+});
+
+test("C2: the measured sun is asked for the beach's Argentina day, at FM_SATELLITE_API_BASE when it is set", async () => {
+  measured();
+  // 22:30 in Argentina is already the next day in UTC.
+  const at = local("2026-12-25", "22:30");
+  const asked: URL[] = [];
+  const fetcher = async (url: string | URL | Request) => {
+    asked.push(new URL(String(url)));
+    return new Response("{}", { status: 200 });
+  };
+  const before = process.env.FM_SATELLITE_API_BASE;
+  try {
+    delete process.env.FM_SATELLITE_API_BASE;
+    assert.equal(await fetchSun(fetcher, at, 1000), null);
+    process.env.FM_SATELLITE_API_BASE = "http://127.0.0.1:9/v1/archive";
+    await fetchSun(fetcher, at, 1000);
+  } finally {
+    if (before === undefined) delete process.env.FM_SATELLITE_API_BASE;
+    else process.env.FM_SATELLITE_API_BASE = before;
+  }
+  assert.equal(asked[0].origin + asked[0].pathname, "https://satellite-api.open-meteo.com/v1/archive");
+  assert.deepEqual(Object.fromEntries(asked[0].searchParams), {
+    latitude: "-36.7167",
+    longitude: "-56.6833",
+    hourly: "shortwave_radiation,terrestrial_radiation",
+    models: "satellite_radiation_seamless",
+    temporal_resolution: "native",
+    timezone: "America/Argentina/Buenos_Aires",
+    start_date: "2026-12-25",
+    end_date: "2026-12-25",
+  });
+  assert.equal(asked[1].origin + asked[1].pathname, "http://127.0.0.1:9/v1/archive");
+});
+
+test("C2: the times not measured yet, the ones to come and the odd ones are skipped", () => {
+  measured();
+  const day = "2026-12-25";
+  const body: Radiation = recorded("radiation-2026-12-25.json");
+  const expected = { share: 195 / 699.7, ageMin: 10 };
+  assert.deepEqual(readSun(body, local(day, "17:40")), expected);
+  const add = (time: unknown, short: unknown, terrestrial: unknown) => {
+    body.hourly.time.push(time as string);
+    body.hourly.shortwave_radiation.push(short as number);
+    body.hourly.terrestrial_radiation.push(terrestrial as number);
+  };
+  add(`${day}T17:40`, null, 656.7);
+  add(`${day}T17:40`, 600, null);
+  add(`${day}T17:40`, -1, 656.7);
+  add(`${day}T17:40`, 600, "656.7");
+  add("17:40", 600, 656.7);
+  add(null, 600, 656.7);
+  add(`${day}T17:41`, 600, 656.7); // after the check
+  assert.deepEqual(readSun(body, local(day, "17:40")), expected);
+  for (const odd of [null, undefined, "x", 3, {}, { hourly: null }, { hourly: { time: "x" } }, { hourly: { time: [`${day}T17:30`] } }]) {
+    assert.equal(readSun(odd, local(day, "17:40")), null, JSON.stringify(odd));
+  }
 });

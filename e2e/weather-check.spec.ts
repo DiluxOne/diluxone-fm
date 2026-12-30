@@ -63,6 +63,8 @@ for (const [scenario, label] of [["2026-12-25-storm", "storm (code 95)"], ["2026
     expect(now.sheltering, "Estelita has no rain shelter").toBe(false);
     const after = (await stack.youtube.stats()).weather;
     expect(after.models, "the forecast models were asked").toBeGreaterThan(before.models);
+    // With the fake's empty series there is no measurement, so the line above is still the forecast's sky (#659).
+    expect(after.radiation, "the measured sun was asked").toBeGreaterThan(before.radiation);
     // The satellite is asked only while Open-Meteo says storm.
     if (scenario === "2026-12-25-storm") expect(after.glmListings, "the satellite was asked").toBeGreaterThan(before.glmListings);
     // Held for a few readings more: it stays dry.

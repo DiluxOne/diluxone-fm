@@ -138,6 +138,8 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     FM_WEATHER_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/forecast`,
     // NOAA's lightning mapper, asked only in a storm (#634): the fake's, never the real bucket.
     FM_GLM_BASE: `http://127.0.0.1:${ports.youtube}/glm`,
+    // The measured sun (#659), asked with each reading: the fake's empty series, never the real satellite.
+    FM_SATELLITE_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/archive`,
     ...brainEnv,
   };
 
