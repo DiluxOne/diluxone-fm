@@ -128,6 +128,8 @@ const chat = youTubeOptions
       ...youTubeOptions,
       cacheFile: path.join(dataDir, "youtube-chat.json"),
       replyReserve: () => settings.get().rounds.repliesPerDay,
+      // "Avisar si el chat calla" on Inicio (#531): read on every check, so a saved value applies live.
+      silentWarnMs: () => settings.get().youtube.silentWarnHours * 3600_000,
       // At most one reply a pass: the reserve counts the passes left until Google's reset (issue #513).
       passMs: () => settings.get().blocks.passMinutes * 60_000,
       // The day's shares and reading's paces from Administración > Chat, read live (issue #513).

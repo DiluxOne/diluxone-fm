@@ -119,11 +119,58 @@
   }
 
   // ---- feedback --------------------------------------------------------------------------------------------
-  // Confirmations go to the polite region and leave after 3.5 s (or `ms`); an error ("bad") goes to the assertive one
+  // A 1 to 5 score as five star buttons (#531): ★ up to the score, ☆ after it; the group is named by the score ("4 de 5",
+  // or "Sin puntaje") with `label` as its description, each star is "Ponerle N de 5", and pressing the chosen star
+  // again clears it (onPick(null)). `data`: the dataset key each star carries its value in.
+  function stars(value, onPick, label, { data = "rating" } = {}) {
+    const group = el("div", "rating");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", value ? `${value} de 5` : "Sin puntaje");
+    if (label) group.title = label;
+    for (const n of [1, 2, 3, 4, 5]) {
+      const filled = Boolean(value) && n <= value;
+      const star = button(filled ? "★" : "☆", () => onPick(value === n ? null : n), { className: `btn sm star${filled ? " filled" : ""}` });
+      star.dataset[data] = String(n);
+      star.setAttribute("aria-label", `Ponerle ${n} de 5`);
+      star.setAttribute("aria-pressed", String(value === n));
+      star.title = value === n ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${n} de 5`;
+      group.append(star);
+    }
+    return group;
+  }
+  // This browser's own preferences (#531): kept in its localStorage, never sent to the server. Each is read through
+  // its list of allowed values (anything else is the default), so a crafted value never asks for a huge page.
+  const PREFS_KEY = "fm.prefs";
+  const PREF_CHOICES = { rowsPerPage: [25, 50, 100], toastSeconds: [3.5, 6, 10], homeRefreshSeconds: [30, 60, 120, 300] };
+  const PREF_DEFAULTS = { rowsPerPage: 25, toastSeconds: 3.5, homeRefreshSeconds: 60 };
+  function cleanPrefs(raw) {
+    const out = { ...PREF_DEFAULTS };
+    if (raw && typeof raw === "object") for (const [k, allowed] of Object.entries(PREF_CHOICES)) if (allowed.includes(raw[k])) out[k] = raw[k];
+    return out;
+  }
+  function prefs() {
+    try {
+      return cleanPrefs(JSON.parse(localStorage.getItem(PREFS_KEY) || "null"));
+    } catch {
+      return { ...PREF_DEFAULTS }; // storage blocked or a broken value: the defaults
+    }
+  }
+  function setPrefs(patch) {
+    const next = cleanPrefs({ ...prefs(), ...patch });
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+    } catch {
+      // Storage blocked: the choice just won't be remembered.
+    }
+    window.dispatchEvent(new CustomEvent("fm-prefs", { detail: next }));
+    return next;
+  }
+  // Confirmations go to the polite region and leave after this browser's toast length (#531, 3.5 s by default; or `ms`); an error ("bad") goes to the assertive one
   // and stays until its close button is pressed. A confirmation may carry one action ({ label, onClick }, #527:
   // "Deshacer"), a button that runs it and closes the toast. The stack holds at most 4, a toast with an action kept over
   // the plain ones. Returns the toast.
-  function toast(text, kind, { action, ms = 3500 } = {}) {
+  function toast(text, kind, { action, ms } = {}) {
+    const stay = ms ?? prefs().toastSeconds * 1000;
     const box = $("toasts");
     const bad = kind === "bad";
     const t = el("div", `toast ${kind || ""}`, text);
@@ -145,7 +192,7 @@
         t.classList.remove("in");
         t.setAttribute("aria-hidden", "true"); // leaving: no longer read while it fades
         setTimeout(() => t.remove(), 400);
-      }, ms);
+      }, stay);
     // The status region comes before the alert one, so the oldest confirmation goes first and an error only
     // when the stack holds nothing but errors. A toast with a live action ("Deshacer") leaves only when every
     // other toast already has.
@@ -421,6 +468,6 @@
   window.FMUI = {
     TZ, DAY_NAMES, $, el, tech, button, press, n, usd, seconds, minutes, countdown, applyLabel, clockTime, dateTime, dayLabel, monthLabel,
     untilLabel, color, ymd, today, addDays, daysBetween, rangePicker, toast, results, busy, action, table, drawer, closeDrawer,
-    split, tabs, megabytes,
+    split, tabs, megabytes, stars, prefs, setPrefs, PREF_CHOICES,
   };
 })();

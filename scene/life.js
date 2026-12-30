@@ -134,6 +134,12 @@
   // at once.
   const PUSH_MS = 1.0;
   const PILE_M = 0.1;
+  // A free way past the beach groups (#654, scene/families.js freeLane): a walker held by a group's body or castle
+  // stands still FAMILY_GIVE_UP_MS at most before it takes the detour, and then turns back; with no free way across
+  // it turns back at once. A walker due with no free way waits out of frame LANE_WAIT_MS at most for one, then gives
+  // up without coming in.
+  const FAMILY_GIVE_UP_MS = 2000;
+  const LANE_WAIT_MS = 20000;
   const PILE_EDGE_PX = 180; // by the pier, left of this x on screen there is little room: nobody meets her there
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
@@ -274,6 +280,7 @@
     let override = null; // Laboratorio's density (dev only), null when released
     const beach = { ...BEACH }; // the saved "Estelita y la playa" (#530)
     const pending = [];
+    const laneWait = []; // when each walker due with no free way past the beach groups began to wait (#654)
     const visits = []; // viewers waiting for their visit
     let ball = null; // the ball of a game of fetch (scene/ball.js), when it is not in a hand
     let ballT = 0; // the clock as of the last update (the ball's pose reads it)
@@ -318,6 +325,16 @@
         lane = dryRow(env, laneY(t, env, 640, style === "jog", redraw));
       }
       if (throughHer(lane, style === "leash", dogInfo)) lane = freeRow(env, lane, style === "leash", dogInfo);
+      // Past the beach groups, inside their free way across (#654): the row of it nearest the one drawn, clear of her
+      // when one is.
+      const way = wayRows(env, style === "leash");
+      if (way && (lane < way[0] || lane > way[1])) {
+        let best = clamp(lane, way[0], way[1]);
+        if (throughHer(best, style === "leash", dogInfo)) {
+          for (let row = way[0]; row <= way[1]; row += 2) if (!throughHer(row, style === "leash", dogInfo) && (throughHer(best, style === "leash", dogInfo) || Math.abs(row - lane) < Math.abs(best - lane))) best = row;
+        }
+        lane = best;
+      }
       const person = {
         kind: "person", id: nextId++, x, y: 0, lane, dir, style,
         speed: units((ms[0] + rnd() * (ms[1] - ms[0])) * (raining(weatherOf(env)) ? 1.45 : 1)), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
@@ -335,6 +352,23 @@
       entities.push(person);
       report({ kind: "person", style, dir, greets: Boolean(person.greet) });
       if (style === "leash") entities.push(makeDog(t, env, { owner: person }));
+    }
+
+    // Is there no free way across the beach past its groups (#654)? Only with a group on the beach.
+    function noWay() {
+      return Boolean(families) && families.groups.length > 0 && !families.freeLane();
+    }
+
+    // The rows of the beach groups' free way across (#654, families.freeLane) a walker's footprint fits in, its dog's
+    // on the leash a row nearer the camera too, on dry sand: [top, bottom], or null with no group on the beach or no way.
+    function wayRows(env, leash) {
+      if (!families || !families.groups.length) return null;
+      const way = families.freeLane();
+      if (!way) return null;
+      const r = FM.space.FOOTPRINT.person + 0.05;
+      const top = Math.max(FM.space.fromGround(0, way.z1 - r)[1], dryLine(env) + 6);
+      const bottom = Math.min(FM.space.fromGround(0, way.z0 + r)[1] - (leash ? 8 : 0), LANE_BOTTOM);
+      return top <= bottom ? [top, bottom] : null;
     }
 
     // Does a walker's lane at row y (and its leashed dog's, a row nearer the camera) run within a footprint of
@@ -874,6 +908,24 @@
         return false;
       }
       e.herSince = null;
+      // Held by a beach group's body or castle (#654): with no free way across, a free walker turns back at once (once
+      // only); else it stands FAMILY_GIVE_UP_MS at most, takes the detour, and held again so long, turns back.
+      if (free && e.kind === "person" && byGroup(e)) {
+        if (!e.wayTurned && noWay()) {
+          e.wayTurned = true;
+          turnBack(e, t);
+          return true;
+        }
+        if (held <= FAMILY_GIVE_UP_MS) return false;
+        if (!e.groupDetour && e.heldWhat) {
+          e.groupDetour = true;
+          e.detour = detourPast(e, e.heldWhat, env, t);
+          e.blockedSince = t;
+          return false;
+        }
+        turnBack(e, t);
+        return true;
+      }
       if (held <= giveUpAfter(e)) return false;
       if (free) {
         turnBack(e, t);
@@ -895,6 +947,17 @@
         if (near) turnBack(near, t);
       }
       return false;
+    }
+
+    // Is a beach group's body (a member or a castle) still ahead of a walker on its way, in the frame (#654)?
+    function groupAhead(e) {
+      if (!families || !families.groups.length) return false;
+      return families.bodies().some((b) => (b.x - e.x) * e.dir > 0 && b.x > 0 && b.x < W);
+    }
+
+    // Is it a beach group (a member or a castle, scene/families.js) that holds it (#654)?
+    function byGroup(e) {
+      return Boolean(e.heldWhat) && typeof e.heldWhat.id === "string" && e.heldWhat.id.startsWith("family:");
     }
 
     // Is it Estelita that holds it, or its dog on the leash?
@@ -1319,15 +1382,24 @@
         schedule(kind, t, env);
         // People at once are the saved cap whatever the density (#530); the busiest density adds a dog and a flock.
         const cap = kind === "person" ? beach.peopleMax : CAPS[kind] + (density > 1.5 ? 1 : 0);
-        if (!RATES[env.period][kind] || density <= 0 || count(kind) >= cap) continue;
+        if (!RATES[env.period][kind] || density <= 0 || count(kind) + (kind === "person" ? laneWait.length : 0) >= cap) continue;
         if (kind === "dog" && friend) continue; // no other loose dog comes while a friend's dog is here (#368)
-        if (kind === "person") spawnPerson(t, env, dogInfo);
+        // With no free way past the beach groups, the walker waits out of frame for one (#654).
+        if (kind === "person" && noWay()) laneWait.push(t);
+        else if (kind === "person") spawnPerson(t, env, dogInfo);
         else if (kind === "dog") entities.push(makeDog(t, env));
         else spawnBirds(kind, t, env, dogInfo);
       }
 
       updatePier(dt, t, env);
       if (families) families.update(dt, t, env, dogInfo, familyContext(env, dogInfo));
+      // The walkers waiting out of frame (#654): the first comes in once there is a free way, and whoever waited
+      // LANE_WAIT_MS gives up without coming in.
+      while (laneWait.length && t - laneWait[0] > LANE_WAIT_MS) laneWait.shift();
+      if (laneWait.length && !noWay()) {
+        laneWait.shift();
+        spawnPerson(t, env, dogInfo);
+      }
       frameBodies = obstacles();
       herCrowd = crowdOf(dogInfo);
       lastDog = dogInfo;
@@ -1636,6 +1708,12 @@
         k = giveWay(p, dt, t, env, dogInfo, withHer);
         // Visits and a friend's owner on their way in never turn back: held, they wait for her where they are.
         p.free = (!p.visit || p.visit.state === "leaving") && !p.friendSession;
+        // No free way past the beach groups and one of them still ahead (#654): a free walker turns back and leaves.
+        // Once only: between two groups, it never turns to and fro.
+        if (p.free && !p.wayTurned && !(t - p.turnedAt < GIVE_UP_MS) && groupAhead(p) && noWay()) {
+          p.wayTurned = true;
+          turnBack(p, t);
+        }
         speed = holdOn(p, k, t, env, p.free) ? 0 : speed * k;
         if (!p.free && t - (p.blockedSince ?? t) > GIVE_UP_MS && p.x > 80 && p.x < W - 80 && !underShade(p)) {
           if (p.visit && p.visit.state === "walking") {
@@ -2876,6 +2954,12 @@
 
     const api = {
       update, draw, interest, obstacles, entities, sights, bodies,
+      // The beach groups' free way across (scene/families.js freeLane, #654): { z0, z1 } in ground Z, or null.
+      freeLane: () => (families ? families.freeLane() : null),
+      // Walkers due that wait out of frame for a free way across (#654), a count.
+      get waitingWalkers() {
+        return laneWait.length;
+      },
       // How many the watchdog freed since the page loaded (a count; the scene reports it to the controller).
       get stuck() {
         return stuck;
@@ -2995,6 +3079,7 @@
         crowd = null;
         friend = null;
         if (families) families.clear();
+        laneWait.length = 0;
         Object.assign(outing, { open: false, max: OUTING_MAX_MS, storm: false, restUntil: 0, reason: null, state: null });
         outingAsk = null;
         if (FM.pier) FM.pier.fishermen.clear();

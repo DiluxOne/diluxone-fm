@@ -53,6 +53,21 @@
   const WRAP_UP_MS = 30000; // the activity ends this long before the stay does: gathering, greeting, walking out
   const MISS = 0.2; // a throw or a kick that goes past the one it was meant for
   const FOOT_M = 0.22; // the ball at a foot: this far ahead of an adult's feet
+  // A free way across (#654): the groups keep a strip of the walkers' lane band at least LANE_M deep (meters in
+  // depth) free across the whole frame (freeLane), so a walker always has a way past them. The castle is a
+  // footprint of CASTLE_R_M, the drawn castle's base, that walkers go round like a person.
+  const LANE_M = 1.5;
+  const LANE_GAP_M = 0.05; // kept between the strip and what it is free of
+  const CASTLE_R_M = 0.45;
+  const TOWEL_Z = [-0.1, 0.55]; // the towel's extent in depth from the camp's spot (drawGround)
+  // The games, by the water past the lane band's top (#654): the ball line on row dryLine + BALL_ROW (every other
+  // player BALL_DZ seaward of it), the children digging on dryLine + SAND_ROW with their castle CASTLE_DZ seaward.
+  const BALL_ROW = 3;
+  const BALL_DZ = 0.3;
+  const SAND_ROW = 2;
+  const CASTLE_DZ = 0.3;
+  const FLEE_M = 0.1; // running from the foam, a child goes back this far up the beach from their spot (and aside)
+  const CHILD_R = 0.2; // a child's footprint
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -117,7 +132,8 @@
   const childDepthOk = (depth) => depth <= CHILD_MAX_DEPTH;
 
   // Where a camp's members stand round it (meters along the beach, and in depth away from the camera).
-  const SLOTS = [[-0.55, 0], [0.55, 0.1], [-0.15, 0.75], [0.8, 0.85]];
+  // Shallow in depth, beside the towel (#654): the camp keeps the walkers' free way.
+  const SLOTS = [[-0.55, 0], [0.55, 0.1], [-1.25, 0.35], [1.3, 0.4]];
 
   function create(options) {
     const opts = options || {};
@@ -188,20 +204,40 @@
       return out;
     }
 
+    // The depth intervals [from, to] (ground Z) a group camped at depth Z covers, people and towel, and where it
+    // plays: the ball game's line and the sand game's children and castle (#654).
+    function campSpans(Z, size, activity, env) {
+      const r = FM.space.FOOTPRINT.person;
+      const out = [[Z + TOWEL_Z[0], Z + TOWEL_Z[1]]];
+      for (let i = 0; i < size; i++) out.push([Z + SLOTS[i][1] - r, Z + SLOTS[i][1] + r]);
+      if (activity === "ball") {
+        const line = Zof(dryLine(env) + BALL_ROW);
+        out.push([line - r, line + BALL_DZ + r]);
+      }
+      if (activity === "sand") {
+        // The children (and running from the foam), the adult minding them beside them, and the castle.
+        const dig = Zof(dryLine(env) + SAND_ROW);
+        out.push([Math.min(dig - FLEE_M - CHILD_R, dig - r), dig + CASTLE_DZ + CASTLE_R_M]);
+      }
+      return out;
+    }
+
     // A free spot on dry sand for a group's towel: the best of a few random draws, kept CLEAR_M from what keepClear
-    // lists and CAMP_GAP_M from the other groups. A group asked for by hand takes the best there is.
-    function campSpot(env, dog, ctx, forced) {
-      const top = Math.min(dryLine(env) + 10, LANE_BOTTOM - 6);
+    // lists and CAMP_GAP_M from the other groups, and only where the walkers keep a free way across with it
+    // (freeLane, #654), half the draws by the water where it leaves one. A group asked for by hand takes the best there
+    // is that keeps the free way; with none, null.
+    function campSpot(env, dog, ctx, forced, size, activity) {
+      const top = dryLine(env) + 2;
       const avoid = keepClear(dog, ctx);
       for (const g of groups) if (!g.leaving) avoid.push({ g: g.camp, r: CAMP_GAP_M });
       let best = null;
       let bestRoom = -Infinity;
       for (let i = 0; i < 40; i++) {
         const x = EDGE_PX + 30 + rnd() * (W - 2 * EDGE_PX - 60);
-        const y = top + rnd() * (LANE_BOTTOM - 4 - top);
+        const y = top + rnd() * (i % 2 ? 8 : LANE_BOTTOM - 4 - top);
         const g = FM.space.toGround(x, y);
         const room = avoid.reduce((m, o) => Math.min(m, dist(g, o.g) - o.r), Infinity);
-        if (room > bestRoom) {
+        if (room > bestRoom && freeLane(campSpans(g.Z, size, activity, env), env)) {
           best = g;
           bestRoom = room;
         }
@@ -232,7 +268,7 @@
       const room = Math.max(MAX_PEOPLE - count(present) - reserve, Math.min(MIN_SIZE[activity], MAX_PEOPLE - count(present)));
       const comp = compose(activity, room);
       if (!comp) return null;
-      const camp = campSpot(env, dog, ctx, forced);
+      const camp = campSpot(env, dog, ctx, forced, comp.adults + comp.kids, activity);
       if (!camp) return null;
       const campX = FM.space.fromGround(camp.X, camp.Z)[0];
       const dir = campX < W / 2 ? 1 : -1; // from the nearer side
@@ -404,7 +440,7 @@
       const xs = [0];
       for (let i = 1; i < line.length; i++) xs.push(xs[i - 1] + gapAfter(i - 1));
       const span = xs[xs.length - 1];
-      const Z = Zof(dryLine(env) + 8);
+      const Z = Zof(dryLine(env) + BALL_ROW);
       const row = FM.space.fromGround(0, Z)[1];
       const ppm = FM.space.ppm(row);
       const lo = (EDGE_PX - FM.space.CENTER_X) / ppm;
@@ -413,7 +449,7 @@
       const cx = clamp(g.camp.X, Math.max(lo, minX) + span / 2, hi - span / 2);
       return g.members.map((m) => {
         const i = line.indexOf(m);
-        return { X: cx - span / 2 + xs[i], Z: Z + (i % 2 ? 0.5 : 0) };
+        return { X: cx - span / 2 + xs[i], Z: Z + (i % 2 ? BALL_DZ : 0) };
       });
     }
 
@@ -576,10 +612,9 @@
     function sandStep(g, dt, t, env, dog) {
       const kids = g.members.filter((m) => m.child);
       if (!g.spots) {
-        const row = dryLine(env) + 4;
-        const Z = Zof(row);
+        const Z = Zof(dryLine(env) + SAND_ROW);
         g.spots = kids.map((m, i) => ({ X: g.camp.X + (i - (kids.length - 1) / 2) * 0.9, Z }));
-        g.castleAt = { X: g.camp.X, Z: Z + 0.35 };
+        g.castleAt = { X: g.camp.X, Z: Z + CASTLE_DZ };
       }
       const receding = FM.beach.receding ? FM.beach.receding(t, env.waves) : false;
       kids.forEach((m, i) => {
@@ -589,12 +624,15 @@
           // Down to the foam while it goes back; when it comes in, they run from it.
           const foam = FM.beach.shoreline(t, env.waves, m.x);
           const at = Zof(foam + 10);
-          walk(m, g, spot.X, Math.min(at, Zof(worstFoam(env)) + 0.05), SPEED.walk, dt, env, dog);
+          // Never up the beach from their spot, into the walkers' free way (#654).
+          walk(m, g, spot.X, Math.max(spot.Z, Math.min(at, Zof(worstFoam(env)) + 0.05)), SPEED.walk, dt, env, dog);
           if (!receding && foam > m.y - 14 && t - m.play.since > 800) m.play = { state: "flee", since: t };
           else if (t - m.play.since > 12000) m.play = { state: "flee", since: t };
           m.crouch = lerp(m.crouch, 0, 1 - Math.exp(-dt * 6));
         } else if (m.play && m.play.state === "flee") {
-          const there = walk(m, g, spot.X, Math.max(ZMIN(), spot.Z - 1.2), SPEED.run, dt, env, dog);
+          // Up the beach and aside, never into the walkers' free way (#654).
+          const aside = (i % 2 ? 1 : -1) * 0.6;
+          const there = walk(m, g, spot.X + aside, Math.max(ZMIN(), spot.Z - FLEE_M), SPEED.run, dt, env, dog);
           if (there || t - m.play.since > 5000) {
             m.play = null;
             m.nextPlay = t + 15000 + rnd() * 20000;
@@ -610,7 +648,8 @@
       for (const m of adults(g)) {
         if (m.wards && m.wards.length) {
           const c = wardsCenter(m);
-          const there = walk(m, g, c.X + 0.9, Math.max(ZMIN(), c.Z - 1.1), SPEED.walk, dt, env, dog);
+          // Beside them along the beach, a step away, not in the walkers' way behind them (#654).
+          const there = walk(m, g, c.X + 1.1, Math.max(c.Z, g.spots.length ? g.spots[0].Z : c.Z), SPEED.walk, dt, env, dog);
           if (there) face(m, c.X, c.Z, dt);
           // Now and then they crouch to help with the castle.
           if (t > (m.nextHelp || 0)) {
@@ -892,16 +931,58 @@
 
     // ---- what the beach and Estelita see ---------------------------------------------------------------
 
-    // Their footprints on dry sand, for the walkers' way round them and the overlay's guards (scene/life.js).
+    // Their footprints on dry sand, for the walkers' way round them and the overlay's guards (scene/life.js): each
+    // member as a person, and each castle once started as a static footprint walkers go round like a person (#654).
+    // Screen x and y (life.js steers by them), the ground z and r in meters.
     function bodies() {
       const out = [];
       for (const g of groups) {
         for (const m of g.members) {
           if (m.depth > 0.05 || m.x < -40 || m.x > W + 40) continue;
-          out.push({ id: `family:${m.id}`, x: m.x, y: m.y, r: m.child ? 0.2 : m.crouch > 0.3 ? FM.space.FOOTPRINT.personCrouching : FM.space.FOOTPRINT.person, static: true });
+          out.push({ id: `family:${m.id}`, kind: "person", x: m.x, y: m.y, z: m.Z, r: m.child ? CHILD_R : m.crouch > 0.3 ? FM.space.FOOTPRINT.personCrouching : FM.space.FOOTPRINT.person, static: true });
+        }
+        if (g.castle > 0.02 && g.castleAt) {
+          const [x, y] = FM.space.fromGround(g.castleAt.X, g.castleAt.Z);
+          out.push({ id: `family:castle:${g.id}`, kind: "castle", x, y, z: g.castleAt.Z, r: CASTLE_R_M, static: true });
         }
       }
       return out;
+    }
+
+    // The walkers' lane band in depth (ground Z, as scene/life.js laneBand): from LANE_BOTTOM to the dry line.
+    function laneBand(env) {
+      return [ZMIN(), Zof(dryLine(env) + 4)];
+    }
+
+    // The depth intervals [from, to] (ground Z) the groups cover across the frame: every body (members on the sand,
+    // the castles) and every towel still laid.
+    function covered() {
+      const out = bodies().map((b) => [b.z - b.r, b.z + b.r]);
+      for (const g of groups) if (g.state !== "exit") out.push([g.camp.Z + TOWEL_Z[0], g.camp.Z + TOWEL_Z[1]]);
+      return out;
+    }
+
+    // A free way across (#654): the deepest strip of the lane band, at least LANE_M deep, that no group body, towel
+    // or castle reaches anywhere across the frame (their X is not read), as { z0, z1 } in ground Z; the one nearer the
+    // camera on a tie; null when there is none. extra: more [from, to] intervals, as a camp being chosen would add.
+    function freeLane(extra, env) {
+      const [lo, hi] = laneBand(env || lastEnv || { waves: 0 });
+      const spans = covered()
+        .concat(extra || [])
+        .map(([a, b]) => [a - LANE_GAP_M, b + LANE_GAP_M])
+        .sort((p, q) => p[0] - q[0]);
+      let best = null;
+      const consider = (z0, z1) => {
+        if (z1 - z0 >= LANE_M - 1e-9 && (!best || z1 - z0 > best.z1 - best.z0 + 1e-9)) best = { z0, z1 };
+      };
+      let from = lo;
+      for (const [a, b] of spans) {
+        if (a > from) consider(from, Math.min(a, hi));
+        from = Math.max(from, b);
+        if (from >= hi) break;
+      }
+      if (from < hi) consider(from, hi);
+      return best;
     }
 
     // What Estelita may look at: a group waiting to greet her (she goes to them), else the ball in the air or
@@ -942,7 +1023,7 @@
       for (const g of groups) {
         if (g.state === "exit") continue;
         const { X, Z } = g.camp;
-        const corners = [[-0.9, -0.1], [0.9, -0.1], [0.9, 0.8], [-0.9, 0.8]].map(([dx, dz]) => FM.space.fromGround(X + dx, Z + dz));
+        const corners = [[-0.9, TOWEL_Z[0]], [0.9, TOWEL_Z[0]], [0.9, TOWEL_Z[1]], [-0.9, TOWEL_Z[1]]].map(([dx, dz]) => FM.space.fromGround(X + dx, Z + dz));
         ctx.fillStyle = tint(g.towel);
         ctx.globalAlpha = 0.9;
         ctx.beginPath();
@@ -1104,6 +1185,7 @@
         return Boolean(g);
       },
       bodies,
+      freeLane: (extra) => freeLane(extra),
       interest,
       drawGround,
       drawShadows,
@@ -1129,6 +1211,6 @@
 
   FM.families = {
     create, groupPlan, depthAt, band, childDepthOk, raining, argentina,
-    ACTIVITIES, BANDS, CHILD_MAX_DEPTH, CHILD_SCALE, NEAR_ADULT_M, CLEAR_M, MAX_GROUPS, MAX_PEOPLE, MAX_STEP_MS, OFF_PX, SLOPE,
+    ACTIVITIES, BANDS, CHILD_MAX_DEPTH, CHILD_SCALE, NEAR_ADULT_M, CLEAR_M, LANE_M, CASTLE_R_M, MAX_GROUPS, MAX_PEOPLE, MAX_STEP_MS, OFF_PX, SLOPE,
   };
 })(typeof self !== "undefined" ? self : this);

@@ -100,7 +100,10 @@ export type Settings = {
   // Since #597 also the channel a broadcast must belong to ("" for any), the privacy of a recreated broadcast ("copy"
   // keeps the previous one's), the quota per day (null until an admin saves one: YT_QUOTA_PER_DAY, else 10,000) and the
   // broadcast recovery's times in minutes, read at every check (controller/youtube.ts).
+  // Since #531 also silentWarnHours: live with viewers and no message for that long, the chat id is re-resolved once
+  // and Inicio warns; read on every check, so a saved value applies live.
   youtube: {
+    silentWarnHours: number;
     marginUnits: number; messagesUnits: number; activeSeconds: number; quietSeconds: number; emptySeconds: number;
     channelId: string; privacy: BroadcastPrivacy; quotaPerDay: number | null;
     recoverAfterMin: number; recoverCheckMin: number; recoverIdleMaxMin: number; recreateMinIntervalMin: number;
@@ -161,6 +164,7 @@ export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], 
 export const REVIEW_DAYS = [1, 30] as const;
 // A backup keeps the last 30 − backupsKept days of security events (controller/storage.ts), so at most 29 copies.
 export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], crossfadeSeconds: [0, 15] } as const;
+export const SILENT_WARN_HOURS = [0.5, 24] as const;
 // Ajustes finos (#529): [min, max, whole]; their defaults are the constants they replace (decide.ts CLEAR_CONFIDENCE and
 // HOLD_MINUTES, round.ts BRAIN_TIMEOUT_MS, autopilot.ts FAILURES_TO_AUTOPILOT).
 export const TUNING_RANGES = { clearConfidence: [0.5, 0.95, false], brainTimeoutSeconds: [5, 60, true], failuresToAutopilot: [1, 10, true], holdMinutes: [0, 30, true] } as const;
@@ -190,7 +194,7 @@ export const AUDIO_KBPS = [96, 128, 160, 192] as const;
 const TRANSMISSION_KEYS = ["resolution", "confirm1080", "videoKbps", "audioKbps", "keyframeSeconds", "streamKey"];
 // The watchdogs' timings (#597): REBUILD_GRACE_MS in seconds, the ladder's interval and its reset in minutes.
 export const WATCHDOG_RANGES = { rebuildGraceSec: [15, 180], ladderEveryMin: [5, 60], recoveredMin: [5, 60] } as const;
-const YOUTUBE_KEYS = [...Object.keys(YOUTUBE_RANGES), ...Object.keys(YOUTUBE_RECOVERY_RANGES), "channelId", "privacy", "quotaPerDay"];
+const YOUTUBE_KEYS = [...Object.keys(YOUTUBE_RANGES), ...Object.keys(YOUTUBE_RECOVERY_RANGES), "channelId", "privacy", "quotaPerDay", "silentWarnHours"];
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
@@ -229,6 +233,7 @@ export const DEFAULTS: Settings = Object.freeze({
   // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
   beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 },
   youtube: {
+    silentWarnHours: 2,
     marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300,
     channelId: "", privacy: "copy", quotaPerDay: null,
     recoverAfterMin: 6, recoverCheckMin: 2, recoverIdleMaxMin: 30, recreateMinIntervalMin: 60,
@@ -465,6 +470,10 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   const library = s.library || {};
   for (const key of Object.keys(LIBRARY_RANGES) as (keyof typeof LIBRARY_RANGES)[]) {
     if (!isInt(library[key], LIBRARY_RANGES[key])) errors.push(`library.${key}: an integer from ${LIBRARY_RANGES[key][0]} to ${LIBRARY_RANGES[key][1]}`);
+  }
+  const hours = s.youtube?.silentWarnHours;
+  if (typeof hours !== "number" || !Number.isFinite(hours) || hours < SILENT_WARN_HOURS[0] || hours > SILENT_WARN_HOURS[1]) {
+    errors.push(`youtube.silentWarnHours: hours from ${SILENT_WARN_HOURS[0]} to ${SILENT_WARN_HOURS[1]}`);
   }
   if (!LIBRARY_SOURCES.includes(library.source)) errors.push(`library.source: ${LIBRARY_SOURCES.join(" or ")}`);
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);

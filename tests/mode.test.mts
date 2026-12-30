@@ -213,6 +213,8 @@ test("the control server serves only the page's own files, and reports health fo
     // Each genre with its Argentine name and its mood, for the music panel.
     assert.equal(config.catalog.genreLabels.rock, "rock");
     assert.match(config.catalog.genreMoods.cuarteto, /tunga/);
+    // Monitor drops the bot's every prefix, today's and the old ones (#531, LEGACY_BOT_PREFIXES).
+    assert.deepEqual(config.botPrefixes, ["🤖 Dilo Radio (IA): ", "🤖 DiloFM (IA): ", "🤖 DiluxOne FM (IA): "]);
   } finally {
     server.close();
     controller.close();
