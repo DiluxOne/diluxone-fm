@@ -3,11 +3,14 @@
 // automatic checks, with no control for anybody:
 //   - It rains only when most of 6 forecast models agree (each one's current 15 minutes, 0.1 mm or more).
 //   - A storm needs real lightning: NOAA's GOES-19 lightning mapper (controller/glm.ts), asked only while the
-//     default reading says storm and at most once every 5 minutes.
-// Every rule is in the pure `decideWeather`; `createWeatherCheck` does the asking. A failure of either check
-// leaves the default reading's rain or storm, and never stops the radio.
-import { describeWeather, type Weather } from "./weather.ts";
+//     default reading says storm and at most once every 5 minutes. With no lightning, or nobody to confirm it (the
+//     satellite failing, late or stale, #658), there is no storm and the rain is the models' count.
+// Every rule is in the pure `decideWeather`; `createWeatherCheck` does the asking. Without the models the rain is the
+// default reading's, a failure never leaves a storm on air, and nothing here stops the radio.
+import { dry, isStorm, precipitationMm, rainy, withoutStorm, type Weather } from "./weather.ts";
 import { checkSatellite, type SatelliteAnswer } from "./glm.ts";
+
+export { cloudCode } from "./weather.ts";
 
 type Fetch = (url: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -20,7 +23,6 @@ export const RAIN_MM = 0.1; // a model says rain with this much or more in its c
 export const MIN_MODELS = 4; // fewer answering: the rain stays the default reading's
 export const SATELLITE_EVERY_MS = 5 * 60 * 1000;
 export const SATELLITE_WINDOW_MS = 15 * 60 * 1000;
-const STORM_CODES = [95, 96, 99];
 
 // What the models said: how many answered, and the amounts of the ones that say rain.
 export type ModelsAnswer = { answered: number; rainy: number[] };
@@ -66,32 +68,7 @@ export function median(values: number[]): number {
   return Math.round(m * 100) / 100;
 }
 
-// The sky with no rain, by the reading's cloud cover (none: overcast).
-export function cloudCode(cloud: number | undefined): number {
-  if (!finite(cloud)) return 3;
-  if (cloud < 20) return 0;
-  if (cloud < 45) return 1;
-  if (cloud < 80) return 2;
-  return 3;
-}
-
-const isStorm = (code: number) => STORM_CODES.includes(code);
-const total = (w: Weather) => (w.precipitation ? w.precipitation.rain + w.precipitation.showers + w.precipitation.snow : 0);
-const wet = (w: Weather) => (w.code >= 51 && w.code <= 99) || total(w) > 0;
-
-// Rain with no storm: "nieve", "chaparrones", "lluvia" or "llovizna", in that order, with that description's own code.
-function rainy(reading: Weather, mm: number): Weather {
-  const p = reading.precipitation;
-  if (p && p.snow > 0) return { ...reading, code: 71, description: describeWeather(71)!, precipitation: { rain: 0, showers: 0, snow: mm } };
-  if (p && p.showers > 0) return { ...reading, code: 80, description: describeWeather(80)!, precipitation: { rain: 0, showers: mm, snow: 0 } };
-  const code = mm >= 0.5 ? 61 : 51;
-  return { ...reading, code, description: describeWeather(code)!, precipitation: { rain: mm, showers: 0, snow: 0 } };
-}
-
-function dry(reading: Weather): Weather {
-  const code = cloudCode(reading.cloud);
-  return { ...reading, code, description: describeWeather(code)!, precipitation: { rain: 0, showers: 0, snow: 0 } };
-}
+const wet = (w: Weather) => (w.code >= 51 && w.code <= 99) || precipitationMm(w) > 0;
 
 // What the satellite said, as the decision sees it.
 export type SatelliteView = { asked: boolean; answer: SatelliteAnswer | null; at: number };
@@ -100,7 +77,8 @@ export type CheckRecord = {
   models: { answered: number; rain: number } | null;
   satellite: "not asked" | "asked" | "cached";
   flashes: number | null; // null: no usable answer (failed, late or stale)
-  storm: "lightning" | "no lightning" | "unchecked" | null; // null: the default reading had no storm
+  // "unchecked": nobody could confirm it, so it is off the air like "no lightning"; null: the default had no storm.
+  storm: "lightning" | "no lightning" | "unchecked" | null;
   decided: string;
   default: string;
   defaultMm: number;
@@ -116,7 +94,7 @@ export function decideWeather(reading: Weather, models: ModelsAnswer | null, sat
     storm: null,
     decided: reading.description,
     default: reading.description,
-    defaultMm: Math.round(total(reading) * 100) / 100,
+    defaultMm: precipitationMm(reading),
   };
   const done = (out: Weather) => {
     record.decided = out.description;
@@ -125,21 +103,16 @@ export function decideWeather(reading: Weather, models: ModelsAnswer | null, sat
   const counted = models !== null && models.answered >= MIN_MODELS;
   if (isStorm(reading.code)) {
     const a = satellite?.answer;
-    const fresh = a?.ok === true && a.newestEnd >= now - SATELLITE_WINDOW_MS;
-    if (!a || a.ok !== true || !fresh) {
-      record.storm = "unchecked";
-      return done(reading);
-    }
-    record.flashes = a.flashes;
-    if (a.flashes >= 1) {
+    const usable = a?.ok === true && a.newestEnd >= now - SATELLITE_WINDOW_MS ? a : null;
+    record.flashes = usable?.flashes ?? null;
+    if (usable && usable.flashes >= 1) {
       record.storm = "lightning";
       return done(reading);
     }
-    record.storm = "no lightning";
-    // No lightning: no storm, and the rain is the models' count (or, uncounted, the default reading's rain).
-    if (!counted) return done(total(reading) > 0 ? rainy(reading, Math.round(total(reading) * 100) / 100) : dry(reading));
+    record.storm = usable ? "no lightning" : "unchecked";
   }
-  if (!counted) return done(reading);
+  // Not a storm from here on: the rain is the models' count or, uncounted, the default reading's own.
+  if (!counted) return done(withoutStorm(reading));
   if (models.rainy.length > models.answered / 2) return done(rainy(reading, median(models.rainy)));
   // No rain by the count: a wet reading becomes its sky by cloud cover; a dry one (clear, cloudy, fog) stays.
   return done(wet(reading) || record.storm ? dry(reading) : reading);
@@ -171,7 +144,9 @@ export function createWeatherCheck(options: WeatherCheckOptions = {}) {
       const timer = setTimeout(() => resolve(null), timeoutMs);
       timer.unref?.();
     });
-    const answer = await Promise.race([satellite(at, signal).catch((): SatelliteAnswer => ({ ok: false, reason: "http" })), late]);
+    // In a closure of its own: a satellite that throws at once is a failed answer too, and the models still count.
+    const asked = (async () => satellite(at, signal))().catch((): SatelliteAnswer => ({ ok: false, reason: "http" }));
+    const answer = await Promise.race([asked, late]);
     cached = { answer: answer ?? { ok: false, reason: "timeout" }, at };
     return { asked: true, answer: cached.answer, at };
   }
@@ -187,7 +162,7 @@ export function createWeatherCheck(options: WeatherCheckOptions = {}) {
       options.record?.(record);
       return out;
     } catch {
-      return reading;
+      return withoutStorm(reading);
     }
   }
   return { check, satelliteAsks: () => asks };

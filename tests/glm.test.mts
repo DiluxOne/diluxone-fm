@@ -34,7 +34,7 @@ const storm: Weather = {
 const models = (values: number[]) => readModels({ minutely_15: Object.fromEntries(MODELS.map((m, i) => [`precipitation_${m}`, [values[i]]])) });
 const satellite = (flashes: number) => ({ asked: true, at: NOW, answer: { ok: true as const, flashes, newestEnd: NOW - MIN } });
 
-test("C4: a flash counts within 30 km and 15 minutes, both inclusive", () => {
+test("#634 C4: a flash counts within 30 km and 15 minutes, both inclusive", () => {
   present();
   const at30 = north(30);
   assert.ok(distanceKm(at30, BEACH.longitude) <= 30 && distanceKm(at30, BEACH.longitude) > 29.999);
@@ -48,7 +48,7 @@ test("C4: a flash counts within 30 km and 15 minutes, both inclusive", () => {
   assert.equal(one(BEACH.latitude, NOW), 1);
 });
 
-test("C4: the edges in a real GLM file: a flash at 30 km counts at 15 minutes, not at 16, and one at 31 km never", () => {
+test("#634 C4: the edges in a real GLM file: a flash at 30 km counts at 15 minutes, not at 16, and one at 31 km never", () => {
   present();
   const edges = readFlashes(arrayBuffer("glm-edges.nc"));
   const t0 = Date.parse("2026-12-25T23:00:00Z");
@@ -65,7 +65,7 @@ test("C4: the edges in a real GLM file: a flash at 30 km counts at 15 minutes, n
   assert.throws(() => readFlashes(new ArrayBuffer(64)));
 });
 
-test("C4: the listing's keys are matched strictly, and the window lists the hour before when it crosses it", () => {
+test("#634 C4: the listing's keys are matched strictly, and the window lists the hour before when it crosses it", () => {
   present();
   const files = parseListing(fs.readFileSync(fixture("glm-listing.xml"), "utf8"));
   assert.equal(files.length, 4, "the odd key is left out");
@@ -79,7 +79,7 @@ test("C4: the listing's keys are matched strictly, and the window lists the hour
   ]);
 });
 
-test("C4: the satellite check reads the files of the window from the bucket", async () => {
+test("#634 C4: the satellite check reads the files of the window from the bucket", async () => {
   present();
   const listing = fs.readFileSync(fixture("glm-listing.xml"), "utf8");
   const asked: string[] = [];
@@ -99,7 +99,7 @@ test("C4: the satellite check reads the files of the window from the bucket", as
   assert.deepEqual(later, { ok: true, flashes: 0, newestEnd: Date.parse("2026-12-25T23:01:20Z") });
 });
 
-test("C4: a storm with no flash within 30 km in 15 minutes is no storm, and the rain is the models' count", () => {
+test("#634 C4: a storm with no flash within 30 km in 15 minutes is no storm, and the rain is the models' count", () => {
   present();
   // 2 of 6 say rain: no rain, no storm, the sky by cloud cover.
   const dry = decideWeather(storm, models([0.31, 0.08, 0, 0, 0, 0.2]), satellite(0), NOW);

@@ -33,7 +33,7 @@ const dryDefault: Weather = {
   precipitation: { rain: 0, showers: 0, snow: 0 }, wind: { speed: 17, direction: 137, gusts: 29 },
 };
 
-test("C1: a rainy default reading with 2 or 3 of 6 models saying rain draws no rain, and 4 of 6 rain with their median", () => {
+test("#634 C1: a rainy default reading with 2 or 3 of 6 models saying rain draws no rain, and 4 of 6 rain with their median", () => {
   present();
   for (const values of [[0.31, 0.08, 0, 0, 0, 0], [0.31, 0.2, 0.15, 0, 0, 0]]) {
     const { reading } = decideWeather(rainyDefault, models(values));
@@ -58,7 +58,7 @@ test("C1: a rainy default reading with 2 or 3 of 6 models saying rain draws no r
   assert.deepEqual(reading.wind, rainyDefault.wind);
 });
 
-test("C1: the median, the cloud cover's sky and the rain's description", () => {
+test("#634 C1: the median, the cloud cover's sky and the rain's description", () => {
   present();
   assert.equal(median([0.3, 0.1, 0.2]), 0.2);
   assert.equal(median([0.1, 0.2, 0.25, 0.4]), 0.23);
@@ -83,7 +83,7 @@ test("C1: the median, the cloud cover's sky and the rain's description", () => {
   assert.deepEqual(decideWeather(fog, models([0, 0, 0, 0, 0, 0])).reading, fog);
 });
 
-test("C1: the models are asked for their current 15 minutes at Mar de Ajó", async () => {
+test("#634 C1: the models are asked for their current 15 minutes at Mar de Ajó", async () => {
   present();
   let asked = "";
   const answer = await fetchModels(async (url) => {
@@ -97,7 +97,7 @@ test("C1: the models are asked for their current 15 minutes at Mar de Ajó", asy
   assert.match(asked, /models=ecmwf_ifs025%2Cgfs_seamless%2Cicon_seamless%2Cgem_seamless%2Cmeteofrance_seamless%2Cukmo_seamless/);
 });
 
-test("C2: a dry default reading with 4 of 6 models saying rain rains with their median", () => {
+test("#634 C2: a dry default reading with 4 of 6 models saying rain rains with their median", () => {
   present();
   const { reading } = decideWeather(dryDefault, models([0.31, 0.12, 0, 0.4, 0, 2]));
   // Rainy 0.12, 0.31, 0.4, 2: the median is the mean of 0.31 and 0.4.
@@ -114,7 +114,7 @@ test("C2: a dry default reading with 4 of 6 models saying rain rains with their 
   assert.equal(five.description, "lluvia");
 });
 
-test("C3: with 3 models or fewer answering, or the request failing, the rain is the default reading's", async () => {
+test("#634 C3: with 3 models or fewer answering, or the request failing, the rain is the default reading's", async () => {
   present();
   for (const answer of [models([0.31, 0.2, 0.15, null, null, null]), models([0, 0, 0, null, null, null]), models([]), null]) {
     assert.deepEqual(decideWeather(rainyDefault, answer).reading, rainyDefault);
@@ -126,7 +126,7 @@ test("C3: with 3 models or fewer answering, or the request failing, the rain is 
   assert.deepEqual(await fetchModels(async () => new Response("{}", { status: 200 })), { answered: 0, rainy: [] });
 });
 
-test("C3: the request given up after its timeout leaves the default rain, and the radio goes on", async () => {
+test("#634 C3: the request given up after its timeout leaves the default rain, and the radio goes on", async () => {
   present();
   const hang = (_url: string | URL | Request, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
@@ -157,44 +157,119 @@ test("C3: the request given up after its timeout leaves the default rain, and th
 const stormDefault: Weather = { ...rainyDefault, description: "tormenta", code: 95 };
 const sixDry = () => answerOf([0, 0, 0, 0, 0, 0]);
 
-test("C5: with the satellite failing, late or stale, a storm stays a storm", async () => {
+// The six ways the satellite can leave a storm unconfirmed.
+const STORM_AT = Date.parse("2026-12-25T23:15:00Z");
+const unconfirmed: [string, SatelliteAnswer | null][] = [
+  ["no answer", null],
+  ["http", { ok: false, reason: "http" }],
+  ["timeout", { ok: false, reason: "timeout" }],
+  ["parse", { ok: false, reason: "parse" }],
+  ["empty", { ok: false, reason: "empty" }],
+  // Its newest file ended more than 15 minutes ago, even with flashes in it.
+  ["stale", { ok: true, flashes: 3, near: 1, newestEnd: STORM_AT - 15 * 60_000 - 1 }],
+];
+const view = (answer: SatelliteAnswer | null) => ({ asked: true, at: STORM_AT, answer });
+const noStorm = (reading: Weather, label: string) => {
+  assert.ok(![95, 96, 99].includes(reading.code), `${label}: never a storm code`);
+  assert.equal(weatherModel.visuals(reading).storm, false, `${label}: no storm drawn`);
+  assert.doesNotMatch(weatherModel.lineText(reading), /tormenta/, `${label}: the weather line says no storm`);
+};
+
+test("C5: with the satellite failing, late or stale there is never a storm, and the rain is the models' count", () => {
   present();
-  const now = Date.parse("2026-12-25T23:15:00Z");
-  const view = (answer: SatelliteAnswer | null) => ({ asked: true, at: now, answer });
-  for (const answer of [
-    null,
-    { ok: false as const, reason: "http" as const },
-    { ok: false as const, reason: "timeout" as const },
-    { ok: false as const, reason: "parse" as const },
-    { ok: false as const, reason: "empty" as const },
-    // Its newest file ended more than 15 minutes ago, even with no flash.
-    { ok: true as const, flashes: 0, newestEnd: now - 15 * 60_000 - 1 },
-  ]) {
-    const { reading, record } = decideWeather(stormDefault, models([0, 0, 0, 0, 0, 0]), view(answer), now);
-    assert.deepEqual(reading, stormDefault, JSON.stringify(answer));
-    assert.equal(record.storm, "unchecked");
-    assert.equal(weatherModel.visuals(reading).storm, true);
+  for (const [label, answer] of unconfirmed) {
+    // A dry count: no rain, the sky by cloud cover.
+    const dry = decideWeather(stormDefault, models([0.31, 0.2, 0, 0, 0, 0]), view(answer), STORM_AT);
+    noStorm(dry.reading, `${label}, dry`);
+    assert.equal(dry.reading.description, "nublado", label);
+    assert.deepEqual(dry.reading.precipitation, { rain: 0, showers: 0, snow: 0 }, label);
+    // The log still tells an unconfirmed storm from one the satellite denied.
+    assert.equal(dry.record.storm, "unchecked", label);
+    assert.equal(dry.record.flashes, null, label);
+    assert.equal(dry.record.decided, "nublado", label);
+    assert.equal(dry.record.default, "tormenta", label);
+    // A rainy count: rain at the median of the rainy ones.
+    const wet = decideWeather(stormDefault, models([0.31, 0.8, 0.2, 1.5, 0, 0]), view(answer), STORM_AT);
+    noStorm(wet.reading, `${label}, rainy`);
+    assert.equal(wet.reading.description, "lluvia", label);
+    assert.deepEqual(wet.reading.precipitation, { rain: 0.56, showers: 0, snow: 0 }, label);
+    // No count (3 models, or none): the default's own rain, never as a storm.
+    for (const few of [models([0, 0, 0, null, null, null]), null]) {
+      const uncounted = decideWeather(stormDefault, few, view(answer), STORM_AT);
+      noStorm(uncounted.reading, `${label}, no count`);
+      assert.equal(uncounted.reading.description, "lluvia", label);
+      assert.deepEqual(uncounted.reading.precipitation, { rain: 0.6, showers: 0, snow: 0 }, label);
+    }
+    // No count and no rain in the default either: its sky by cloud cover.
+    const dryStorm = decideWeather({ ...stormDefault, precipitation: undefined, cloud: 50 }, null, view(answer), STORM_AT);
+    noStorm(dryStorm.reading, `${label}, no count, no rain`);
+    assert.equal(dryStorm.reading.description, "parcialmente nublado", label);
   }
-  // The newest file ended exactly 15 minutes ago: fresh, and no flash means no storm.
-  const edge = decideWeather(stormDefault, models([0, 0, 0, 0, 0, 0]), view({ ok: true, flashes: 0, newestEnd: now - 15 * 60_000 }), now);
-  assert.equal(edge.reading.description, "nublado");
+  // The newest file ended exactly 15 minutes ago: fresh, so its flash keeps the storm and none denies it.
+  const edge = (flashes: number) => decideWeather(stormDefault, models([0, 0, 0, 0, 0, 0]), view({ ok: true, flashes, near: 0, newestEnd: STORM_AT - 15 * 60_000 }), STORM_AT);
+  assert.deepEqual(edge(1).reading, stormDefault);
+  assert.equal(edge(0).reading.description, "nublado");
+  assert.equal(edge(0).record.storm, "no lightning");
 });
 
-test("C5: through the check, a satellite that throws or does not answer in time keeps the storm", async () => {
+test("C5: through the check, a satellite that rejects, throws or never answers leaves no storm, and the models still count", async () => {
+  present();
+  const fetcher = async () => new Response(JSON.stringify(answerOf([0.31, 0.8, 0.2, 1.5, 0, 0])), { status: 200 });
+  const satellites: [string, () => Promise<SatelliteAnswer>][] = [
+    ["rejects", async () => { throw new Error("offline"); }],
+    ["throws", () => { throw new Error("bug"); }],
+    ["never answers", () => new Promise<SatelliteAnswer>(() => {})],
+  ];
+  for (const [label, satellite] of satellites) {
+    const records: { storm: string | null; models: unknown }[] = [];
+    const { check } = createWeatherCheck({ fetch: fetcher, timeoutMs: 30, satellite, record: (r) => records.push(r) });
+    const reading = await check(stormDefault);
+    noStorm(reading, label);
+    assert.deepEqual(reading.precipitation, { rain: 0.56, showers: 0, snow: 0 }, `${label}: the count's median`);
+    assert.equal(records[0].storm, "unchecked", label);
+    assert.deepEqual(records[0].models, { answered: 6, rain: 4 }, label);
+  }
+});
+
+test("C5: the check itself throwing takes a storm off the air, and leaves any other reading as it came", async () => {
   present();
   const fetcher = async () => new Response(JSON.stringify(sixDry()), { status: 200 });
-  const never = () => new Promise<SatelliteAnswer>(() => {});
-  const late = createWeatherCheck({ fetch: fetcher, timeoutMs: 30, satellite: never });
-  assert.deepEqual(await late.check(stormDefault), stormDefault);
-  const throws = createWeatherCheck({ fetch: fetcher, satellite: async () => { throw new Error("offline"); } });
-  assert.deepEqual(await throws.check(stormDefault), stormDefault);
+  const { check } = createWeatherCheck({
+    fetch: fetcher,
+    satellite: async () => ({ ok: false, reason: "http" }),
+    record: () => { throw new Error("bug"); },
+  });
+  const stormy = await check(stormDefault);
+  noStorm(stormy, "the check throws");
+  assert.equal(stormy.description, "lluvia");
+  assert.deepEqual(stormy.precipitation, { rain: 0.6, showers: 0, snow: 0 }, "the default's own rain");
+  assert.deepEqual(await check(rainyDefault), rainyDefault);
+  assert.deepEqual(await check(dryDefault), dryDefault);
+  // Through the poll, a check that rejects, or throws before it starts.
+  for (const failing of [async () => { throw new Error("bug"); }, () => { throw new Error("bug"); }]) {
+    for (const [code, rain, description] of [[95, 0.6, "lluvia"], [96, 0, "nublado"], [61, 0.6, "lluvia"], [45, 0, "niebla"]] as const) {
+      const body = { current: { temperature_2m: 22, weather_code: code, cloud_cover: 100, rain, showers: 0, snowfall: 0 } };
+      const sent: Weather[] = [];
+      const weather = startWeather((m) => sent.push(m), { fetch: async () => new Response(JSON.stringify(body), { status: 200 }), everyMs: 60_000, check: failing });
+      await weather.ready;
+      weather.stop();
+      assert.equal(sent.length, 1, `${code}: the reading goes out`);
+      noStorm(sent[0], `${code}`);
+      assert.equal(sent[0].description, description);
+      assert.deepEqual(sent[0].precipitation, { rain, showers: 0, snow: 0 });
+    }
+  }
+});
+
+test("#634 C5: the satellite's answer when the bucket fails, has nothing recent or serves a broken file", async () => {
+  present();
   // The satellite itself: the bucket failing, answering an error, a listing with nothing in the window, a broken file.
   const now = Date.parse("2026-12-25T23:15:00Z");
   const listing = `<ListBucketResult><Contents><Key>GLM-L2-LCFA/2026/359/23/OR_GLM-L2-LCFA_G19_s20263592314000_e20263592314200_c20263592314220.nc</Key></Contents></ListBucketResult>`;
   assert.deepEqual(await checkSatellite(async () => { throw new Error("offline"); }, now), { ok: false, reason: "http" });
   assert.deepEqual(await checkSatellite(async () => new Response("no", { status: 503 }), now), { ok: false, reason: "http" });
   assert.deepEqual(await checkSatellite(async () => new Response("<ListBucketResult/>", { status: 200 }), now), { ok: false, reason: "empty" });
-  // Only a file that ended 16 minutes ago: nothing in the window, the storm stays.
+  // Only a file that ended 16 minutes ago: nothing in the window.
   const stale = listing.replace(/s20263592314000_e20263592314200/, "s20263592258400_e20263592259000");
   assert.deepEqual(await checkSatellite(async () => new Response(stale, { status: 200 }), now), { ok: false, reason: "empty" });
   const broken = async (url: string | URL | Request) => new Response(String(url).includes("list-type") ? listing : "not hdf5", { status: 200 });
@@ -208,7 +283,7 @@ test("C5: through the check, a satellite that throws or does not answer in time 
   assert.deepEqual(await checkSatellite(async (_u, init) => { init?.signal?.throwIfAborted(); return new Response(""); }, now, aborted), { ok: false, reason: "timeout" });
 });
 
-test("C6: a reading a minute for 60 minutes asks the satellite never with no storm, and at most 12 times in one", async () => {
+test("#634 C6: a reading a minute for 60 minutes asks the satellite never with no storm, and at most 12 times in one", async () => {
   present();
   const fetcher = async () => new Response(JSON.stringify(sixDry()), { status: 200 });
   for (const [reading, most, label] of [[rainyDefault, 0, "no storm"], [stormDefault, 12, "storm"]] as const) {
@@ -277,7 +352,7 @@ function shelters(reading: Weather): boolean {
   return life.sheltering;
 }
 
-test("C7: the readings of 2026-12-25 at 20:15 (code 95 and code 80) reach the scene with no rain, no lightning, nublado and no shelter", async () => {
+test("#634 C7: the readings of 2026-12-25 at 20:15 (code 95 and code 80) reach the scene with no rain, no lightning, nublado and no shelter", async () => {
   present();
   const now = Date.parse("2026-12-25T23:15:00Z");
   for (const code of [95, 80]) {
