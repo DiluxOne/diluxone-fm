@@ -5,6 +5,8 @@
 //   they jump a wave, splash or float, and come out wet. Children stay at knee depth at most, an adult near them.
 // - "ball": two or more throw or kick a ball to each other at the water's edge; now and then one misses it and
 //   runs for it. The ball is always in a hand, at a foot, rolling, or on an arc with its shadow (scene/ball.js).
+//   A pass is thrown with the whole body (#668): each frame's update works out everyone's body and both hands
+//   (moveBodies) before the ball changes hands (ballTurn), so it leaves the very hand that frame draws.
 // - "sand": the children dig a castle by the edge and run from the foam; the adults stay a step away.
 //
 // 2 to 4 minutes after settling the group gathers and leaves: about one in two stops by Estelita on the way (she
@@ -84,6 +86,10 @@
   const ASIDE_GAP_M = 0.6; // between two of them aside
   const HELD_MS = 700;
   const ASIDE_REST_MS = 5000;
+  // A pass thrown with the body (#668): the wind-up starts so that the ball leaves about RELEASE_MS after choosing whom
+  // it goes to (the game's own pace, as before the wind-up), and only once the thrower faces them within FACING rad.
+  const RELEASE_MS = 1200;
+  const FACING = 0.5;
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -257,8 +263,10 @@
         id: nextId++, gid: g.id, child, scale: child ? CHILD_SCALE : 1, human: FM.human.create(look),
         X: FM.space.toGround(x0, FM.space.fromGround(0, g.camp.Z + SLOTS[i][1])[1]).X, Z: g.camp.Z + SLOTS[i][1], x: 0, y: 0,
         heading: g.dir === 1 ? 0 : Math.PI, v: 0, depth: 0, cover: 0, lift: 0, wet: 0, act: null, nextAct: 0,
-        crouch: 0, wave: 0, pet: 0, gesture: null, hand: null, holding: false, target: null, aside: null,
+        crouch: 0, wave: 0, pet: 0, gesture: null, hand: null, hands: null, holding: false, target: null, aside: null,
+        body: null, move: null, throw: null, throws: 0,
       };
+      m.mover = FM.bodyMoves.create({ seed: Math.imul(m.id, 2654435761), child });
       m.Hm = look.H * FM.estelita.UNIT_M;
       m.footM = FOOT_M * m.scale;
       setScreen(m);
@@ -284,7 +292,7 @@
         greets: rnd() < 0.5, greeted: false, leaving: false, wet: false,
         stay: (stayS[0] + rnd() * (stayS[1] - stayS[0])) * 1000, camp, dir, members: [], ball: null, castle: 0,
         mode: activity === "ball" ? (rnd() < 0.4 ? "kick" : "throw") : null, towel: TOWELS[Math.floor(rnd() * TOWELS.length)],
-        spots: null, wentIn: false,
+        spots: null, wentIn: false, ready: false,
       };
       const total = comp.adults + comp.kids;
       for (let i = 0; i < total; i++) {
@@ -292,6 +300,7 @@
         const x0 = dir === 1 ? -OFF_PX - 20 - i * 26 : W + OFF_PX + 20 + i * 26;
         g.members.push(makeMember(g, child, i, x0));
       }
+      for (const m of g.members) setHands(g, m, t);
       // Each child has an adult who keeps near them: the first one.
       const first = g.members[0];
       for (const m of g.members) if (m.child) m.guard = first;
@@ -422,13 +431,16 @@
 
     // The side of the body a member's hand and foot are on (+1 to the right on screen).
     const sideOf = (m) => (Math.cos(m.heading) >= 0 ? 1 : -1);
-    // A member's hand as a toss's end: the ground under it and its height.
-    function handPoint(m) {
-      const a = FM.ball.handAnchor(m);
-      const ppm = FM.space.ppm(m.y);
-      const g = FM.space.toGround(a.x, m.y);
-      return { X: g.X, Z: g.Z, h: Math.max(0, (m.y - a.y) / ppm - FM.ball.R_M) };
+    // A member's hand as a toss's end, so that the ball there is drawn centred on it: the ground under it and the
+    // height of the ball's bottom over the sand, which the dune raises (FM.ball.pose).
+    const handPoint = (m) => pointAt(m, FM.ball.handAnchor(m));
+    function pointAt(m, { x, y }) {
+      const { X, Z } = FM.space.toGround(x, m.y);
+      const dune = FM.beach.liftAt ? FM.beach.liftAt(x, m.y) : 0;
+      return { X, Z, h: Math.max(0, (m.y - dune - y - ballR(m)) / FM.space.ppm(m.y)) };
     }
+    // The ball's radius on screen where a member stands, in pixels.
+    const ballR = (m) => FM.ball.pose({ state: "held", since: 0 }, { person: m, t: 0 }).r;
     function footPoint(m) {
       return FM.ball.footAnchor(m);
     }
@@ -474,7 +486,8 @@
       });
     }
 
-    function ballStep(g, dt, t, env, dog) {
+    // Everyone to their spot, or after the ball, facing whoever has it; g.ready once they are all there.
+    function ballWalk(g, dt, t, env, dog) {
       if (!g.spots) g.spots = ballSpots(g, env);
       const b = g.ball;
       let ready = true;
@@ -500,6 +513,16 @@
         }
         if (dribbling && there) b.back = false;
       });
+      g.ready = ready;
+    }
+
+    // Can the ball go on? Everyone at their spot, and nobody stepping aside for a visit (#656).
+    const ballReady = (g) => g.state === "ball" && g.ready && !g.members.some((m) => m.aside);
+
+    // The ball's own changes, once everyone's body is where this frame draws it: picked up, thrown, kicked, taken.
+    function ballTurn(g, t, env) {
+      const b = g.ball;
+      const ready = ballReady(g);
       if (!b) {
         if (ready) g.ball = { state: "held", by: g.members[0].id, since: t };
         return;
@@ -508,23 +531,24 @@
       const others = g.members.filter((m) => m !== holder);
       const pickTo = () => others[Math.floor(rnd() * others.length)];
       if (b.state === "held") {
-        if (!ready || t - b.since < 1200) return;
+        if (holder.throw) {
+          // Winding up: the ball leaves in the frame the throw reaches its release, from this frame's hand.
+          if (holder.throw.k >= holder.throw.plan.release) release(g, holder, t, env);
+          return;
+        }
+        if (!ready || t - b.since < (b.to ? 0 : 1200)) return;
         if (g.mode === "kick") {
           // Down to the foot first: a short drop from the hand.
           const to = footPoint(holder);
           g.ball = { ...FM.ball.toss(handPoint(holder), { X: to.X, Z: to.Z, h: 0 }, t, holder.id, { apex: 0.05, dur: 380 }), kind: "drop" };
           return;
         }
-        const to = b.to ? byId(g, b.to) : pickTo();
         if (!b.to) {
-          b.to = to.id; // turn to them first
+          b.to = pickTo().id; // turn to them first
           b.since = t;
           return;
         }
-        if (t - b.since < 500) return;
-        const miss = !to.child && !to.wards && rnd() < MISS;
-        const end = miss ? { ...pastOf(to, holder, env, 1.8 + rnd() * 1.4), h: 0 } : handPoint(to);
-        g.ball = { ...FM.ball.toss(handPoint(holder), end, t, holder.id, { apex: 1.1 }), kind: "throw", to: to.id, miss };
+        startThrow(holder, byId(g, b.to), t - b.since);
         return;
       }
       if (b.state === "flying") {
@@ -563,6 +587,71 @@
         const end = miss ? pastOf(footPoint(to), from, env, 1.6 + rnd() * 1.2) : footPoint(to);
         g.ball = { ...FM.ball.roll(from, end, t, holder.id, 3.2), to: to.id, miss, ...(miss && { chaser: to.id }) };
       }
+    }
+
+    // The wind-up of a pass to `to`, chosen `age` ms ago: from their own stream (never the beach's), a child's shorter.
+    function startThrow(m, to, age) {
+      const err = Math.atan2(-(to.Z - m.Z), to.X - m.X) - m.heading;
+      if (Math.abs(Math.atan2(Math.sin(err), Math.cos(err))) > FACING) return;
+      const own = FM.bodyMoves.stream(Math.imul(m.id, 2654435761) ^ Math.imul(m.throws + 1, 40503));
+      const plan = FM.human.throwPlan(own, { distM: dist(m, to), child: m.child });
+      if (age < RELEASE_MS - plan.release * plan.durMs) return;
+      m.throws++;
+      m.throw = { plan, k: 0, released: false };
+    }
+
+    // The ball leaves the thrower's hand for the other's, or past them.
+    function release(g, m, t, env) {
+      const to = byId(g, g.ball.to);
+      const miss = !to.child && !to.wards && rnd() < MISS;
+      const end = miss ? { ...pastOf(to, m, env, 1.8 + rnd() * 1.4), h: 0 } : handPoint(to);
+      g.ball = { ...FM.ball.toss(handPoint(m), end, t, m.id, { apex: 1.1 }), kind: "throw", to: to.id, miss };
+      m.throw.released = true;
+    }
+
+    // ---- the bodies (#668) ------------------------------------------------------------------------------
+
+    // What each member's body does this frame, and where that puts both their hands.
+    function moveBodies(g, dt, t) {
+      const ready = ballReady(g);
+      for (const m of g.members) {
+        const w = m.throw;
+        if (w) {
+          // Before the ball leaves, a game that stops takes the wind-up back down at the same pace; after it, the throw
+          // runs to its end whatever the group does.
+          w.k = clamp(w.k + ((w.released || ready ? 1 : -1) * dt * 1000) / w.plan.durMs, 0, 1);
+          if (w.k === (w.released ? 1 : 0)) m.throw = null;
+        }
+        m.move = m.throw ? "throw" : null;
+        m.body = m.mover.step(dt, { move: m.move || "rest", k: m.throw ? m.throw.k : 0, t, at: null });
+        setHands(g, m, t);
+      }
+    }
+
+    // How a member is drawn: where (their feet on screen and the figure's scale) and the figure's options but the
+    // light. The drawing and the hands both take it from here, so they never differ.
+    function placeOf(m) {
+      const dune = m.depth > 0.02 ? 0 : FM.beach.liftAt ? FM.beach.liftAt(m.x, m.y) : 0;
+      return { s: FM.estelita.scaleAt(m.y), feet: m.y - dune - m.lift * FM.space.ppm(m.y) };
+    }
+    function poseOf(g, m, t) {
+      const { s } = placeOf(m);
+      return {
+        heading: m.heading, crouch: m.crouch, wave: m.wave, gesture: m.gesture, pet: m.pet, waveT: t / 1000, time: t / 1000,
+        ball: Boolean(g.ball && g.ball.state === "held" && g.ball.by === m.id), ballR: ballR(m) / s,
+        throwPlan: m.throw ? m.throw.plan : null, throwK: m.throw ? m.throw.k : 0, body: m.body,
+      };
+    }
+
+    // Both hands on screen for a pose of theirs, { 1: [x, y], -1: [x, y] }.
+    function handsOf(m, pose) {
+      const { s, feet } = placeOf(m);
+      const tips = m.human.handPoints(pose);
+      return { 1: [m.x + tips[1][0] * s, feet + tips[1][1] * s], "-1": [m.x + tips[-1][0] * s, feet + tips[-1][1] * s] };
+    }
+    function setHands(g, m, t) {
+      m.hands = handsOf(m, poseOf(g, m, t));
+      m.hand = m.hands[1]; // the ball's
     }
 
     // The ground point under the ball now.
@@ -701,7 +790,8 @@
       g.wet = Boolean(wet);
       g.state = "gather";
       g.since = t;
-      g.ball = null; // back in the bag
+      // Back in the bag, once a throw under way has come down with the ball still in the hand.
+      if (!g.members.some((m) => m.throw && !m.throw.released)) g.ball = null;
       for (const m of g.members) {
         m.act = null;
         m.play = null;
@@ -747,7 +837,7 @@
           seaStep(g, dt, t, env, dog);
           break;
         case "ball":
-          ballStep(g, dt, t, env, dog);
+          ballWalk(g, dt, t, env, dog);
           break;
         case "sand":
           sandStep(g, dt, t, env, dog);
@@ -886,6 +976,9 @@
           }
           water(m, dt, t, env);
         }
+        moveBodies(g, dt, t);
+        if (g.state === "ball") ballTurn(g, t, env);
+        else if (g.ball && !g.members.some((m) => m.throw)) g.ball = null;
       }
       for (let i = groups.length - 1; i >= 0; i--) {
         const g = groups[i];
@@ -1179,12 +1272,9 @@
 
     function drawMember(ctx, m, t, env, g) {
       const ppm = FM.space.ppm(m.y);
-      const s = FM.estelita.scaleAt(m.y);
-      const dune = m.depth > 0.02 ? 0 : FM.beach.liftAt ? FM.beach.liftAt(m.x, m.y) : 0;
-      const feet = m.y - dune - m.lift * ppm;
+      const { s, feet } = placeOf(m);
       const surface = m.y - m.depth * ppm;
       if (m.cover >= m.Hm * 0.97) return; // under the water
-      const holding = Boolean(g.ball && g.ball.state === "held" && g.ball.by === m.id);
       ctx.save();
       if (m.cover > 0.01) {
         // Only what is above the water line shows.
@@ -1195,13 +1285,8 @@
       }
       ctx.translate(m.x, feet);
       ctx.scale(s, s);
-      m.human.draw(ctx, {
-        heading: m.heading, light: env.light, crouch: m.crouch, wave: m.wave, gesture: m.gesture, pet: m.pet,
-        waveT: t / 1000, time: t / 1000, ball: holding, throwK: 0,
-      });
+      m.human.draw(ctx, { ...poseOf(g, m, t), light: env.light });
       ctx.restore();
-      const hand = m.human.hand;
-      if (hand) m.hand = [m.x + hand[0] * s, feet + hand[1] * s];
       if (m.depth > 0.02 && m.cover > 0.01) {
         // The water line round them, and a splash when they jump or splash.
         ctx.strokeStyle = `rgba(255,255,255,${(0.35 * env.light + 0.15).toFixed(3)})`;
@@ -1249,7 +1334,7 @@
           id: g.id, kind: g.kind, activity: g.activity, state: g.state, forced: g.forced, greets: g.greets, greeted: g.greeted,
           leaving: g.leaving, mode: g.mode, castle: g.castle,
           members: g.members.map((m) => ({
-            id: m.id, child: m.child, x: m.x, y: m.y, X: m.X, Z: m.Z, heading: m.heading, hand: m.hand ? [...m.hand] : null, footM: m.footM,
+            id: m.id, child: m.child, x: m.x, y: m.y, X: m.X, Z: m.Z, heading: m.heading, hand: [...m.hand], hands: { 1: [...m.hands[1]], "-1": [...m.hands[-1]] }, move: m.move, footM: m.footM,
             depth: m.depth, cover: m.cover, lift: m.lift, wet: m.wet, band: band(m.depth), act: m.act ? m.act.kind : null, Hm: m.Hm,
             aside: m.aside ? { X: m.aside.X, Z: m.aside.Z } : null, // out of a visit's way (#656)
           })),
