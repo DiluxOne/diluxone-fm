@@ -93,8 +93,8 @@ async function expectFloors() {
 
 test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   await expectFloors();
-  // #430: the pill against the frame's top edge. #435: the logo as far from the top as the pill, "Radio con IA" under
-  // it. #437: the weather line right under the pill, right-aligned with it, smaller and fainter than it.
+  // #430: the pill against the frame's top edge. #435: the logo as far from the top as the pill, "Música y Contenido
+  // con IA" under it (#578). #437: the weather line right under the pill, right-aligned with it, smaller and fainter than it.
   const at = await scene.evaluate(() => {
     const line = document.getElementById("weather-line")!;
     const before = { hidden: line.hidden, text: line.textContent };
@@ -116,7 +116,7 @@ test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   });
   expect(at.live.y, "the pill's top").toBeLessThanOrEqual(20);
   expect(Math.abs(at.logo.y - at.pillTop), "the logo at the pill's distance from the top").toBeLessThanOrEqual(1);
-  expect(at.aiNote.y, "\"Radio con IA\" under the logo").toBeGreaterThanOrEqual(at.logo.bottom);
+  expect(at.aiNote.y, "\"Música y Contenido con IA\" under the logo").toBeGreaterThanOrEqual(at.logo.bottom);
   expect(at.line.y, "the weather line under the pill").toBeGreaterThanOrEqual(at.live.bottom);
   expect(at.line.y - at.live.bottom, "right under the pill").toBeLessThanOrEqual(8);
   expect(Math.abs(at.line.right - at.live.right), "right-aligned with the pill").toBeLessThanOrEqual(1);
@@ -169,7 +169,7 @@ test("a visitor's name tag is painted at 18 px inside the frame (C2)", async () 
   expect(tag.y, "the tag inside the frame").toBeLessThan(tag.height);
 });
 
-// The longest a band message gets: one line at 18px (scene/strip-messages.js's textMax, #515).
+// The longest a band message gets: two lines at the band's largest size (scene/strip-messages.js's textMax, #564).
 const LONG_STRIP = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés";
 
 test("with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)", async () => {
@@ -219,7 +219,7 @@ test("with the bigger text, the vote and the band over it showing, no overlay el
     strip.style.transition = before.transition;
     return { out, stripLines };
   }, LONG_STRIP);
-  expect(boxes.stripLines, "the band shows its longest text in one line").toBe(1);
+  expect(boxes.stripLines, "the band shows its longest text in two lines at most (#564)").toBeLessThanOrEqual(2);
   const names = boxes.out.map((b) => b.name);
   for (const required of ["logo", "ai-note", "live", "weather-line", "vote", "mute", "strip"]) expect(names).toContain(required);
 
@@ -240,8 +240,8 @@ test("with the bigger text, the vote and the band over it showing, no overlay el
   }
 });
 
-// #515 C5: the band is one line at 18 px or more, at most half the old strip's 50 px; the vote panel takes the bottom
-// slot, its top never above the old two-line strip's (y 599), and the band lifts right above it while it is up.
+// #515 C5, #564: the band's text is 28 px by default and a long one takes two lines at most; the vote panel takes the
+// bottom slot, its top never above the old two-line strip's (y 599), and the band lifts right above it while it is up.
 // Nothing of either is in rows 240 to 480.
 test("the band is one thin line, the panel sits under it, and neither is in rows 240 to 480 (#515 C5)", async () => {
   const at = await scene.evaluate((longStrip) => {
@@ -272,9 +272,9 @@ test("the band is one thin line, the panel sits under it, and neither is in rows
     strip.style.transition = vote.style.transition = "";
     return { low, lifted, panel, size, lines };
   }, LONG_STRIP);
-  expect(at.size, "the band's text").toBeGreaterThanOrEqual(18);
-  expect(at.lines, "the band's longest text in one line").toBe(1);
-  expect(at.low.h, "the band's height, at most half the old strip's 50 px").toBeLessThanOrEqual(25);
+  expect(at.size, "the band's text, its default step (#564)").toBe(28);
+  expect(at.lines, "the band's longest text in two lines at most").toBeLessThanOrEqual(2);
+  expect(at.low.h, "two lines of 1.25em and their padding").toBeLessThanOrEqual(at.lines * 1.25 * 28 + 0.3 * 28 + 1);
   expect(at.panel.top, "the panel never higher than the old strip's top").toBeGreaterThanOrEqual(599);
   expect(at.panel.bottom, "the panel on screen").toBeLessThanOrEqual(720);
   expect(Math.abs(at.low.bottom - at.panel.bottom), "the band at the very bottom while the panel is hidden").toBeLessThanOrEqual(1);
@@ -285,10 +285,47 @@ test("the band is one thin line, the panel sits under it, and neither is in rows
   }
 });
 
-test("'Radio con IA' shows at 0.85 opacity or more (C3)", async () => {
+test("'Música y Contenido con IA' shows at 0.85 opacity or more (C3)", async () => {
   const opacity = await scene.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".ai-note")!).opacity));
-  expect(opacity, '"Radio con IA" opacity').toBeGreaterThanOrEqual(0.85);
-  await expect(scene.locator(".ai-note")).toHaveText("Radio con IA");
+  expect(opacity, '"Música y Contenido con IA" opacity').toBeGreaterThanOrEqual(0.85);
+  await expect(scene.locator(".ai-note")).toHaveText("Música y Contenido con IA");
+});
+
+// #578 C1: the logo reads "Dilo" with the "RADIO" badge, the line under it, and nothing else on the overlay overlaps them.
+test("the logo reads Dilo with the RADIO badge, the line under it, and nothing overlaps them (#578 C1)", async () => {
+  await expect(scene.locator(".logo")).toHaveText("Dilo Radio");
+  const at = await scene.evaluate(() => {
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const box = (node: Element) => {
+      const b = node.getBoundingClientRect();
+      return { x: (b.left - stage.left) / scale, y: (b.top - stage.top) / scale, w: b.width / scale, h: b.height / scale };
+    };
+    const badge = document.querySelector(".logo span") as HTMLElement;
+    // The mute button shows only off air; it is measured shown, like the weather line with its longest reading.
+    const mute = document.getElementById("mute")!;
+    const line = document.getElementById("weather-line")!;
+    const before = { mute: mute.hidden, line: line.hidden, text: line.textContent };
+    mute.hidden = false;
+    line.textContent = (window as any).FM.weatherModel.lineText({ temperature: -10, description: "parcialmente nublado" });
+    line.hidden = false;
+    const others = ["#live", "#weather-line", "#mute", "#strip", "#vote"]
+      .map((s) => document.querySelector(s))
+      .filter((n): n is Element => !!n && (n as HTMLElement).offsetParent !== null)
+      .map((n) => ({ name: n.id, ...box(n) }));
+    mute.hidden = before.mute;
+    line.hidden = before.line;
+    line.textContent = before.text;
+    return { badge: badge.innerText, title: document.title, logo: box(document.querySelector(".logo")!), note: box(document.querySelector(".ai-note")!), others };
+  });
+  expect(at.badge, "the badge shows RADIO").toBe("RADIO");
+  expect(at.title).toBe("Dilo Radio");
+  expect(at.note.y, "the line under the logo").toBeGreaterThanOrEqual(at.logo.y + at.logo.h);
+  const overlaps = (a: any, b: any) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  for (const o of at.others) {
+    expect(overlaps(at.logo, o), `${o.name} overlaps the logo`).toBe(false);
+    expect(overlaps(at.note, o), `${o.name} overlaps "Música y Contenido con IA"`).toBe(false);
+  }
 });
 
 // #430: the pill covered the moon. Every position the sun and the moon can take (every palette

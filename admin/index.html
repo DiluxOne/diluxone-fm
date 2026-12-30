@@ -1,0 +1,1360 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dilo Radio · centro de control</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="sr-only" href="#content">Saltar al contenido</a>
+
+  <header class="topbar">
+    <button id="menu-toggle" class="btn ghost sm menu-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Menú</button>
+    <div class="brand"><span class="brand-name">Dilo</span> <span class="fm">Radio</span><small>Centro de control</small></div>
+    <div class="env">
+      <nav id="view-switch" class="view-switch" aria-label="Vista" hidden>
+        <a href="#/inicio" data-view="admin"><span class="long">Administración</span><span class="short">Admin</span></a>
+        <a href="#/laboratorio" data-view="lab"><span class="long">Laboratorio</span><span class="short">Lab</span></a>
+      </nav>
+      <span id="env-tag" class="env-tag" title="Entorno de este proceso">…</span>
+    </div>
+  </header>
+
+  <!-- Administración: the same in production and development -->
+  <div id="admin" class="admin">
+    <nav id="sidebar" class="sidebar" aria-label="Secciones">
+      <!-- Grouped by what an admin tunes (#526): a group of one page is its link; a group of several has its heading -->
+      <div class="nav-section"><a href="#/inicio" data-page="inicio">Inicio</a></div>
+      <div class="nav-section"><a href="#/monitor" data-page="monitor">Monitor</a></div>
+      <div class="nav-section"><a href="#/al-aire" data-page="al-aire">Al aire</a></div>
+      <div class="nav-section" role="group" aria-labelledby="nav-musica">
+        <p class="nav-group" id="nav-musica">Música</p>
+        <a href="#/musica" data-page="musica" class="sub">Bloques y sonido</a>
+        <a href="#/escucha" data-page="escucha" class="sub">Sala de escucha</a>
+      </div>
+      <div class="nav-section"><a href="#/chat" data-page="chat">Chat</a></div>
+      <div class="nav-section"><a href="#/claude" data-page="claude">Claude</a></div>
+      <div class="nav-section" role="group" aria-labelledby="nav-reportes">
+        <p class="nav-group" id="nav-reportes">Reportes</p>
+        <a href="#/resumen" data-page="resumen" class="sub">Resumen</a>
+        <a href="#/costos" data-page="costos" class="sub">Costos</a>
+        <a href="#/registros" data-page="registros" class="sub">Registros</a>
+        <a href="#/seguridad" data-page="seguridad" class="sub">Seguridad <span id="nav-security" class="badge danger count" hidden></span></a>
+        <a href="#/pedidos" data-page="pedidos" class="sub">Pedidos sin cubrir</a>
+      </div>
+      <div class="nav-section"><a href="#/datos" data-page="datos">Datos y retención</a></div>
+    </nav>
+
+    <main id="content" class="content" tabindex="-1">
+      <!-- Inicio -->
+      <section class="page" data-page="inicio" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Inicio</h1>
+            <p class="lead">Cómo está la radio ahora.</p>
+          </div>
+          <span id="home-updated" class="muted"></span>
+        </div>
+        <div id="home-cards" class="cards"></div>
+        <div id="home-preview" class="card preview-card"></div>
+      </section>
+
+      <!-- Monitor -->
+      <section class="page wide" data-page="monitor" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Monitor</h1>
+            <p class="lead">Lo que sale al aire, una imagen cada 2 segundos tomada de la transmisión misma, y el chat de YouTube tal como llega. Arrastrá la línea del medio para cambiar el tamaño.</p>
+          </div>
+        </div>
+        <div id="monitor-split" class="split">
+          <div class="video onair" id="monitor-onair"><img id="monitor-frame" alt="Lo que sale al aire" hidden><span id="monitor-frame-pill" class="onair-pill" hidden></span><p id="monitor-no-signal" class="no-signal-note" role="status" hidden>Sin señal</p><div id="monitor-unconfigured" class="no-scene" hidden><p>La imagen de lo que sale al aire existe solo donde corre la transmisión, en la VM o en casa.</p><details class="tech"><summary>Detalles técnicos</summary><p>La transmisión la escribe en el archivo que dice FM_ONAIR_FRAME.</p></details></div></div>
+          <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
+          <aside class="chat" aria-label="Chat de YouTube">
+            <div class="chat-head"><span>Chat en vivo <span id="monitor-chat-source" class="muted"></span></span><button id="monitor-chat-speak" class="btn sm" type="button" aria-pressed="false">Leer mensajes en voz alta</button></div>
+            <ol id="monitor-chat" tabindex="0" aria-label="Mensajes del chat"></ol>
+          </aside>
+        </div>
+        <details class="card" id="monitor-local">
+          <summary><b>Vista local, no es lo que sale al aire</b></summary>
+          <p class="muted">Una copia de la escena que corre en este navegador: comparte la música, el clima y los votos, pero Estelita, los paseantes y la pelota siguen su propia simulación. Se carga solo mientras está abierta.</p>
+          <div class="video"><iframe id="monitor-scene" title="Vista local de la escena, no es lo que sale al aire" allow="autoplay"></iframe><div id="monitor-no-scene" class="no-scene" hidden><p>La escena no se muestra acá: falta su dirección pública en el servidor.</p><details class="tech"><summary>Detalles técnicos</summary><p>FM_SCENE_PUBLIC_ORIGIN en el servidor; en casa, por Tailscale, también FM_SCENE_PUBLIC_WS.</p></details></div></div>
+        </details>
+        <details class="card" id="monitor-info">
+          <summary><b>Pasada y estado</b> <span id="monitor-status" class="muted"></span></summary>
+          <div id="monitor-round" class="section"></div>
+        </details>
+        <div class="card" id="watchdog-settings">
+          <h2>Reconexión y vigilancia</h2>
+          <p class="muted">Cuando la música se queda muda, la radio primero rehace el sonido de la escena y espera; si sigue muda, reinicia por pasos, de a uno, cada tanto.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="wd-grace">Espera después de rehacer el sonido (segundos, de 15 a 180)</label>
+              <input id="wd-grace" type="number" min="15" max="180" step="1">
+            </div>
+            <div class="field">
+              <label for="wd-ladder">Tiempo mínimo entre reinicios (minutos, de 5 a 60)</label>
+              <input id="wd-ladder" type="number" min="5" max="60" step="1">
+            </div>
+            <div class="field">
+              <label for="wd-recovered">Tiempo con sonido para volver a empezar (minutos, de 5 a 60)</label>
+              <input id="wd-recovered" type="number" min="5" max="60" step="1">
+            </div>
+          </div>
+          <details class="tech"><summary>Detalles técnicos</summary><p><code>REBUILD_GRACE_MS</code>, <code>BROWSER_RESTART_EVERY_MS</code> y <code>ON_AIR_RECOVERED_MS</code> en <code>controller/music-health.ts</code>.</p></details>
+          <div class="btn-row"><button id="wd-save" class="btn primary" type="button" disabled>Guardar</button> <button id="wd-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="wd-saved" class="muted" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <!-- Música: the blocks and the vote, how Claude composes, the audio quality (#526) -->
+      <section class="page" data-page="musica" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Música</h1>
+            <p class="lead">Cuánto dura cada bloque de música, cómo se vota, cómo compone Claude y cuánto le cuesta el sonido a la transmisión.</p>
+          </div>
+        </div>
+        <div class="grid-2">
+          <!-- "Qué música suena" (#569): settings.json library.source, applied live (the track on air is replaced) -->
+          <div class="card" id="music-source-card">
+            <h2>Qué música suena</h2>
+            <p class="muted">De dónde sale la música al aire, la elija el horario o el chat. Se aplica al instante: el tema que suena cambia en unos segundos.</p>
+            <div class="field">
+              <label for="music-source">Música al aire</label>
+              <select id="music-source" class="select">
+                <option value="library">Temas ya creados: solo los temas aprobados de la biblioteca</option>
+                <option value="live">Compuesta en tiempo real: cada tema se compone al momento</option>
+              </select>
+            </div>
+            <p id="music-source-now" class="pace" aria-live="polite"></p>
+            <p id="music-source-reason" class="field-error" role="status" hidden></p>
+            <div class="btn-row">
+              <button id="music-source-save" class="btn sm primary" type="button" disabled>Guardar</button>
+              <button id="music-source-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
+          <div class="card" id="blocks-card">
+            <h2>Bloques y pasadas</h2>
+            <p id="pace-now" class="pace" aria-live="polite"></p>
+            <div class="form-row">
+              <div class="field">
+                <label for="block-minutes">Un bloque de música dura</label>
+                <select id="block-minutes" class="select">
+                  <option value="10">10 minutos</option>
+                  <option value="15">15 minutos</option>
+                  <option value="20">20 minutos</option>
+                  <option value="30">30 minutos (al aire)</option>
+                  <option value="45">45 minutos</option>
+                  <option value="60">1 hora</option>
+                  <option value="90">1 hora y media</option>
+                  <option value="120">2 horas</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pass-minutes">Una pasada de Claude cada</label>
+                <select id="pass-minutes" class="select">
+                  <option value="1">1 minuto</option>
+                  <option value="2">2 minutos</option>
+                  <option value="3">3 minutos</option>
+                  <option value="5">5 minutos (al aire)</option>
+                  <option value="10">10 minutos</option>
+                  <option value="15">15 minutos</option>
+                  <option value="30">30 minutos</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="close-minutes">La votación cierra antes del final</label>
+                <select id="close-minutes" class="select">
+                  <option value="1">1 minuto</option>
+                  <option value="2">2 minutos</option>
+                  <option value="3">3 minutos</option>
+                  <option value="5">5 minutos (al aire)</option>
+                  <option value="10">10 minutos</option>
+                </select>
+              </div>
+              <div class="field">
+                <!-- The closed vote (#486): settings.json vote.mode, from the next vote that opens -->
+                <label for="vote-mode">Votación de la música</label>
+                <select id="vote-mode" class="select">
+                  <option value="closed">Cerrada (al aire)</option>
+                  <option value="open">Abierta</option>
+                </select>
+                <p class="muted note">Cerrada: 3 opciones numeradas. Abierta: cualquier género.</p>
+              </div>
+            </div>
+            <p id="blocks-apply" class="apply-at" data-apply-at></p>
+            <p id="blocks-note" class="muted"></p>
+            <p id="vote-note" class="muted"></p>
+            <div class="btn-row">
+              <button id="blocks-save" class="btn sm primary" type="button" disabled>Guardar</button>
+              <button id="blocks-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
+          <div class="card" id="announcements-card">
+            <!-- The bot's vote announcements in the chat (#518): settings.json announcements, from the next one -->
+            <h2>Avisos en el chat</h2>
+            <p class="muted">El bot avisa en el chat de YouTube cuándo arranca la votación, recuerda cómo votar y dice quién ganó. Salen de estos textos, sin Claude, y cuentan en las respuestas del bot por día; nunca dos mensajes del bot dentro de una pasada, salvo el resultado. Si quedan pocas respuestas en el día, primero va el resultado.</p>
+            <label class="check"><input id="ann-opening-enabled" type="checkbox"> <span><b>Arranca la votación</b></span></label>
+            <div class="field">
+              <label for="ann-opening-text">Texto (usa {opciones} y {cierra})</label>
+              <input id="ann-opening-text" class="input" type="text" maxlength="160">
+            </div>
+            <label class="check"><input id="ann-reminder-enabled" type="checkbox"> <span><b>Recordatorio con el conteo</b></span></label>
+            <div class="form-row">
+              <div class="field">
+                <label for="ann-reminder-every">Cada cuántos minutos (0: nunca)</label>
+                <input id="ann-reminder-every" class="input" type="number" min="0" max="120" step="1">
+              </div>
+              <div class="field">
+                <label for="ann-reminder-last">Último aviso, minutos antes del cierre (0: ninguno)</label>
+                <input id="ann-reminder-last" class="input" type="number" min="0" max="60" step="1">
+              </div>
+            </div>
+            <div class="field">
+              <label for="ann-reminder-text">Texto (usa {faltan}, {conteo} y {opciones})</label>
+              <input id="ann-reminder-text" class="input" type="text" maxlength="160">
+            </div>
+            <label class="check"><input id="ann-result-enabled" type="checkbox"> <span><b>Resultado</b></span></label>
+            <div class="field">
+              <label for="ann-result-text">Texto (usa {genero}, {votos} y {hora})</label>
+              <input id="ann-result-text" class="input" type="text" maxlength="160">
+            </div>
+            <div class="field">
+              <label for="ann-result-tie">Texto si hay empate (usa {genero}, {votos} y {hora})</label>
+              <input id="ann-result-tie" class="input" type="text" maxlength="160">
+            </div>
+            <div class="btn-row">
+              <button id="ann-save" class="btn sm primary" type="button" disabled>Guardar avisos</button>
+              <button id="ann-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+            <p class="muted">Un texto con un link, un artista o promoción no se guarda: el motivo aparece arriba.</p>
+          </div>
+          <div class="card" id="admin-music-card">
+            <h2>Música</h2>
+            <p class="muted">Cómo compone Claude cada tema, sin reiniciar: el primer tema del próximo bloque ya lo usa.</p>
+            <p id="admin-music-apply" class="apply-at" data-apply-at></p>
+            <div class="field">
+              <label for="admin-music-creativity">Creatividad <span id="admin-music-creativity-value" class="muted"></span></label>
+              <input id="admin-music-creativity" type="range" min="0" max="1" step="0.05">
+            </div>
+            <div class="field">
+              <label for="admin-music-repetition">Repetición del motivo <span id="admin-music-repetition-value" class="muted"></span></label>
+              <input id="admin-music-repetition" type="range" min="0" max="1" step="0.05">
+            </div>
+            <div class="field">
+              <label for="admin-music-complexity">Complejidad <span id="admin-music-complexity-value" class="muted"></span></label>
+              <input id="admin-music-complexity" type="range" min="0" max="1" step="0.05">
+            </div>
+            <div class="field">
+              <label for="admin-music-surprises">Sorpresas (cambios de tono, cortes, quiebres) <span id="admin-music-surprises-value" class="muted"></span></label>
+              <input id="admin-music-surprises" type="range" min="0" max="1" step="0.05">
+            </div>
+            <div class="field">
+              <label for="admin-music-trackMinutes">Duración de cada tema, en minutos (2 a 12)</label>
+              <input id="admin-music-trackMinutes" class="input" type="number" min="2" max="12" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <div class="field">
+              <label for="admin-music-composerTimeoutSeconds">Espera máxima por un tema, en segundos (10 a 180)</label>
+              <input id="admin-music-composerTimeoutSeconds" class="input" type="number" min="10" max="180" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <div class="field">
+              <label for="admin-music-maxCompositionsPerHour">Temas compuestos por Claude por hora, como máximo (0 a 60)</label>
+              <input id="admin-music-maxCompositionsPerHour" class="input" type="number" min="0" max="60" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <label class="check"><input id="admin-music-claudeOnlyWithChat" type="checkbox"> <span>Componer con Claude solo si hubo chat</span></label>
+            <div class="field">
+              <label for="admin-music-chatWindowMinutes">Chat en los últimos minutos (1 a 120)</label>
+              <input id="admin-music-chatWindowMinutes" class="input" type="number" min="1" max="120" step="1" inputmode="numeric" data-music-number>
+            </div>
+            <p class="muted">Sin chat reciente, el tema lo escribe el generador de la radio, sin gastar en Claude.</p>
+            <div class="field">
+              <label for="admin-music-model">Modelo que compone</label>
+              <select id="admin-music-model" class="select">
+                <option value="haiku">Haiku (más barato)</option>
+                <option value="sonnet">Sonnet (mejor, unas 20 veces más caro por tema)</option>
+              </select>
+            </div>
+            <h3>Repertorio</h3>
+            <p class="muted">Vuelve a tocar un tema guardado y bien puntuado del mismo género y onda, sin gastar en Claude. Si no hay ninguno que sirva, compone como siempre.</p>
+            <div class="field">
+              <label for="admin-music-repertoire-mode">Cuándo usarlo</label>
+              <select id="admin-music-repertoire-mode" class="select">
+                <option value="off">Nunca</option>
+                <option value="unavailable">Solo cuando Claude no está (apagado, en el tope o fallando)</option>
+                <option value="share">También una parte de los bloques con Claude prendido</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="admin-music-repertoire-share">Bloques del repertorio con Claude prendido (%)</label>
+              <input id="admin-music-repertoire-share" class="input" type="number" min="0" max="100" step="1" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label for="admin-music-repertoire-min-rating">Puntaje mínimo (1 a 5)</label>
+              <input id="admin-music-repertoire-min-rating" class="input" type="number" min="1" max="5" step="1" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label for="admin-music-repertoire-window">No repetir un tema antes de (horas)</label>
+              <input id="admin-music-repertoire-window" class="input" type="number" min="1" max="72" step="1" inputmode="numeric">
+            </div>
+            <div class="btn-row">
+              <button id="admin-music-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-music-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+            <p class="muted">Compará los modelos de oído con las notas de la Sala de escucha. El presupuesto diario y mensual sigue apagando a Claude.</p>
+          </div>
+          <div class="card" id="admin-autopilot-card">
+            <h2>Piloto automático</h2>
+            <p class="muted">Qué suena cuando Claude está apagado o fallando: el género y la onda por franja horaria (hora de Argentina) y las olas según el momento del día. Con varios géneros en una franja, se turnan hora a hora. Las franjas cubren el día entero sin pisarse; una que termina antes de empezar cruza la medianoche. Se aplica al instante.</p>
+            <ol id="admin-autopilot-slots" class="windows"></ol>
+            <div class="btn-row">
+              <button id="admin-autopilot-add" class="btn sm" type="button">Agregar franja</button>
+            </div>
+            <h3>Olas</h3>
+            <div class="field">
+              <label for="admin-autopilot-waves-dawn">Al amanecer <span id="admin-autopilot-waves-dawn-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-dawn" type="range" min="0" max="1" step="0.05" data-waves="dawn">
+            </div>
+            <div class="field">
+              <label for="admin-autopilot-waves-day">De día <span id="admin-autopilot-waves-day-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-day" type="range" min="0" max="1" step="0.05" data-waves="day">
+            </div>
+            <div class="field">
+              <label for="admin-autopilot-waves-dusk">Al atardecer <span id="admin-autopilot-waves-dusk-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-dusk" type="range" min="0" max="1" step="0.05" data-waves="dusk">
+            </div>
+            <div class="field">
+              <label for="admin-autopilot-waves-night">De noche <span id="admin-autopilot-waves-night-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-night" type="range" min="0" max="1" step="0.05" data-waves="night">
+            </div>
+            <div class="btn-row">
+              <button id="admin-autopilot-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-autopilot-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
+          <div class="card" id="admin-mix-card">
+            <h2>Volumen</h2>
+            <p class="muted">Cuánto suena la música (los temas compuestos y los de la biblioteca) y cuánto los efectos (ladridos, truenos), sobre la mezcla de siempre. El sonido sigue protegido contra la saturación. Se aplica al instante, con una transición de un segundo.</p>
+            <div class="field">
+              <label for="admin-mix-musicDb">Volumen de la música (−24 a +6 dB) <span id="admin-mix-musicDb-value" class="muted"></span></label>
+              <input id="admin-mix-musicDb" type="range" min="-24" max="6" step="1" data-mix="musicDb">
+            </div>
+            <div class="field">
+              <label for="admin-mix-effectsDb">Volumen de los efectos (−24 a +6 dB) <span id="admin-mix-effectsDb-value" class="muted"></span></label>
+              <input id="admin-mix-effectsDb" type="range" min="-24" max="6" step="1" data-mix="effectsDb">
+            </div>
+            <div class="btn-row">
+              <button id="admin-mix-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-mix-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
+          <div class="card" id="admin-audio-card">
+            <h2>Calidad de audio</h2>
+            <p class="muted">Cuánto le cuesta la música al navegador que transmite. Si la máquina está cargada y el audio no llega a tiempo, sale silencio al aire: bajar la calidad le da aire. Se aplica en vivo: la escena rehace su audio con lo nuevo. Los valores de fábrica son el sonido de siempre.</p>
+            <p id="admin-audio-load" class="muted" role="status"></p>
+            <div class="field">
+              <label for="admin-audio-sampleRate">Frecuencia de muestreo</label>
+              <select id="admin-audio-sampleRate" class="select" data-audio="sampleRate" data-number>
+                <option value="48000">48 kHz</option>
+                <option value="44100">44,1 kHz (de fábrica)</option>
+                <option value="32000">32 kHz</option>
+                <option value="24000">24 kHz (la más liviana)</option>
+              </select>
+              <p class="muted note">A 24 kHz el filtro de 10 kHz sigue entrando.</p>
+            </div>
+            <div class="field">
+              <label for="admin-audio-reverb">Reverberación</label>
+              <select id="admin-audio-reverb" class="select" data-audio="reverb">
+                <option value="room">Completa (de fábrica)</option>
+                <option value="short">Corta</option>
+              </select>
+              <p class="muted note">La sala completa dura 2,4 s; la corta, 1,2 s y cuesta la mitad.</p>
+            </div>
+            <div class="field">
+              <label for="admin-audio-oversample">Sobremuestreo de la distorsión (guitarras)</label>
+              <select id="admin-audio-oversample" class="select" data-audio="oversample">
+                <option value="4x">4x (de fábrica)</option>
+                <option value="2x">2x</option>
+                <option value="none">Ninguno</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="admin-audio-shaperPoints">Saturación del máster</label>
+              <select id="admin-audio-shaperPoints" class="select" data-audio="shaperPoints" data-number>
+                <option value="2048">2048 puntos (de fábrica)</option>
+                <option value="1024">1024 puntos</option>
+              </select>
+              <p class="muted note">Los puntos de la tabla que satura el máster.</p>
+            </div>
+            <div class="field">
+              <label for="admin-audio-plucked">Cuerdas pulsadas hasta que cargan sus muestras</label>
+              <select id="admin-audio-plucked" class="select" data-audio="plucked">
+                <option value="comb">Peine (de fábrica)</option>
+                <option value="synth">Sintetizador simple</option>
+              </select>
+              <p class="muted note">El filtro de peine suena mejor y es el más caro.</p>
+            </div>
+            <div class="field">
+              <label for="admin-audio-maxPolyphony">Voces a la vez por instrumento (6 a 16)</label>
+              <input id="admin-audio-maxPolyphony" class="input" type="number" min="6" max="16" step="1" inputmode="numeric" data-audio="maxPolyphony" data-number>
+            </div>
+            <div class="btn-row">
+              <button id="admin-audio-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-audio-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Claude -->
+      <section class="page" data-page="claude" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Claude</h1>
+            <p class="lead">Cuándo decide Claude. Apagado no gasta nada: la radio sigue sola según la hora y los saludos siguen saliendo en pantalla.</p>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h2>Prendido o apagado</h2>
+            <div class="form-row">
+              <button id="brain-enabled" class="switch" type="button" role="switch" aria-checked="true"><span class="knob"></span><span class="label">Claude prendido</span></button>
+              <div><div id="brain-now" class="stat-label"></div></div>
+            </div>
+            <h3>Excepción por un rato</h3>
+            <div class="btn-row">
+              <button class="btn sm" type="button" data-override="on" data-hours="1">Prender 1 hora</button>
+              <button class="btn sm" type="button" data-override="on" data-hours="3">Prender 3 horas</button>
+              <button class="btn sm" type="button" data-override="off" data-hours="1">Apagar 1 hora</button>
+              <button class="btn sm" type="button" data-override="off" data-hours="8">Apagar 8 horas</button>
+              <button id="override-clear" class="btn sm ghost" type="button">Quitar excepción</button>
+            </div>
+          </div>
+          <div class="card" id="schedule-card">
+            <div class="card-head"><h2>Horario <span class="muted">(hora de Argentina)</span></h2></div>
+            <label class="check"><input id="schedule-enabled" type="checkbox"> <span>Usar horario: Claude prendido solo en estas franjas</span></label>
+            <ol id="windows" class="windows"></ol>
+            <div class="btn-row">
+              <button id="window-add" class="btn sm" type="button">Agregar franja</button>
+              <button id="schedule-save" class="btn sm primary" type="button">Guardar horario</button>
+              <button id="schedule-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+            <p class="muted">Una franja que termina antes de empezar cruza la medianoche (viernes de 22:00 a 02:00). "24:00" es el fin del día.</p>
+          </div>
+          <div class="card">
+            <h2>Consumo de hoy</h2>
+            <dl id="usage-today" class="kv"></dl>
+            <p class="muted">Tokens que lee y escribe Claude (Haiku). "Equivale a" es lo que costaría por API: con la suscripción no se paga por token, pero consume de los límites de 5 horas y semanal.</p>
+          </div>
+          <div class="card" id="budget-card">
+            <div class="card-head"><h2>Presupuesto</h2></div>
+            <div id="costs-budgets" class="section"></div>
+            <div class="form-row">
+              <div class="field"><label for="budget-daily">Por día (US$)</label><input id="budget-daily" class="input" type="number" min="0" step="0.5"></div>
+              <div class="field"><label for="budget-monthly">Por mes (US$)</label><input id="budget-monthly" class="input" type="number" min="0" step="1"></div>
+            </div>
+            <label class="check"><input id="budget-stop" type="checkbox"> <span><b>Apagar Claude al llegar al presupuesto</b><br><span class="muted">La radio sigue sola en autopiloto hasta el día (o el mes) siguiente.</span></span></label>
+            <div class="btn-row"><button id="budget-save" class="btn primary" type="button">Guardar presupuesto</button> <button id="budget-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          </div>
+        </div>
+        <div class="card" id="admin-tuning-card">
+          <details id="admin-tuning">
+            <summary><h2>Ajustes finos</h2></summary>
+            <p class="muted">Valores para casos raros: los de fábrica andan bien casi siempre. Se aplican al instante, desde la próxima pasada.</p>
+            <div class="form-row">
+              <div class="field">
+                <label for="admin-tuning-clearConfidence">Seguridad mínima para entender un mensaje sin Claude (0,5 a 0,95)</label>
+                <input id="admin-tuning-clearConfidence" class="input" type="number" min="0.5" max="0.95" step="0.05" data-tuning="clearConfidence">
+              </div>
+              <div class="field">
+                <label for="admin-tuning-brainTimeoutSeconds">Espera máxima de Claude por pasada, en segundos (5 a 60)</label>
+                <input id="admin-tuning-brainTimeoutSeconds" class="input" type="number" min="5" max="60" step="1" inputmode="numeric" data-tuning="brainTimeoutSeconds">
+              </div>
+              <div class="field">
+                <label for="admin-tuning-failuresToAutopilot">Fallas seguidas antes del piloto automático (1 a 10)</label>
+                <input id="admin-tuning-failuresToAutopilot" class="input" type="number" min="1" max="10" step="1" inputmode="numeric" data-tuning="failuresToAutopilot">
+              </div>
+              <div class="field">
+                <label for="admin-tuning-holdMinutes">Minutos que se sostiene un género nuevo (0 a 30)</label>
+                <input id="admin-tuning-holdMinutes" class="input" type="number" min="0" max="30" step="1" inputmode="numeric" data-tuning="holdMinutes">
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="admin-tuning-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-tuning-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </details>
+        </div>
+        <div class="card" id="account">
+          <div class="card-head">
+            <h2>Cuenta: cómo se paga Claude</h2>
+            <span id="account-now" class="badge"></span>
+          </div>
+          <p id="account-engine"></p>
+          <div class="choices" role="radiogroup" aria-label="Cómo se paga Claude">
+            <button type="button" class="choice" role="radio" aria-checked="false" data-billing="subscription">
+              <b>Tu suscripción</b>
+              <span>Claude usa tu plan (Pro o Max). No se paga por token: cada pasada consume de los límites de 5 horas y semanal del plan. Si se llega al límite, la radio sigue en autopiloto hasta que se libere.</span>
+              <span class="cred" data-cred="subscription"></span>
+            </button>
+            <button type="button" class="choice" role="radio" aria-checked="false" data-billing="api">
+              <b>API (pago por uso)</b>
+              <span>Claude se cobra por token con una clave de la API de Anthropic. Sin límites del plan, pero cada pasada cuesta: mirá Costos y poné un presupuesto.</span>
+              <span class="cred" data-cred="api"></span>
+            </button>
+          </div>
+          <p id="account-why" class="muted" hidden>En producción Claude se paga solo por API: las condiciones de Anthropic piden API para servicios públicos. La suscripción queda para desarrollo.</p>
+          <div id="account-confirm" class="confirm" hidden>
+            <p id="account-confirm-text"></p>
+            <div class="btn-row">
+              <button id="account-apply" class="btn primary" type="button">Sí, cambiar</button>
+              <button id="account-cancel" class="btn ghost" type="button">Cancelar</button>
+            </div>
+          </div>
+          <p class="muted">Las claves viven solo en el servidor; acá se ve si están cargadas, nunca su valor.</p>
+          <details class="tech" id="account-tech"><summary>Detalles técnicos</summary><p>Las claves están en <code>/etc/diluxone/secrets.env</code> (en desarrollo, <code>.env.local</code>).</p><ul id="account-tech-list"></ul></details>
+          <p id="account-note" class="muted"></p>
+        </div>
+      </section>
+
+      <!-- Al aire: what of the audience reaches the screen and the strip's messages (#526: En pantalla and Mensajes en pantalla) -->
+      <section class="page" data-page="al-aire" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Al aire</h1>
+            <p class="lead">Lo que se ve en la transmisión además de la playa: lo que del público aparece en pantalla y los mensajes de la franja de abajo.</p>
+          </div>
+        </div>
+        <div class="card" id="screen-categories">
+          <h2>Qué del público sale en pantalla</h2>
+          <p class="muted">Unos segundos, en el globito chico de abajo a la derecha. Todo pasa antes por el filtro y la moderación.</p>
+          <label class="check"><input type="checkbox" data-screen="greetings"> <span><b>Saludos</b><br><span class="muted">"Saludos desde Córdoba". Se detectan solos, sin gastar Claude.</span></span></label>
+          <label class="check"><input type="checkbox" data-screen="kind"> <span><b>Mensajes lindos para Estelita</b><br><span class="muted">"Estelita sos la más linda". Los elige Claude, con las palabras exactas de quien lo escribió.</span></span></label>
+          <label class="check"><input type="checkbox" data-screen="dedications"> <span><b>Dedicatorias</b><br><span class="muted">"Feliz cumple, ma". También las elige Claude.</span></span></label>
+          <div class="btn-row"><button id="screen-save" class="btn primary" type="button" disabled>Guardar</button> <button id="screen-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="screen-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <div class="card" id="beach-settings">
+          <h2>Estelita y la playa</h2>
+          <p class="muted">Cuánto se mueve la playa cuando nadie pide nada. Los cambios llegan al aire al guardar; el clima y la hora siguen siendo los reales.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="beach-estelita">Cada cuánto cambia Estelita de actividad (minutos, de 1 a 15)</label>
+              <input id="beach-estelita" type="number" min="1" max="15" step="0.5">
+            </div>
+            <div class="field">
+              <label for="beach-density">Cuánta gente y perros pasan</label>
+              <select id="beach-density"></select>
+            </div>
+            <div class="field">
+              <label for="beach-people">Personas a la vez (de 1 a 4)</label>
+              <input id="beach-people" type="number" min="1" max="4" step="1">
+            </div>
+          </div>
+          <label class="check"><input id="beach-friends" type="checkbox"> <span><b>Amigos que vienen a jugar solos</b><br><span class="muted">De día, cada tanto alguien trae a su perro y juegan un rato. De noche nunca.</span></span></label>
+          <div class="field">
+            <label for="beach-pause">Pausa mínima de día entre visitas de amigos (minutos, de 3 a 60; al amanecer es el doble y al atardecer, casi el doble; de noche no vienen)</label>
+            <input id="beach-pause" type="number" min="3" max="60" step="1">
+          </div>
+          <div class="btn-row"><button id="beach-save" class="btn primary" type="button" disabled>Guardar</button> <button id="beach-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="beach-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <div class="card" id="yt-live-settings">
+          <h2>YouTube</h2>
+          <p class="muted">El canal de la radio, la privacidad de una transmisión que la radio vuelve a crear cuando YouTube la termina, la cuota diaria y cuánto espera antes de crearla. Los cambios valen desde la próxima revisión, también si ya está esperando.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="yt-channel">Canal de la radio (vacío: cualquiera)</label>
+              <input id="yt-channel" type="text" maxlength="24" spellcheck="false" autocomplete="off" placeholder="UC…">
+            </div>
+            <div class="field">
+              <label for="yt-privacy">Privacidad de la transmisión que se vuelve a crear</label>
+              <select id="yt-privacy">
+                <option value="copy">La misma que tenía</option>
+                <option value="public">Pública</option>
+                <option value="unlisted">Oculta (solo con el enlace)</option>
+                <option value="private">Privada</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="yt-quota">Cuota diaria de YouTube (unidades, de 1.000 a 1.000.000; vacío: la del servidor)</label>
+              <input id="yt-quota" type="number" min="1000" max="1000000" step="1">
+              <p class="muted">En uso: <span id="yt-quota-effective">–</span> unidades por día.</p>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="yt-recover-after">Espera antes de crear otra transmisión (minutos, de 2 a 30)</label>
+              <input id="yt-recover-after" type="number" min="2" max="30" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-recover-check">Cada cuánto vuelve a mirar (minutos, de 1 a 10)</label>
+              <input id="yt-recover-check" type="number" min="1" max="10" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-recover-idle">Espera más larga cuando no hay nada que hacer (minutos, de 5 a 120)</label>
+              <input id="yt-recover-idle" type="number" min="5" max="120" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-recreate-every">Como mucho una transmisión nueva cada (minutos, de 30 a 240)</label>
+              <input id="yt-recreate-every" type="number" min="30" max="240" step="1">
+            </div>
+          </div>
+          <details class="tech"><summary>Detalles técnicos</summary><p>Canal: <code>snippet.channelId</code>; una transmisión de otro canal no se usa y queda un evento de seguridad. Privacidad: <code>status.privacyStatus</code> (<code>copy</code>, <code>public</code>, <code>unlisted</code>, <code>private</code>). Cuota: si no se guarda, <code>YT_QUOTA_PER_DAY</code> o 10.000. Tiempos: <code>recoverAfterMs</code>, <code>recoverCheckMs</code>, <code>recoverIdleMaxMs</code>, <code>recreateMinIntervalMs</code>.</p></details>
+          <div class="btn-row"><button id="yt-live-save" class="btn primary" type="button" disabled>Guardar</button> <button id="yt-live-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="yt-live-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <div class="card" id="transmission-settings">
+          <h2>Transmisión</h2>
+          <p class="muted">Lo que se manda a YouTube. Al guardar, la transmisión se reinicia sola y vuelve en unos segundos (un cambio de resolución reinicia también la pantalla).</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="tx-resolution">Resolución</label>
+              <select id="tx-resolution">
+                <option value="720p30">720p a 30 cuadros (la de siempre)</option>
+                <option value="1080p30">1080p a 30 cuadros</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tx-video">Calidad del video (kbps, de 1.500 a 6.000)</label>
+              <input id="tx-video" type="number" min="1500" max="6000" step="100">
+            </div>
+            <div class="field">
+              <label for="tx-audio">Calidad del sonido (kbps)</label>
+              <select id="tx-audio"><option value="96">96</option><option value="128">128</option><option value="160">160</option><option value="192">192</option></select>
+            </div>
+            <div class="field">
+              <label for="tx-keyframe">Cuadro completo cada (segundos, de 1 a 4)</label>
+              <input id="tx-keyframe" type="number" min="1" max="4" step="1">
+            </div>
+          </div>
+          <label class="check"><input id="tx-confirm1080" type="checkbox"> <span><b>Sí, quiero transmitir en 1080p</b><br><span class="muted">Hace falta para elegir 1080p: usa más máquina y más datos.</span></span></label>
+          <div class="field">
+            <label for="tx-key">Clave en uso</label>
+            <select id="tx-key"><option value="live">Real</option><option value="test">De prueba</option></select>
+            <p class="muted">Clave real: <span id="tx-key-live" class="cred">–</span> · Clave de prueba: <span id="tx-key-test" class="cred">–</span></p>
+          </div>
+          <details class="tech"><summary>Detalles técnicos</summary><p>Se guarda en <code>FM_RUN_DIR/stream.json</code> y lo lee <code>infra/stream.sh</code> al arrancar. Clave real: <code>YT_STREAM_KEY</code>; de prueba: <code>YT_TEST_STREAM_KEY</code>. El cambio reinicia por el disparador del navegador, o el de toda la pantalla si cambia la resolución.</p></details>
+          <div class="btn-row"><button id="tx-save" class="btn primary" type="button" disabled>Guardar</button> <button id="tx-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="tx-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <!-- Estelita alone (#556): settings.json estelita.liveliness, applied live -->
+        <div class="card" id="estelita-liveliness-card">
+          <h2>Estelita sola</h2>
+          <p class="muted">Cuando nadie la visita, Estelita hace cosas por su cuenta: cava, se revuelca, se estira, corre a las gaviotas. Mirar el mar sigue siendo lo que más hace. Se aplica al guardar.</p>
+          <div class="field">
+            <label for="estelita-liveliness">Estelita sola</label>
+            <select id="estelita-liveliness" class="select">
+              <option value="calm">Tranquila: unas 3 cosas por hora</option>
+              <option value="normal">Normal: unas 6 cosas por hora</option>
+              <option value="lively">Animada: unas 10 cosas por hora</option>
+            </select>
+          </div>
+          <div class="btn-row"><button id="estelita-liveliness-save" class="btn primary" type="button" disabled>Guardar</button> <button id="estelita-liveliness-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="estelita-liveliness-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <div class="card">
+          <h2>Consejos</h2>
+          <p class="lead"><span id="tips-sentence">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita.</span> Se configuran en <a href="#/mensajes">Mensajes en pantalla</a>, más abajo.</p>
+        </div>
+        <div class="section" id="screen-messages">
+          <div>
+            <h2>Mensajes en pantalla</h2>
+            <p class="muted">Los mensajes que rotan en la franja de abajo a la izquierda: el aviso de inteligencia artificial, los consejos y la nota de siesta, más los que agregues. Cada uno se prende o se apaga, se escribe, y se elige cada cuánto sale y cuánto se queda. Pasan por el mismo control que el texto de pantalla: sin links, sin artistas y sin promoción. Los cambios llegan al aire al guardar.</p>
+          </div>
+        <div id="sm-list"></div>
+        <div id="sm-size" class="card" hidden></div>
+        <div id="sm-panel" class="card"></div>
+        <div class="card">
+          <div class="form-row">
+            <button id="sm-add" class="btn" type="button">Agregar mensaje</button>
+            <button id="sm-save" class="btn primary" type="button">Guardar cambios</button>
+            <button id="sm-reset" class="btn" type="button">Valores de fábrica</button>
+          </div>
+          <p id="sm-saved" class="muted" aria-live="polite"></p>
+        </div>
+        </div>
+      </section>
+
+      <!-- Chat: how much the bot answers and what never gets through (#526: the replies per day and Moderación) -->
+      <section class="page" data-page="chat" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Chat</h1>
+            <p class="lead">Cuánto responde la radio en el chat de YouTube y qué nunca llega a Claude ni a la pantalla.</p>
+          </div>
+        </div>
+        <div class="card" id="replies-card">
+          <h2>Respuestas del bot</h2>
+          <div class="field">
+            <label for="replies-per-day">Respuestas del bot por día</label>
+            <input id="replies-per-day" class="input" type="number" min="0" max="2000" step="10">
+          </div>
+          <p class="muted">Como mucho una por pasada, y solo después de una pasada con pedidos. Cada respuesta gasta 20 unidades de la parte de las respuestas de la cuota de YouTube: rige el menor de los dos límites.</p>
+          <p id="replies-note" class="muted" aria-live="polite"></p>
+          <h3>Textos de las respuestas</h3>
+          <p class="muted">Lo que la radio escribe en el chat cuando Claude no escribe la respuesta. Las palabras entre llaves se reemplazan solas; no se aceptan enlaces, nombres de artistas ni promoción.</p>
+          <div class="field">
+            <label for="reply-whatToAsk">Qué se puede pedir</label>
+            <input id="reply-whatToAsk" class="input" type="text" maxlength="200" data-reply-text="whatToAsk" aria-describedby="reply-whatToAsk-hint reply-whatToAsk-error">
+            <p class="muted" id="reply-whatToAsk-hint">Cuando alguien pregunta qué puede pedir.</p>
+            <p class="field-error" id="reply-whatToAsk-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-whatElse">Qué más se puede pedir</label>
+            <input id="reply-whatElse" class="input" type="text" maxlength="200" data-reply-text="whatElse" aria-describedby="reply-whatElse-hint reply-whatElse-error">
+            <p class="muted" id="reply-whatElse-hint">Va después de las opciones de la votación, cuando alguien pregunta.</p>
+            <p class="field-error" id="reply-whatElse-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-optionsLine">Las opciones de la votación</label>
+            <input id="reply-optionsLine" class="input" type="text" maxlength="200" data-reply-text="optionsLine" aria-describedby="reply-optionsLine-hint reply-optionsLine-error">
+            <p class="muted" id="reply-optionsLine-hint">Usá {opciones}: la lista sale sola, por ejemplo "cumbia (1), rock (2) o pop (3)". Con el texto de fábrica la radio alterna unas frases parecidas.</p>
+            <p class="field-error" id="reply-optionsLine-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-votedFor">Voto anotado</label>
+            <input id="reply-votedFor" class="input" type="text" maxlength="200" data-reply-text="votedFor" aria-describedby="reply-votedFor-hint reply-votedFor-error">
+            <p class="muted" id="reply-votedFor-hint">Cuando alguien vota una de las opciones. Usá {genero}.</p>
+            <p class="field-error" id="reply-votedFor-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-winCrowd">Ganó, con público grande</label>
+            <input id="reply-winCrowd" class="input" type="text" maxlength="200" data-reply-text="winCrowd" aria-describedby="reply-winCrowd-hint reply-winCrowd-error">
+            <p class="muted" id="reply-winCrowd-hint">Usá {cambios} y {votos}.</p>
+            <p class="field-error" id="reply-winCrowd-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-winFew">Ganó, con poco público</label>
+            <input id="reply-winFew" class="input" type="text" maxlength="200" data-reply-text="winFew" aria-describedby="reply-winFew-hint reply-winFew-error">
+            <p class="muted" id="reply-winFew-hint">Usá {cambios}.</p>
+            <p class="field-error" id="reply-winFew-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-held">Sigue lo que suena</label>
+            <input id="reply-held" class="input" type="text" maxlength="200" data-reply-text="held" aria-describedby="reply-held-hint reply-held-error">
+            <p class="muted" id="reply-held-hint">Usá {actual} y {pedido}.</p>
+            <p class="field-error" id="reply-held-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-tie">Empate</label>
+            <input id="reply-tie" class="input" type="text" maxlength="200" data-reply-text="tie" aria-describedby="reply-tie-hint reply-tie-error">
+            <p class="muted" id="reply-tie-hint">Usá {a} y {b}.</p>
+            <p class="field-error" id="reply-tie-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-tieCommands">Empate, con qué escribir</label>
+            <input id="reply-tieCommands" class="input" type="text" maxlength="200" data-reply-text="tieCommands" aria-describedby="reply-tieCommands-hint reply-tieCommands-error">
+            <p class="muted" id="reply-tieCommands-hint">Usá {a}, {b}, {comando_a} y {comando_b}.</p>
+            <p class="field-error" id="reply-tieCommands-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-realTime">El cielo y la hora son los de verdad</label>
+            <input id="reply-realTime" class="input" type="text" maxlength="200" data-reply-text="realTime" aria-describedby="reply-realTime-hint reply-realTime-error">
+            <p class="muted" id="reply-realTime-hint">Cuando piden otra hora del día.</p>
+            <p class="field-error" id="reply-realTime-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-visitCrowd">Muchas visitas</label>
+            <input id="reply-visitCrowd" class="input" type="text" maxlength="200" data-reply-text="visitCrowd" aria-describedby="reply-visitCrowd-hint reply-visitCrowd-error">
+            <p class="muted" id="reply-visitCrowd-hint">Cuando vienen muchos a saludar a Estelita.</p>
+            <p class="field-error" id="reply-visitCrowd-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-visitOne">Una visita</label>
+            <input id="reply-visitOne" class="input" type="text" maxlength="200" data-reply-text="visitOne" aria-describedby="reply-visitOne-hint reply-visitOne-error">
+            <p class="muted" id="reply-visitOne-hint">Usá {nombres}.</p>
+            <p class="field-error" id="reply-visitOne-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-visitMany">Varias visitas</label>
+            <input id="reply-visitMany" class="input" type="text" maxlength="200" data-reply-text="visitMany" aria-describedby="reply-visitMany-hint reply-visitMany-error">
+            <p class="muted" id="reply-visitMany-hint">Usá {nombres}.</p>
+            <p class="field-error" id="reply-visitMany-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="reply-crowdFrom">Público grande desde <span class="muted">(personas en el chat)</span></label>
+            <input id="reply-crowdFrom" class="input" type="number" min="5" max="200" step="1" aria-describedby="reply-crowdFrom-error">
+            <p class="field-error" id="reply-crowdFrom-error" role="alert"></p>
+          </div>
+          <div class="btn-row"><button id="replies-save" class="btn primary" type="button" disabled>Guardar</button> <button id="replies-defaults" class="btn" type="button">Valores de fábrica</button></div>
+        </div>
+        <div class="card" id="youtube-quota-card">
+          <h2>Cuota de YouTube</h2>
+          <p class="muted">YouTube da 10.000 unidades por día. Se reparten en un margen que no se toca, la parte de las respuestas y la lectura del chat, que se queda con el resto.</p>
+          <div class="grid-2">
+            <div class="field">
+              <label for="yt-margin">Margen sin tocar <span class="muted">(unidades)</span></label>
+              <input id="yt-margin" class="input" type="number" min="0" max="10000" step="100">
+            </div>
+            <div class="field">
+              <label for="yt-messages">Para las respuestas <span class="muted">(unidades)</span></label>
+              <input id="yt-messages" class="input" type="number" min="0" max="10000" step="100">
+            </div>
+          </div>
+          <p id="yt-note" class="muted" aria-live="polite"></p>
+          <h3>Cada cuánto se lee el chat</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label for="yt-active">Con votación y mensajes recientes <span class="muted">(segundos)</span></label>
+              <input id="yt-active" class="input" type="number" min="1" max="3600" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-quiet">Con el chat tranquilo <span class="muted">(segundos)</span></label>
+              <input id="yt-quiet" class="input" type="number" min="1" max="3600" step="1">
+            </div>
+            <div class="field">
+              <label for="yt-empty">Sin nadie mirando <span class="muted">(segundos)</span></label>
+              <input id="yt-empty" class="input" type="number" min="1" max="3600" step="1">
+            </div>
+          </div>
+          <p class="muted">Nunca más seguido de lo que pide YouTube. Si la lectura se acerca a su parte, lee más despacio.</p>
+          <div class="form-row">
+            <button id="yt-save" class="btn primary" type="button" disabled>Guardar</button>
+            <button id="yt-defaults" class="btn" type="button">Valores de fábrica</button>
+          </div>
+        </div>
+        <div class="card-head" id="moderation">
+          <div>
+            <h2>Moderación</h2>
+            <p class="muted">Las palabras se buscan enteras, sin importar mayúsculas ni tildes.</p>
+          </div>
+          <div class="btn-row">
+            <button id="moderation-save" class="btn primary" type="button">Guardar</button>
+            <button id="moderation-defaults" class="btn" type="button">Valores de fábrica</button>
+          </div>
+        </div>
+        <div class="grid-2" id="moderation-lists">
+          <div class="card">
+            <h3 id="blocked-names-title">Usuarios bloqueados por nombre <span class="muted">(forma anterior, solo se quitan)</span></h3>
+            <p class="muted">Hoy se bloquea por canal, abajo. Estos nombres siguen bloqueados hasta que se venzan o los quites.</p>
+            <p class="muted" id="blocked-authors-note">Cada bloqueo dura 30 días y después se borra solo, salvo que lo renueves.</p>
+            <div id="blocked-expiry"></div>
+          </div>
+          <div class="card">
+            <div class="field">
+              <label for="blocked-words">Palabras bloqueadas <span class="muted">(una por línea)</span></label>
+              <textarea id="blocked-words" class="input" rows="10"></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="block-rules">
+          <h2>Cuándo y cuánto se bloquea</h2>
+          <div class="grid-2">
+            <div class="field">
+              <label for="strikes-to-block">Advertencias para bloquear el canal, en un día</label>
+              <input id="strikes-to-block" class="input" type="number" min="1" max="10" step="1" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label for="block-days">Días de bloqueo <span class="muted">(30 como máximo)</span></label>
+              <input id="block-days" class="input" type="number" min="1" max="30" step="1" inputmode="numeric">
+            </div>
+          </div>
+          <p class="muted">Se guardan con "Guardar" de Moderación. Los nombres y canales de YouTube se guardan 30 días como máximo; si bajás los días, los bloqueos más viejos se borran en el próximo repaso diario.</p>
+        </div>
+        <div class="card">
+          <h2>Canales bloqueados</h2>
+          <p class="muted" id="blocked-channels-note">Un canal bloqueado sigue afuera aunque cambie de nombre. Se bloquea solo a la tercera advertencia del día, o desde la tabla de advertencias. También dura 30 días.</p>
+          <div id="blocked-channels"></div>
+        </div>
+        <div class="card">
+          <h2>Advertencias</h2>
+          <div id="strikes"></div>
+        </div>
+        <p id="moderation-saved" class="muted" aria-live="polite"></p>
+      </section>
+
+      <!-- Pedidos sin cubrir: what the audience asks for that the radio cannot do yet (the understanding agent's API) -->
+      <section class="page" data-page="pedidos" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Pedidos sin cubrir</h1>
+            <p class="lead">Lo que el público pide y la radio todavía no sabe hacer, agrupado y contado: ideas para lo próximo. Los conteos y ejemplos se borran a los 30 días; lo que pasás al backlog queda (solo el nombre y el total).</p>
+          </div>
+          <button id="pedidos-csv" class="btn" type="button">Exportar CSV</button>
+        </div>
+        <form id="pedidos-filters" class="card form-row">
+          <div class="field"><label for="ped-from">Desde</label><input id="ped-from" class="input" type="date"></div>
+          <div class="field"><label for="ped-to">Hasta</label><input id="ped-to" class="input" type="date"></div>
+          <button class="btn primary" type="submit">Filtrar</button>
+        </form>
+        <p id="pedidos-count" class="muted" role="status"></p>
+        <div id="pedidos-body" class="card"></div>
+        <h2>Backlog del catálogo</h2>
+        <div id="backlog-body" class="card"></div>
+      </section>
+
+      <!-- Sala de escucha: every track that played, its player and its rating (admin/listening.js) -->
+      <section class="page" data-page="escucha" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Sala de escucha</h1>
+            <p class="lead">Cada tema que sonó, con cómo se hizo. Escuchalo acá (no cambia lo que suena en vivo) y ponele de 1 a 5: el compositor toma los mejor puntuados de cada género y onda como referencia y evita lo de los peores.</p>
+          </div>
+          <button id="listening-stop" class="btn" type="button">■ Detener</button>
+        </div>
+        <p id="listening-now" class="muted" aria-live="polite"></p>
+        <!-- Temas nuevos (#485, #493): every recorded track of the library by bucket, filtered by status (pending by default); only approved ones go on air -->
+        <h2>Temas nuevos</h2>
+        <p class="muted">Los temas grabados, por género y onda. Escuchalos acá (no salen al aire) y aprobalos o descartalos: solo los aprobados suenan en vivo, y un bloque los usa cuando su género y onda tiene suficientes.</p>
+        <div id="library-note" class="muted"></div>
+        <div id="library-summary"></div>
+        <div class="segmented library-filter" role="radiogroup" aria-label="Qué temas mostrar">
+          <button type="button" role="radio" aria-checked="true" data-library-filter="pending">Pendientes (0)</button>
+          <button type="button" role="radio" aria-checked="false" data-library-filter="approved">Aprobados (0)</button>
+          <button type="button" role="radio" aria-checked="false" data-library-filter="discarded">Descartados (0)</button>
+          <button type="button" role="radio" aria-checked="false" data-library-filter="all">Todos (0)</button>
+        </div>
+        <div class="library-bulk" role="group" aria-label="Acciones sobre los temas seleccionados">
+          <label class="library-select-all"><input type="checkbox" id="library-select-all"> Seleccionar todo</label>
+          <span id="library-selected" aria-live="polite">0 seleccionados</span>
+          <button type="button" class="btn sm" data-library-bulk="approve" disabled>Aprobar</button>
+          <button type="button" class="btn sm" data-library-bulk="discard" disabled>Descartar</button>
+          <button type="button" class="btn sm" data-library-bulk="pending" disabled>Volver a pendiente</button>
+        </div>
+        <div id="library-tracks"></div>
+        <h2>Demos de los géneros latinos</h2>
+        <p class="muted">Treinta segundos de cada estilo con sus instrumentos de verdad, generados acá mismo: escuchá cómo suenan antes de que salgan al aire y ponele de 1 a 5 a cada demo (el puntaje de una demo no cambia lo que aprende el compositor).</p>
+        <ul id="listening-demos" class="demos"></ul>
+        <h2>Temas que sonaron</h2>
+        <div id="listening-note" class="muted"></div>
+        <div id="listening-table"></div>
+      </section>
+
+      <!-- Seguridad -->
+      <section class="page" data-page="seguridad" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Seguridad</h1>
+            <p class="lead">Lo que pasó: intentos de manipular a Claude, spam, accesos al centro de control, cambios de ajustes.</p>
+          </div>
+          <button id="security-csv" class="btn" type="button">Exportar CSV</button>
+        </div>
+        <form id="security-filters" class="card form-row">
+          <div class="field"><label for="sec-from">Desde</label><input id="sec-from" class="input" type="date"></div>
+          <div class="field"><label for="sec-to">Hasta</label><input id="sec-to" class="input" type="date"></div>
+          <div class="field">
+            <label for="sec-type">Tipo</label>
+            <select id="sec-type" class="select">
+              <option value="">Todos</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sec-severity">Gravedad</label>
+            <select id="sec-severity" class="select">
+              <option value="">Todas</option>
+              <option value="info">Información</option>
+              <option value="warn">Aviso</option>
+              <option value="high">Alta</option>
+            </select>
+          </div>
+          <div class="field"><label for="sec-q">Buscar</label><input id="sec-q" class="input" type="search" placeholder="usuario, texto…"></div>
+          <button class="btn primary" type="submit" id="sec-apply">Filtrar</button>
+        </form>
+        <div id="security-note" class="muted"></div>
+        <p id="security-count" class="muted" role="status"></p>
+        <div id="security-table"></div>
+      </section>
+
+      <!-- Registros -->
+      <section class="page" data-page="registros" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Registros</h1>
+            <p class="lead">Cada pasada: cuántos mensajes llegaron, qué filtró, qué recibió y qué decidió Claude. Tocá una fila para ver el detalle.</p>
+          </div>
+        </div>
+        <form id="rounds-filters" class="card form-row">
+          <div class="field"><label for="rnd-from">Desde</label><input id="rnd-from" class="input" type="date"></div>
+          <div class="field"><label for="rnd-to">Hasta</label><input id="rnd-to" class="input" type="date"></div>
+          <div class="field">
+            <label for="rnd-outcome">Resultado</label>
+            <select id="rnd-outcome" class="select">
+              <option value="">Todos</option>
+              <option value="ok">Claude decidió</option>
+              <option value="skipped">Salteadas</option>
+              <option value="error">Con error</option>
+            </select>
+          </div>
+          <div class="field"><label for="rnd-q">Buscar</label><input id="rnd-q" class="input" type="search" placeholder="texto de la decisión…"></div>
+          <button class="btn primary" type="submit">Filtrar</button>
+        </form>
+        <div id="rounds-note" class="muted"></div>
+        <p id="rounds-count" class="muted" role="status"></p>
+        <div id="rounds-table"></div>
+      </section>
+
+      <!-- Resumen -->
+      <section class="page" data-page="resumen" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Resumen</h1>
+            <p class="lead">Sin guardar el chat: solo cuentas y los pedidos resumidos, nunca textos ni nombres.</p>
+          </div>
+          <button id="stats-csv" class="btn" type="button">Exportar CSV</button>
+        </div>
+        <div class="card">
+          <div class="form-row">
+            <div class="field">
+              <span class="label">Período</span>
+              <div id="stats-presets" class="btn-row" role="group" aria-label="Período"></div>
+            </div>
+            <div class="field date-field"><label for="stats-from">Desde</label><input id="stats-from" class="input" type="date"></div>
+            <div class="field date-field"><label for="stats-to">Hasta</label><input id="stats-to" class="input" type="date"></div>
+          </div>
+        </div>
+        <div id="stats-note" class="muted"></div>
+        <div id="stats-cards" class="cards four"></div>
+        <div class="grid-2">
+          <div class="card"><h2>Mensajes por día</h2><div id="stats-chart" class="columns"></div></div>
+          <div class="card"><h2>Lo más pedido</h2><ol id="stats-top" class="bars"></ol></div>
+          <div class="card"><h2>Qué sonó (minutos)</h2><ol id="stats-genres" class="bars"></ol></div>
+          <div class="card"><h2>Con qué onda (minutos)</h2><ol id="stats-vibes" class="bars"></ol></div>
+        </div>
+        <div class="section">
+          <h2>Día por día</h2>
+          <div id="stats-table"></div>
+        </div>
+      </section>
+
+      <!-- Costos -->
+      <section class="page" data-page="costos" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Costos</h1>
+            <p class="lead">Lo que cuesta la radio: Claude (pasadas y composición de música) e infraestructura (VM, tráfico, disco e IP).</p>
+          </div>
+          <button id="costs-csv" class="btn" type="button">Exportar CSV</button>
+        </div>
+        <div class="card">
+          <div class="form-row">
+            <div class="field">
+              <span class="label">Período</span>
+              <div id="costs-presets" class="btn-row" role="group" aria-label="Período"></div>
+            </div>
+            <div class="field date-field"><label for="costs-from">Desde</label><input id="costs-from" class="input" type="date"></div>
+            <div class="field date-field"><label for="costs-to">Hasta</label><input id="costs-to" class="input" type="date"></div>
+            <div class="field group-field">
+              <label for="costs-group">Agrupar por</label>
+              <select id="costs-group" class="select"><option value="day">Día</option><option value="month">Mes</option></select>
+            </div>
+          </div>
+        </div>
+        <div id="costs-note" class="muted"></div>
+        <div id="costs-cards" class="cards"></div>
+        <p class="muted">El presupuesto de Claude, por día y por mes, se pone en <a href="#/claude">Claude</a>.</p>
+        <div class="card"><h2>Costo por día (US$)</h2><div id="costs-chart" class="columns stacked"></div><div class="legend"><span><i class="k-rounds"></i>Pasadas</span><span><i class="k-composer"></i>Música</span><span><i class="k-infra"></i>Infraestructura</span></div></div>
+        <div class="section">
+          <h2 id="costs-table-title">Día por día</h2>
+          <div id="costs-table"></div>
+        </div>
+      </section>
+
+      <!-- Datos y retención (#526: Configuración renamed) -->
+      <section class="page" data-page="datos" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Datos y retención</h1>
+            <p class="lead">Cuánto tiempo se guarda cada registro, la base de datos y los datos generales de la radio.</p>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card"><h2>General</h2><dl id="config-general" class="kv"></dl><details class="tech" id="config-general-tech"><summary>Detalles técnicos</summary><dl id="config-tech" class="kv"></dl></details></div>
+          <div class="card" id="retention-card">
+            <h2>Retención de datos</h2>
+            <p class="muted">El resumen diario guarda solo cuentas y pedidos resumidos: nunca textos del chat ni nombres. El registro de seguridad tiene nombres y textos del chat de YouTube, así que se guarda 30 días como máximo.</p>
+            <div class="form-row">
+              <div class="field"><label for="ret-rounds">Pasadas (días)</label><input id="ret-rounds" class="input" type="number" min="7" max="3650" step="1"></div>
+              <div class="field"><label for="ret-security">Seguridad (días, hasta 30)</label><input id="ret-security" class="input" type="number" min="1" max="30" step="1"></div>
+              <div class="field"><label for="ret-audit">Auditoría del panel (días)</label><input id="ret-audit" class="input" type="number" min="7" max="3650" step="1"></div>
+            </div>
+            <div class="btn-row"><button id="retention-save" class="btn primary" type="button">Guardar retención</button> <button id="retention-defaults" class="btn" type="button">Valores de fábrica</button></div>
+            <h3>Base de datos</h3>
+            <dl id="config-storage" class="kv"></dl>
+          </div>
+        </div>
+        <div class="card" id="review-card">
+          <h2>Lo entendió mal</h2>
+          <p class="muted">En Registros, cada pasada reciente muestra qué entendió la radio de cada mensaje. Con esto prendido, el botón «Lo entendió mal» guarda el texto del mensaje (sin el @usuario), lo que entendió y lo que debía entender, para sumarlo a las pruebas. Guarda texto del chat: se borra solo a los días que elijas, 30 como máximo.</p>
+          <label class="check"><input id="review-enabled" type="checkbox"> <span><b>Guardar los casos que marque</b></span></label>
+          <div class="form-row">
+            <div class="field"><label for="review-days">Se borran a los (días, hasta 30)</label><input id="review-days" class="input" type="number" min="1" max="30" step="1"></div>
+          </div>
+          <div class="btn-row">
+            <button id="review-save" class="btn primary" type="button">Guardar</button>
+            <button id="review-defaults" class="btn" type="button">Valores de fábrica</button>
+            <button id="review-export" class="btn" type="button">Exportar para las pruebas</button>
+          </div>
+          <div id="review-table"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Laboratorio: development only, never mixed with Administración -->
+  <main id="lab" class="lab" hidden>
+    <h1 class="sr-only">Laboratorio</h1>
+    <div id="lab-split" class="split">
+      <div class="video"><iframe id="lab-scene" title="Escena de Dilo Radio (laboratorio)" allow="autoplay"></iframe></div>
+      <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
+      <aside class="chat" aria-label="Chat emulado">
+        <div class="chat-head">Chat en vivo <span class="muted">emulado</span></div>
+        <ol id="lab-chat" tabindex="0" aria-label="Mensajes del chat emulado"></ol>
+        <form id="composer" autocomplete="off">
+          <div class="row">
+            <input id="author" class="input" aria-label="Escribís como" maxlength="40">
+            <button id="random-author" class="btn sm" type="button">Otra persona</button>
+          </div>
+          <div class="row">
+            <input id="text" class="input" aria-label="Mensaje" placeholder="Escribí en el chat…" maxlength="300">
+            <button class="btn primary sm" type="submit">Enviar</button>
+          </div>
+        </form>
+      </aside>
+    </div>
+
+    <div class="statusbar">
+      <div class="status-col"><div id="lab-status" class="status">Conectando…</div><div id="lab-pace" class="pace"></div></div>
+      <div id="lab-badges" class="badges"></div>
+      <button id="round-now" class="btn primary" type="button">Pasada ahora</button>
+      <button id="block-now" class="btn" type="button" title="Cierra la votación y cambia la música ya, como al final del bloque">Fin de bloque ahora</button>
+      <button id="brain-down" class="btn" type="button" aria-pressed="false" title="Claude falla a propósito: después de 3 pasadas con llamada, autopiloto con siesta">Simular caída de Claude</button>
+      <button id="reset" class="btn danger" type="button" title="Borra el chat, las pasadas y lo emulado; los ajustes se mantienen">Empezar transmisión nueva</button>
+    </div>
+
+    <section class="activity" aria-label="Actividad en la playa">
+      <h2 class="eyebrow">Actividad</h2>
+      <ol id="lab-activity" aria-live="polite"><li class="muted">Todavía nada: tocá algo en Estelita o Playa y vida.</li></ol>
+    </section>
+
+    <section class="tools" aria-label="Herramientas de emulación">
+      <div class="tabs" role="tablist" aria-label="Herramientas">
+        <button type="button" role="tab" id="tool-audience" aria-controls="tp-audience">Audiencia</button>
+        <button type="button" role="tab" id="tool-estelita" aria-controls="tp-estelita">Estelita y visitas</button>
+        <button type="button" role="tab" id="tool-beach" aria-controls="tp-beach">Playa y vida</button>
+        <button type="button" role="tab" id="tool-time" aria-controls="tp-time">Hora y clima</button>
+        <button type="button" role="tab" id="tool-music" aria-controls="tp-music">Música</button>
+      </div>
+
+      <div role="tabpanel" id="tp-audience" aria-labelledby="tool-audience">
+        <p id="audience-explain" class="lead">Simula gente escribiendo en el chat de YouTube. Elegí un ejemplo o armá tu audiencia y tocá <b>Empezar</b>.</p>
+        <div class="form-row">
+          <div id="presets" class="btn-row presets-row" role="group" aria-label="Ejemplos"></div>
+          <button id="crowd-toggle" class="btn primary" type="button">Empezar</button>
+          <div class="counters">
+            <div><b id="c-sent">0</b><span>enviados</span></div>
+            <div><b id="c-rate">0</b><span>por minuto</span></div>
+            <div><b id="c-authors">0</b><span>personas</span></div>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="fieldset">
+            <div class="field">
+              <label for="viewers">Personas conectadas</label>
+              <div class="range"><input id="viewers" type="range"><output id="viewers-out"></output></div>
+            </div>
+            <fieldset class="fieldset">
+              <legend>Cómo escriben</legend>
+              <label class="check"><input type="radio" name="mode" value="once"> <span>Una sola tanda (cada uno una vez)</span></label>
+              <label class="check"><input type="radio" name="mode" value="stream"> <span>Durante un rato, sin parar</span></label>
+            </fieldset>
+            <div class="field stream-only">
+              <label for="per-minute">Mensajes por minuto</label>
+              <div class="range"><input id="per-minute" type="range"><output id="per-minute-out"></output></div>
+            </div>
+            <div class="field stream-only">
+              <label for="minutes">Durante</label>
+              <select id="minutes" class="select">
+                <option value="1">1 minuto</option>
+                <option value="2">2 minutos</option>
+                <option value="5">5 minutos</option>
+                <option value="10">10 minutos</option>
+                <option value="30">30 minutos</option>
+                <option value="0">hasta que la pare</option>
+              </select>
+            </div>
+          </div>
+          <fieldset class="fieldset"><legend>Qué escriben</legend><div id="mix" class="mix"></div></fieldset>
+          <div class="fieldset">
+            <fieldset class="fieldset"><legend>Idiomas</legend><div id="langs" class="mix"></div></fieldset>
+            <fieldset class="fieldset">
+              <legend>Opinión</legend>
+              <label class="check"><input type="radio" name="opinion" value="agree"> <span>Casi todos piden lo mismo</span></label>
+              <label class="check"><input type="radio" name="opinion" value="split"> <span>Dividida: piden de todo</span></label>
+              <label class="check"><input type="radio" name="opinion" value="tie"> <span>Empate: cumbia vs reggae</span></label>
+            </fieldset>
+          </div>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="tp-estelita" aria-labelledby="tool-estelita" hidden>
+        <div class="who" data-who="estelita">
+          <b>¿Quién decide su estado?</b>
+          <div class="segmented" role="radiogroup" aria-label="¿Quién decide el estado de Estelita?">
+            <button type="button" role="radio" aria-checked="true" data-mode="auto">Automático<small>el chat y el autopiloto</small></button>
+            <button type="button" role="radio" aria-checked="false" data-mode="manual">A mano<small>vos</small></button>
+          </div>
+          <p id="estelita-explain"></p>
+        </div>
+        <h2 class="eyebrow">Estado</h2>
+        <div id="states" class="chips"></div>
+        <h2 class="eyebrow">Acciones <span class="muted heading-note">pasan una vez y ella vuelve a su estado</span></h2>
+        <div id="actions" class="actions"></div>
+        <h2 class="eyebrow">Por su cuenta <span class="muted heading-note">lo que hace sola, al azar, cuando nadie la visita; acá, ya</span></h2>
+        <div id="whims" class="actions"></div>
+        <h2 class="eyebrow">Visitas <span class="muted heading-note">alguien del público entra con su nombre; de a una, en fila</span></h2>
+        <div class="form-row">
+          <div class="field name-field"><label for="visit-name">Nombre</label><input id="visit-name" class="input" maxlength="20" placeholder="Rogelio" autocomplete="off"></div>
+        </div>
+        <div id="visit-kinds" class="actions"></div>
+        <div class="card" data-visit-line></div>
+      </div>
+
+      <div role="tabpanel" id="tp-beach" aria-labelledby="tool-beach" hidden>
+        <p class="lead">Hacé pasar gente, perros y pájaros. Entran por un costado en unos segundos; lo que pasa aparece en Actividad.</p>
+        <div id="kinds" class="actions"></div>
+        <div class="form-row">
+          <div class="field">
+            <label for="density">Cuánta gente pasa sola</label>
+            <div class="range"><input id="density" type="range" min="0" max="2" step="0.25" value="1"><output id="density-out"></output></div>
+          </div>
+          <div class="field">
+            <label for="waves">Olas</label>
+            <div class="range"><input id="waves" type="range" min="0" max="1" step="0.05" value="0.5"><output id="waves-out"></output></div>
+          </div>
+          <button id="clear" class="btn" type="button">Despejar la playa</button>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="tp-time" aria-labelledby="tool-time" hidden>
+        <div class="who" data-who="clock">
+          <b>¿Qué hora es en la radio?</b>
+          <div class="segmented" role="radiogroup" aria-label="Reloj de la radio">
+            <button type="button" role="radio" aria-checked="true" data-mode="auto">Automático<small>la hora real</small></button>
+            <button type="button" role="radio" aria-checked="false" data-mode="manual">A mano<small>la que elijas abajo</small></button>
+          </div>
+          <p id="clock-explain"></p>
+        </div>
+        <div class="grid-2">
+          <div class="section">
+            <h2 class="eyebrow">Momento del día</h2>
+            <div id="times" class="btn-row"></div>
+            <h2 class="eyebrow">Reloj de la radio</h2>
+            <div class="form-row">
+              <div class="field">
+                <label for="hour">Ir a las</label>
+                <div class="range"><input id="hour" type="range" min="0" max="23.5" step="0.5" value="12"><output id="hour-out"></output></div>
+              </div>
+              <div class="field">
+                <label for="speed">Velocidad</label>
+                <select id="speed" class="select">
+                  <option value="1">normal</option>
+                  <option value="10">10 veces más rápido</option>
+                  <option value="60">1 hora por minuto</option>
+                  <option value="360">6 horas por minuto</option>
+                </select>
+              </div>
+              <button id="clock-apply" class="btn" type="button">Ir a esta hora</button>
+            </div>
+          </div>
+          <div class="section">
+            <h2 class="eyebrow">Clima</h2>
+            <div class="who" data-who="weather">
+              <b>¿Quién decide el clima?</b>
+              <div class="segmented" role="radiogroup" aria-label="Clima de la radio">
+                <button type="button" role="radio" data-mode="auto">Real (Mar de Ajó)<small>el de ahora, de Open-Meteo</small></button>
+                <button type="button" role="radio" data-mode="manual">Simulado<small>el que elijas abajo</small></button>
+              </div>
+              <p id="weather-explain"></p>
+            </div>
+            <h3 class="eyebrow">Ejemplos</h3>
+            <div id="weather-presets" class="btn-row" aria-label="Climas de ejemplo"></div>
+            <h3 class="eyebrow">Simular a mano</h3>
+            <div class="form-row">
+              <div class="field"><label for="temperature">Temperatura (°C)</label><input id="temperature" class="input" type="number" min="-30" max="50" value="24"></div>
+              <div class="field"><label for="sky">Cielo (texto en pantalla)</label><select id="sky" class="select"></select></div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label for="w-cloud">Nubes</label><div class="range"><input id="w-cloud" type="range" min="0" max="100" step="5" value="20"><output id="w-cloud-out"></output></div></div>
+              <div class="field"><label for="w-rain">Lluvia (mm por hora)</label><div class="range"><input id="w-rain" type="range" min="0" max="10" step="0.1" value="0"><output id="w-rain-out"></output></div></div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label for="w-wind">Viento (km/h)</label><div class="range"><input id="w-wind" type="range" min="0" max="90" step="1" value="10"><output id="w-wind-out"></output></div></div>
+              <div class="field"><label for="w-dir">Viene del</label>
+                <select id="w-dir" class="select">
+                  <option value="0">norte</option><option value="45">noreste</option><option value="90" selected>este (del mar)</option><option value="135">sudeste</option>
+                  <option value="180">sur</option><option value="225">sudoeste</option><option value="270">oeste</option><option value="315">noroeste</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label for="w-vis">Visibilidad (km; poca es niebla)</label><div class="range"><input id="w-vis" type="range" min="0.2" max="40" step="0.2" value="40"><output id="w-vis-out"></output></div></div>
+              <div class="field"><label for="w-moon">Luna</label><div class="range"><input id="w-moon" type="range" min="0" max="1" step="0.01" value="0.5"><output id="w-moon-out"></output></div></div>
+            </div>
+            <label class="check"><input id="w-storm" type="checkbox"> Tormenta (relámpagos y olas grandes)</label>
+            <div class="form-row">
+              <div class="field"><label for="w-sunrise">Sale el sol</label><input id="w-sunrise" class="input" type="time" value="06:00"></div>
+              <div class="field"><label for="w-sunset">Se pone</label><input id="w-sunset" class="input" type="time" value="19:30"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="tp-music" aria-labelledby="tool-music" hidden>
+        <div class="who" data-who="music">
+          <b>¿Quién elige la música?</b>
+          <div class="segmented" role="radiogroup" aria-label="¿Quién elige la música?">
+            <button type="button" role="radio" aria-checked="true" data-mode="auto">Automático<small>el chat y el autopiloto</small></button>
+            <button type="button" role="radio" aria-checked="false" data-mode="manual">A mano<small>vos</small></button>
+          </div>
+          <p id="music-explain"></p>
+        </div>
+        <div class="grid-2">
+          <div class="section">
+            <h2 class="eyebrow">Género</h2>
+            <div id="genres" class="chips"></div>
+            <div id="styles" class="chips" role="group" aria-label="Estilo" hidden></div>
+            <p id="genre-mood" class="muted" aria-live="polite"></p>
+            <h2 class="eyebrow">Onda</h2>
+            <div id="vibes" class="chips"></div>
+          </div>
+          <div class="section">
+            <div class="field">
+              <label for="bpm">Velocidad (BPM)</label>
+              <div class="range"><input id="bpm" type="range" step="1" value="84"><output id="bpm-out"></output></div>
+            </div>
+            <div class="btn-row">
+              <button id="mute" class="btn" type="button" aria-pressed="false">Silenciar</button>
+            </div>
+            <p class="muted">Si no suena nada, tocá una vez el parlante de la escena: el navegador pide un clic antes de reproducir audio.</p>
+          </div>
+        </div>
+        <div id="composer-controls"></div>
+        <div id="engine-controls"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toasts" class="toasts">
+    <div id="toasts-status" role="status"></div>
+    <div id="toasts-alert" role="alert"></div>
+  </div>
+
+  <script src="traffic.js"></script>
+  <script src="ui.js"></script>
+  <script src="api.js"></script>
+  <script src="settings-form.js"></script>
+  <script src="admin.js"></script>
+  <script src="strip-preview.js"></script>
+  <script src="screen-messages.js"></script>
+  <script src="beach-settings.js"></script>
+  <script src="onair-settings.js"></script>
+  <script src="listening.js"></script>
+  <script src="lab.js"></script>
+  <script src="live-events.js"></script>
+  <script src="app.js"></script>
+  <script src="music-controls.js"></script>
+  <script src="engine-controls.js"></script>
+</body>
+</html>

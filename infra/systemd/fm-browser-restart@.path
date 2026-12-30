@@ -1,0 +1,11 @@
+# Station %i's the music watchdog's last resort (#347) and the on-air ladder's first step (controller/music-health.ts, #599): the station's controller (as diluxone) writes
+# /run/diluxone/%i/browser-restart, and this starts fm-browser-restart@%i.service. It watches only its own station's file.
+[Unit]
+Description=DiloFM %i: watch for the music watchdog's browser restart request
+
+[Path]
+PathModified=/run/diluxone/%i/browser-restart
+Unit=fm-browser-restart@%i.service
+
+[Install]
+WantedBy=multi-user.target

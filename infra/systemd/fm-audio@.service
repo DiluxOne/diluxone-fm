@@ -1,0 +1,21 @@
+# Station %i's PulseAudio with its null sink (docs/SPEC.md 4.3, #599): FM_PULSE_SINK (fm for mar-de-ajo, fm-<id>
+# otherwise), Chromium's output and ffmpeg's input, its socket in FM_PULSE_DIR (/run/diluxone-pulse for mar-de-ajo,
+# /run/diluxone-pulse-<id> otherwise, a tmpfiles.d folder provision.sh writes, 0700 diluxone), both from
+# /etc/diluxone/stations/%i.env. Only the native protocol over a local socket: no network module is loaded, and none
+# can be loaded after start. The folder outlives the service (tmpfiles.d, not RuntimeDirectory=), so what PulseAudio
+# left in it (its socket, pid file and cookie) is cleared on every stop, crashes included, as RuntimeDirectory did.
+[Unit]
+Description=DiloFM %i: PulseAudio with the station's null sink
+After=network.target
+
+[Service]
+User=diluxone
+EnvironmentFile=/etc/diluxone/stations/%i.env
+ExecStart=/usr/bin/env PULSE_RUNTIME_PATH=${FM_PULSE_DIR} /usr/bin/pulseaudio --daemonize=no --exit-idle-time=-1 --disallow-exit --log-target=journal -n --load=module-native-protocol-unix "--load=module-null-sink sink_name=${FM_PULSE_SINK}" --disallow-module-loading
+ExecStopPost=-/usr/bin/find ${FM_PULSE_DIR} -mindepth 1 -delete
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

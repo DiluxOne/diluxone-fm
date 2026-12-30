@@ -1,0 +1,17 @@
+# Station %i's static server of scene/ on 127.0.0.1, on FM_SCENE_PORT from /etc/diluxone/stations/%i.env (8080 for
+# mar-de-ajo; docs/SPEC.md 4.3, #599).
+[Unit]
+Description=DiloFM %i: scene server on 127.0.0.1
+After=network.target
+
+[Service]
+User=diluxone
+WorkingDirectory=/opt/diluxone/fm
+EnvironmentFile=/etc/diluxone/stations/%i.env
+ExecStart=/usr/bin/node scripts/serve-scene.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

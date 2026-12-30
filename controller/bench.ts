@@ -22,7 +22,7 @@ import type { Usage } from "./usage.ts";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
-const traffic = require("../simulator/traffic.js");
+const traffic = require("../admin/traffic.js");
 
 export const BENCH_PRESETS: { id: string; label: string; config: any }[] = traffic.PRESETS.filter((p: any) => ["quiet", "peak", "viral"].includes(p.id));
 const PAIRS: [string, string][] = [["cumbia", "upbeat"], ["lofi", "night"], ["jazz", "chill"], ["reggae", "upbeat"], ["bossa", "chill"]];
@@ -334,7 +334,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const mode: Mode = "development";
   const { SettingsStore } = await import("./settings.ts");
   const dataFolder = dataDir(process.env, path.join(root, "data", "dev"));
-  const blocks = new SettingsStore({ file: path.join(dataFolder, "settings.json") }).get().blocks;
+  // The station's settings from the records' database (#597), the defaults when it cannot be reached.
+  const { Storage } = await import("./storage.ts");
+  const blocks = await Storage.connect(process.env)
+    .then(async (storage) => {
+      const store = await SettingsStore.open({ db: storage.db, station: storage.station, legacyFile: path.join(dataFolder, "settings.json") });
+      await storage.close();
+      return store.get().blocks;
+    })
+    .catch(() => new SettingsStore().get().blocks);
   const result = await runBench({
     root,
     mode,
