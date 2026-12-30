@@ -220,8 +220,9 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
     }
     if (id === "tormenta") expect(lum(sky), "a storm at noon is dark").toBeLessThan(0.45);
     if (id === "niebla") {
-      // No hard line anywhere from the top of the sky to the far sea: neighbouring rows differ only a little.
-      const lums = await column(200, 0, 360);
+      // No hard line anywhere from the top of the sky to the far sea: neighbouring rows differ only a little. In the
+      // open sky, clear of the pier: a near pile stands in front of the fog, and its block has edges of its own (#674).
+      const lums = await column(700, 0, 360);
       const jump = Math.max(...lums.slice(1).map((v, i) => Math.abs(v - lums[i])));
       expect(jump, "fog has no hard horizontal line").toBeLessThan(8);
       expect(lum(sky), "a white-grey sky").toBeGreaterThan(0.55);
