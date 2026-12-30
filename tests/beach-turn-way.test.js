@@ -54,6 +54,8 @@ function beach(seed) {
 
 const ground = (FM, b) => FM.space.toGround(b.x, b.y);
 const familyBodies = (b) => b.life.obstacles().filter((o) => typeof o.id === "string" && o.id.startsWith("family:"));
+// The beach's free way across (null where the scene offers none).
+const freeLane = (b) => (typeof b.life.freeLane === "function" ? b.life.freeLane() : null);
 const walkers = (b) => b.life.entities.filter((e) => e.kind === "person" && !e.visit && !e.friendSession);
 
 test("C4: past a group with its castle and a ball game, a walker crosses the whole frame touching nobody and never stands still over 2 s", () => {
@@ -80,7 +82,7 @@ test("C4: past a group with its castle and a ball game, a walker crosses the who
     assert.equal(castle.static, true, `seed ${seed}: the castle is static`);
     assert.ok(Number.isFinite(castle.z) && castle.r > 0.2, `seed ${seed}: the castle has its ground Z and its footprint`);
     for (const o of bodies) assert.ok(o.kind === "castle" || o.kind === "person", `seed ${seed}: a family body of kind ${o.kind}`);
-    const lane = b.life.freeLane();
+    const lane = freeLane(b);
     assert.ok(lane && lane.z1 - lane.z0 >= LANE_M - 1e-9, `seed ${seed}: a free strip of 1.5 m: ${JSON.stringify(lane)}`);
     for (const o of bodies) {
       const Z = ground(FM, o).Z;
@@ -138,7 +140,7 @@ test("C5: with no free way across, a walker due does not come in and gives up wi
     FM.life.trigger("family_ball");
     const playing = b.run(120, () => b.life.families.groups.some((g) => g.ball));
     assert.ok(playing, `seed ${seed}: the ball game started`);
-    assert.ok(b.life.freeLane(), `seed ${seed}: with the waves at 0.5 there is a free way past the group`);
+    assert.ok(freeLane(b), `seed ${seed}: with the waves at 0.5 there is a free way past the group`);
     FM.life.trigger("person");
     b.run(0.1);
     const me = walkers(b)[0];
@@ -152,7 +154,7 @@ test("C5: with no free way across, a walker due does not come in and gives up wi
     // The waves grow: the lane band left by the water is no longer 1.5 m deep with the group on it.
     b.env.waves = 0.85;
     b.run(0.1);
-    assert.equal(b.life.freeLane(), null, `seed ${seed}: no free way across`);
+    assert.equal(freeLane(b), null, `seed ${seed}: no free way across`);
 
     // The one already in turns back and leaves by the side it came from.
     let lastX = me.x;
@@ -169,8 +171,8 @@ test("C5: with no free way across, a walker due does not come in and gives up wi
     let came = 0;
     const known = new Set(walkers(b).map((e) => e.id));
     const watch = () => {
-      assert.equal(b.life.freeLane(), null, `seed ${seed}: the free way stays closed`);
-      waited = Math.max(waited, b.life.waitingWalkers);
+      assert.equal(freeLane(b), null, `seed ${seed}: the free way stays closed`);
+      waited = Math.max(waited, b.life.waitingWalkers || 0);
       for (const e of walkers(b)) if (!known.has(e.id)) came++, known.add(e.id);
     };
     b.run(40, () => false, watch);

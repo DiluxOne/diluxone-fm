@@ -391,7 +391,7 @@ test("every camp is at least 3 m from Estelita and leaves a free way across the 
         const at = FM.space.toGround(her.x, her.y);
         const d = Math.hypot(g.camp.X - at.X, g.camp.Z - at.Z);
         assert.ok(d >= FM.families.CLEAR_M, `seed ${seed}: a camp ${d.toFixed(2)} m from Estelita`);
-        const lane = families.freeLane();
+        const lane = typeof families.freeLane === "function" ? families.freeLane() : null;
         assert.ok(lane && lane.z1 - lane.z0 >= FM.families.LANE_M - 1e-9, `seed ${seed}: a camp left no free way across: ${JSON.stringify(lane)}`);
       }
     }
