@@ -103,6 +103,15 @@ test("C1: a January hour at 30 °C over 10 seeds: never more than one happening 
   }
 });
 
+test("C2: in the same hours each calm lasts from 30 to 90 s, and Estelita has the beach to herself at least 30% of the hour", () => {
+  for (const h of hours()) {
+    const c = calms(h);
+    assert.ok(c.length >= 9, `seed ${h.seed}: calms measured: ${c.length}`);
+    for (const ms of c) assert.ok(ms >= 30000 && ms <= 90000, `seed ${h.seed}: a calm of ${(ms / 1000).toFixed(1)} s`);
+    assert.ok(h.alone >= 0.3, `seed ${h.seed}: alone ${(h.alone * 100).toFixed(1)}% of the hour`);
+  }
+});
+
 // ---- the planner itself ----------------------------------------------------------------------------------------
 
 const ALL = ["passer", "greeter", "walker_dog", "loose_dog", "friend", "group"];
@@ -170,4 +179,41 @@ test("pause holds the turn, and resume starts a fresh calm", () => {
   p.turn.resume((after.s + 10) * SEC);
   assert.equal(p.tick(after.s + 200, { here: true }).due, false);
   assert.equal(p.tick(after.s + 201).due, false, "gone now: the calm starts");
+});
+
+test("after a happening of 2 minutes or more the calm is of a minute at least", () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const p = planner(seed);
+    const first = p.due(0);
+    p.start("friend", first.s);
+    p.tick(first.s + 119, { here: true });
+    p.tick(first.s + 120);
+    const long = p.turn.state().calmUntil / SEC - first.s - 120;
+    assert.ok(long >= 60 && long <= 90, `seed ${seed}: ${long.toFixed(1)} s after a long one`);
+  }
+});
+
+test("the friend and the groups wait while she was alone less than 40% of the last hour; the short kinds go on", () => {
+  // One happening of `busy` seconds on an empty record, then `alone` seconds of calm: what may come of the long kinds?
+  const after = (busy, alone) => {
+    const p = planner(2);
+    p.tick(0);
+    p.start("passer", 0);
+    p.tick(busy);
+    return p.tick(busy + alone, { allowed: ["friend", "group"] }).due;
+  };
+  assert.equal(after(100, 90), true, "alone 47% of the time");
+  assert.equal(after(300, 90), false, "alone 23% of the time");
+  assert.equal(after(300, 190), false, "alone 39% of the time");
+  assert.equal(after(300, 210), true, "alone 41% of the time");
+  const p = planner(2);
+  p.tick(0);
+  p.start("group", 0);
+  p.tick(300);
+  assert.equal(p.tick(390).due, true, "a short kind still comes");
+  // Only the last hour counts, and a pause is not time alone.
+  p.turn.pause(390 * SEC);
+  p.turn.resume(3990 * SEC);
+  assert.equal(p.tick(4090, { allowed: ["friend"] }).due, false, "a visit had the beach for the whole hour");
+  assert.equal(p.tick(3990 + 1500, { allowed: ["friend"] }).due, true, "42% of the last hour alone");
 });
