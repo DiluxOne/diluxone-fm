@@ -32,18 +32,58 @@
     };
   }
 
+  // The hands up in front of the chest for a ball, and what they do with it.
+  const FRONT = { f: 0.2, l: 0.045, h: 0.66 };
+  const CONTACT = 0.64; // the k at which the ball reaches a catch, or passes a miss: the hands are up well before
+  const UP = 0.4; // ... from this k on
+  const DRAW_IN = [0.05, 0.04]; // then it is taken in toward the chest, and a little down
+  const MISS_F = [0.1, 0.25]; // how far ahead, and how high, a miss may take the hands to keep clear of the ball
+  const MISS_H = [0.54, 1];
+
+  const smooth = (k) => {
+    const x = clamp(k, 0, 1);
+    return x * x * (3 - 2 * x);
+  };
+
   const standing = () => ({ hands: { 1: STAND[1].slice(), "-1": STAND[-1].slice() }, lean: 0, knees: 0, amount: 0 });
+
+  // Both hands from hanging to (f, ±l, h) as `up` goes 0..1, leaning and giving at the knees a little.
+  function reaching(up, f, l, h, child) {
+    const hands = {};
+    for (const side of [1, -1]) hands[side] = [f, side * l, h].map((v, i) => STAND[side][i] + (v - STAND[side][i]) * up);
+    return { hands, lean: 0.05 * up, knees: (child ? 0.035 : 0.02) * up, amount: up > 0 ? 1 : 0 };
+  }
+
+  // Up, take it at CONTACT, and in toward the chest. A child holds the arms a little lower and wider.
+  function catching({ child, k, own }) {
+    const taken = smooth((k - CONTACT) / (1 - CONTACT));
+    const f = FRONT.f + 0.015 * own.reach - DRAW_IN[0] * taken;
+    const l = FRONT.l + 0.01 * own.spread + (child ? 0.015 : 0);
+    const h = FRONT.h + 0.015 * own.lift - (child ? 0.03 : 0) - DRAW_IN[1] * taken;
+    return reaching(smooth(k / UP), f, l, h, child);
+  }
+
+  // Up as for a catch, but to where the ball is not: `at`, the point the caller found clear of its path, as far as it is
+  // in front of the chest or over it.
+  function missing({ child, k, at }) {
+    const [f, h] = at ? [clamp(at.f, ...MISS_F), clamp(at.h, ...MISS_H)] : [FRONT.f, FRONT.h];
+    return reaching(smooth(k / UP), f, FRONT.l + 0.02, h, child);
+  }
 
   // Each move's pose at k. The throw's own pose is #553's (FM.human.throwPose), drawn over a standing body.
   const POSES = {
     rest: standing,
     throw: standing,
+    catch: catching,
+    miss: missing,
   };
   const MOVES = Object.keys(POSES);
 
   const finite = (p) => Boolean(p) && [p.f, p.l, p.h].every(Number.isFinite);
 
-  function goal(move, { child = false, k = 0, at = null, own = null } = {}) {
+  const AVERAGE = { lift: 0, reach: 0, spread: 0 };
+
+  function goal(move, { child = false, k = 0, at = null, own = AVERAGE } = {}) {
     const pose = MOVES.includes(move) ? POSES[move] : standing;
     return pose({ child: Boolean(child), k: Number.isFinite(k) ? clamp(k, 0, 1) : 0, at: finite(at) ? at : null, own });
   }
@@ -86,5 +126,5 @@
     };
   }
 
-  FM.bodyMoves = { create, goal, stream, MOVES, STAND };
+  FM.bodyMoves = { create, goal, stream, MOVES, STAND, FRONT, MISS_F, MISS_H, CONTACT };
 })(typeof self !== "undefined" ? self : this);

@@ -6,7 +6,8 @@
 // - "ball": two or more throw or kick a ball to each other at the water's edge; now and then one misses it and
 //   runs for it. The ball is always in a hand, at a foot, rolling, or on an arc with its shadow (scene/ball.js).
 //   A pass is thrown with the whole body (#668): each frame's update works out everyone's body and both hands
-//   (moveBodies) before the ball changes hands (ballTurn), so it leaves the very hand that frame draws.
+//   (moveBodies) before the ball changes hands (ballTurn), so it leaves the very hand that frame draws. Whoever it goes
+//   to puts both hands up for it, and takes it or, now and then, misses it.
 // - "sand": the children dig a castle by the edge and run from the foam; the adults stay a step away.
 //
 // 2 to 4 minutes after settling the group gathers and leaves: about one in two stops by Estelita on the way (she
@@ -90,6 +91,9 @@
   // it goes to (the game's own pace, as before the wind-up), and only once the thrower faces them within FACING rad.
   const RELEASE_MS = 1200;
   const FACING = 0.5;
+  const REACH_MS = 700; // a catch (or a miss) from the hands starting up to the ball drawn in (FM.bodyMoves.CONTACT of it is the ball's arrival)
+  const MISS_GAP_M = 0.3; // a ball that is missed goes by at least this far from the hands, where there is room
+  const LAST_MS = 100; // the ball goes to where the hands will be, and in its last moment to where they are
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -264,7 +268,7 @@
         X: FM.space.toGround(x0, FM.space.fromGround(0, g.camp.Z + SLOTS[i][1])[1]).X, Z: g.camp.Z + SLOTS[i][1], x: 0, y: 0,
         heading: g.dir === 1 ? 0 : Math.PI, v: 0, depth: 0, cover: 0, lift: 0, wet: 0, act: null, nextAct: 0,
         crouch: 0, wave: 0, pet: 0, gesture: null, hand: null, hands: null, holding: false, target: null, aside: null,
-        body: null, move: null, throw: null, throws: 0,
+        body: null, move: null, throw: null, throws: 0, reach: null,
       };
       m.mover = FM.bodyMoves.create({ seed: Math.imul(m.id, 2654435761), child });
       m.Hm = look.H * FM.estelita.UNIT_M;
@@ -290,7 +294,7 @@
       const g = {
         id: nextId++, kind: comp.kind, activity, state: "arrive", since: t, settledAt: null, forced: Boolean(forced),
         greets: rnd() < 0.5, greeted: false, leaving: false, wet: false,
-        stay: (stayS[0] + rnd() * (stayS[1] - stayS[0])) * 1000, camp, dir, members: [], ball: null, castle: 0,
+        stay: (stayS[0] + rnd() * (stayS[1] - stayS[0])) * 1000, camp, dir, members: [], ball: null, castle: 0, caught: null,
         mode: activity === "ball" ? (rnd() < 0.4 ? "kick" : "throw") : null, towel: TOWELS[Math.floor(rnd() * TOWELS.length)],
         spots: null, wentIn: false, ready: false,
       };
@@ -552,14 +556,23 @@
         return;
       }
       if (b.state === "flying") {
-        if (t - b.since < b.dur) return;
+        if (t - b.since < b.dur) {
+          if (b.kind !== "throw" || b.miss) return;
+          // It goes to the hands that wait for it, wherever they are by now.
+          const to = byId(g, b.to);
+          g.ball = FM.ball.retarget(b, b.since + b.dur - t > LAST_MS ? catchPoint(g, to, t) : handPoint(to), t);
+          return;
+        }
         if (b.kind === "drop") g.ball = { state: "foot", by: b.by, since: t };
         else if (b.kind === "up") g.ball = { state: "held", by: b.by, since: t };
         else if (b.miss) {
           const from = { X: b.X, Z: b.Z };
           const end = pastOf(from, { X: b.X0, Z: b.Z0 }, env, 0.6 + rnd() * 0.8);
           g.ball = { ...FM.ball.roll(from, end, t, b.by, 1.6), to: b.to, miss: true, chaser: b.to };
-        } else g.ball = { state: "held", by: b.to, since: t };
+        } else {
+          g.ball = { state: "held", by: b.to, since: t };
+          g.caught = { by: b.to, at: t };
+        }
         return;
       }
       if (b.state === "rolling") {
@@ -604,9 +617,44 @@
     function release(g, m, t, env) {
       const to = byId(g, g.ball.to);
       const miss = !to.child && !to.wards && rnd() < MISS;
-      const end = miss ? { ...pastOf(to, m, env, 1.8 + rnd() * 1.4), h: 0 } : handPoint(to);
+      const end = miss ? { ...pastOf(to, m, env, 1.8 + rnd() * 1.4), h: 0 } : catchPoint(g, to, t);
       g.ball = { ...FM.ball.toss(handPoint(m), end, t, m.id, { apex: 1.1 }), kind: "throw", to: to.id, miss };
       m.throw.released = true;
+      to.reach = miss ? { move: "miss", ...missed(g, g.ball, m, to, t) } : { move: "catch", at: t + g.ball.dur, point: null };
+      to.move = to.reach.move;
+    }
+
+    // Where the ball will meet a member's hands: their hand once it is up for it.
+    function catchPoint(g, m, t) {
+      const pose = poseOf(g, m, t);
+      const [x, y] = handsOf(m, { ...pose, body: m.mover.goal({ move: "catch", k: FM.bodyMoves.CONTACT }) })[1];
+      return pointAt(m, { x, y });
+    }
+
+    // How someone the ball goes past reaches for it: { at (ms, when it goes by), point: { f, l, h } in shares of their
+    // height }, the place for both hands nearest to in front of the chest that the ball's path keeps MISS_GAP_M from on
+    // screen, so it never seems to go through them; with none, the one it keeps farthest from.
+    function missed(g, ball, from, to, t) {
+      const { FRONT, MISS_F, MISS_H, CONTACT } = FM.bodyMoves;
+      const path = [];
+      for (let i = 0; i <= 60; i++) path.push(FM.ball.pose(ball, { t: ball.since + (ball.dur * i) / 60 }));
+      const places = [];
+      for (let f = MISS_F[0]; f <= MISS_F[1] + 1e-9; f += 0.05) {
+        for (let h = MISS_H[0]; h <= MISS_H[1] + 1e-9; h += 0.03) places.push({ f, l: 0, h, off: Math.hypot(f - FRONT.f, h - FRONT.h) });
+      }
+      places.sort((a, b) => a.off - b.off);
+      const pose = { ...poseOf(g, to, t), heading: Math.atan2(-(from.Z - to.Z), from.X - to.X) };
+      const ppm = FM.space.ppm(to.y);
+      let best = null;
+      for (const { f, l, h } of places) {
+        const point = { f, l, h };
+        const tips = Object.values(handsOf(to, { ...pose, body: to.mover.goal({ move: "miss", k: CONTACT, at: point }) }));
+        const gaps = path.map((q) => Math.min(...tips.map((p) => Math.hypot(p[0] - q.x, p[1] - q.y))) / ppm);
+        const room = Math.min(...gaps);
+        if (!best || room > best.room) best = { room, point, at: ball.since + (ball.dur * gaps.indexOf(room)) / 60 };
+        if (room >= MISS_GAP_M) break;
+      }
+      return { at: best.at, point: best.point };
     }
 
     // ---- the bodies (#668) ------------------------------------------------------------------------------
@@ -622,8 +670,10 @@
           w.k = clamp(w.k + ((w.released || ready ? 1 : -1) * dt * 1000) / w.plan.durMs, 0, 1);
           if (w.k === (w.released ? 1 : 0)) m.throw = null;
         }
-        m.move = m.throw ? "throw" : null;
-        m.body = m.mover.step(dt, { move: m.move || "rest", k: m.throw ? m.throw.k : 0, t, at: null });
+        const reach = m.reach && FM.bodyMoves.CONTACT + (t - m.reach.at) / REACH_MS; // how far into a catch or a miss
+        if (m.reach && reach >= 1) m.reach = null;
+        m.move = m.throw ? "throw" : m.reach ? m.reach.move : null;
+        m.body = m.mover.step(dt, { move: m.move || "rest", k: m.throw ? m.throw.k : m.reach ? reach : 0, t, at: m.reach ? m.reach.point : null });
         setHands(g, m, t);
       }
     }
@@ -792,6 +842,7 @@
       g.since = t;
       // Back in the bag, once a throw under way has come down with the ball still in the hand.
       if (!g.members.some((m) => m.throw && !m.throw.released)) g.ball = null;
+      for (const m of g.members) m.reach = null;
       for (const m of g.members) {
         m.act = null;
         m.play = null;
@@ -1332,7 +1383,7 @@
         people: count(groups),
         groups: groups.map((g) => ({
           id: g.id, kind: g.kind, activity: g.activity, state: g.state, forced: g.forced, greets: g.greets, greeted: g.greeted,
-          leaving: g.leaving, mode: g.mode, castle: g.castle,
+          leaving: g.leaving, mode: g.mode, castle: g.castle, caught: g.caught ? { ...g.caught } : null, // the last good catch
           members: g.members.map((m) => ({
             id: m.id, child: m.child, x: m.x, y: m.y, X: m.X, Z: m.Z, heading: m.heading, hand: [...m.hand], hands: { 1: [...m.hands[1]], "-1": [...m.hands[-1]] }, move: m.move, footM: m.footM,
             depth: m.depth, cover: m.cover, lift: m.lift, wet: m.wet, band: band(m.depth), act: m.act ? m.act.kind : null, Hm: m.Hm,

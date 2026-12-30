@@ -179,6 +179,216 @@ test("C1: a wind-up cut short goes back down with the ball in the hand, never a 
   }
 });
 
+// ---- C2: the catch and the miss --------------------------------------------------------------------------------------
+
+// The flight of the next pass that goes as asked (a miss or not, to a child or not), frame by frame: where the ball and
+// the receiver's hands are on screen, and the hands as shares of the height from the ground under them.
+function flight(w, { miss = false, child = null } = {}, each = () => {}) {
+  const { g } = w;
+  for (let passes = 0; passes < 60; passes++) {
+    w.until("a pass", (s) => s.ball && s.ball.state === "arc" && g.ball.kind === "throw");
+    const { ball } = g;
+    const to = g.members.find((m) => m.id === ball.to);
+    const caught = w.state.caught;
+    const wanted = Boolean(ball.miss) === miss && (child === null || to.child === child);
+    const frames = [];
+    let last = ball;
+    while (w.state.ball.state === "arc") {
+      const me = w.state.members.find((m) => m.id === to.id);
+      if (wanted) {
+        last = g.ball;
+        assert.equal(typeof to.human.joints, "function", "the figure's joints");
+        const { hands } = plain(to.human.joints(to.drawn.o));
+        const H = to.human.look.H;
+        frames.push({ t: w.t, ball: [w.state.ball.x, w.state.ball.y], tips: drawnHands(to), move: me.move, wrists: [1, -1].map((side) => hands[side].map((v) => v / H)) });
+        each(to, frames.length);
+      }
+      w.frame();
+    }
+    if (wanted) return { to, frames, last, caught, label: `seed ${w.seed}, pass ${passes}` };
+  }
+  return assert.fail(`seed ${w.seed}: no such pass`);
+}
+const risen = ([f, l, h]) => f > 0.08 && Math.abs(l) < 0.1 && h > 0.52; // in front of the chest: hanging, a wrist is at 0.03, 0.12, 0.48
+
+// The pass was caught as it says: both hands up before it arrives, the ball at a drawn hand, and the state tells.
+function checkCatch(w, { to, frames, last, label }) {
+  const { TOUCH_PX } = w.FM.ball;
+  assert.deepEqual([...new Set(frames.map((f) => f.move))], ["catch"], `${label}: the move of whoever it goes to`);
+  assert.ok(!frames[0].wrists.some(risen), `${label}: the hands start down`);
+  for (const f of frames.slice(-3)) assert.ok(f.wrists.every(risen), `${label}: both hands are up before it arrives: ${JSON.stringify(f.wrists)}`);
+  // It arrived: this frame's ball, and the end the flying ball was going to, both at a drawn hand.
+  const { ball, caught } = w.state;
+  const tips = drawnHands(to);
+  assert.deepEqual([ball.state, ball.by], ["held", to.id], label);
+  assert.ok(closest([ball.x, ball.y], tips) <= TOUCH_PX, `${label}: the ball in the drawn hand`);
+  const end = w.FM.ball.pose(last, { t: last.since + last.dur });
+  assert.ok(closest([end.x, end.y], tips) <= TOUCH_PX, `${label}: it flew to ${closest([end.x, end.y], tips).toFixed(1)} px from the hand`);
+  assert.deepEqual(plain(caught), { by: to.id, at: w.t }, `${label}: the last good catch`);
+  // No jump on the way: every frame of the arc is about as long as the one before it (the last one may be cut short).
+  const steps = [...frames.map((f) => f.ball), [ball.x, ball.y]].map((p, i, all) => (i ? gap(p, all[i - 1]) : 0)).slice(1);
+  steps.forEach((d, i) => i && assert.ok((i === steps.length - 1 ? d - steps[i - 1] : Math.abs(d - steps[i - 1])) < 9, `${label}: the ball went ${steps[i - 1].toFixed(1)} and then ${d.toFixed(1)} px`));
+}
+
+for (const who of ["an adult", "a child"]) {
+  test(`C2: ${who} catches a pass with both hands, up in front of the chest before it arrives`, () => {
+    const child = who === "a child";
+    const w = game((g) => g.members.some((m) => m.child === child));
+    for (let i = 0; i < 4; i++) {
+      const f = flight(w, { child });
+      checkCatch(w, f);
+      // Then they take it in, and the arms go back down, the ball in the hand and never a jump.
+      const { to } = f;
+      let hand = to.hands[1];
+      for (let j = 0; j < 45; j++) {
+        w.frame();
+        if (to.throw) break;
+        assert.ok(gap(to.hands[1], hand) < 0.12 * to.Hm * w.FM.space.ppm(to.y), "the hand never jumps");
+        hand = to.hands[1];
+        assert.ok(gap([w.state.ball.x, w.state.ball.y], hand) < 1e-6, "the ball stays in it");
+      }
+      const { hands } = plain(to.human.joints(to.drawn.o));
+      assert.ok(!risen(hands[1].map((v) => v / to.human.look.H)), "the arms went back down");
+      assert.equal(w.state.members.find((m) => m.id === to.id).move, null);
+    }
+  });
+}
+
+test("C2: the ball meets the hands of someone who shifts while it flies, and of someone on the dune", () => {
+  const w = game((g) => g.members.length === 2);
+  const { g } = w;
+  for (let i = 0; i < 3; i++) {
+    const f = flight(w, {}, (to, frame) => {
+      if (frame === 3) g.spots = g.spots.map((p, j) => (g.members[j] === to ? { X: p.X + 0.5, Z: p.Z - 0.2 } : p));
+    });
+    checkCatch(w, f);
+  }
+  // The real beach: at the dune's foot the sand, and everyone on it, is higher on screen.
+  const d = game((x) => x.members.length === 2, { beach: true });
+  d.until("a ball", (s) => s.ball);
+  const [X, Z] = [d.FM.beach.DUNE.X - 1, d.FM.beach.DUNE.Z + 3.5];
+  d.g.spots = [{ X, Z }, { X: X + 2.4, Z }];
+  for (let i = 0; i < 300; i++) d.frame();
+  for (const m of d.g.members) assert.ok(d.FM.beach.liftAt(m.x, m.y) > 4, `on the dune: ${d.FM.beach.liftAt(m.x, m.y).toFixed(1)} px up`);
+  for (let i = 0; i < 3; i++) checkCatch(d, flight(d));
+});
+
+test("C2: on a miss both hands rise too, and the ball goes by without touching them", () => {
+  let checked = 0;
+  for (let from = 1; checked < 12; from++) {
+    const w = game((g) => g.members.filter((m) => !m.child).length > 1 && !g.members.some((m) => m.child), { from });
+    from = w.seed;
+    const players = w.g.members.length;
+    for (let i = 0; i < 2; i++) {
+      const { to, frames, caught, label } = flight(w, { miss: true });
+      checked++;
+      const where = `${label}, ${players} players`;
+      assert.deepEqual([...new Set(frames.map((f) => f.move))].filter(Boolean), ["miss"], where);
+      const up = frames.filter((f) => f.wrists.every(risen));
+      assert.ok(up.length >= 5, `${where}: both hands up in ${up.length} frames`);
+      const nearest = frames.reduce((a, f) => (closest(f.ball, f.tips) < closest(a.ball, a.tips) ? f : a));
+      assert.ok(up.includes(nearest) || closest(nearest.ball, nearest.tips) > 40, `${where}: they are up as it goes by`);
+      const m = closest(nearest.ball, nearest.tips) / w.FM.space.ppm(to.y);
+      assert.ok(closest(nearest.ball, nearest.tips) > w.FM.ball.TOUCH_PX && m > 0.25, `${where}: it goes by ${m.toFixed(2)} m from a hand`);
+      assert.deepEqual(plain(w.state.caught), plain(caught), `${where}: not a catch`);
+      assert.deepEqual([w.g.ball.state, w.g.ball.chaser], ["rolling", to.id], `${where}: they run for it`);
+    }
+  }
+});
+
+// ---- the contracts ---------------------------------------------------------------------------------------------------
+
+test("FM.bodyMoves.create: a seeded body that eases from move to move, under 0.12 H a frame", () => {
+  const { bodyMoves } = load(["estelita.js", "human.js", "body-moves.js"]);
+  assert.ok(bodyMoves, "FM.bodyMoves");
+  assert.deepEqual([...bodyMoves.MOVES], ["rest", "throw", "catch", "miss"]);
+  const script = [["catch", 0.6], ["rest", 1], ["miss", 0.7, { f: 0.2, l: 0, h: 0.7 }], ["catch", 0.2], ["throw", 1], ["miss", 0.9, { f: 0.2, l: 0, h: 0.9 }], ["nonsense", 0.8]];
+  const run = (seed, child = false, bad = false) => {
+    const mover = bodyMoves.create({ seed, child });
+    const out = [];
+    let t = 0;
+    for (const [move, seconds, at = null] of script) {
+      for (let i = 0; i < seconds * 30; i++) {
+        t += FRAME;
+        out.push(plain(mover.step(DT, { move, k: i / (seconds * 30), t, at: bad && at ? { ...at, h: NaN } : at })));
+      }
+      assert.equal(mover.move, bodyMoves.MOVES.includes(move) ? move : "rest");
+    }
+    assert.deepEqual(plain(mover.body), out.at(-1), "body: the last one");
+    return out;
+  };
+  for (const child of [false, true]) {
+    const a = run(5, child);
+    assert.deepEqual(run(5, child), a, "the same seed, the same bodies");
+    assert.notDeepEqual(run(6, child), a, "another one is a little different");
+    a.slice(1).forEach((b, i) => {
+      for (const side of [1, -1]) assert.ok(gap(b.hands[side], a[i].hands[side]) < 0.12, `frame ${i}: a hand went ${gap(b.hands[side], a[i].hands[side]).toFixed(3)} H`);
+      for (const key of ["lean", "knees"]) assert.ok(Math.abs(b[key] - a[i][key]) < 0.12);
+    });
+    assert.ok(a[17].hands[1][2] > 0.55 && a[17].amount === 1, "a catch raises the hands");
+    const end = a.at(-1);
+    for (const side of [1, -1]) assert.ok(gap(end.hands[side], bodyMoves.STAND[side]) < 0.02, "an unknown move ends standing");
+    assert.equal(end.amount, 0, "and leaves the figure's own pose");
+    for (const b of run(5, child, true)) assert.ok([...b.hands[1], ...b.hands[-1], b.lean, b.knees, b.amount].every(Number.isFinite), "a point that is not a number is ignored");
+  }
+  // A miss goes to the point it is given, in front of the chest or over it; with none, to where a catch does.
+  const high = (at) => plain(bodyMoves.goal("miss", { k: bodyMoves.CONTACT, at }).hands[1]);
+  assert.ok(gap(high({ f: 0.15, l: 0, h: 0.8 }), [0.15, 0.065, 0.8]) < 1e-9);
+  assert.ok(gap(high({ f: 3, l: 0, h: -3 }), [bodyMoves.MISS_F[1], 0.065, bodyMoves.MISS_H[0]]) < 1e-9, "as far as the arms go");
+  for (const at of [null, { f: NaN, l: 0, h: 1 }, { h: 1 }]) assert.ok(gap(high(at), [bodyMoves.FRONT.f, 0.065, bodyMoves.FRONT.h]) < 1e-9);
+  assert.deepEqual(plain(bodyMoves.goal("catch", { k: NaN })), plain(bodyMoves.goal("rest")), "no k: not begun");
+  const still = bodyMoves.create({ seed: 1 });
+  assert.deepEqual(plain(still.step(NaN)), plain(still.body), "no time, no move");
+});
+
+test("FM.ball.retarget: a ball under way goes on from where it is and arrives at its new end", () => {
+  const FM = load(["estelita.js", "human.js", "ball.js"]);
+  const { ball: B } = FM;
+  assert.equal(typeof B.retarget, "function", "FM.ball.retarget");
+  const from = { X: -2, Z: 9, h: 1.1 };
+  const toss = B.toss(from, { X: 1, Z: 9.3, h: 1 }, 1000, 7, { apex: 1.1 });
+  const roll = B.roll(from, { X: 1, Z: 9.3 }, 1000, 7, 3);
+  const end = { X: 1.4, Z: 8.8, h: 0.6 };
+  const at = (b, t) => { const q = B.pose(b, { t }); return [q.x, q.y, q.sx, q.sy]; };
+  for (const [name, ball, there] of [["toss", toss, end], ["roll", roll, { X: end.X, Z: end.Z }]]) {
+    for (const k of [0, 0.3, 0.8, 0.98]) {
+      const t = ball.since + k * ball.dur;
+      const moved = B.retarget(ball, there, t);
+      assert.ok(gap(at(moved, t), at(ball, t)) < 1e-6, `${name} at ${k}: no jump`);
+      assert.deepEqual([moved.since, moved.dur, moved.by, moved.state, moved.apex], [ball.since, ball.dur, ball.by, ball.state, ball.apex], `${name}: the same flight`);
+      const aim = name === "toss" ? B.toss(from, end, 0, 7) : B.roll(from, there, 0, 7, 3);
+      assert.ok(gap(at(moved, ball.since + ball.dur), at(aim, aim.dur)) < 1e-6, `${name} at ${k}: it arrives`);
+    }
+    for (const bad of [null, {}, { ...end, X: NaN }, { ...end, Z: Infinity }, ...(name === "toss" ? [{ X: 1, Z: 9 }] : [])]) assert.equal(B.retarget(ball, bad, 1200), ball, `${name}: ${JSON.stringify(bad)} changes nothing`);
+    assert.equal(B.retarget(ball, there, ball.since + ball.dur), ball, `${name}: arrived, it stays`);
+  }
+  const ground = { ...toss, state: "ground" };
+  assert.equal(B.retarget(ground, end, 1200), ground, "a ball that rests stays");
+  // One thrown by a visitor or the friend's owner has no height at its end: on the sand.
+  const { h1, ...thrown } = toss;
+  assert.ok(h1 > 0 && gap(at(B.retarget(thrown, end, 1300), 1300), at(thrown, 1300)) < 1e-6);
+});
+
+test("the groups' state tells both hands, the move and the last catch as plain data, with nothing drawn", () => {
+  const w = game(() => true);
+  const moves = new Set();
+  let caught = null;
+  for (let i = 0; i < 1500; i++) {
+    const s = w.frame(false);
+    assert.deepEqual(plain(s), JSON.parse(JSON.stringify(s)));
+    for (const m of s.members) {
+      moves.add(m.move);
+      assert.ok(m.move === null || w.FM.bodyMoves.MOVES.includes(m.move), `move ${m.move}`);
+      for (const side of [1, -1]) assert.ok(m.hands[side].length === 2 && m.hands[side].every(Number.isFinite), "hands on screen");
+      assert.deepEqual(m.hand, m.hands[1], "hand is the ball's");
+      assert.ok(gap(m.hand, [m.x, m.y]) < m.Hm * w.FM.space.ppm(m.y) * 1.2, "near them");
+    }
+    if (s.caught) caught = s.caught;
+  }
+  assert.deepEqual([moves.has("throw"), moves.has("catch"), moves.has(null)], [true, true, true], [...moves].join(", "));
+  assert.ok(caught && w.g.members.some((m) => m.id === caught.by) && caught.at > 0 && caught.at <= w.t);
+});
+
 test("a child's throw plan takes 0.85 of the time, from the same three draws; without `child` it is the same plan", () => {
   const { throwPlan } = load(["estelita.js", "human.js"]).human;
   for (let seed = 1; seed <= 30; seed++) {
