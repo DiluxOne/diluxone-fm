@@ -34,6 +34,12 @@
   // screen's edge): the owner goes over and picks it up themselves, and the game goes on (#391).
   const BALL_LEFT_MS = 4 * BALL_TURN_MS;
   const SPOT_MS = 6000; // standing short of a spot of the game this long, they move on (#368)
+  const ROUND_AFTER_MS = 1500; // the friend held by its owner this long short of its spot steps round them (#553)
+  const ROUND_MS = 1200; // ... this long at a time, ROUND_TURN off its way
+  const ROUND_TURN = 1.4;
+  const ROUND_FAR_M = 0.5; // m: closer to its spot than this, the game's own small steps (a lunge, a shift) are not a way to walk
+  const ROUND_NEAR_M = 1.6; // m: its owner this close is what holds it
+  const ROUND_EDGE_PX = 12; // px: this close to the lane's bottom there is no way round below
   const SPOT_NEAR_M = 0.5; // m: Estelita this close to her spot has reached it
   const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
   const OWNER_CLEAR_M = 0.8; // m: the bows' spots stay this far from the friend's owner (its footprint and the friend's body)
@@ -1346,7 +1352,7 @@
         d.holding = Boolean(g.grip) && far <= (d.holding ? 0.5 : 0.25);
         if (d.holding) far = 0;
         d.goalFar = far; // meters still to go (the beach's watchdog and its tests read it)
-        const want = Math.atan2((at[1] - d.y) / K, at[0] - d.x);
+        const want = Math.atan2((at[1] - d.y) / K, at[0] - d.x) + roundOwner(d, t, me, !g.approach && far > ROUND_FAR_M, at);
         if (!arrivedAt(g, far)) {
           // Turned toward it, it steps there; a small move of the game at least at a walk, so it gets there.
           const err = angleTo(d.heading, want);
@@ -1402,6 +1408,33 @@
       keepOffRear(d, dt, t, env, dogInfo, first);
       keepApart(d, dt, dogInfo, first);
       moveOn(d, t, g, dogInfo);
+    }
+
+    // Its owner standing right on its way to a spot of the game (both on one row, by the lane's edge) pushes the
+    // friend straight back, frame after frame (#553): held like that for ROUND_AFTER_MS, it goes round them, on the
+    // side it already is, up the beach at the lane's bottom. Returns how far off its way it turns (radians, 0 when free).
+    function roundOwner(d, t, me, going, at) {
+      const o = s.owner;
+      if (!going || !o || s.phase !== "play") {
+        d.heldAt = d.round = null;
+        return 0;
+      }
+      if (d.round && t < d.round.until) return d.round.turn;
+      if (!d.heldAt || dist(me, d.heldAt.me) > SPOT_MOVED_M) {
+        d.heldAt = { t, me };
+        d.round = null;
+        return 0;
+      }
+      if (t - d.heldAt.t < ROUND_AFTER_MS) return 0;
+      const way = Math.atan2((at[1] - d.y) / K, at[0] - d.x);
+      const off = angleTo(way, Math.atan2((o.y - d.y) / K, o.x - d.x));
+      if (Math.abs(off) > 1 || dist(me, G(o.x, o.y)) > ROUND_NEAR_M) return 0; // held by something else
+      // The way that takes it up the screen turns against the clock when it goes right, with it when it goes left.
+      const up = Math.cos(way) >= 0 ? -1 : 1;
+      const side = d.y > FM.life.LANE_BOTTOM - ROUND_EDGE_PX ? up : off > 0 ? -1 : 1;
+      d.heldAt = { t, me };
+      d.round = { until: t + ROUND_MS, turn: side * ROUND_TURN };
+      return d.round.turn;
     }
 
     // During play the friend keeps its body and hers apart (#368): closer than both footprints, it steps back
