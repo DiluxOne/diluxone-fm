@@ -1,10 +1,12 @@
 // Checks each Open-Meteo reading before it goes on air (#634). Open-Meteo's default current conditions are one
-// forecast model's output, not a measurement: on 2026-12-25 they drew a storm over a dry, overcast beach. Three
+// forecast model's output, not a measurement: on 2026-12-25 they drew a storm over a dry, overcast beach. Four
 // automatic checks, with no control for anybody:
 //   - It rains only when most of 6 forecast models agree (each one's current 15 minutes, 0.1 mm or more).
 //   - A storm needs real lightning: NOAA's GOES-19 lightning mapper (controller/glm.ts), asked only while the
 //     default reading says storm and at most once every 5 minutes. With no lightning, or nobody to confirm it (the
 //     satellite failing, late or stale, #658), there is no storm and the rain is the models' count.
+//   - Under a measured sun (a share of SUNNY_SHARE or more, #660) nothing rains whatever the forecast says, and only
+//     lightning close by keeps a storm.
 //   - A dry sky is the measured sun's (controller/sun.ts, #659) or, with no measurement, the median of 4 or more
 //     models' cloud cover; else the default reading's.
 // Every rule is in the pure `decideWeather`; `createWeatherCheck` does the asking. Without the models the rain is the
@@ -85,7 +87,8 @@ export type CheckRecord = {
   models: { answered: number; rain: number } | null;
   satellite: "not asked" | "asked" | "cached";
   flashes: number | null; // null: no usable answer (failed, late or stale)
-  near: number | null; // the ones within 10 km
+  near: number | null; // the ones within 10 km, the only ones that make a storm under a measured sun
+  // "no lightning": no flash close enough, 10 km under a measured sun (the share tells) and 30 km otherwise;
   // "unchecked": nobody could confirm it, so it is off the air like "no lightning"; null: the default had no storm.
   storm: "lightning" | "no lightning" | "unchecked" | null;
   share: number | null; // the sunlight that reaches the ground, measured; null: no usable measurement
@@ -96,9 +99,11 @@ export type CheckRecord = {
   defaultMm: number;
 };
 
+// From this share up the sun is measured shining, so it does not rain (#660).
+const SUNNY_SHARE = 0.6;
 // The sky the measured share gives (#659): its cloud cover from each limit up, named by `cloudCode` ("despejado",
 // "mayormente despejado", "parcialmente nublado"). Under the last limit it is overcast.
-const SUN_SKY = [[0.7, 5], [0.6, 30], [0.45, 60]] as const;
+const SUN_SKY = [[0.7, 5], [SUNNY_SHARE, 30], [0.45, 60]] as const;
 const OVERCAST = 95;
 const FOG_VISIBILITY_M = 8_000; // under it the scene draws fog (scene/weather-model.js)
 
@@ -151,18 +156,22 @@ export function decideWeather(reading: Weather, models: ModelsAnswer | null, sat
     return { reading: out, record };
   };
   const counted = models !== null && models.answered >= MIN_MODELS;
+  const sunny = sun !== null && sun.share >= SUNNY_SHARE;
   if (isStorm(reading.code)) {
     const a = satellite?.answer;
     const usable = a?.ok === true && a.newestEnd >= now - SATELLITE_WINDOW_MS ? a : null;
     record.flashes = usable?.flashes ?? null;
     record.near = usable?.near ?? null;
-    if (usable && usable.flashes >= 1) {
+    // Under a measured sun a storm 11 km away is somebody else's.
+    if (usable && (sunny ? usable.near : usable.flashes) >= 1) {
       record.storm = "lightning";
       return done(reading);
     }
     record.storm = usable ? "no lightning" : "unchecked";
   }
-  // Not a storm from here on: the rain is the models' count or, uncounted, the default reading's own.
+  // Not a storm from here on. The sun shining rules over any forecast of rain, the count's and the default's.
+  if (sunny) return done(wet(reading) ? dry(reading) : reading);
+  // The rain is the models' count or, uncounted, the default reading's own.
   if (!counted) return done(withoutStorm(reading));
   if (models.rainy.length > models.answered / 2) return done(rainy(reading, median(models.rainy)));
   // No rain by the count: a wet reading becomes its sky by cloud cover; a dry one (clear, cloudy, fog) stays.
