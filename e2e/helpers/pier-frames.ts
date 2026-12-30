@@ -34,11 +34,16 @@ export function fisherBox({ screen: [x, y], scale }: Pick<Fisher, "screen" | "sc
 
 export const inBox = (b: Box, x: number, y: number) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
 
+// The stretch of the pier where they stand, for the screenshot.
+const STRETCH = { x: 360, y: 60, w: 320, h: 330, zoom: 3 };
+
 export interface PierFrames {
   drawn: Record<string, unknown>[]; // FM.pier.fishermen.drawn after the frame with the crowd
   people: Fisher[];
   crowd: Uint8Array; // the frame with them, RGBA
   empty: Uint8Array; // the same frame after FM.pier.fishermen.clear(), RGBA
+  masks: { id: number; railY: number; alpha: Uint8Array }[]; // each figure alone (FM.pier.fishermen.drawFigure): its opacity per pixel, and the row of the rail's top bar at their depth
+  shot: Buffer; // the stretch with them, enlarged, PNG
   control: number; // bytes that differ between two draws of the empty frame: 0, or the comparison means nothing
 }
 
@@ -48,7 +53,7 @@ export interface PierFrames {
 export async function pierTwice(page: Page, { seed, people }: { seed: number; people: number }): Promise<PierFrames> {
   const got = await sceneEval(
     page,
-    ({ seed, people, w, h }) => {
+    ({ seed, people, w, h, stretch }) => {
       const FM = (window as any).FM;
       const F = FM.pier.fishermen;
       let s = seed >>> 0;
@@ -59,7 +64,7 @@ export async function pierTwice(page: Page, { seed, people }: { seed: number; pe
         t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
       };
-      const base64 = (bytes: Uint8ClampedArray) => {
+      const base64 = (bytes: Uint8ClampedArray | Uint8Array) => {
         let text = "";
         for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
         return btoa(text);
@@ -75,8 +80,9 @@ export async function pierTwice(page: Page, { seed, people }: { seed: number; pe
       const frame = () => {
         const ctx = context();
         FM.beach.draw(ctx, P, t, 0.4, { umbrella: false });
-        return ctx.getImageData(0, 0, w, h).data;
+        return ctx;
       };
+      const pixels = (ctx: CanvasRenderingContext2D) => ctx.getImageData(0, 0, w, h).data;
 
       // The looks scene/life.js gives those who fish, a few seconds into what each is doing.
       F.clear();
@@ -87,18 +93,36 @@ export async function pierTwice(page: Page, { seed, people }: { seed: number; pe
       for (let i = 0; i < 90; i++) F.update(1 / 30, (t += 1000 / 30));
 
       frame(); // once unread, so the pier's cached layers and the dune are the same in every frame below
-      const crowd = frame();
+      const scene = frame();
+      const crowd = pixels(scene);
       const drawn = F.drawn;
       const states = F.states();
+      const M = FM.pier.METERS;
+      const masks = states.map((f: any) => {
+        const ctx = context();
+        F.drawFigure?.(ctx, f.id);
+        const rgba = pixels(ctx);
+        return { id: f.id, railY: FM.pier.project(M.inner, M.deck + M.rail, f.Z)[1], alpha: base64(Uint8Array.from({ length: w * h }, (_, i) => rgba[4 * i + 3])) };
+      });
+      const shot = document.createElement("canvas");
+      shot.width = stretch.w * stretch.zoom;
+      shot.height = stretch.h * stretch.zoom;
+      shot.getContext("2d")!.drawImage(scene.canvas, stretch.x, stretch.y, stretch.w, stretch.h, 0, 0, shot.width, shot.height);
       F.clear();
-      const empty = frame();
-      const again = frame();
+      const empty = pixels(frame());
+      const again = pixels(frame());
       let control = 0;
       for (let i = 0; i < empty.length; i++) if (empty[i] !== again[i]) control++;
-      return { drawn, people: states, crowd: base64(crowd), empty: base64(empty), control };
+      return { drawn, people: states, crowd: base64(crowd), empty: base64(empty), masks, shot: shot.toDataURL("image/png").split(",")[1], control };
     },
-    { seed, people, ...FRAME },
+    { seed, people, ...FRAME, stretch: STRETCH },
   );
   const bytes = (text: string) => new Uint8Array(Buffer.from(text, "base64"));
-  return { ...got, crowd: bytes(got.crowd), empty: bytes(got.empty) };
+  return {
+    ...got,
+    crowd: bytes(got.crowd),
+    empty: bytes(got.empty),
+    masks: got.masks.map((m: { id: number; railY: number; alpha: string }) => ({ ...m, alpha: bytes(m.alpha) })),
+    shot: Buffer.from(got.shot, "base64"),
+  };
 }

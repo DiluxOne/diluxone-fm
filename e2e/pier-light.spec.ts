@@ -69,3 +69,31 @@ test("C2: at 02:00 under a cloudy sky, 4 people fishing brighten nothing outside
     expect(brightest.by, `crowd ${seed}: a pixel outside the boxes got brighter: ${JSON.stringify(brightest)}`).toBeLessThanOrEqual(5);
   }
 });
+
+const luminance = (rgba: Uint8Array, i: number) => 0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2];
+
+test("C3: at 02:00 under a cloudy sky, each of 4 people fishing reads against the night above the rail, with a screenshot of the stretch", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  for (const seed of SEEDS) {
+    const { people, crowd, empty, masks, shot, control } = await nightFrames(seed);
+    await testInfo.attach(`pier-night-${seed}.png`, { body: shot, contentType: "image/png" });
+    expect(control, "two draws of the same frame are the same").toBe(0);
+    expect(masks).toHaveLength(PEOPLE);
+    for (const { id, railY, alpha } of masks) {
+      const { Z, state, act } = people.find((p) => p.id === id)!;
+      const who = `crowd ${seed}, person ${id} (${state} ${act}) at Z ${Z.toFixed(1)} m`;
+      let sum = 0;
+      let n = 0;
+      for (let y = 0; y < railY; y++) {
+        for (let x = 0; x < FRAME.w; x++) {
+          const o = y * FRAME.w + x;
+          if (alpha[o] < 128) continue; // outside the figure
+          sum += Math.abs(luminance(crowd, 4 * o) - luminance(empty, 4 * o));
+          n++;
+        }
+      }
+      expect(n, `${who}: the figure alone has pixels above the rail`).toBeGreaterThan(20);
+      expect(sum / n, `${who}: how much it differs from the night behind, of 255`).toBeGreaterThanOrEqual(25);
+    }
+  }
+});

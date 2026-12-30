@@ -366,6 +366,15 @@
     }
   }
 
+  // How much the lamp posts light somebody standing at Z on the deck, 0..1: all of `lampOn` at a post, falling evenly
+  // to 0.6 of it 15 m away, and no lower, so whoever stands between two posts is still seen.
+  const LAMP_FAR_M = 15;
+  const LAMP_FAR = 0.6;
+  function lampLight(Z, lampOn) {
+    const d = Math.min(...LAMPS.map(([, z]) => Math.abs(z - Z)));
+    return lampOn * (1 - (1 - LAMP_FAR) * Math.min(1, d / LAMP_FAR_M));
+  }
+
   // Lamps: a glow and a pool of light on the deck. They fade in at dusk.
   function drawLights(ctx, C) {
     if (C.lampOn < 0.02) return;
@@ -766,26 +775,28 @@
     ctx.restore();
   }
 
-  function drawOne(ctx, C, P, t, waves, f, lit) {
+  // Is the light low enough for the lamps: the figures then keep a floor of light, so they never sink into the dark.
+  const isLit = (C) => C.lampOn > 0.05;
+
+  // The figure alone: the body, the arms, what the hand holds and the rod. Gives the rod's tip on screen and the
+  // tackle of the moment (null while they walk).
+  function drawFigure(ctx, C, t, f) {
     const [X, h, Z] = f.pos;
     const s = ppmAt(Z) * FM.estelita.UNIT_M;
     const [fx, fy] = project(X, h, Z);
     const H = f.human.look.H;
-    const atSpot = f.state !== "walk";
-    const hands = f.lean < 0.5;
-    if (atSpot) drawGear(ctx, C, f);
 
     ctx.save();
     ctx.translate(fx, fy);
     ctx.scale(s, s);
-    f.human.draw(ctx, { heading: f.heading, light: Math.max(C.light, lit ? 0.45 : 0), holdOut: hands, sit: f.sit, prop: f.state === "fish" && f.act === "mate" ? "mate" : null });
+    f.human.draw(ctx, { heading: f.heading, light: Math.max(C.light, isLit(C) ? 0.45 : 0), holdOut: f.lean < 0.5, sit: f.sit, prop: f.state === "fish" && f.act === "mate" ? "mate" : null });
     ctx.restore();
     const hand = f.human.hand || [0.1 * H, -0.5 * H];
     const hx = fx + hand[0] * s;
     const hy = fy + hand[1] * s;
 
     // The rod: carried upright while they walk, held out over the water or leaning on the rail while they wait.
-    const T = atSpot ? tackle(f, t) : null;
+    const T = f.state !== "walk" ? tackle(f, t) : null;
     let tip;
     let butt = [hx, hy];
     if (T) tip = project(...T.tip);
@@ -808,9 +819,55 @@
       ctx.stroke();
     } else line(ctx, butt, tip);
     ctx.lineCap = "butt";
+    return { T, tip };
+  }
+
+  // The lamp posts' light on the figure (#662): a warm tint on its own pixels and nowhere else, so there is no halo
+  // round it. At full strength it covers TINT of them: clothes, face and cap still read apart.
+  const TINT = 0.8;
+  // Around their feet, in meters: room for the body and the rod in every pose, the back cast included.
+  const FIGURE_M = { left: 1.4, right: 3.2, up: 3.6, down: 0.6 };
+  let scratch = null; // one canvas for them all, as big as the pier's layers; null until it is needed
+
+  // The part of the pier's layers a figure may paint, in whole pixels, so it is copied back exactly; null out of the frame.
+  function figureBox(f) {
+    const s = ppmAt(f.pos[2]);
+    const [fx, fy] = project(...f.pos);
+    const x0 = Math.max(BOX.x, Math.floor(fx - FIGURE_M.left * s));
+    const y0 = Math.max(BOX.y, Math.floor(fy - FIGURE_M.up * s));
+    const x1 = Math.min(BOX.x + BOX.w, Math.ceil(fx + FIGURE_M.right * s));
+    const y1 = Math.min(BOX.y + BOX.h, Math.ceil(fy + FIGURE_M.down * s));
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+
+  // The figure as the lamps light it: drawn apart, tinted there, and copied onto the scene. With the lamps off, out of
+  // the frame, or where no canvas can be made, it goes straight onto the scene with no tint.
+  function drawLitFigure(ctx, C, t, f) {
+    const box = C.lampOn > 0 ? figureBox(f) : null;
+    if (box && !scratch) scratch = makeCanvas(BOX.w, BOX.h);
+    if (!box || !scratch) return drawFigure(ctx, C, t, f);
+    const c = scratch.getContext("2d");
+    const x = box.x - BOX.x;
+    const y = box.y - BOX.y;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(x, y, box.w, box.h);
+    c.translate(-BOX.x, -BOX.y);
+    const figure = drawFigure(c, C, t, f);
+    c.globalCompositeOperation = "source-atop";
+    c.fillStyle = `rgba(255,214,140,${TINT * lampLight(f.pos[2], C.lampOn)})`;
+    c.fillRect(box.x, box.y, box.w, box.h);
+    c.globalCompositeOperation = "source-over";
+    ctx.drawImage(scratch, x, y, box.w, box.h, box.x, box.y, box.w, box.h);
+    return figure;
+  }
+
+  function drawOne(ctx, C, P, t, waves, f) {
+    const Z = f.pos[2];
+    if (f.state !== "walk") drawGear(ctx, C, f);
+    const { T, tip } = drawLitFigure(ctx, C, t, f);
     if (!T) return;
     const sk = project(...T.sinker);
-    ctx.strokeStyle = `rgba(235,238,240,${0.25 + 0.3 * Math.max(C.light, lit ? 0.4 : 0)})`;
+    ctx.strokeStyle = `rgba(235,238,240,${0.25 + 0.3 * Math.max(C.light, isLit(C) ? 0.4 : 0)})`;
     ctx.lineWidth = 0.7;
     ctx.beginPath();
     ctx.moveTo(tip[0], tip[1]);
@@ -840,11 +897,10 @@
 
   // Far ones first, so a nearer one stands in front.
   function drawFishermen(ctx, C, P, t, waves) {
-    const lit = C.lampOn > 0.05;
     const out = [];
     const order = crew.slice().sort((a, b) => b.pos[2] - a.pos[2]);
     for (const f of order) {
-      drawOne(ctx, C, P, t, waves, f, lit);
+      drawOne(ctx, C, P, t, waves, f);
       out.push({ id: f.id, rod: true });
     }
     drawn = out;
@@ -911,6 +967,14 @@
     get drawn() {
       return drawn.slice();
     },
+    // One figure alone (the body, the arms, what the hand holds and the rod), as the last draw had it but with no
+    // tint, gear or line, on the context given: the shape the lamps' light may touch. False when they are not there.
+    drawFigure(ctx, id) {
+      const f = crew.find((x) => x.id === id);
+      if (!f || !frame.C) return false;
+      drawFigure(ctx, frame.C, frame.t, f);
+      return true;
+    },
   };
 
   FM.pier = {
@@ -921,6 +985,7 @@
     deckAt: (X, Z) => project(X, M.deck, Z),
     draw,
     drawShade,
+    lampLight, // (Z, lampOn): how much the lamp posts light somebody at Z on the deck, 0..1
     // The piles standing on the sand in the frame: [{ id, x, y, r, X, Z, draw(ctx) }].
     near: () => VISIBLE_NEAR,
     fishermen,
