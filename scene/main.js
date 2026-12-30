@@ -109,6 +109,7 @@
       families: FM.life.families,
       visiting: FM.life.visiting,
       density: FM.life.density,
+      turn: FM.life.turn, // whose turn it is on the beach, and whether a visit pauses it (#656): a kind, no names
       sheltering: life.sheltering, // under the umbrella from the rain (#634's E2E)
       clock: { ...state.clock },
       // The people fishing on the pier (#576): how many, and what each is doing (no look, no position).

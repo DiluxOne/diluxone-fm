@@ -167,6 +167,9 @@ test("the controller's hello decides dev mode: production closes the panel and r
   assert.equal(debug.target.genre, "lofi");
   assert.deepEqual(debug.estelita, { asleep: false, still: "standing", speed: 0, x: 600, y: 500 });
   assert.deepEqual(debug.clock, { hour: null, speed: 1 });
+  // Whose turn it is on the beach, as the beach tells it (#656).
+  s.FM.life.turn = { on: "passer", paused: true, calmUntil: null };
+  assert.deepEqual(plain(s.FM.debug.state()).turn, { on: "passer", paused: true, calmUntil: null });
   assert.equal(sceneStates(s).length, 1);
   assert.equal(s.mute.hidden, false); // dev mode shows the mute button
 
