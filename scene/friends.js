@@ -34,6 +34,12 @@
   // screen's edge): the owner goes over and picks it up themselves, and the game goes on (#391).
   const BALL_LEFT_MS = 4 * BALL_TURN_MS;
   const SPOT_MS = 6000; // standing short of a spot of the game this long, they move on (#368)
+  const ROUND_AFTER_MS = 1500; // the friend held by its owner this long short of its spot steps round them (#553)
+  const ROUND_MS = 1200; // ... this long at a time, ROUND_TURN off its way
+  const ROUND_TURN = 1.4;
+  const ROUND_FAR_M = 0.5; // m: closer to its spot than this, the game's own small steps (a lunge, a shift) are not a way to walk
+  const ROUND_NEAR_M = 1.6; // m: its owner this close is what holds it
+  const ROUND_EDGE_PX = 12; // px: this close to the lane's bottom there is no way round below
   const SPOT_NEAR_M = 0.5; // m: Estelita this close to her spot has reached it
   const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
   const OWNER_CLEAR_M = 0.8; // m: the bows' spots stay this far from the friend's owner (its footprint and the friend's body)
@@ -103,6 +109,7 @@
   const BALL_MARGIN_M = 0.6;
   const BALL_WAIT_M = 1.8;
   const TUG_RUN_MAX_MS = 7000; // a tug's run with the stick lasts this long at most before they pull again
+  const TUG_GRAB_MAX_MS = 6000; // ... and its grab this long: mouths that never settle on the stick end it in a run (#553)
   const BALL_AT_M = 0.9; // the favourite this close to the ball is at it: the turns of #368 may start
   const BALL_AWAY_M = 0.15; // m past BALL_AT_M: the favourite has left the ball again (#646)
   const ALONG_M = 1.2; // m from the one bringing the ball back the other one keeps (#646: beside it when ahead)
@@ -429,6 +436,7 @@
     function grabStick(r, t, env, her, fr) {
       r.mode = "grab";
       r.nearSince = 0;
+      r.grabSince = t;
       r.side = her.X < fr.X ? 1 : -1;
       r.off0 = NOSE_TO_NOSE + STICK_M;
       if (!r.off) r.off = r.off0;
@@ -633,10 +641,15 @@
             }
           }
           const drifted = r.mode === "pull" && gap !== null && gap > (1 + STICK_DRIFT) * STICK_M;
-          if (r.mode === "pull" && (t > r.until2 || drifted)) {
+          // A grab whose mouths never settle on the stick's length (a head turned away, a friend parked at its spot's
+          // limit) would hold both dogs still: after TUG_GRAB_MAX_MS the one carrying the stick runs off with it.
+          // Only with the mouths measured (both dogs drawn): without that nothing says they do not settle.
+          const stalled = r.mode === "grab" && gap !== null && t - r.grabSince > TUG_GRAB_MAX_MS;
+          if ((r.mode === "pull" && (t > r.until2 || drifted)) || stalled) {
+            const carrier = stalled && s.stick !== "between" ? s.stick : null;
             r.mode = "run";
             r.runSince = t;
-            r.winner = rnd() < 0.5 ? "her" : "friend";
+            r.winner = carrier || (rnd() < 0.5 ? "her" : "friend");
             const w = r.winner === "her" ? her : fr;
             const side = rnd() < 0.5 ? -1 : 1;
             const run = 2.5 + rnd() * 1.5;
@@ -843,7 +856,37 @@
     // changes anchor only on contact: thrown from the hand, taken by the first mouth reaching down to it, dropped at the
     // owner's feet (back), lifted by the owner's hand on it. Runs after everyone has moved this frame, so the
     // mouths and the hand are where they are drawn.
-    const THROW_MS = 900 + 0.62 * 900; // the wind-up, to the moment the hand lets go (scene/human.js)
+    // The ball in hand a moment, then the owner's throw (#553): the same whole-body throw as a visitor's
+    // (FM.human.throwPlan), its plan drawn from a stream of its own so the beach's luck stays the same, and the
+    // ball let go at the plan's release, mid-swing. The hand lets go RELEASE_MS after the ball is back in it, as
+    // it always did (the game keeps its rhythm): the swing starts as long before that as the plan's release.
+    // Their target is 4 to 7 m off: the plan is made for the middle.
+    const RELEASE_MS = 900 + 0.62 * 900;
+    const OWNER_THROW_M = 5.5;
+    function ownStream(seed) {
+      let x = seed >>> 0;
+      return () => {
+        x = (x + 0x6d2b79f5) >>> 0;
+        let z = x;
+        z = Math.imul(z ^ (z >>> 15), z | 1);
+        z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
+        return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const throwStart = () => s.heldSince + Math.max(0, RELEASE_MS - s.throwPlan.release * s.throwPlan.durMs);
+    function holdBall(t) {
+      s.held = true;
+      s.heldSince = t;
+      s.throwPlan = FM.human.throwPlan(ownStream(Math.imul((s.throws || 0) + 1, 2654435761) ^ Math.floor(t)), { distM: OWNER_THROW_M });
+    }
+    // How far into the throw the owner is (0 before it and once it is over), the ball still in hand until the release.
+    function ownerThrowK(t) {
+      const plan = s.throwPlan;
+      if (!plan) return 0;
+      const k = (t - throwStart()) / plan.durMs;
+      if (k <= 0 || k >= 1) return 0;
+      return s.held ? Math.min(k, plan.release) : k;
+    }
     const DROP_AT_M = 0.65; // a carried ball is dropped with the mouth this close to the owner's feet
     const CARRY_HELD_MS = 3000; // a carrier this long within CARRY_MOVED_PX of one place drops the ball there (#606)
     const CARRY_MOVED_PX = 6;
@@ -858,12 +901,9 @@
         s.held = false;
         return;
       }
-      if (!s.ball && !s.held) {
-        s.held = true; // out of the pocket as the game starts
-        s.heldSince = t;
-      }
+      if (!s.ball && !s.held) holdBall(t); // out of the pocket as the game starts
       if (s.held) {
-        if (t - s.heldSince > THROW_MS && owner.friendState === "standing") {
+        if (t - throwStart() >= s.throwPlan.release * s.throwPlan.durMs && owner.friendState === "standing") {
           const ow = G(owner.x, owner.y);
           const her = G(dogInfo.x, dogInfo.y);
           const away = toward(ow, { X: (her.X + G(fr.x, fr.y).X) / 2, Z: (her.Z + G(fr.x, fr.y).Z) / 2 }, 4 + rnd() * 3);
@@ -871,7 +911,8 @@
           const bounds = FM.life.throwBounds(env);
           const aim = (g) => FM.ball.aimThrow(ow, g, bounds);
           const target = throwSpot(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 }), aim);
-          s.ball = FM.ball.release(owner, target, t, "owner");
+          const launch = owner.hand && owner.handPrev ? { x: owner.hand[0] - owner.handPrev[0], y: owner.hand[1] - owner.handPrev[1] } : null;
+          s.ball = FM.ball.release(owner, target, t, "owner", launch);
           s.fav = drawFavourite(rnd, s.ballWins, temper);
           s.held = false;
           s.throws = (s.throws || 0) + 1;
@@ -907,8 +948,7 @@
         } else if (s.handOn || !FM.ball.lift(b, owner, at)) {
           s.handOn = false;
           s.ball = null;
-          s.held = true;
-          s.heldSince = t;
+          holdBall(t);
           return;
         }
       } else if (b.state === "carried") {
@@ -1033,7 +1073,8 @@
         const mid = fr ? { X: (her.X + G(fr.x, fr.y).X) / 2, Z: (her.Z + G(fr.x, fr.y).Z) / 2 } : her;
         p.face = faceFrom(me, mid);
         p.ball = Boolean(s.held);
-        p.throwK = s.held ? clamp((t - s.heldSince - 900) / 900, 0, 1) : 0;
+        p.throwPlan = s.throwPlan || null;
+        p.throwK = ownerThrowK(t);
         // The ball dropped at their feet: they crouch, the hand down to it (or a few steps to it first).
         const q = ballPose();
         let down = s.leash.crouch;
@@ -1312,7 +1353,7 @@
         d.holding = Boolean(g.grip) && far <= (d.holding ? 0.5 : 0.25);
         if (d.holding) far = 0;
         d.goalFar = far; // meters still to go (the beach's watchdog and its tests read it)
-        const want = Math.atan2((at[1] - d.y) / K, at[0] - d.x);
+        const want = Math.atan2((at[1] - d.y) / K, at[0] - d.x) + roundOwner(d, t, me, !g.approach && far > ROUND_FAR_M, at);
         if (!arrivedAt(g, far)) {
           // Turned toward it, it steps there; a small move of the game at least at a walk, so it gets there.
           const err = angleTo(d.heading, want);
@@ -1368,6 +1409,33 @@
       keepOffRear(d, dt, t, env, dogInfo, first);
       keepApart(d, dt, dogInfo, first);
       moveOn(d, t, g, dogInfo);
+    }
+
+    // Its owner standing right on its way to a spot of the game (both on one row, by the lane's edge) pushes the
+    // friend straight back, frame after frame (#553): held like that for ROUND_AFTER_MS, it goes round them, on the
+    // side it already is, up the beach at the lane's bottom. Returns how far off its way it turns (radians, 0 when free).
+    function roundOwner(d, t, me, going, at) {
+      const o = s.owner;
+      if (!going || !o || s.phase !== "play") {
+        d.heldAt = d.round = null;
+        return 0;
+      }
+      if (d.round && t < d.round.until) return d.round.turn;
+      if (!d.heldAt || dist(me, d.heldAt.me) > SPOT_MOVED_M) {
+        d.heldAt = { t, me };
+        d.round = null;
+        return 0;
+      }
+      if (t - d.heldAt.t < ROUND_AFTER_MS) return 0;
+      const way = Math.atan2((at[1] - d.y) / K, at[0] - d.x);
+      const off = angleTo(way, Math.atan2((o.y - d.y) / K, o.x - d.x));
+      if (Math.abs(off) > 1 || dist(me, G(o.x, o.y)) > ROUND_NEAR_M) return 0; // held by something else
+      // The way that takes it up the screen turns against the clock when it goes right, with it when it goes left.
+      const up = Math.cos(way) >= 0 ? -1 : 1;
+      const side = d.y > FM.life.LANE_BOTTOM - ROUND_EDGE_PX ? up : off > 0 ? -1 : 1;
+      d.heldAt = { t, me };
+      d.round = { until: t + ROUND_MS, turn: side * ROUND_TURN };
+      return d.round.turn;
     }
 
     // During play the friend keeps its body and hers apart (#368): closer than both footprints, it steps back

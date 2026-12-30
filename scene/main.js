@@ -104,7 +104,7 @@
     return {
       target: { ...state.target },
       mode: state.mode,
-      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y, ...(e.whim && { whim: e.whim }) },
+      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y, focus: e.focus, ...(e.whim && { whim: e.whim }) },
       friend: FM.life.friend,
       families: FM.life.families,
       visiting: FM.life.visiting,
