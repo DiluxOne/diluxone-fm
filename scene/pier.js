@@ -11,7 +11,7 @@
 //
 // Drawing: the static structure is rendered into two offscreen layers (behind and in front of the fishermen)
 // and redrawn only when the light, the fog or the wetness change; every frame only adds the water at the
-// piles, the near piles, the lamps' glow and the people fishing with their lanterns.
+// piles, the near piles, the lamps' glow and the people fishing.
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const { FOCAL: F, HORIZON: HZ, CAMERA_HEIGHT_M: CAM } = FM.space;
@@ -465,7 +465,7 @@
 
   const crew = []; // everyone on the pier, leaving ones included, until they are out of the frame
   let nextFisher = 1;
-  let drawn = []; // what the last draw painted for each of them: { id, rod, lantern }
+  let drawn = []; // what the last draw painted for each of them: { id, rod }
 
   // A free spot: one of the rail's marks nobody holds (whoever is leaving keeps theirs until gone).
   function freeSpot(rnd) {
@@ -669,9 +669,8 @@
     return a + Math.max(-max, Math.min(max, d));
   }
 
-  // Where things stand on the deck beside them: the bucket for the fish, the seat, the lantern.
+  // Where things stand on the deck beside them: the bucket for the fish, the seat.
   const bucketAt = (f) => [f.pos[0] - 0.55, M.deck, f.spotZ - 0.5];
-  const lanternAt = (f) => [f.pos[0] + 0.45, M.deck, f.spotZ + 0.55];
   const holding = (f) => !(f.state === "fish" && (f.act === "lean" || f.act === "chat" || f.act === "mate"));
 
   // Rod tip and sinker in world meters for the moment; bend: how far the rod bows (a bite), fish: on the hook.
@@ -753,18 +752,6 @@
     ctx.globalAlpha = 1;
   }
 
-  // A small lantern on the deck: a warm dot (its glow is drawn with the lamps').
-  function drawLantern(ctx, C, f) {
-    const s = ppmAt(f.spotZ);
-    const [x, y] = project(...lanternAt(f));
-    ctx.fillStyle = C.tone(0.6, "#2a2a2a");
-    ctx.fillRect(x - 0.07 * s, y - 0.22 * s, 0.14 * s, 0.22 * s);
-    ctx.fillStyle = `rgba(255,214,140,${0.6 + 0.4 * C.lampOn})`;
-    ctx.beginPath();
-    ctx.arc(x, y - 0.12 * s, Math.max(0.9, 0.06 * s), 0, Math.PI * 2);
-    ctx.fill();
-  }
-
   // A small silver fish hanging from the line.
   function drawFish(ctx, C, at, Z, t) {
     const s = ppmAt(Z);
@@ -787,7 +774,6 @@
     const atSpot = f.state !== "walk";
     const hands = f.lean < 0.5;
     if (atSpot) drawGear(ctx, C, f);
-    if (lit) drawLantern(ctx, C, f);
 
     ctx.save();
     ctx.translate(fx, fy);
@@ -859,27 +845,9 @@
     const order = crew.slice().sort((a, b) => b.pos[2] - a.pos[2]);
     for (const f of order) {
       drawOne(ctx, C, P, t, waves, f, lit);
-      out.push({ id: f.id, rod: true, lantern: lit });
+      out.push({ id: f.id, rod: true });
     }
     drawn = out;
-  }
-
-  // The lanterns' soft glow, with the lamps'.
-  function drawLanternGlow(ctx, C) {
-    if (C.lampOn < 0.05 || !crew.length) return;
-    const prev = ctx.globalCompositeOperation;
-    ctx.globalCompositeOperation = "lighter";
-    for (const f of crew) {
-      const s = ppmAt(f.spotZ);
-      const [x, y] = project(...lanternAt(f));
-      const r = Math.max(4, 1.3 * s);
-      const g = ctx.createRadialGradient(x, y - 0.12 * s, 0, x, y - 0.12 * s, r);
-      g.addColorStop(0, `rgba(255,200,120,${0.45 * C.lampOn})`);
-      g.addColorStop(1, "rgba(255,200,120,0)");
-      ctx.fillStyle = g;
-      ctx.fillRect(x - r, y - 0.12 * s - r, 2 * r, 2 * r);
-    }
-    ctx.globalCompositeOperation = prev;
   }
 
   function stateOf(f) {
@@ -895,7 +863,7 @@
   // ---- public ---------------------------------------------------------------------------------------------
 
   // The pier behind the figures: water at the piles, the structure, the people fishing behind the near rail,
-  // the lamps and their lanterns. The piles on the sand come later, sorted with the figures (near).
+  // the lamps. The piles on the sand come later, sorted with the figures (near).
   function draw(ctx, P, t, waves) {
     const C = layers(P, t);
     frame.C = C;
@@ -908,7 +876,6 @@
     drawFishermen(ctx, C, P, t, waves);
     paintLayer(ctx, "front", C);
     drawLights(ctx, C);
-    drawLanternGlow(ctx, C);
   }
 
   const fishermen = {
@@ -940,7 +907,7 @@
     fishing: () => crew.filter((f) => !f.leaving && (f.state === "cast" || f.state === "fish" || f.state === "catch")).length,
     // [{ id, state, act, leaving, fishing, X, h, Z, spotZ, heading, screen, scale, caught, look }], one each.
     states: () => crew.map(stateOf),
-    // What the last draw painted for each: [{ id, rod, lantern }].
+    // What the last draw painted for each: [{ id, rod }].
     get drawn() {
       return drawn.slice();
     },
