@@ -1452,8 +1452,8 @@
       if (ball) updateBall(dt, t, dogInfo);
       // The turn draws from a stream of its own, so the beach's other chances do not move with it (#655).
       if (!turn && FM.beachTurn) {
-        const seed = rnd() * 65536;
-        turn = FM.beachTurn.create({ random: streamOf(Math.floor(seed) * 65536 + Math.floor(rnd() * 65536)) });
+        const half = () => Math.floor(rnd() * 65536);
+        turn = FM.beachTurn.create({ random: streamOf(half() * 65536 + half()) });
       }
       if (turn) takeTurn(t, env, dogInfo);
       for (const kind of ["gulls", "sanderlings"]) {
