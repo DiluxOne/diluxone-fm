@@ -760,3 +760,114 @@ test("C3: the answers of 2026-12-29 give despejado, without the storm the defaul
     share: 551 / 747.9, ageMin: 19, sky: "sun", decided: "despejado", default: "tormenta", defaultMm: 0.88,
   });
 });
+
+// The models' answer with their cloud covers, in the order of MODELS.
+const withClouds = (rain: (number | null)[], clouds: unknown[]) => {
+  const { minutely_15 } = answerOf(rain);
+  return { minutely_15: { ...minutely_15, ...Object.fromEntries(MODELS.map((m, i) => [`cloud_cover_${m}`, [clouds[i] ?? null]])) } };
+};
+const CLOUDS = [97, 71, 100, 73, 0, 0]; // 2026-12-29 at 17:45: their median is 72
+
+test("C6: the measured sun is good up to 40 minutes old, with 300 W/m² or more above the 3 readings, and never fewer", () => {
+  measured();
+  const day = "2026-12-29";
+  const body = (): Radiation => recorded("radiation-2026-12-29.json"); // the newest at 17:20
+  assert.equal(readSun(body(), local(day, "18:00"))!.ageMin, 40);
+  assert.equal(readSun(body(), local(day, "18:00") + 1), null, "a millisecond over 40 minutes");
+  assert.equal(readSun(body(), local(day, "18:01")), null);
+  assert.equal(readSun(body(), local(day, "17:20"))!.ageMin, 0);
+  assert.equal(readSun(body(), local(day, "17:19"))!.ageMin, 9, "the one to come does not count");
+  // The sun's limit, on any of the latest 3; an older one does not count.
+  for (const [i, value, good] of [[1, 300, true], [1, 299.9, false], [2, 299.9, false], [3, 299.9, false], [3, 0, false], [0, 299.9, true]] as const) {
+    const b = body();
+    b.hourly.terrestrial_radiation[i] = value;
+    assert.equal(readSun(b, local(day, "17:39")) !== null, good, `reading ${i} at ${value} W/m²`);
+  }
+  const two = body();
+  two.hourly.shortwave_radiation[0] = two.hourly.shortwave_radiation[1] = null;
+  assert.equal(readSun(two, local(day, "17:39")), null, "2 readings");
+});
+
+test("C6: with no measurement the clouds are the models' median, and with 3 models the default reading's", async () => {
+  present();
+  measured();
+  const day = "2026-12-29";
+  const now = local(day, "17:39");
+  const answer = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
+  const radiation = (change: (b: Radiation) => void = () => {}) => {
+    const b: Radiation = recorded("radiation-2026-12-29.json");
+    change(b);
+    return b;
+  };
+  const hang = (_url: string | URL | Request, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+  const cases: [string, number, (url: string | URL | Request, init?: RequestInit) => Promise<Response>][] = [
+    ["41 minutes old", local(day, "18:01"), answer(radiation())],
+    ["a low sun", now, answer(radiation((b) => { b.hourly.terrestrial_radiation[2] = 299.9; }))],
+    ["2 readings", now, answer(radiation((b) => { b.hourly.shortwave_radiation[2] = b.hourly.shortwave_radiation[3] = null; }))],
+    ["the fake's empty series", now, answer({ hourly: { time: [], shortwave_radiation: [], terrestrial_radiation: [] } })],
+    ["the request throwing", now, async () => { throw new Error("offline"); }],
+    ["503", now, answer(radiation(), 503)],
+    ["not JSON", now, async () => new Response("<html>", { status: 200 })],
+    ["something odd", now, answer({ hourly: "x" })],
+    ["no answer in time", now, hang],
+  ];
+  const fog: Weather = { ...dryDefault, code: 45, description: "niebla", cloud: 100, visibility: 400 };
+  for (const [label, at, sunFetch] of cases) {
+    const run = async (from: Weather, clouds: unknown[]) => {
+      const records: Recorded[] = [];
+      const { check } = createWeatherCheck({
+        fetch: (url, init) => (isRadiation(url) ? sunFetch(url, init) : answer(withClouds([0, 0, 0, 0, 0, 0], clouds))()),
+        now: () => at,
+        timeoutMs: 100,
+        satellite: async (t) => ({ ok: true, flashes: 0, near: 0, newestEnd: t }),
+        record: (r) => records.push(r),
+      });
+      const reading = await check(from);
+      assert.equal(records.length, 1, label);
+      assert.equal(records[0].share, null, label);
+      assert.equal(records[0].ageMin, null, label);
+      return { reading, sky: records[0].sky };
+    };
+    const dried = { rain: 0, showers: 0, snow: 0 };
+    // 6 models: their median, for a dry default, one the count dries and a storm the satellite denies.
+    for (const from of [{ ...dryDefault, cloud: 10, code: 0, description: "despejado" }, rainyDefault, stormDefault]) {
+      const { reading, sky } = await run(from, CLOUDS);
+      assert.deepEqual(reading, { ...from, code: 2, description: "parcialmente nublado", cloud: 72, precipitation: dried }, `${label}, from "${from.description}"`);
+      assert.equal(sky, "models", label);
+    }
+    // Fog keeps its name and its visibility: only its cloud changes.
+    assert.deepEqual(await run(fog, CLOUDS), { reading: { ...fog, cloud: 72 }, sky: "models" }, label);
+    // 4 models are enough, 3 are not: the default's sky as it came.
+    assert.equal((await run(dryDefault, [0, 0, 10, 20])).reading.cloud, 5, label);
+    for (const from of [dryDefault, fog]) assert.deepEqual(await run(from, [0, 0, 0]), { reading: from, sky: "default" }, label);
+    assert.deepEqual(await run(rainyDefault, [0, 0, 0]), { reading: { ...rainyDefault, code: 3, description: "nublado", precipitation: dried }, sky: "default" }, label);
+  }
+});
+
+test("C6: the models' clouds come in the request already made, counted apart from their rain", async () => {
+  present();
+  measured();
+  let asked = "";
+  const answer = await fetchModels(async (url) => {
+    asked = String(url);
+    return new Response(JSON.stringify(recorded("open-meteo-2026-12-29-models-by-hand.json")), { status: 200 });
+  });
+  assert.equal(new URL(asked).searchParams.get("minutely_15"), "precipitation,cloud_cover");
+  assert.deepEqual(answer, { answered: 6, rainy: [0.48, 1.08, 0.78], clouds: CLOUDS });
+  // An odd value is no answer, and with none there are no clouds.
+  assert.deepEqual(readModels(withClouds([0], [100, 0, 100.1, -1, "50", null])), { answered: 1, rainy: [], clouds: [100, 0] });
+  assert.deepEqual(readModels(withClouds([0], [])), { answered: 1, rainy: [] });
+  // 4 clouds with 3 rain amounts: the default's own rain, or its dry sky with the models' clouds.
+  const few = readModels(withClouds([0, 0, 0], [0, 0, 10, 20]));
+  assert.deepEqual(decideWeather(rainyDefault, few).reading, rainyDefault);
+  assert.equal(decideWeather(rainyDefault, few).record.sky, "default");
+  assert.equal(decideWeather(dryDefault, few).reading.description, "despejado");
+  // Rain by the count keeps the default's clouds, and the measured sun goes before the models.
+  const wetCount = decideWeather(dryDefault, readModels(withClouds([1, 1, 1, 1, 0, 0], CLOUDS)));
+  assert.equal(wetCount.reading.cloud, 60);
+  assert.equal(wetCount.record.sky, "default");
+  const sunny = decideWeather(dryDefault, answer, null, STORM_AT, { share: 0.74, ageMin: 19 });
+  assert.equal(sunny.reading.cloud, 5);
+  assert.equal(sunny.record.sky, "sun");
+});

@@ -5,7 +5,8 @@
 //   - A storm needs real lightning: NOAA's GOES-19 lightning mapper (controller/glm.ts), asked only while the
 //     default reading says storm and at most once every 5 minutes. With no lightning, or nobody to confirm it (the
 //     satellite failing, late or stale, #658), there is no storm and the rain is the models' count.
-//   - A dry sky is the measured sun's (controller/sun.ts, #659).
+//   - A dry sky is the measured sun's (controller/sun.ts, #659) or, with no measurement, the median of 4 or more
+//     models' cloud cover; else the default reading's.
 // Every rule is in the pure `decideWeather`; `createWeatherCheck` does the asking. Without the models the rain is the
 // default reading's, a failure never leaves a storm on air, and nothing here stops the radio.
 import { MAR_DE_AJO, cloudCode, describeWeather, dry, isStorm, precipitationMm, rainy, withoutStorm, type Weather } from "./weather.ts";
@@ -22,32 +23,37 @@ const urlBase = () => process.env.FM_WEATHER_API_BASE || URL_BASE;
 export const TIMEOUT_MS = 10_000; // the models' request, and the measured sun's
 export const SATELLITE_TIMEOUT_MS = 25_000; // the whole lightning ask, which often takes 6 to 10 s (#658)
 export const RAIN_MM = 0.1; // a model says rain with this much or more in its current 15 minutes
-export const MIN_MODELS = 4; // fewer answering: the rain stays the default reading's
+export const MIN_MODELS = 4; // fewer answering: the rain stays the default reading's (and so its clouds, counted apart)
 export const SATELLITE_EVERY_MS = 5 * 60 * 1000;
 export const SATELLITE_WINDOW_MS = 15 * 60 * 1000;
 
-// What the models said: how many answered, and the amounts of the ones that say rain.
-export type ModelsAnswer = { answered: number; rainy: number[] };
+// What the models said: how many answered, the amounts of the ones that say rain, and the cloud covers (%) of those
+// that gave one (left out when none did).
+export type ModelsAnswer = { answered: number; rainy: number[]; clouds?: number[] };
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-// Reads the models' answer: `minutely_15.precipitation_<model>[0]` (the current 15 minutes; Open-Meteo's `current`
-// gives only the first model's value when several are asked). A model answered with a finite number >= 0.
+// Reads the models' answer: `minutely_15.precipitation_<model>[0]` and `cloud_cover_<model>[0]` (the current 15 minutes; Open-Meteo's `current`
+// gives only the first model's value when several are asked). A model answered with a finite number >= 0,
+// and a cloud cover is one from 0 to 100.
 export function readModels(body: unknown): ModelsAnswer {
   const m = (body as { minutely_15?: Record<string, unknown> } | null)?.minutely_15 ?? {};
-  const values = MODELS.map((model) => {
-    const list = m[`precipitation_${model}`];
-    return Array.isArray(list) ? list[0] : undefined;
-  }).filter((v): v is number => finite(v) && v >= 0 && v < 500);
-  return { answered: values.length, rainy: values.filter((v) => v >= RAIN_MM) };
+  const current = (name: string, valid: (v: number) => boolean) =>
+    MODELS.map((model) => {
+      const list = m[`${name}_${model}`];
+      return Array.isArray(list) ? list[0] : undefined;
+    }).filter((v): v is number => finite(v) && valid(v));
+  const values = current("precipitation", (v) => v >= 0 && v < 500);
+  const clouds = current("cloud_cover", (v) => v >= 0 && v <= 100);
+  return { answered: values.length, rainy: values.filter((v) => v >= RAIN_MM), ...(clouds.length ? { clouds } : {}) };
 }
 
-// Asks Open-Meteo for the 6 models' current precipitation; null when the request fails or times out.
+// Asks Open-Meteo for the 6 models' current precipitation and cloud cover; null when the request fails or times out.
 export async function fetchModels(fetcher: Fetch = fetch, timeoutMs = TIMEOUT_MS): Promise<ModelsAnswer | null> {
   const params = new URLSearchParams({
     latitude: String(MAR_DE_AJO.latitude),
     longitude: String(MAR_DE_AJO.longitude),
-    minutely_15: "precipitation",
+    minutely_15: "precipitation,cloud_cover",
     forecast_minutely_15: "1",
     models: MODELS.join(","),
     timezone: "America/Argentina/Buenos_Aires",
@@ -101,6 +107,8 @@ const withCloud = (reading: Weather, cloud: number): Weather => {
   return { ...reading, cloud, code, description: describeWeather(code)! };
 };
 
+const isFog = (code: number) => code === 45 || code === 48;
+
 function measuredSky(reading: Weather, share: number): Weather {
   const cloud = SUN_SKY.find(([from]) => share >= from)?.[1];
   const sky = withCloud(reading, cloud ?? OVERCAST);
@@ -125,12 +133,19 @@ export function decideWeather(reading: Weather, models: ModelsAnswer | null, sat
     default: reading.description,
     defaultMm: precipitationMm(reading),
   };
-  // The rain and the storm are settled by now: only a dry sky follows the sun.
+  // The rain and the storm are settled by now: only a dry sky follows the sun or, with no measurement, the models'
+  // clouds, under which fog is still fog.
   const done = (decided: Weather) => {
     let out = decided;
-    if (sun && !wet(decided)) {
+    const clouds = models?.clouds ?? [];
+    const isDry = !wet(decided);
+    if (isDry && sun) {
       out = measuredSky(decided, sun.share);
       record.sky = "sun";
+    } else if (isDry && clouds.length >= MIN_MODELS) {
+      const cloud = median(clouds);
+      out = isFog(decided.code) ? { ...decided, cloud } : withCloud(decided, cloud);
+      record.sky = "models";
     }
     record.decided = out.description;
     return { reading: out, record };
@@ -163,8 +178,8 @@ export type WeatherCheckOptions = {
   satellite?: (now: number, signal: AbortSignal) => Promise<SatelliteAnswer>;
 };
 
-// The check the poll runs on each reading: the models and the measured sun (each given up after 10 s) and, in a storm and at most once every 5
-// minutes, the satellite (after 25 s), in parallel. A failed or late ask counts as an ask.
+// The check the poll runs on each reading: the models and the measured sun (each given up after 10 s) and, in a storm
+// and at most once every 5 minutes, the satellite (after 25 s), in parallel. A failed or late ask counts as an ask.
 export function createWeatherCheck(options: WeatherCheckOptions = {}) {
   const now = options.now ?? Date.now;
   const files = new Map<string, Flashes>(); // the satellite's files read, kept while they are in its window
