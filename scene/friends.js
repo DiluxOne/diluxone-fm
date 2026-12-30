@@ -643,7 +643,8 @@
           const drifted = r.mode === "pull" && gap !== null && gap > (1 + STICK_DRIFT) * STICK_M;
           // A grab whose mouths never settle on the stick's length (a head turned away, a friend parked at its spot's
           // limit) would hold both dogs still: after TUG_GRAB_MAX_MS the one carrying the stick runs off with it.
-          const stalled = r.mode === "grab" && t - r.grabSince > TUG_GRAB_MAX_MS;
+          // Only with the mouths measured (both dogs drawn): without that nothing says they do not settle.
+          const stalled = r.mode === "grab" && gap !== null && t - r.grabSince > TUG_GRAB_MAX_MS;
           if ((r.mode === "pull" && (t > r.until2 || drifted)) || stalled) {
             const carrier = stalled && s.stick !== "between" ? s.stick : null;
             r.mode = "run";

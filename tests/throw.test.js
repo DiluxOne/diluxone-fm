@@ -2,7 +2,7 @@
 // an overarm throw, and the pose (legs, arms) moves the hand, the torso, the other arm and the front foot along it.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { load, seeded } = require("./helpers/scene-sandbox.js");
+const { load, seeded, fakeContext } = require("./helpers/scene-sandbox.js");
 
 const FM = load(["estelita.js", "human.js"]);
 const HEIGHTS_M = [1.5, 1.75, 1.95];
@@ -141,7 +141,7 @@ test("C2: in a play visit the ball leaves the drawn hand and keeps its movement"
     const d = FMV.estelita.create({ random: seeded(seed + 1) });
     FMV.life.setDensity(0);
     const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
-    const ctx = require("./helpers/scene-sandbox.js").fakeContext({});
+    const ctx = fakeContext({});
     let pending = null;
     let wasFlying = false;
     for (let i = 0; i < 30 * 60 && throws < 12; i++) {
@@ -233,7 +233,6 @@ test("C3: a whole throw at 30 fps moves every joint smoothly; the torso turns, t
 // ---- C4: standing and facing the landing spot before the wind-up ---------------------------------------
 
 test("C4: after picking the ball up they stand and turn to the landing spot before the wind-up begins", () => {
-  const { fakeContext } = require("./helpers/scene-sandbox.js");
   let swings = 0;
   let afterPickup = 0;
   let aimed = 0;
@@ -279,4 +278,49 @@ test("C4: after picking the ball up they stand and turn to the landing spot befo
   assert.ok(swings >= 6, `throws seen: ${swings}`);
   assert.ok(afterPickup >= 3, `throws right after a pickup: ${afterPickup}`);
   assert.ok(aimed > 0, "they aim first (the aim step)");
+});
+
+// The tug's grab (#553): it ends in a run only when the mouths, measured, never settle on the stick. With the dogs
+// not drawn there is nothing measured, and the cap must not end it (it shifted the beach's seeded luck).
+test("a tug's grab gives up on mouths that never settle, and never on mouths nobody measured", () => {
+  const grabs = (drawn) => {
+    const F = load(["estelita.js", "human.js", "life.js"]);
+    const anchor = F.ball.mouthAnchor;
+    // Hers is always read a stick and a half off, so the two never settle on the stick's length.
+    F.ball.mouthAnchor = (dog) => {
+      const m = anchor(dog);
+      return dog.breed ? m : { ...m, y: m.y - 1.5 * F.friends.STICK_M * F.space.ppm(m.row) };
+    };
+    const life = F.life.create({ random: seeded(13) });
+    const d = F.estelita.create({ random: seeded(14) });
+    F.life.setDensity(0);
+    const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+    const ctx = fakeContext({});
+    let since = null;
+    for (let i = 0; i < 30 * 80; i++) {
+      const t = (i * 1000) / 30;
+      if (i === 0) F.life.trigger("friend", { friend: { temperament: "playful", plan: ["tug"] } });
+      d.update(1 / 30, t, env);
+      life.update(1 / 30, t, env, d.info());
+      if (drawn) {
+        life.draw(ctx, t, env, "back", d.info().y);
+        d.draw(ctx, t, env);
+        life.draw(ctx, t, env, "front", d.info().y);
+      }
+      const f = life.entities.find((e) => e.kind === "dog" && e.friendSession);
+      const r = f && f.friendSession.phase === "play" ? f.friendSession.routine : null;
+      if (!r || r.name !== "tug" || !r.mode) continue;
+      if (since === null) since = t;
+      if (r.mode !== "grab") return { mode: r.mode, ms: t - since };
+      if (t - since > 10000) return { mode: "grab", ms: t - since };
+    }
+    return null;
+  };
+  const measured = grabs(true);
+  assert.ok(measured, "a tug began");
+  assert.equal(measured.mode, "run", "the grab ends in a run");
+  assert.ok(measured.ms > 5900 && measured.ms < 6200, `after 6 s: ${Math.round(measured.ms)} ms`);
+  const unmeasured = grabs(false);
+  assert.ok(unmeasured, "a tug began, with nothing drawn");
+  assert.equal(unmeasured.mode, "grab", `with no mouths measured the grab went to ${unmeasured.mode} after ${Math.round(unmeasured.ms)} ms`);
 });
