@@ -48,6 +48,9 @@ function paint({ FM, canvases }, hour) {
   return [ctx, ...canvases.map((c) => c.ctx)].flatMap((c) => c.ops);
 }
 
+// The canvases the pier keeps for itself: the layers behind and in front of the people, and one for each near pile.
+const own = ({ FM }) => 2 + FM.pier.near().length;
+
 const halos = (ops) => ops.filter((o) => o.fillStyle && o.fillStyle.kind === "radial").map((o) => o.fillStyle.coords.slice(0, 2).map(Math.round).join(","));
 
 // Where each lamp post's halo is centred on screen: every lampEvery meters from lampFirst, and one at the end.
@@ -84,7 +87,7 @@ test("C4: at midday, with the lamps off, 3 people fishing are drawn with no tint
   assert.deepEqual(halos(ops), []);
   assert.deepEqual(tints(ops), []);
   assert.deepEqual(ops.filter((o) => isWarm(o.fillStyle)), [], "nothing in the lamps' colour");
-  assert.equal(day.canvases.length, 2, "no canvas but the pier's own two layers: the figures go straight onto the scene");
+  assert.equal(day.canvases.length, own(day), "no canvas but the pier's own: the figures go straight onto the scene");
 
   // The control: the same recorder sees a tint per person at night, as strong as their distance to the lamp posts says.
   const night = world("dia_soleado", 3);
@@ -92,7 +95,7 @@ test("C4: at midday, with the lamps off, 3 people fishing are drawn with no tint
   const people = [...night.FM.pier.fishermen.states()].sort((a, b) => b.Z - a.Z); // drawn far to near
   assert.deepEqual(seen.map(({ r, g, b }) => [r, g, b]), people.map(() => [255, 214, 140]));
   people.forEach((p, i) => assert.ok(Math.abs(seen[i].a - 0.8 * night.FM.pier.lampLight(p.Z, 1)) < 1e-9, `the tint at Z ${p.Z.toFixed(1)} m is ${seen[i].a}`));
-  assert.equal(night.canvases.length, 3, "one shared canvas for them all");
+  assert.equal(night.canvases.length, own(night) + 1, "one shared canvas for them all");
 });
 
 test("the lamps' light on somebody: whole at a post, falling evenly to 0.6 at 15 m, never lower, and in step with the lamps' level", () => {
@@ -114,7 +117,7 @@ test("somebody still out of the frame, and a scene that can make no canvas, are 
   const walking = world("dia_soleado", 0);
   walking.FM.pier.fishermen.arrive(31_000, person(walking.FM, seeded(4)), seeded(2));
   assert.deepEqual(tints(paint(walking, 2)), [], "at the landward end, above the frame");
-  assert.equal(walking.canvases.length, 2);
+  assert.equal(walking.canvases.length, own(walking));
   for (let t = 31_000; t < 45_000; t += 100) walking.FM.pier.fishermen.update(0.1, t);
   assert.equal(tints(paint(walking, 2)).length, 1, "walking on the deck in the frame, the lamps light them");
 
