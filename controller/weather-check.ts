@@ -8,7 +8,7 @@
 // Every rule is in the pure `decideWeather`; `createWeatherCheck` does the asking. Without the models the rain is the
 // default reading's, a failure never leaves a storm on air, and nothing here stops the radio.
 import { dry, isStorm, precipitationMm, rainy, withoutStorm, type Weather } from "./weather.ts";
-import { checkSatellite, type SatelliteAnswer } from "./glm.ts";
+import { checkSatellite, type Flashes, type SatelliteAnswer } from "./glm.ts";
 
 export { cloudCode } from "./weather.ts";
 
@@ -18,7 +18,8 @@ export const MODELS = ["ecmwf_ifs025", "gfs_seamless", "icon_seamless", "gem_sea
 const URL_BASE = "https://api.open-meteo.com/v1/forecast";
 const urlBase = () => process.env.FM_WEATHER_API_BASE || URL_BASE;
 const MAR_DE_AJO = { latitude: -36.7167, longitude: -56.6833 };
-export const TIMEOUT_MS = 10_000;
+export const TIMEOUT_MS = 10_000; // the models' request
+export const SATELLITE_TIMEOUT_MS = 25_000; // the whole lightning ask, which often takes 6 to 10 s (#658)
 export const RAIN_MM = 0.1; // a model says rain with this much or more in its current 15 minutes
 export const MIN_MODELS = 4; // fewer answering: the rain stays the default reading's
 export const SATELLITE_EVERY_MS = 5 * 60 * 1000;
@@ -77,6 +78,7 @@ export type CheckRecord = {
   models: { answered: number; rain: number } | null;
   satellite: "not asked" | "asked" | "cached";
   flashes: number | null; // null: no usable answer (failed, late or stale)
+  near: number | null; // the ones within 10 km
   // "unchecked": nobody could confirm it, so it is off the air like "no lightning"; null: the default had no storm.
   storm: "lightning" | "no lightning" | "unchecked" | null;
   decided: string;
@@ -91,6 +93,7 @@ export function decideWeather(reading: Weather, models: ModelsAnswer | null, sat
     models: models ? { answered: models.answered, rain: models.rainy.length } : null,
     satellite: satellite ? (satellite.asked ? "asked" : "cached") : "not asked",
     flashes: null,
+    near: null,
     storm: null,
     decided: reading.description,
     default: reading.description,
@@ -105,6 +108,7 @@ export function decideWeather(reading: Weather, models: ModelsAnswer | null, sat
     const a = satellite?.answer;
     const usable = a?.ok === true && a.newestEnd >= now - SATELLITE_WINDOW_MS ? a : null;
     record.flashes = usable?.flashes ?? null;
+    record.near = usable?.near ?? null;
     if (usable && usable.flashes >= 1) {
       record.storm = "lightning";
       return done(reading);
@@ -123,39 +127,51 @@ export type WeatherCheckOptions = {
   now?: () => number;
   record?: (record: CheckRecord) => void; // what the log keeps of each check: counts and decisions only
   timeoutMs?: number;
+  satelliteTimeoutMs?: number;
   satellite?: (now: number, signal: AbortSignal) => Promise<SatelliteAnswer>;
 };
 
-// The check the poll runs on each reading: the models and (in a storm, at most once every 5 minutes) the
-// satellite, in parallel, each given up after 10 s. A failed or late ask counts as an ask.
+// The check the poll runs on each reading: the models (given up after 10 s) and, in a storm and at most once every 5
+// minutes, the satellite (after 25 s), in parallel. A failed or late ask counts as an ask.
 export function createWeatherCheck(options: WeatherCheckOptions = {}) {
   const now = options.now ?? Date.now;
-  const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
-  const satellite = options.satellite ?? ((at: number, signal: AbortSignal) => checkSatellite(options.fetch ?? fetch, at, signal));
-  let cached: { answer: SatelliteAnswer | null; at: number } | null = null;
+  const files = new Map<string, Flashes>(); // the satellite's files read, kept while they are in its window
+  const satellite = options.satellite ?? ((at: number, signal: AbortSignal) => checkSatellite(options.fetch ?? fetch, at, signal, files));
+  let last: { answer: Promise<SatelliteAnswer>; at: number } | null = null;
   let asks = 0;
 
-  async function askSatellite(at: number): Promise<SatelliteView> {
-    if (cached && at - cached.at < SATELLITE_EVERY_MS) return { asked: false, answer: cached.answer, at: cached.at };
-    asks += 1;
-    cached = { answer: null, at };
-    const signal = AbortSignal.timeout(timeoutMs);
-    const late = new Promise<null>((resolve) => {
-      const timer = setTimeout(() => resolve(null), timeoutMs);
+  // One ask, with its answer or `timeout`: one timer gives it up and aborts its requests. It never rejects.
+  async function ask(at: number): Promise<SatelliteAnswer> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<SatelliteAnswer>((resolve) => {
+      timer = setTimeout(() => {
+        resolve({ ok: false, reason: "timeout" });
+        controller.abort();
+      }, options.satelliteTimeoutMs ?? SATELLITE_TIMEOUT_MS);
       timer.unref?.();
     });
     // In a closure of its own: a satellite that throws at once is a failed answer too, and the models still count.
-    const asked = (async () => satellite(at, signal))().catch((): SatelliteAnswer => ({ ok: false, reason: "http" }));
+    const asked = (async () => satellite(at, controller.signal))().catch((): SatelliteAnswer => ({ ok: false, reason: "http" }));
     const answer = await Promise.race([asked, late]);
-    cached = { answer: answer ?? { ok: false, reason: "timeout" }, at };
-    return { asked: true, answer: cached.answer, at };
+    clearTimeout(timer);
+    return answer;
+  }
+
+  // The answer of the last 5 minutes, waiting for it when its ask is still in progress, or a new one.
+  async function askSatellite(at: number): Promise<SatelliteView> {
+    if (last && at - last.at < SATELLITE_EVERY_MS) return { asked: false, answer: await last.answer, at: last.at };
+    asks += 1;
+    const answer = ask(at);
+    last = { answer, at };
+    return { asked: true, answer: await answer, at };
   }
 
   async function check(reading: Weather): Promise<Weather> {
     try {
       const at = now();
       const [models, sat] = await Promise.all([
-        fetchModels(options.fetch, timeoutMs),
+        fetchModels(options.fetch, options.timeoutMs),
         isStorm(reading.code) ? askSatellite(at) : Promise.resolve(null),
       ]);
       const { reading: out, record } = decideWeather(reading, models, sat, now());
