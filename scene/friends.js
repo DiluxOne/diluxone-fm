@@ -24,6 +24,11 @@
   const EDGE_X = 130; // px: the game's spots stay this far inside the screen's left and right edges
   const PILE_CLEAR_M = 0.9; // m from a pier pile's side to any spot of the game (#368)
   const STEP_BACK_MS = 1.2; // m/s: the friend steps back from her body this fast (#368)
+  // #646: facing her way, the friend's nose (NOSE_AHEAD_M ahead of its middle) never stays this near her rear
+  // (REAR_BACK withers behind hers): it sidesteps across her body, at most STEP_BACK_MS.
+  const REAR_CLEAR_M = 0.45;
+  const NOSE_AHEAD_M = 0.4;
+  const REAR_BACK = 0.56;
   const BALL_TURN_MS = 1500; // the ball on the sand between them: each lets the other have a go this long (#368)
   // Still on the sand after this many turns (neither mouth gets down to it: on the dune's slope by the pier, at the
   // screen's edge): the owner goes over and picks it up themselves, and the game goes on (#391).
@@ -99,6 +104,8 @@
   const BALL_WAIT_M = 1.8;
   const TUG_RUN_MAX_MS = 7000; // a tug's run with the stick lasts this long at most before they pull again
   const BALL_AT_M = 0.9; // the favourite this close to the ball is at it: the turns of #368 may start
+  const BALL_AWAY_M = 0.15; // m past BALL_AT_M: the favourite has left the ball again (#646)
+  const ALONG_M = 1.2; // m from the one bringing the ball back the other one keeps (#646: beside it when ahead)
   const DUNE_CLEAR_M = 0.6; // m past the dune's foot the thrown ball lands, at the least
   // The repertoire: how long each routine lasts (s) and the moves in it.
   const ROUTINES = {
@@ -338,6 +345,26 @@
       const l = dist(a, b) || 1;
       return { X: a.X + ((b.X - a.X) / l) * d, Z: a.Z + ((b.Z - a.Z) / l) * d };
     };
+    // o ahead of the carrier c on its way to `to` (#646): a spot ALONG_M toward o lies on the carrier's own way there,
+    // so o would lead it with the carrier's nose at its rear.
+    function onItsWay(c, o, to) {
+      const l = dist(c, to);
+      return l >= 0.3 && (o.X - c.X) * (to.X - c.X) + (o.Z - c.Z) * (to.Z - c.Z) > 0;
+    }
+    // ALONG_M beside the carrier c, square to its way to `to`, on the side o is on (the other side when that one is
+    // off the sand; toward o when neither is on it).
+    function beside(c, o, to, t, env) {
+      const l = dist(c, to);
+      const ux = (to.X - c.X) / l;
+      const uz = (to.Z - c.Z) / l;
+      const side = Math.sign((o.X - c.X) * -uz + (o.Z - c.Z) * ux) || 1;
+      for (const sd of [side, -side]) {
+        const p = { X: c.X - uz * sd * ALONG_M, Z: c.Z + ux * sd * ALONG_M };
+        const q = onSand(p.X, p.Z, t, env);
+        if (dist(q, p) < 0.3) return q;
+      }
+      return toward(c, o, ALONG_M);
+    }
     const faceFrom = (a, b) => Math.atan2((P(b.X, b.Z)[1] - P(a.X, a.Z)[1]) / K, P(b.X, b.Z)[0] - P(a.X, a.Z)[0]);
 
     // The rest's spots (#611): a middle on open sand, each dog REST_GAP_M / 2 from it along the shore, both on
@@ -709,10 +736,23 @@
               r.groundFor = s.throws;
               r.groundAt = 0;
               r.onGround = 0;
+              r.nearAt = false;
+              r.restarted = false;
             }
             if (b.state === "ground") {
               if (!r.groundAt) r.groundAt = s.moveT;
-              if (!r.onGround && (dist(favAt, ballAt) < BALL_AT_M || s.moveT - r.groundAt > 2 * BALL_TURN_MS)) r.onGround = s.moveT;
+              // At it as it lands, but still running on past it (#646): the favourite's first turn starts over, once,
+              // so the turn does not run out while it comes back to the ball.
+              if (r.nearAt && !r.restarted && s.moveT - r.onGround < 2 * BALL_TURN_MS && dist(favAt, ballAt) > BALL_AT_M + BALL_AWAY_M) {
+                r.restarted = true;
+                r.nearAt = false;
+                r.onGround = 0;
+                r.groundAt = s.moveT;
+              }
+              if (!r.onGround && dist(favAt, ballAt) < BALL_AT_M) {
+                r.onGround = s.moveT;
+                r.nearAt = true;
+              } else if (!r.onGround && s.moveT - r.groundAt > 2 * BALL_TURN_MS) r.onGround = s.moveT;
             }
             const at = r.onGround ? s.moveT - r.onGround : 0;
             const turn = at < 2 * BALL_TURN_MS ? 0 : 1 + Math.floor((at - 2 * BALL_TURN_MS) / BALL_TURN_MS);
@@ -723,7 +763,13 @@
           const carrier = b.carrier === "her" ? her : fr;
           // Dropped at the owner's feet: it steps back a little, out of the owner's way, for the next throw.
           const back = { at: b.back ? toward(owner, s.ballFront, 1.6) : s.ballFront, gait: "trot", still: "stand", face: null };
-          const along = { at: toward(carrier, b.carrier === "her" ? fr : her, 1.2), gait: "trot", still: "alert", face: other };
+          // The other one alongside, ALONG_M from the carrier toward where it is. Ahead of the carrier on its way to
+          // where it drops the ball, that spot lay on the carrier's own way (#646): the friend ran in her wake with its
+          // nose at her rear, or ran into it bringing the ball. Then it runs out to the carrier's side, square to its
+          // way, on the side it is already on.
+          const mate = b.carrier === "her" ? fr : her;
+          const ahead = onItsWay(carrier, mate, back.at);
+          const along = { at: ahead ? beside(carrier, mate, back.at, t, env) : toward(carrier, mate, ALONG_M), gait: ahead ? "run" : "trot", still: "alert", face: other };
           return b.carrier === "her" ? { her: back, friend: along } : { friend: back, her: along };
         }
         case "rest":
@@ -1319,6 +1365,7 @@
       // Its mouth going to the ball it is nearer to than she is: no stepping back from her then.
       const q = pickup ? ballPose() : null;
       const first = Boolean(q) && dist(G(d.x, d.y), G(q.x, q.sy)) <= dist(G(dogInfo.x, dogInfo.y), G(q.x, q.sy));
+      keepOffRear(d, dt, t, env, dogInfo, first);
       keepApart(d, dt, dogInfo, first);
       moveOn(d, t, g, dogInfo);
     }
@@ -1340,6 +1387,45 @@
       const [x, y] = P(back.X, back.Z);
       d.x = clamp(x, 20, W - 20);
       d.y = Math.min(y, FM.life.LANE_BOTTOM);
+    }
+
+    // During play the friend's nose never stays at her rear (#646): facing about her way with its nose within
+    // REAR_CLEAR_M of her rear, it sidesteps across her body axis toward the side it is already on, never pushing
+    // her and keeping its heading (turned toward her, a running chaser would steer back in behind her). Every frame,
+    // so no draw of the random puts it there for long. Not while it takes the ball off the sand nearer to it than
+    // she is, never into keepApart's gap round her body (which runs after it), and never off the sand or past the
+    // screen's clamp.
+    function keepOffRear(d, dt, t, env, dogInfo, picking) {
+      if (s.phase !== "play" || picking || !Number.isFinite(dogInfo.heading)) return;
+      const h = dogInfo.heading;
+      if (Math.cos(d.heading - h) <= 0.5) return;
+      const U = FM.estelita.UNIT_M;
+      const sh = FM.estelita.scaleAt(dogInfo.y);
+      const sf = FM.estelita.scaleAt(d.y);
+      const back = (REAR_BACK * FM.space.SIZE.estelitaWithers) / U;
+      const rear = G(dogInfo.x - Math.cos(h) * back * sh, dogInfo.y - Math.sin(h) * back * K * sh);
+      const nose = G(d.x + Math.cos(d.heading) * (NOSE_AHEAD_M / U) * sf, d.y + Math.sin(d.heading) * (NOSE_AHEAD_M / U) * K * sf);
+      const near = dist(rear, nose);
+      if (near >= REAR_CLEAR_M) return;
+      const her = G(dogInfo.x, dogInfo.y);
+      const len = dist(rear, her) || 1;
+      const ax = (her.X - rear.X) / len;
+      const az = (her.Z - rear.Z) / len;
+      const across = (nose.X - rear.X) * -az + (nose.Z - rear.Z) * ax;
+      const step = Math.min(REAR_CLEAR_M - near, STEP_BACK_MS * dt);
+      const me = G(d.x, d.y);
+      const gap = (dogInfo.r || FM.space.FOOTPRINT.estelita) + (d.breed || breed).withers * 0.7;
+      for (const side of across >= 0 ? [1, -1] : [-1, 1]) {
+        const to = { X: me.X - az * side * step, Z: me.Z + ax * side * step };
+        if (dist(to, her) < Math.min(gap, dist(me, her))) continue; // never onto her body: keepApart's gap
+        const kept = onSand(to.X, to.Z, t, env);
+        if (dist(kept, to) > 0.01) continue; // off the sand that way: the other side
+        const [x, y] = P(to.X, to.Z);
+        if (x < 20 || x > W - 20 || y > FM.life.LANE_BOTTOM) continue;
+        d.x = x;
+        d.y = y;
+        return;
+      }
     }
 
     // A spot of the game that one of them cannot reach (a body, a pile or the edge in the way) is given up after

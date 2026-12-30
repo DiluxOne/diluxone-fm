@@ -143,6 +143,26 @@ test("bows, wrestling and the ball for both: friendly geometry all along", () =>
   assert.ok(out.closest > 0.55, `closest ${out.closest.toFixed(2)} m`);
 });
 
+// #646: bringing the ball back, the one without it went to a spot 1.2 m from the carrier toward wherever it already
+// was: ahead of the carrier, that spot was on the carrier's own way, so the friend ran in her wake with its nose at
+// her rear (and behind her, the friend's spot was at her rear). The people's own draws (human.js) are not seeded by
+// the beach's seed, so this pins Math.random to draws that put her ahead of the friend carrying the ball.
+test("bringing the ball back, the other runs beside the carrier, never nose to rear in its wake", () => {
+  const real = Math.random;
+  const seeds = [68, 127, 136, 215]; // each held her nose at the rear 1.3 to 1.7 s before the fix
+  try {
+    for (const seed of seeds) {
+      Math.random = seeded(seed);
+      const out = run({ seconds: 600, friend: { temperament: "hyper", plan: ["bows", "ball", "wrestle"] }, seed: 21 });
+      assert.ok(out.routines.has("ball"), `seed ${seed}: ${out.phases.join(" ")}`);
+      assert.ok(out.longestRear < 1, `seed ${seed}: nose at her rear for ${out.longestRear.toFixed(1)} s in a row`);
+      assert.ok(out.closest > 0.55, `seed ${seed}: closest ${out.closest.toFixed(2)} m`);
+    }
+  } finally {
+    Math.random = real;
+  }
+});
+
 test("temperaments and breeds change the friend; a puppy is small", () => {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   const puppy = FM.friends.createSession({ rnd: seeded(3), temperament: "puppy", breed: "golden" });
@@ -420,6 +440,65 @@ test("at play both dogs carry the tail up and wag it fast, in every routine", ()
       }
     }
     assert.ok(checked > 30 * 5, `${routine}: played for ${(checked / 30).toFixed(1)} s after settling`);
+  }
+});
+
+// #646: placed nose to rear behind her, facing her way, during wrestle and during the ball, the friend steps off
+// her rear within a second (a rear guard every frame, whatever the random drew), never onto her body. Placed again
+// every few seconds of the routine, so it holds wherever the game has them.
+test("put nose to rear behind her in wrestle or the ball, the friend is clear of her rear within 1 s", () => {
+  // And with the people's own draws pinned (human.js is not seeded by the beach's seed): after the ball is dropped
+  // the other one's spot lay on the carrier's way, so these two held its nose at her rear 1.7 s (#646).
+  const real = Math.random;
+  for (const draw of [null, 76, 115]) {
+    if (draw !== null) Math.random = seeded(draw);
+    try {
+      for (const routine of ["wrestle", "ball"]) {
+        const took = [];
+        let placed = null;
+        let next = null;
+        let closest = Infinity;
+        run({
+          seconds: 120,
+          friend: { temperament: "hyper", plan: [routine] },
+          seed: 21,
+          onFrame: ({ FM, t, her, friend, routine: now }) => {
+            if (!friend || now !== routine) return;
+            if (next === null) next = t + 4000; // the routine under way
+            const U = FM.estelita.UNIT_M;
+            const s = (y) => FM.estelita.scaleAt(y);
+            const back = 0.56 * FM.space.SIZE.estelitaWithers;
+            const rear = FM.space.toGround(her.x - Math.cos(her.heading) * (back / U) * s(her.y), her.y - Math.sin(her.heading) * (back / U) * FM.estelita.K * s(her.y));
+            if (placed === null) {
+              if (t < next) return;
+              // Its nose on her rear, facing the way she faces.
+              const [x, y] = FM.space.fromGround(rear.X, rear.Z);
+              friend.heading = her.heading;
+              friend.x = x - Math.cos(her.heading) * (0.4 / U) * s(y);
+              friend.y = y - Math.sin(her.heading) * (0.4 / U) * FM.estelita.K * s(y);
+              placed = t;
+              return;
+            }
+            const nose = FM.space.toGround(friend.x + Math.cos(friend.heading) * (0.4 / U) * s(friend.y), friend.y + Math.sin(friend.heading) * (0.4 / U) * FM.estelita.K * s(friend.y));
+            const a = FM.space.toGround(her.x, her.y);
+            const b = FM.space.toGround(friend.x, friend.y);
+            closest = Math.min(closest, Math.hypot(a.X - b.X, a.Z - b.Z));
+            const same = Math.cos(friend.heading - her.heading) > 0.5;
+            if (!same || Math.hypot(rear.X - nose.X, rear.Z - nose.Z) >= 0.3 || t - placed > 3000) {
+              took.push(t - placed);
+              placed = null;
+              next = t + 3000;
+            }
+          },
+        });
+        assert.ok(took.length >= 5, `${routine} (draw ${draw}): placed ${took.length} times`);
+        const worst = Math.max(...took);
+        assert.ok(worst <= 1000, `${routine} (draw ${draw}): clear of her rear after ${(worst / 1000).toFixed(2)} s at the worst (${took.map((x) => (x / 1000).toFixed(2)).join(", ")})`);
+        assert.ok(closest > 0.55, `${routine} (draw ${draw}): bodies ${closest.toFixed(2)} m apart at the closest`);
+      }
+    } finally {
+      Math.random = real;
+    }
   }
 });
 
