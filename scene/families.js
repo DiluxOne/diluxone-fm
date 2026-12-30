@@ -104,7 +104,7 @@
   const WADE_HOLD_MS = 400; // and keeps them up this long after a step, so a short stop does not drop them
   const FLOAT_DEPTH_M = 0.5; // a float starts only where the water stays this deep until it ends
   const FLOAT_TURN = 2.5; // rad/s: turning to lie along the beach
-  const AFLOAT = 0.05; // how far over their feet's level the water covers someone lying, in shares of their height
+  const AFLOAT = 0.05; // how deep the water covers someone lying on it, in shares of their height
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -355,8 +355,7 @@
 
     // One step toward (X, Z) at speed (m/s): a child keeps near an adult of theirs, nobody steps on Estelita, goes
     // through the piles or the umbrella's pole, or stands in front of her; the step never exceeds MAX_STEP_MS. Whoever
-    // floats stays where they are until they are up.
-    // Returns true once there.
+    // floats stays where they are until they are up. Returns true once there.
     function stepTo(m, g, X, Z, speed, dt, env, dog) {
       if (lying(m) > FM.bodyMoves.UPRIGHT || (m.act && m.act.kind === "float")) return false; // on their back: up first
       let tx = X;

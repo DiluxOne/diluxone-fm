@@ -23,8 +23,8 @@
   const HAND_SPEED = 2.1; // H per second, at most (0.07 H a frame at 30 fps)
   const AMOUNT_SPEED = 4; // per second: from none of the body to all of it in a quarter of a second
   const LEAN_SPEED = 3.4; // rad per second, at most: the neck stays under 0.12 H a frame
-  const UPRIGHT = 0.02; // lying this little (of 1), someone is up
   const LIE_SPEED = 2; // per second, at most: from lying to standing in half a second
+  const UPRIGHT = 0.02; // lying this little (of 1), someone is up
 
   // Where a hand's shoulder is, in shares of H, for a trunk that leans or lies (as scene/human.js poses it): 0.3 along it
   // from the hips. A hand on its way goes round it, SHOULDER_R away at least (or as near as the pose it goes to has it),
