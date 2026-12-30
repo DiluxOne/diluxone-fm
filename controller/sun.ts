@@ -22,9 +22,9 @@ const measure = (v: unknown): v is number => typeof v === "number" && Number.isF
 const timeMs = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v) ? Date.parse(`${v}:00-03:00`) : Number.NaN);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-// The share at `at` (ms), from the latest 3 readings; null when there are fewer, the newest is over 40
-// minutes old or any had too low a sun. The times not measured yet come as null and are skipped, like anything odd or
-// after `at`.
+// The share at `at` (ms), from the latest 3 readings; null when there are fewer, the newest is over 40 minutes
+// old or any had too low a sun. The times not measured yet come as null and are skipped, like anything odd or after
+// `at`.
 export function readSun(body: unknown, at: number): SunAnswer | null {
   const hourly = (body as { hourly?: Record<string, unknown> | null } | null | undefined)?.hourly;
   const ground = list(hourly?.shortwave_radiation);

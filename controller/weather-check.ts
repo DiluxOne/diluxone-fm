@@ -23,7 +23,7 @@ const urlBase = () => process.env.FM_WEATHER_API_BASE || URL_BASE;
 export const TIMEOUT_MS = 10_000; // the models' request, and the measured sun's
 export const SATELLITE_TIMEOUT_MS = 25_000; // the whole lightning ask, which often takes 6 to 10 s (#658)
 export const RAIN_MM = 0.1; // a model says rain with this much or more in its current 15 minutes
-export const MIN_MODELS = 4; // fewer answering: the rain stays the default reading's (and so its clouds, counted apart)
+export const MIN_MODELS = 4; // fewer answering: the rain, or the sky by the models' clouds, stays the default reading's
 export const SATELLITE_EVERY_MS = 5 * 60 * 1000;
 export const SATELLITE_WINDOW_MS = 15 * 60 * 1000;
 
@@ -33,9 +33,9 @@ export type ModelsAnswer = { answered: number; rainy: number[]; clouds?: number[
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-// Reads the models' answer: `minutely_15.precipitation_<model>[0]` and `cloud_cover_<model>[0]` (the current 15 minutes; Open-Meteo's `current`
-// gives only the first model's value when several are asked). A model answered with a finite number >= 0,
-// and a cloud cover is one from 0 to 100.
+// Reads the models' answer: `minutely_15.precipitation_<model>[0]` and `cloud_cover_<model>[0]` (the current 15
+// minutes; Open-Meteo's `current` gives only the first model's value when several are asked). A model answered with a
+// finite number of mm >= 0; its cloud cover is one from 0 to 100, counted apart.
 export function readModels(body: unknown): ModelsAnswer {
   const m = (body as { minutely_15?: Record<string, unknown> } | null)?.minutely_15 ?? {};
   const current = (name: string, valid: (v: number) => boolean) =>
