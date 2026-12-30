@@ -12,7 +12,8 @@
 // A beach group's game (scene/families.js, #577) adds a foot as an anchor (footAnchor: the ball on the sand just ahead
 // of the feet) and the state "rolling" (on the sand or the water, slowing to a stop), and throws from a hand to a
 // hand with toss: the ball is then always in a hand ("held"), at a foot ("foot"), rolling, or on an arc ("flying")
-// with its shadow. Fetch keeps its own states as they were.
+// with its shadow. retarget moves the end of one under way, so a pass meets the hands that wait for it (#668). Fetch
+// keeps its own states as they were.
 //
 // Pure: create/step/pose take plain data (the dog's info() and the person's entity) and return plain data.
 (function (root) {
@@ -154,6 +155,25 @@
     return { state: "rolling", since: t, by, X0: from.X, Z0: from.Z, X: to.X, Z: to.Z, dur: Math.max(250, ((1.6 * d) / Math.max(0.1, speed || 2)) * 1000) };
   }
 
+  // Moves the end of a toss (end { X, Z, h }) or a roll (end { X, Z }) under way at t: it goes on from where it is drawn
+  // now, for the time it has left, to arrive there (#668: a hand that moves while the ball flies to it). The start of its
+  // line moves, not the time gone by (since and dur stay). A ball that has arrived, any other state or an end that is not
+  // a number is left as it was.
+  function retarget(ball, end, t) {
+    const k = clamp((t - ball.since) / ball.dur, 0, 1);
+    const flying = ball.state === "flying";
+    if (!(flying || ball.state === "rolling") || !end || !(k < 1)) return ball;
+    if (!(flying ? [end.X, end.Z, end.h] : [end.X, end.Z]).every(Number.isFinite)) return ball;
+    const e = flying ? k : 1 - (1 - k) * (1 - k); // as pose moves it along its line
+    const from = (a, b, to) => (lerp(a, b, e) - to * e) / (1 - e);
+    const out = { ...ball, X0: from(ball.X0, ball.X, end.X), Z0: from(ball.Z0, ball.Z, end.Z), X: end.X, Z: end.Z };
+    if (flying) {
+      out.h1 = Math.max(0, end.h);
+      out.h0 = from(ball.h0, ball.h1 || 0, out.h1);
+    }
+    return out;
+  }
+
   const touching = (a, b) => Boolean(a && b) && Math.hypot(a.x - b.x, a.y - b.y) <= TOUCH_PX;
 
   // The dog's mouth on the ball resting on the sand: from this frame it is carried. Otherwise it stays.
@@ -244,5 +264,5 @@
     FM.human.drawBall(ctx, q.x, q.y, q.r, tint);
   }
 
-  FM.ball = { mouthAnchor, handAnchor, footAnchor, touching, toss, roll, aimThrow, release, take, drop, lift, step, pose, paint, groundOf, DROP_MS, R_M, TOUCH_PX, MAX_THROW_M, APEX_RANGE_M };
+  FM.ball = { mouthAnchor, handAnchor, footAnchor, touching, toss, roll, retarget, aimThrow, release, take, drop, lift, step, pose, paint, groundOf, DROP_MS, R_M, TOUCH_PX, MAX_THROW_M, APEX_RANGE_M };
 })(typeof self !== "undefined" ? self : this);
