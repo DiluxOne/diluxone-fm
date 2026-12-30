@@ -871,3 +871,52 @@ test("C6: the models' clouds come in the request already made, counted apart fro
   assert.equal(sunny.reading.cloud, 5);
   assert.equal(sunny.record.sky, "sun");
 });
+
+// ---- #660: a measured sun keeps the rain and a far storm off the air ---------------------------------------------------
+test("C1: the answers of 2026-12-29 at 17:40, with the lightning satellite failing, are despejado with no rain and no storm", async () => {
+  present();
+  measured();
+  const now = local("2026-12-29", "17:40");
+  const satellites: [string, (init?: RequestInit) => Promise<Response>][] = [
+    ["503", async () => new Response("down", { status: 503 })],
+    ["no answer in time", (init) => new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)))],
+  ];
+  for (const [failure, satellite] of satellites) {
+    // The default as it was written down, and with the 2 mm the log of 17:39 had.
+    for (const mm of [null, 2]) {
+      const label = `${failure}, ${mm ?? "its own"} mm`;
+      let lightningAsks = 0;
+      const fetcher = async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes("noaa-goes19")) {
+          lightningAsks += 1;
+          return satellite(init);
+        }
+        const body = recorded(isRadiation(u) ? "radiation-2026-12-29.json" : `open-meteo-2026-12-29-${u.includes("models=") ? "models" : "default"}-by-hand.json`);
+        if (mm !== null && body.current) Object.assign(body.current, { precipitation: mm, rain: mm, showers: 0 });
+        return new Response(JSON.stringify(body), { status: 200 });
+      };
+      const records: Recorded[] = [];
+      const sent: Weather[] = [];
+      const weather = startWeather((m) => sent.push(m), {
+        fetch: fetcher,
+        everyMs: 60_000,
+        check: createWeatherCheck({ fetch: fetcher, now: () => now, satelliteTimeoutMs: 100, record: (r) => records.push(r) }).check,
+      });
+      await weather.ready;
+      weather.stop();
+      assert.ok(lightningAsks > 0, `${label}: the satellite was asked`);
+      assert.equal(sent.length, 1, label);
+      const [reading] = sent;
+      assert.equal(reading.code, 0, label);
+      assert.equal(weatherModel.lineText(reading), "28 °C · despejado · Clima: Open-Meteo.com", label);
+      assert.deepEqual(reading.precipitation, { rain: 0, showers: 0, snow: 0 }, label);
+      noStorm(reading, label);
+      assert.equal(weatherModel.visuals(reading).rain, 0, `${label}: no rain drawn`);
+      assert.deepEqual(records, [{
+        models: { answered: 6, rain: 3 }, satellite: "asked", flashes: null, near: null, storm: "unchecked",
+        share: 551 / 747.9, ageMin: 20, sky: "sun", decided: "despejado", default: "tormenta", defaultMm: mm ?? 0.88,
+      }], label);
+    }
+  }
+});
