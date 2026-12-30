@@ -100,3 +100,29 @@ test("C5: Claude switched off by hand, by schedule and by an exception gets no c
   expect((await stack.get("/api/usage")).data.today.skippedOff).toBe(3);
   expect(errors).toEqual([]);
 });
+
+// #531 C1: the daily budget is edited next to Claude's on/off, saved, and Costos shows it read-only with a link back.
+test("#531 C1: the daily budget saves on Claude's page and Costos shows it read-only with a link to Claude", async ({ page }) => {
+  const errors = consoleErrors(page);
+  const section = await open(page);
+  const card = section.locator("#budget-card");
+  await expect(card.locator("#costs-budgets")).toContainText("Claude hoy");
+  await card.locator("#budget-daily").fill("3");
+  await card.locator("#budget-save").click();
+  await expect(page.locator("#toasts")).toContainText("Presupuesto guardado");
+  await expect.poll(async () => (await settings(stack)).budget.dailyUsd).toBe(3);
+  await expect(card.locator("#costs-budgets")).toContainText("de US$ 3,00");
+
+  await page.goto(`${stack.controlUrl}/#/costos`);
+  const costos = page.locator('section.page[data-page="costos"]');
+  const view = costos.locator("#costs-budget-card");
+  await expect(view).toContainText("Claude hoy");
+  await expect(view).toContainText("de US$ 3,00");
+  await expect(view.locator("input, select, textarea, button")).toHaveCount(0);
+  const link = view.getByRole("link", { name: "Cambiar el presupuesto en Claude" });
+  await expect(link).toHaveAttribute("href", "#/claude");
+  await link.click();
+  await expect(page.locator('section.page[data-page="claude"]')).toBeVisible();
+  await expect(page.locator("#budget-daily")).toHaveValue("3");
+  expect(errors).toEqual([]);
+});
