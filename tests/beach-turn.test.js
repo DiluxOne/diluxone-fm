@@ -112,6 +112,19 @@ test("C2: in the same hours each calm lasts from 30 to 90 s, and Estelita has th
   }
 });
 
+test("C3: in the same hours no two groups come in a row, each stays from 2 to 4 minutes, and at least 3 kinds come", () => {
+  let groups = 0;
+  for (const h of hours()) {
+    h.list.forEach((x, i) => assert.ok(i === 0 || x.kind !== "group" || h.list[i - 1].kind !== "group", `seed ${h.seed}: two groups in a row`));
+    // To within a frame: the stay ends on the first frame past its time.
+    for (const ms of h.stays) assert.ok(ms >= 120000 - 1 && ms <= 240000 + FRAME_MS + 1, `seed ${h.seed}: a group stayed ${(ms / 1000).toFixed(1)} s`);
+    groups += h.stays.length;
+    const kinds = new Set(h.list.map((x) => x.kind));
+    assert.ok(kinds.size >= 3, `seed ${h.seed}: only ${[...kinds].join(", ")}`);
+  }
+  assert.ok(groups >= 10, `groups that stayed: ${groups}`);
+});
+
 // ---- the planner itself ----------------------------------------------------------------------------------------
 
 const ALL = ["passer", "greeter", "walker_dog", "loose_dog", "friend", "group"];
@@ -216,4 +229,35 @@ test("the friend and the groups wait while she was alone less than 40% of the la
   p.turn.resume(3990 * SEC);
   assert.equal(p.tick(4090, { allowed: ["friend"] }).due, false, "a visit had the beach for the whole hour");
   assert.equal(p.tick(3990 + 1500, { allowed: ["friend"] }).due, true, "42% of the last hour alone");
+});
+
+test("the kind not seen for longest comes, ties at random, and never a group right after a group", () => {
+  // Each kind once before any comes again, whatever the draw.
+  const firsts = new Set();
+  for (let seed = 1; seed <= 40; seed++) {
+    const p = planner(seed);
+    const order = [];
+    let s = 0;
+    for (let i = 0; i < 12; i++) {
+      const next = p.due(s);
+      order.push(next.kind);
+      p.start(next.kind, next.s);
+      s = next.s + 5;
+      p.tick(s);
+    }
+    firsts.add(order[0]);
+    assert.deepEqual([...order.slice(0, 6)].sort(), [...ALL].sort(), `seed ${seed}: ${order.join(", ")}`);
+    assert.deepEqual(order.slice(6), order.slice(0, 6), `seed ${seed}: then the same order, the oldest first`);
+  }
+  assert.equal(firsts.size, 6, "any kind may be the first");
+
+  const p = planner(5);
+  p.tick(0);
+  p.start("group", 0);
+  p.tick(10);
+  assert.equal(p.tick(200, { allowed: ["group"] }).due, false, "only a group could come: nobody does");
+  assert.deepEqual(p.tick(200, { allowed: ["group", "passer"] }), { due: true, kind: "passer" });
+  p.start("passer", 200);
+  p.tick(210);
+  assert.deepEqual(p.tick(400, { allowed: ["group"] }), { due: true, kind: "group" }, "after someone else, a group again");
 });

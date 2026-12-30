@@ -6,9 +6,9 @@
 // - tick(now, { allowed, density, inFrame }) -> { due, kind }: every frame, ms. allowed: the kinds that may come now;
 //   density: how busy the beach is (1 is normal, 0 brings nobody); inFrame(ids): is any of them still there? While one
 //   happening is on nobody is due; once it is out, a calm of CALM_S at density 1 (divided by the density of each
-//   moment) goes by, and then the allowed kind not seen for longest is due. Nothing changes until start: asked again, it is still due.
-//   The calm is longer after a long happening, and the long kinds wait while Estelita had too little of the last hour
-//   to herself (below).
+//   moment) goes by, and then the allowed kind not seen for longest is due, never a group right after a group.
+//   Nothing changes until start: asked again, it is still due. The calm is longer after a long happening, and the long
+//   kinds wait while Estelita had too little of the last hour to herself (below).
 // - start(kind, ids, now): that kind came in, with these ids.
 // - pause(now) / resume(now): something else has the beach (a visit); it goes on after a fresh calm.
 // - state() -> { on: { kind, ids, since } | null, calmUntil: ms | null (Infinity at density 0), lastSeen: { kind: ms } }.
@@ -30,6 +30,7 @@
   function create(options) {
     const rnd = (options && options.random) || Math.random;
     let on = null; // the happening on the beach: { kind, ids, since }
+    let last = null; // the kind of the latest one
     let paused = false;
     let calm = null; // the calm under way: { from, length }, its length at density 1, ms
     let density = 1; // as of the last tick
@@ -77,7 +78,7 @@
       if (paused || now < calmUntil()) return NOBODY;
       // The kind not seen for longest, one of them at random when several tie (never seen yet).
       const short = aloneShare(now) < ALONE_MIN;
-      const kinds = KINDS.filter((k) => ask.allowed.includes(k) && !(short && LONG_KINDS.includes(k)));
+      const kinds = KINDS.filter((k) => ask.allowed.includes(k) && !(short && LONG_KINDS.includes(k)) && !(k === "group" && last === "group"));
       const oldest = Math.min(...kinds.map(seenAt));
       const next = kinds.filter((k) => seenAt(k) === oldest);
       return next.length ? { due: true, kind: next[Math.floor(rnd() * next.length)] } : NOBODY;
@@ -87,6 +88,7 @@
       tick,
       start(kind, ids, now) {
         on = { kind, ids: [...ids], since: now };
+        last = kind;
         take(now);
         lastSeen[kind] = now;
       },
