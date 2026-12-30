@@ -816,6 +816,9 @@
             k = Math.max(k, HER_CREEP);
           } else if (headOn) shiftZ = clamp(e.dir === 1 ? nearer : farther, zLo, zHi);
           else if (o.static && e.detour) shiftZ = e.detour.Z;
+          // A loose dog already level with the pole or a pile (closer along the beach than the room it needs) goes
+          // round on the side it is on: sent to the other one, a dog running along the foam went through it (#674).
+          else if (o.static && e.kind === "dog" && !e.owner && ahead < need) shiftZ = side >= 0 ? nearer : farther;
           // A dog on the leash goes round the pole or the piles on its person's side: the other way, the rope
           // would wrap round it and hold them both. A big dog with no room on that side (its person passed between
           // the pole and the band's edge, where it does not fit) takes the other: held there, it stood for good.
