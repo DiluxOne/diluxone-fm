@@ -123,6 +123,7 @@ export type SceneMessage =
   | { type: "autopilot"; table: AutopilotTable } // the Piloto automático table, to every scene (#529)
   | { type: "mix"; musicDb: number; effectsDb: number } // the music and effects volumes, to every scene (#529)
   | { type: "schedule"; music: Music } // the autopilot's music for the hour as the controller decided it (#561)
+  | { type: "liveliness"; level: "calm" | "normal" | "lively" } // how lively Estelita is on her own, to every scene (#556)
   | ({ type: "beach" } & BeachSettings); // "Estelita y la playa" (#530), to every scene
 
 // The round's asks with the brain's resolutions read into the messages they resolve, every message of the
