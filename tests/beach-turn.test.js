@@ -31,17 +31,17 @@ function present(life) {
   return out;
 }
 
-// A simulated January hour at 15:00 and 30 °C: { most (happenings in the frame at once), people (at once on the
+// A simulated January hour at 15:00 and 30 °C, or with another saved density, friends' switch, period or weather: { most (happenings in the frame at once), people (at once on the
 // beach), cap, list ([{ key, kind, from, to }] by when each was in the frame, ms), stays (each group's, ms), alone (the
 // share of the hour with nobody in the frame) }.
-function hour(seed, density) {
+function hour(seed, { density = 1, friends = true, period = "day", weather = CLEAR_30 } = {}) {
   const FM = load(["estelita.js", "human.js", "life.js"], { random: seeded(seed + 7919) });
   let now = JANUARY_15H;
   FM.clock = { now: () => new Date(now) };
   const life = FM.life.create({ random: seeded(seed) });
-  if (density !== undefined) FM.life.setBeach({ density });
+  FM.life.setBeach({ density, friends });
   const estelita = FM.estelita.create({ random: seeded(seed + 1) });
-  const env = { estelita: "watching_sea", bpm: 84, period: "day", waves: 0.5, light: 1, weather: CLEAR_30, life };
+  const env = { estelita: "watching_sea", bpm: 84, period, waves: 0.5, light: period === "night" ? 0.4 : 1, weather, life };
   const out = { seed, most: 0, people: 0, cap: FM.life.beach.peopleMax, list: [], stays: [], alone: 0 };
   const seen = new Map();
   const groups = new Map();
@@ -123,6 +123,32 @@ test("C3: in the same hours no two groups come in a row, each stays from 2 to 4 
     assert.ok(kinds.size >= 3, `seed ${h.seed}: only ${[...kinds].join(", ")}`);
   }
   assert.ok(groups >= 10, `groups that stayed: ${groups}`);
+});
+
+test("C7: at lifeDensity 0 nobody comes, and the calm lasts twice as long at 0.5 and half as long at 2", () => {
+  const some = SEEDS.slice(0, 5);
+  for (const seed of some.slice(0, 2)) assert.deepEqual(hour(seed, { density: 0 }).list, [], `seed ${seed}: somebody came at density 0`);
+  const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+  const normal = mean(hours().slice(0, 5).flatMap(calms));
+  for (const [density, times] of [[0.5, 2], [2, 0.5]]) {
+    const all = some.flatMap((seed) => calms(hour(seed, { density })));
+    assert.ok(all.length >= 50, `density ${density}: calms measured: ${all.length}`);
+    for (const ms of all) assert.ok(ms >= 30000 * times && ms <= 90000 * times, `density ${density}: a calm of ${(ms / 1000).toFixed(1)} s`);
+    const ratio = mean(all) / normal;
+    assert.ok(Math.abs(ratio / times - 1) < 0.15, `density ${density}: the calm is ${ratio.toFixed(2)} times as long, not ${times}`);
+  }
+});
+
+test("at night and in the rain fewer come, and with the friends switched off none does", () => {
+  const night = hour(1, { period: "night" });
+  assert.ok(night.list.length >= 3 && night.list.length <= 16, `happenings in an hour of the night: ${night.list.length}`);
+  for (const ms of calms(night)) assert.ok(ms >= 150000, `a calm of ${(ms / 1000).toFixed(1)} s at night`);
+  assert.ok(night.list.every((x) => x.kind !== "friend" && x.kind !== "group"), "no friend and no group at night");
+  const rain = hour(1, { weather: { ...CLEAR_30, precipitation: 0.5 } });
+  assert.ok(rain.list.length >= 3 && rain.list.length <= 14, `happenings in an hour of rain: ${rain.list.length}`);
+  for (const ms of calms(rain)) assert.ok(ms >= 180000, `a calm of ${(ms / 1000).toFixed(1)} s in the rain`);
+  assert.ok(rain.list.every((x) => x.kind !== "friend" && x.kind !== "group"), "no friend and no group in the rain");
+  assert.ok(hour(1, { friends: false }).list.every((x) => x.kind !== "friend"), "no friend with their switch off");
 });
 
 // ---- the planner itself ----------------------------------------------------------------------------------------
@@ -260,4 +286,17 @@ test("the kind not seen for longest comes, ties at random, and never a group rig
   p.start("passer", 200);
   p.tick(210);
   assert.deepEqual(p.tick(400, { allowed: ["group"] }), { due: true, kind: "group" }, "after someone else, a group again");
+});
+
+test("a density change applies at once to the calm under way, and 0 means nobody until it is over 0", () => {
+  const p = planner(4);
+  p.tick(0);
+  const base = p.turn.state().calmUntil / SEC;
+  p.tick(1, { density: 0.5 });
+  assert.equal(p.turn.state().calmUntil / SEC, base * 2);
+  p.tick(2, { density: 2 });
+  assert.equal(p.turn.state().calmUntil / SEC, base / 2);
+  assert.equal(p.due(2, { density: 0 }), null, "an hour at density 0");
+  assert.equal(p.turn.state().calmUntil, Infinity);
+  assert.equal(p.tick(4000, { density: 1 }).due, true, "back over 0, the calm is long over");
 });
