@@ -946,6 +946,12 @@
       return false;
     }
 
+    // Is a beach group's body (a member or a castle) still ahead of a walker on its way, in the frame (#654)?
+    function groupAhead(e) {
+      if (!families || !families.groups.length) return false;
+      return families.bodies().some((b) => (b.x - e.x) * e.dir > 0 && b.x > 0 && b.x < W);
+    }
+
     // Is it a beach group (a member or a castle, scene/families.js) that holds it (#654)?
     function byGroup(e) {
       return Boolean(e.heldWhat) && typeof e.heldWhat.id === "string" && e.heldWhat.id.startsWith("family:");
@@ -1699,6 +1705,8 @@
         k = giveWay(p, dt, t, env, dogInfo, withHer);
         // Visits and a friend's owner on their way in never turn back: held, they wait for her where they are.
         p.free = (!p.visit || p.visit.state === "leaving") && !p.friendSession;
+        // No free way past the beach groups and one of them still ahead (#654): a free walker turns back and leaves.
+        if (p.free && !(t - p.turnedAt < GIVE_UP_MS) && groupAhead(p) && noWay()) turnBack(p, t);
         speed = holdOn(p, k, t, env, p.free) ? 0 : speed * k;
         if (!p.free && t - (p.blockedSince ?? t) > GIVE_UP_MS && p.x > 80 && p.x < W - 80 && !underShade(p)) {
           if (p.visit && p.visit.state === "walking") {

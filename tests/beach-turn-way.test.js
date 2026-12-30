@@ -129,3 +129,56 @@ test("C4: past a group with its castle and a ball game, a walker crosses the who
     assert.ok(longest <= 2000 + 100, `seed ${seed}: the walker stood still ${(longest / 1000).toFixed(1)} s`);
   }
 });
+
+test("C5: with no free way across, a walker due does not come in and gives up within 20 s, and one already in turns back and leaves", () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const b = beach(seed);
+    const { FM } = b;
+    // A group playing ball by the water, and a walker already crossing.
+    FM.life.trigger("family_ball");
+    const playing = b.run(120, () => b.life.families.groups.some((g) => g.ball));
+    assert.ok(playing, `seed ${seed}: the ball game started`);
+    assert.ok(b.life.freeLane(), `seed ${seed}: with the waves at 0.5 there is a free way past the group`);
+    FM.life.trigger("person");
+    b.run(0.1);
+    const me = walkers(b)[0];
+    assert.ok(me, `seed ${seed}: the walker came in`);
+    const from = me.dir;
+    // Just in the frame, with the group ahead of it.
+    b.run(10, () => me.x > 0 && me.x < W);
+    assert.ok(me.x > 0 && me.x < W && !me.turnedBack, `seed ${seed}: the walker is crossing the frame`);
+    assert.ok(familyBodies(b).some((o) => (o.x - me.x) * me.dir > 0), `seed ${seed}: the group is ahead of the walker`);
+
+    // The waves grow: the lane band left by the water is no longer 1.5 m deep with the group on it.
+    b.env.waves = 0.85;
+    b.run(0.1);
+    assert.equal(b.life.freeLane(), null, `seed ${seed}: no free way across`);
+
+    // The one already in turns back and leaves by the side it came from.
+    let lastX = me.x;
+    const left = b.run(60, () => !b.life.entities.includes(me), () => {
+      lastX = me.x;
+    });
+    assert.ok(me.turnedBack >= 1, `seed ${seed}: the walker already in turned back`);
+    assert.ok(left && (from === 1 ? lastX < 0 : lastX > W), `seed ${seed}: it left by the side it came from (came ${from}, last x ${Math.round(lastX)})`);
+
+    // Walkers the beach brings while there is no free way wait out of frame and never come in.
+    FM.life.setBeach({ peopleMax: 4 });
+    FM.life.setDensity(2);
+    let waited = 0;
+    let came = 0;
+    const known = new Set(walkers(b).map((e) => e.id));
+    const watch = () => {
+      assert.equal(b.life.freeLane(), null, `seed ${seed}: the free way stays closed`);
+      waited = Math.max(waited, b.life.waitingWalkers);
+      for (const e of walkers(b)) if (!known.has(e.id)) came++, known.add(e.id);
+    };
+    b.run(40, () => false, watch);
+    assert.ok(waited >= 1, `seed ${seed}: a walker was due and waited`);
+    // No more are due: whoever waits gives up within 20 s, never coming in.
+    FM.life.setDensity(0);
+    b.run(20.5, () => false, watch);
+    assert.equal(came, 0, `seed ${seed}: ${came} walkers came in with no free way`);
+    assert.equal(b.life.waitingWalkers, 0, `seed ${seed}: the walkers waiting gave up`);
+  }
+});
