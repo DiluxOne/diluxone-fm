@@ -7,7 +7,8 @@
 //   runs for it. The ball is always in a hand, at a foot, rolling, or on an arc with its shadow (scene/ball.js).
 //   A pass is thrown with the whole body (#668): each frame's update works out everyone's body and both hands
 //   (moveBodies) before the ball changes hands (ballTurn), so it leaves the very hand that frame draws. Whoever it goes
-//   to puts both hands up for it, and takes it or, now and then, misses it.
+//   to puts both hands up for it, and takes it or, now and then, misses it. A kick (#669) swings the leg through the
+//   ball and leaves the toe of that frame, and whoever it goes to stops it with the foot.
 // - "sand": the children dig a castle by the edge and run from the foam; the adults stay a step away.
 //
 // 2 to 4 minutes after settling the group gathers and leaves: about one in two stops by Estelita on the way (she
@@ -93,6 +94,23 @@
   const FACING = 0.5;
   // A catch, or a miss, from the hands starting up to the ball drawn in; it arrives at FM.bodyMoves.CONTACT of it.
   const REACH_MS = 700;
+  // A kick (#669): whom it goes to is chosen CHOOSE_MS after the ball got to the foot, and the ball leaves at least
+  // KICK_AFTER_MS later, at FM.bodyMoves.KICK_CONTACT of a swing of KICK_MS. The swing starts once the kicker faces them
+  // within SQUARE rad and stands on both feet (STILL of a step at most), so the planted foot does not slide or turn. The
+  // flick up is a swing too, the ball leaving FLICK_AFTER_MS after it got to the foot.
+  const KICK_MS = 800;
+  const CHOOSE_MS = 400;
+  const KICK_AFTER_MS = 500;
+  const FLICK_AFTER_MS = 900;
+  const SLACK_MS = 100; // a start this late at most, by the frames, still leaves the ball on time (onTime)
+  const SQUARE = 0.05;
+  const STILL = 0.1;
+  // The drop from the hands to the foot: HOLD_MS after it was picked up it leaves them and takes DROP_MS to the sand; the
+  // move, of LET_GO_MS, starts DROP_LEAD_MS before, so both hands are in front by then.
+  const HOLD_MS = 1200;
+  const DROP_MS = 380;
+  const LET_GO_MS = 1100;
+  const DROP_LEAD_MS = 320;
   const MISS_GAP_M = 0.3; // a ball that is missed goes by at least this far from the hands, where there is room
   const LAST_MS = 100; // the ball goes to where the hands will be, and in its last moment to where they are
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
@@ -269,7 +287,7 @@
         X: FM.space.toGround(x0, FM.space.fromGround(0, g.camp.Z + SLOTS[i][1])[1]).X, Z: g.camp.Z + SLOTS[i][1], x: 0, y: 0,
         heading: g.dir === 1 ? 0 : Math.PI, v: 0, depth: 0, cover: 0, lift: 0, wet: 0, act: null, nextAct: 0,
         crouch: 0, wave: 0, pet: 0, gesture: null, hand: null, hands: null, holding: false, target: null, aside: null,
-        body: null, move: null, throw: null, throws: 0, reach: null,
+        body: null, move: null, throw: null, throws: 0, kick: null, reach: null,
       };
       m.mover = FM.bodyMoves.create({ seed: Math.imul(m.id, 2654435761), child });
       m.Hm = look.H * FM.estelita.UNIT_M;
@@ -449,6 +467,13 @@
     function footPoint(m) {
       return FM.ball.footAnchor(m);
     }
+    const onSand = ({ X, Z }) => ({ X, Z, h: 0 }); // as a toss's end
+    // The ball at a member's foot as their body sees it, in shares of their height (FM.bodyMoves' `at`).
+    const ballAtFoot = (m) => ({ f: m.footM / m.Hm, l: 0, h: FM.ball.R_M / m.Hm });
+    // The moves whose hands a ball in the air goes to: a catch as it arrives, and a flick up to their own.
+    const CAUGHT = { move: "catch", k: FM.bodyMoves.CONTACT };
+    const FLICKED = { move: "kick", k: 1, both: true };
+    const NO_POSE = {};
 
     // A point past the one the ball was meant for, on dry sand inside the frame.
     function pastOf(to, from, env, meters) {
@@ -514,7 +539,8 @@
           // Facing whoever has the ball (the holder faces the one they pass to).
           const holder = b && byId(g, b.by);
           const look = b && b.by === m.id && b.to ? byId(g, b.to) : holder && holder !== m ? holder : null;
-          if (look) face(m, look.X, look.Z, dt);
+          // Not while they kick: they would turn on the planted foot after whoever runs for it.
+          if (look && !m.kick) face(m, look.X, look.Z, dt);
         }
         if (dribbling && there) b.back = false;
       });
@@ -541,13 +567,19 @@
           if (holder.throw.k >= holder.throw.plan.release) release(g, holder, t, env);
           return;
         }
-        if (!ready || t - b.since < (b.to ? 0 : 1200)) return;
+        if (!ready) return;
         if (g.mode === "kick") {
-          // Down to the foot first: a short drop from the hand.
-          const to = footPoint(holder);
-          g.ball = { ...FM.ball.toss(handPoint(holder), { X: to.X, Z: to.Z, h: 0 }, t, holder.id, { apex: 0.05, dur: 380 }), kind: "drop" };
+          // Down to the foot first: a short drop from the hands, once they have brought it in front.
+          const held = t - b.since;
+          if (!holder.reach) {
+            if (held >= HOLD_MS - DROP_LEAD_MS) holder.reach = { move: "stop", both: true, at: onTime(b.since + HOLD_MS, DROP_LEAD_MS, t) + DROP_MS, ms: LET_GO_MS, point: ballAtFoot(holder) };
+          } else if (t >= holder.reach.at - DROP_MS) {
+            g.ball = { ...FM.ball.toss(handPoint(holder), onSand(footPoint(holder)), t, holder.id, { apex: 0.05, dur: DROP_MS }), kind: "drop" };
+            holder.reach.at = t + DROP_MS;
+          }
           return;
         }
+        if (t - b.since < (b.to ? 0 : HOLD_MS)) return;
         if (!b.to) {
           b.to = pickTo().id; // turn to them first
           b.since = t;
@@ -558,10 +590,12 @@
       }
       if (b.state === "flying") {
         if (t - b.since < b.dur) {
-          if (b.kind !== "throw" || b.miss) return;
-          // It goes to the hands that wait for it, wherever they are by now.
-          const to = byId(g, b.to);
-          g.ball = FM.ball.retarget(b, b.since + b.dur - t > LAST_MS ? catchPoint(g, to, t) : handPoint(to), t);
+          // It goes to the hands, or the foot, that wait for it, wherever they are by now.
+          if (b.kind === "drop") g.ball = FM.ball.retarget(b, onSand(footPoint(holder)), t);
+          else if (!b.miss) {
+            const [to, move] = b.kind === "up" ? [holder, FLICKED] : [byId(g, b.to), CAUGHT];
+            g.ball = FM.ball.retarget(b, b.since + b.dur - t > LAST_MS ? catchPoint(g, to, t, move) : handPoint(to), t);
+          }
           return;
         }
         if (b.kind === "drop") g.ball = { state: "foot", by: b.by, since: t };
@@ -585,28 +619,59 @@
           return;
         }
         if (t - b.since >= b.dur) g.ball = { state: "foot", by: b.to, since: t };
+        else g.ball = FM.ball.retarget(b, footPoint(byId(g, b.to)), t);
         return;
       }
       if (b.state === "foot") {
-        if (b.back || !ready || t - b.since < 900) return;
-        if (g.mode === "throw") {
-          // Up from the foot to the hand.
-          const from = footPoint(holder);
-          g.ball = { ...FM.ball.toss({ X: from.X, Z: from.Z, h: 0 }, handPoint(holder), t, holder.id, { apex: 0.25, dur: 420 }), kind: "up" };
+        if (b.back || !ready) return;
+        if (holder.kick) {
+          // Swinging: the ball leaves in the frame the toe reaches it (moveBodies holds the swing there for it).
+          if (!holder.kick.hit && holder.kick.k >= FM.bodyMoves.KICK_CONTACT) hitBall(g, holder, t, env);
           return;
         }
-        const to = pickTo();
-        const miss = !to.child && !to.wards && rnd() < MISS;
-        const from = footPoint(holder);
-        const end = miss ? pastOf(footPoint(to), from, env, 1.6 + rnd() * 1.2) : footPoint(to);
-        g.ball = { ...FM.ball.roll(from, end, t, holder.id, 3.2), to: to.id, miss, ...(miss && { chaser: to.id }) };
+        const lead = FM.bodyMoves.KICK_CONTACT * KICK_MS; // the swing, until the toe is at the ball
+        if (g.mode === "throw") {
+          if (t - b.since >= FLICK_AFTER_MS - lead) startKick(holder, true, onTime(b.since + FLICK_AFTER_MS, lead, t));
+        } else if (!b.to) {
+          // Turn to them first; kept, never drawn again, if the game stops before the kick.
+          if (t - b.since >= CHOOSE_MS) Object.assign(b, { to: pickTo().id, chosen: t });
+        } else if (t - b.chosen >= KICK_AFTER_MS - lead && offLine(holder, byId(g, b.to)) <= SQUARE) startKick(holder, false, onTime(b.chosen + KICK_AFTER_MS, lead, t));
       }
+    }
+
+    // How far m is from facing `to`, in radians.
+    function offLine(m, to) {
+      const err = Math.atan2(-(to.Z - m.Z), to.X - m.X) - m.heading;
+      return Math.abs(Math.atan2(Math.sin(err), Math.cos(err)));
+    }
+
+    // When what takes `lead` ms to get to happens, if it starts at t: on time when that is a frame or so late (the move
+    // then starts that much in), else after the whole of it.
+    const onTime = (due, lead, t) => (t + lead - due > SLACK_MS ? t + lead : due);
+
+    // The swing of a kick, or of a flick up to their own hands (both), once they stand still: the toe at the ball at `at`.
+    function startKick(m, both, at) {
+      if (m.human.legs(NO_POSE).moving <= STILL) m.kick = { k: 0, at, both, hit: false, point: ballAtFoot(m) };
+    }
+
+    // The toe is at the ball: it rolls to the one chosen, or past them, or it goes up to their own hands.
+    function hitBall(g, m, t, env) {
+      const from = footPoint(m);
+      Object.assign(m.kick, { hit: true, at: t });
+      if (m.kick.both) {
+        g.ball = { ...FM.ball.toss(onSand(from), catchPoint(g, m, t, FLICKED), t, m.id, { apex: 0.25, dur: 420 }), kind: "up" };
+        return;
+      }
+      const to = byId(g, g.ball.to);
+      const miss = !to.child && !to.wards && rnd() < MISS;
+      const end = miss ? pastOf(footPoint(to), from, env, 1.6 + rnd() * 1.2) : footPoint(to);
+      g.ball = { ...FM.ball.roll(from, end, t, m.id, 3.2), to: to.id, miss, ...(miss && { chaser: to.id }) };
+      if (!miss) to.reach = { move: "stop", at: t + g.ball.dur, point: ballAtFoot(to) };
     }
 
     // The wind-up of a pass to `to`, chosen `age` ms ago: from their own stream (never the beach's), a child's shorter.
     function startThrow(m, to, age) {
-      const err = Math.atan2(-(to.Z - m.Z), to.X - m.X) - m.heading;
-      if (Math.abs(Math.atan2(Math.sin(err), Math.cos(err))) > FACING) return;
+      if (offLine(m, to) > FACING) return;
       const own = FM.bodyMoves.stream(Math.imul(m.id, 2654435761) ^ Math.imul(m.throws + 1, 40503));
       const plan = FM.human.throwPlan(own, { distM: dist(m, to), child: m.child });
       if (age < RELEASE_MS - plan.release * plan.durMs) return;
@@ -618,17 +683,17 @@
     function release(g, m, t, env) {
       const to = byId(g, g.ball.to);
       const miss = !to.child && !to.wards && rnd() < MISS;
-      const end = miss ? { ...pastOf(to, m, env, 1.8 + rnd() * 1.4), h: 0 } : catchPoint(g, to, t);
+      const end = miss ? { ...pastOf(to, m, env, 1.8 + rnd() * 1.4), h: 0 } : catchPoint(g, to, t, CAUGHT);
       g.ball = { ...FM.ball.toss(handPoint(m), end, t, m.id, { apex: 1.1 }), kind: "throw", to: to.id, miss };
       m.throw.released = true;
       to.reach = miss ? { move: "miss", ...missed(g, g.ball, m, to, t) } : { move: "catch", at: t + g.ball.dur, point: null };
       to.move = to.reach.move;
     }
 
-    // Where the ball will meet a member's hands: their hand once it is up for it.
-    function catchPoint(g, m, t) {
+    // Where the ball will meet a member's hands: their hand once it is up for it, in the move they do (CAUGHT, FLICKED).
+    function catchPoint(g, m, t, move) {
       const pose = poseOf(g, m, t);
-      const [x, y] = handsOf(m, { ...pose, body: m.mover.goal({ move: "catch", k: FM.bodyMoves.CONTACT }) })[1];
+      const [x, y] = handsOf(m, { ...pose, body: m.mover.goal(move) })[1];
       return pointAt(m, { x, y });
     }
 
@@ -672,12 +737,36 @@
           w.k = clamp(w.k + ((w.released || ready ? 1 : -1) * dt * 1000) / w.plan.durMs, 0, 1);
           if (w.k === (w.released ? 1 : 0)) m.throw = null;
         }
-        const reach = m.reach && FM.bodyMoves.CONTACT + (t - m.reach.at) / REACH_MS; // how far into a catch or a miss
+        const walking = m.v > 0.05; // on their own feet: no kick or stop holds one of them in place
+        if (m.kick) swing(g, m, t, ready, walking);
+        // About to drop the ball: a game that stops keeps it in the hands, and they wait in front to let it go.
+        const holding = Boolean(m.reach && m.reach.both && g.ball && g.ball.state === "held");
+        if (holding && !ready) m.reach = null;
+        let reach = m.reach && FM.bodyMoves.CONTACT + (t - m.reach.at) / (m.reach.ms || REACH_MS); // how far into a catch, a miss or a stop
+        if (holding && m.reach) reach = Math.min(reach, FM.bodyMoves.CONTACT - DROP_MS / LET_GO_MS);
         if (m.reach && reach >= 1) m.reach = null;
-        m.move = m.throw ? "throw" : m.reach ? m.reach.move : null;
-        m.body = m.mover.step(elapsed, { move: m.move || "rest", k: m.throw ? m.throw.k : m.reach ? reach : 0, t, at: m.reach ? m.reach.point : null });
+        // The foot goes out for the ball only in its last moment.
+        const reaching = m.reach && !(m.reach.move === "stop" && (reach < 0 || walking)) ? m.reach : null;
+        const now = m.throw ? { move: "throw", k: m.throw.k } : m.kick ? { move: "kick", k: m.kick.k, at: m.kick.point, both: m.kick.both } : reaching ? { move: reaching.move, k: reach, at: reaching.point, both: reaching.both } : null;
+        m.move = now ? now.move : null;
+        m.body = m.mover.step(elapsed, { move: "rest", k: 0, at: null, ...now, t });
         setHands(g, m, t);
       }
+    }
+
+    // A kick's swing goes on by the clock, as the ball does. Until the toe is at the ball it waits there for it (ballTurn,
+    // this same frame) and a game that stops drops it, the ball at the foot; then it runs to its end, unless they walk.
+    function swing(g, m, t, ready, walking) {
+      const w = m.kick;
+      if (w.hit ? walking : !ready) {
+        m.kick = null;
+        return;
+      }
+      const { KICK_CONTACT } = FM.bodyMoves;
+      // The very contact from its time on, whatever the rounding.
+      w.k = t >= w.at && !w.hit ? KICK_CONTACT : clamp(KICK_CONTACT + (t - w.at) / KICK_MS, 0, 1);
+      // The hands wait up for the ball they flicked, however long the frames take.
+      if (w.k === 1 && !(g.ball && g.ball.kind === "up")) m.kick = null;
     }
 
     // How a member is drawn: where (their feet on screen and the figure's scale) and the figure's options but the

@@ -100,16 +100,20 @@ function backAndForth(b) {
   };
 }
 
-// Is a member of a group touching this visitor, or standing right ahead of them on their way to her? What, or null.
+// Is a member of a group touching this visitor (walking or not), or standing right ahead of them on their way to her?
+// What, or null.
 function inTheWay(b, v) {
   const p = b.ground(v);
   const her = b.ground(b.her);
+  const walkingAside = new Set(b.families.groups.flatMap((g) => g.members).filter((m) => m.aside && m.v > 0.5).map((m) => m.id));
   for (const m of members(b)) {
     if (m.depth > 0.05) continue;
     const r = (m.child ? 0.2 : b.FM.space.FOOTPRINT.person) + b.FM.space.FOOTPRINT.person;
     const q = { X: m.X, Z: m.Z };
     const d = Math.hypot(q.X - p.X, q.Z - p.Z);
     if (d < r) return `${m.id} touches them (${d.toFixed(2)} m)`;
+    // Someone walking to their place aside does not stand there: they are leaving the visitor's row as they come in.
+    if (walkingAside.has(m.id)) continue;
     const ahead = (q.X - p.X) * v.dir;
     if (ahead > 0 && ahead < 1.2 && (her.X - q.X) * v.dir > 0 && Math.abs(q.Z - p.Z) < r) return `${m.id} stands ${ahead.toFixed(2)} m ahead`;
   }
