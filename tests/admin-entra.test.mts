@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import path from "node:path";
 import { createAccessVerifier } from "../controller/access.ts";
-import { adminIdentityFromEnv, createAdminGuard, type AdminGuardOptions, type AdminIdentitySource } from "../controller/admin-guard.ts";
+import { adminIdentityFromEnv, createAdminGuard, requireAdminIdentity, type AdminGuardOptions, type AdminIdentitySource } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
@@ -254,6 +254,27 @@ test("C4: Entra with Cloudflare or Tailscale variables, nobody allowed, or a bad
     assert.match(control.stderr, reason);
     assert.doesNotMatch(control.stdout, /control center \(production\) on/);
   }
+});
+
+// The container's stricter check (infra/container/supervisor.ts) knows Entra too, instead of asking it for Cloudflare's variables.
+test("C4: the container starts with one complete Entra source, and an incomplete or mixed one is refused naming what is wrong", () => {
+  let identity: AdminIdentitySource | undefined;
+  assert.doesNotThrow(() => (identity = requireAdminIdentity(ENTRA_ENV)), "a complete Entra source is enough");
+  assert.deepEqual(identity, { kind: "entra", tenantId: TENANT, clientId: CLIENT, allowed: ["dilo@example.com", PABLO_OID] });
+  for (const name of ["FM_ENTRA_TENANT_ID", "FM_ENTRA_CLIENT_ID", "FM_ENTRA_ALLOWED", "FM_PUBLIC_ORIGIN"]) {
+    assert.throws(() => requireAdminIdentity({ ...ENTRA_ENV, [name]: undefined }), new RegExp(`FM_ADMIN_IDENTITY=entra needs .*${name}`));
+  }
+  assert.throws(() => requireAdminIdentity({ ...ENTRA_ENV, FM_TS_ALLOWED_LOGINS: "dilo@example.com" }), /one identity source/);
+
+  // The supervisor itself goes past the identity to its next check, the database, which is not there.
+  const supervisor = spawnSync(process.execPath, [path.join(import.meta.dirname, "../infra/container/supervisor.ts")], {
+    env: { PATH: process.env.PATH, FM_MODE: "production", ...ENTRA_ENV },
+    encoding: "utf8",
+    timeout: 15000,
+  });
+  assert.equal(supervisor.status, 1);
+  assert.match(supervisor.stderr, /FM_DATABASE_URL/);
+  assert.doesNotMatch(supervisor.stderr, /FM_CF_ACCESS|FM_ADMIN_IDENTITY/);
 });
 
 test("C5: Cloudflare and Tailscale still answer 403 and ignore an Entra token", async () => {

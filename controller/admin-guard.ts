@@ -121,10 +121,11 @@ function bareHttpsOrigin(value: string | undefined): boolean {
 // The container's stricter check (#505, infra/container/supervisor.ts): one complete identity source or no start at
 // all. On top of adminIdentityFromEnv's refusals, Cloudflare needs both FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD
 // (a host still starts without them, with only the emergency door), and Tailscale's logins next to Cloudflare are
-// two sources at once. The reasons name variables only, never their values.
+// two sources at once; Tailscale and Entra come out of it already complete. The reasons name variables only, never
+// their values.
 export function requireAdminIdentity(env: Record<string, string | undefined>): AdminIdentitySource {
   const identity = adminIdentityFromEnv(env);
-  if (identity.kind === "tailscale") return identity;
+  if (identity.kind !== "cloudflare") return identity;
   if (!env.FM_CF_ACCESS_TEAM_DOMAIN || !env.FM_CF_ACCESS_AUD) throw new Error("FM_ADMIN_IDENTITY=cloudflare needs both FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD");
   if (env.FM_TS_ALLOWED_LOGINS) throw new Error("FM_TS_ALLOWED_LOGINS cannot be set together with Cloudflare Access: one identity source only");
   return identity;
