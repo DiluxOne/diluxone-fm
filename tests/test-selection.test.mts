@@ -52,6 +52,15 @@ test("C2: a path the map does not have runs every suite, and the log names that 
   assert.throws(() => selectTests(["scene/styles.css"], { entries: "x" }), /invalid test map/);
 });
 
+test("C2: a deleted test the map still names runs every suite, and one it does not name runs the smoke set", () => {
+  const gone = { exists: () => false };
+  const named = selectTests(["tests/type-scale.test.js"], map, gone);
+  assert.equal(named.all, true, "the map's own test then says the map is behind");
+  assert.deepEqual(named.unmapped, [{ path: "tests/type-scale.test.js", reason: "a deleted test the map still names" }]);
+  const unnamed = selectTests(["tests/never-mapped.test.js"], map, gone);
+  assert.deepEqual([unnamed.all, unnamed.unit, unnamed.e2e], [false, [...map.smoke.unit].sort(), [...map.smoke.e2e].sort()]);
+});
+
 // C4: a throwaway repository where main moved after the branch: make pre-pr (the branch, merge base with origin/main,
 // with its working tree), the pull request (GitHub's merge commit, merge base with the event's base sha) and the merge
 // queue (the group's commit, its base sha) see the same change and choose the same tests.

@@ -90,6 +90,7 @@ export function selectTests(changedPaths, map, { exists = () => true } = {}) {
   const problems = mapProblems(map);
   if (problems.length) throw new Error(`invalid test map: ${problems.join("; ")}`);
   const entries = map.entries.map((e) => ({ ...e, re: globRegExp(e.glob) }));
+  const named = new Set([...map.entries, map.smoke].flatMap((e) => [...e.unit, ...e.e2e]));
   const unmapped = [];
   const why = new Map();
   let smoke = false;
@@ -101,8 +102,10 @@ export function selectTests(changedPaths, map, { exists = () => true } = {}) {
     if (typeof p !== "string" || !p || /[\n\r]/.test(p)) throw new Error(`a changed path cannot be read: ${JSON.stringify(p)}`);
     if (DECIDES.includes(p)) { unmapped.push({ path: p, reason: "it decides what runs" }); continue; }
     if (UNIT_TEST.test(p) || E2E_SPEC.test(p)) {
-      // A test file maps to itself; a deleted one runs nothing.
-      if (exists(p)) { choose(p, p); smoke = true; }
+      // A test file maps to itself. A deleted one cannot run: the smoke set does, or every suite while the map names it.
+      if (exists(p)) choose(p, p);
+      else if (named.has(p)) unmapped.push({ path: p, reason: "a deleted test the map still names" });
+      smoke = true;
       continue;
     }
     const hits = entries.filter((e) => e.re.test(p));
@@ -166,7 +169,7 @@ export function parseChangedLines(diff) {
       continue;
     }
     if (line.startsWith("+++ ")) {
-      const name = line.slice(4);
+      const name = line.slice(4).replace(/\t$/, ""); // git ends a name that holds a space with a tab
       file = name === "/dev/null" ? null : name.replace(/^b\//, "");
       continue;
     }

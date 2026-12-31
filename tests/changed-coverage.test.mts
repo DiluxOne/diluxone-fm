@@ -82,7 +82,7 @@ test("C7: coverage-report.mjs --scope changed passes saying no test ran when the
   assert.match(bad.stderr, /--selection/);
 });
 
-test("C7: a changed line that looks like a diff header stays a line, and a path outside ASCII keeps its name", async () => {
+test("C7: a changed line that looks like a diff header stays a line, and a path outside ASCII or with a space keeps its name", async () => {
   const diff = ["--- a/scene/a.js", "+++ b/scene/a.js", "@@ -2 +2,2 @@", "-x", "+++ counter;", "+y", "@@ -9,0 +11 @@", "+z", ""].join("\n");
   assert.deepEqual(parseChangedLines(diff), { "scene/a.js": [2, 3, 11] });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "changed-lines-"));
@@ -95,11 +95,13 @@ test("C7: a changed line that looks like a diff header stays a line, and a path 
     git("init", "-q");
     for (const [k, v] of [["user.email", "t@example.invalid"], ["user.name", "t"], ["commit.gpgsign", "false"], ["diff.mnemonicPrefix", "true"]]) git("config", k, v);
     fs.writeFileSync(path.join(dir, "ñandú.js"), "a\n");
+    fs.writeFileSync(path.join(dir, "two words.js"), "a\n");
     git("add", "-A");
     git("commit", "-q", "-m", "a");
     fs.writeFileSync(path.join(dir, "ñandú.js"), "a\nb\n");
+    fs.writeFileSync(path.join(dir, "two words.js"), "a\nb\n");
     const change = await changeSince(dir, git("rev-parse", "HEAD"), { worktree: true });
-    assert.deepEqual(change, { paths: ["ñandú.js"], changedLines: { "ñandú.js": [2] } });
+    assert.deepEqual(change, { paths: ["two words.js", "ñandú.js"], changedLines: { "two words.js": [2], "ñandú.js": [2] } });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
