@@ -2,14 +2,17 @@
 // each, in beachwear. Besides the passers-by of scene/life.js, they settle on a towel and do one thing together:
 //
 // - "sea": they walk into the water, which covers them by the depth where they stand (depthAt: knee, waist, chest);
-//   they jump a wave, splash or float, and come out wet. Children stay at knee depth at most, an adult near them.
+//   they raise their arms wading in, jump a wave, splash or float on their back, and come out wet. Children stay at
+//   knee depth at most, an adult near them.
 // - "ball": two or more throw or kick a ball to each other at the water's edge; now and then one misses it and
 //   runs for it. The ball is always in a hand, at a foot, rolling, or on an arc with its shadow (scene/ball.js).
 //   A pass is thrown with the whole body (#668): each frame's update works out everyone's body and both hands
 //   (moveBodies) before the ball changes hands (ballTurn), so it leaves the very hand that frame draws. Whoever it goes
 //   to puts both hands up for it, and takes it or, now and then, misses it. A kick (#669) swings the leg through the
 //   ball and leaves the toe of that frame, and whoever it goes to stops it with the foot.
-// - "sand": the children dig a castle by the edge and run from the foam; the adults stay a step away.
+// - "sand": the children dig a castle by the edge, with both hands, and run from the foam; the adults stay a step away
+//   and now and then help.
+// The castle's and the sea's bodies (#670) are poses of scene/body-moves.js too: here is only who does which and when.
 //
 // 2 to 4 minutes after settling the group gathers and leaves: about one in two stops by Estelita on the way (she
 // comes and one of them pets her), the others wave and go. Every group ends past the frame's edge.
@@ -113,6 +116,13 @@
   const DROP_LEAD_MS = 320;
   const MISS_GAP_M = 0.3; // a ball that is missed goes by at least this far from the hands, where there is room
   const LAST_MS = 100; // the ball goes to where the hands will be, and in its last moment to where they are
+  // The bodies at the castle and in the sea (#670).
+  const DIG_MS = 2400; // one cycle: into the sand, up with it, two pats
+  const WADE_DEPTH_M = 0.1; // from this deep (a child, their share of it), whoever walks raises their arms
+  const WADE_HOLD_MS = 400; // and keeps them up this long after a step, so a short stop does not drop them
+  const FLOAT_DEPTH_M = 0.5; // a float starts only where the water stays this deep until it ends
+  const FLOAT_TURN = 2.5; // rad/s: turning to lie along the beach
+  const AFLOAT = 0.05; // how deep the water covers someone lying on it, in shares of their height
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -287,9 +297,11 @@
         X: FM.space.toGround(x0, FM.space.fromGround(0, g.camp.Z + SLOTS[i][1])[1]).X, Z: g.camp.Z + SLOTS[i][1], x: 0, y: 0,
         heading: g.dir === 1 ? 0 : Math.PI, v: 0, depth: 0, cover: 0, lift: 0, wet: 0, act: null, nextAct: 0,
         crouch: 0, wave: 0, pet: 0, gesture: null, hand: null, hands: null, holding: false, target: null, aside: null,
-        body: null, move: null, throw: null, throws: 0, kick: null, reach: null,
+        body: null, move: null, throw: null, throws: 0, kick: null, reach: null, digging: false, wadeUntil: 0,
       };
-      m.mover = FM.bodyMoves.create({ seed: Math.imul(m.id, 2654435761), child });
+      const seed = Math.imul(m.id, 2654435761);
+      m.mover = FM.bodyMoves.create({ seed, child });
+      m.phase = FM.bodyMoves.stream(seed)(); // where in a dig's cycle they are: two of them never dig in step
       m.Hm = look.H * FM.estelita.UNIT_M;
       m.footM = FOOT_M * m.scale;
       setScreen(m);
@@ -360,9 +372,10 @@
     }
 
     // One step toward (X, Z) at speed (m/s): a child keeps near an adult of theirs, nobody steps on Estelita, goes
-    // through the piles or the umbrella's pole, or stands in front of her; the step never exceeds MAX_STEP_MS.
-    // Returns true once there.
+    // through the piles or the umbrella's pole, or stands in front of her; the step never exceeds MAX_STEP_MS. Whoever
+    // floats stays where they are until they are up. Returns true once there.
     function stepTo(m, g, X, Z, speed, dt, env, dog) {
+      if (lying(m) > FM.bodyMoves.UPRIGHT || (m.act && m.act.kind === "float")) return false; // on their back: up first
       let tx = X;
       let tz = Math.max(Z, ZMIN());
       let sp = speed;
@@ -434,9 +447,9 @@
       return [nx, nz];
     }
 
-    function turnTo(m, heading, dt) {
+    function turnTo(m, heading, dt, rate = 6) {
       const err = Math.atan2(Math.sin(heading - m.heading), Math.cos(heading - m.heading));
-      m.heading += clamp(err, -6 * dt, 6 * dt);
+      m.heading += clamp(err, -rate * dt, rate * dt);
     }
 
     // Facing a point on the ground (a turn on the spot).
@@ -747,9 +760,15 @@
         if (m.reach && reach >= 1) m.reach = null;
         // The foot goes out for the ball only in its last moment.
         const reaching = m.reach && !(m.reach.move === "stop" && (reach < 0 || walking)) ? m.reach : null;
-        const now = m.throw ? { move: "throw", k: m.throw.k } : m.kick ? { move: "kick", k: m.kick.k, at: m.kick.point, both: m.kick.both } : reaching ? { move: reaching.move, k: reach, at: reaching.point, both: reaching.both } : null;
-        m.move = now ? now.move : null;
-        m.body = m.mover.step(elapsed, { move: "rest", k: 0, at: null, ...now, t });
+        const now = m.throw ? { move: "throw", k: m.throw.k } : m.kick ? { move: "kick", k: m.kick.k, at: m.kick.point, both: m.kick.both } : reaching ? { move: reaching.move, k: reach, at: reaching.point, both: reaching.both } : seaOrSand(g, m, t);
+        m.move = now.move;
+        m.body = m.mover.step(elapsed, { k: 0, at: null, ...now, move: now.move || "rest", t });
+        // Lying back, their feet leave the bottom: the body comes up to the surface as it lies down.
+        const up = lying(m);
+        if (up > 0) {
+          m.lift = Math.max(m.lift, up * Math.max(0, m.depth - AFLOAT * m.Hm));
+          m.cover = Math.max(0, m.depth - m.lift);
+        }
         setHands(g, m, t);
       }
     }
@@ -767,6 +786,22 @@
       w.k = t >= w.at && !w.hit ? KICK_CONTACT : clamp(KICK_CONTACT + (t - w.at) / KICK_MS, 0, 1);
       // The hands wait up for the ball they flicked, however long the frames take.
       if (w.k === 1 && !(g.ball && g.ball.kind === "up")) m.kick = null;
+    }
+
+    // How far onto their back a member's body is, 0..1.
+    const lying = (m) => (m.body ? m.body.lie * m.body.amount : 0);
+
+    // What someone does with their body in the sea or at the castle (#670): { move, k, at }, move null for nothing.
+    function seaOrSand(g, m, t) {
+      const water = { f: 0, l: 0, h: m.depth / m.Hm }; // its surface, from the ground under them
+      if (m.act) return { move: m.act.kind, k: clamp((t - m.act.start) / m.act.dur, 0, 1), at: water };
+      const inWater = m.depth > WADE_DEPTH_M * m.scale;
+      if (inWater && m.v > 0.05) m.wadeUntil = t + WADE_HOLD_MS;
+      if (inWater && t < m.wadeUntil) return { move: "wade", k: clamp(m.depth / (0.15 * m.Hm), 0, 1), at: water };
+      if (!m.digging) return { move: null };
+      // The castle's near side: its drawn base and its height there. Each one at their own moment of the cycle.
+      const { w, h } = castleSize(g.castle);
+      return { move: "dig", k: (t / DIG_MS + m.phase) % 1, at: { f: (dist(m, g.castleAt) - 0.6 * w) / m.Hm, l: 0, h: h / m.Hm } };
     }
 
     // How a member is drawn: where (their feet on screen and the figure's scale) and the figure's options but the
@@ -850,14 +885,22 @@
         if (m.depth > 0.05) m.wet = 1;
         if (there && t > m.nextAct && m.depth > 0.05) {
           const r = rnd();
-          const kind = !m.child && m.depth > 0.7 && m.depth < 1.2 && r < 0.3 ? "float" : r < 0.65 ? "jump" : "splash";
-          m.act = { kind, start: t, dur: kind === "float" ? 4000 : kind === "jump" ? 700 : 1500 };
+          const kind = !m.child && m.depth > 0.7 && m.depth < 1.2 && r < 0.3 && staysDeep(m, t, env) ? "float" : r < 0.65 ? "jump" : "splash";
+          m.act = { kind, start: t, dur: kind === "float" ? FM.bodyMoves.FLOAT_MS : kind === "jump" ? 700 : 1500 };
           m.nextAct = t + m.act.dur + 2500 + rnd() * 5000;
           // Now and then a step to another spot in the water.
           if (m.target && rnd() < 0.3) m.target = { X: m.target.X + (rnd() - 0.5) * 1.2, Z: m.target.Z + (rnd() - 0.5) * (m.child ? 0.4 : 1.2) };
         }
+        // Whoever floats lies along the beach, by the nearer turn: the whole of them shows over the water.
+        if (m.act && m.act.kind === "float") turnTo(m, sideOf(m) === 1 ? 0 : Math.PI, dt, FLOAT_TURN);
         if (there && !(m.act && t < m.act.start + m.act.dur)) face(m, m.X + Math.sin(t / 4000 + m.id) * 0.6, m.Z + 1, dt);
       }
+    }
+
+    // Will the water stay deep enough under m for a whole float? The waves go in and out by the clock alone (depthAt).
+    function staysDeep(m, t, env) {
+      for (let ms = 0; ms <= FM.bodyMoves.FLOAT_MS + 500; ms += 250) if (depthAt(m.x, m.y, t + ms, env.waves) < FLOAT_DEPTH_M) return false;
+      return true;
     }
 
     function sandStep(g, dt, t, env, dog) {
@@ -893,7 +936,8 @@
           const there = walk(m, g, spot.X, spot.Z, SPEED.walk, dt, env, dog);
           if (there) face(m, g.castleAt.X, g.castleAt.Z, dt);
           m.crouch = lerp(m.crouch, there ? 1 : 0, 1 - Math.exp(-dt * 3));
-          if (there && m.crouch > 0.8) g.castle = Math.min(1, g.castle + dt / 120);
+          m.digging = there && m.crouch > 0.8;
+          if (m.digging) g.castle = Math.min(1, g.castle + dt / 120);
         }
       });
       for (const m of adults(g)) {
@@ -901,13 +945,16 @@
           const c = wardsCenter(m);
           // Beside them along the beach, a step away, not in the walkers' way behind them (#654).
           const there = walk(m, g, c.X + 1.1, Math.max(c.Z, g.spots.length ? g.spots[0].Z : c.Z), SPEED.walk, dt, env, dog);
-          if (there) face(m, c.X, c.Z, dt);
           // Now and then they crouch to help with the castle.
           if (t > (m.nextHelp || 0)) {
             m.help = rnd() < 0.4 ? t + 6000 + rnd() * 6000 : 0;
             m.nextHelp = t + 15000 + rnd() * 15000;
           }
-          m.crouch = lerp(m.crouch, there && t < (m.help || 0) ? 1 : 0, 1 - Math.exp(-dt * 3));
+          const helping = there && t < (m.help || 0);
+          const look = helping ? g.castleAt : c;
+          if (there) face(m, look.X, look.Z, dt);
+          m.crouch = lerp(m.crouch, helping ? 1 : 0, 1 - Math.exp(-dt * 3));
+          m.digging = helping && m.crouch > 0.8;
         } else {
           const i = g.members.indexOf(m);
           walk(m, g, g.camp.X + SLOTS[i][0], g.camp.Z + SLOTS[i][1], SPEED.walk, dt, env, dog);
@@ -1103,6 +1150,7 @@
           m.fromX = m.X;
           m.fromZ = m.Z;
           m.v = 0;
+          m.digging = false;
         }
         if (!g.forced && plan.leave && !g.leaving) endActivity(g, t, plan.wet);
         if (!g.forced && g.state === "sea" && !plan.sea && !g.leaving) endActivity(g, t, false);
@@ -1236,20 +1284,15 @@
       });
     }
 
-    // How the water covers them now: the depth where they stand, less a jump (more while floating).
+    // How the water covers them now: the depth where they stand, less a jump (and less how far up a float takes them,
+    // once their body is worked out: moveBodies).
     function water(m, dt, t, env) {
       m.depth = depthAt(m.x, m.y, t, env.waves);
       let lift = 0;
       if (m.act && t < m.act.start + m.act.dur) {
         const k = clamp((t - m.act.start) / m.act.dur, 0, 1);
         if (m.act.kind === "jump") lift = 0.28 * m.scale * Math.sin(Math.PI * k);
-        else if (m.act.kind === "float") lift = Math.min(0, m.depth - 0.8 * m.Hm) * Math.sin(Math.PI * k);
-        m.wave = m.act.kind === "splash" ? Math.abs(Math.sin(Math.PI * k)) : lerp(m.wave, 0, 1 - Math.exp(-dt * 4));
-      } else if (m.act) {
-        m.act = null;
-        m.wave = 0;
-      }
-      if (m.depth <= 0.02) lift = Math.max(0, lift);
+      } else m.act = null;
       m.lift = lift;
       m.cover = Math.max(0, m.depth - lift);
       if (m.depth <= 0.02 && m.wet > 0) m.wet = Math.max(0, m.wet - dt / 180);
@@ -1395,11 +1438,15 @@
       return out;
     }
 
+    // The drawn castle, k (0..1) made: half its base's width and its walls' height, in meters.
+    const castleSize = (k) => ({ w: 0.5 * (0.4 + 0.6 * k), h: 0.25 * k });
+
     function drawCastle(ctx, x, y, k, env) {
       const ppm = FM.space.ppm(y);
       const tint = tintOf(env.light);
-      const w = 0.5 * ppm * (0.4 + 0.6 * k);
-      const h = 0.25 * ppm * k;
+      const size = castleSize(k);
+      const w = size.w * ppm;
+      const h = size.h * ppm;
       ctx.fillStyle = tint("#cdb38a");
       ctx.beginPath();
       ctx.ellipse(x, y, w, w * 0.32, 0, 0, Math.PI * 2);
@@ -1436,8 +1483,8 @@
         // The water line round them, and a splash when they jump or splash.
         ctx.strokeStyle = `rgba(255,255,255,${(0.35 * env.light + 0.15).toFixed(3)})`;
         ctx.lineWidth = Math.max(1, 0.03 * ppm);
-        ctx.beginPath();
-        ctx.ellipse(m.x, surface, 0.2 * m.Hm * ppm, 0.05 * m.Hm * ppm, 0, 0, Math.PI * 2);
+        ctx.beginPath(); // as long as whoever lies on the water
+        ctx.ellipse(m.x, surface, lerp(0.2, 0.52, lying(m)) * m.Hm * ppm, 0.05 * m.Hm * ppm, 0, 0, Math.PI * 2);
         ctx.stroke();
         if (m.act && (m.act.kind === "splash" || m.act.kind === "jump")) {
           const k = clamp((t - m.act.start) / m.act.dur, 0, 1);
