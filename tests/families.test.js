@@ -131,7 +131,7 @@ test("C2: July, night, rain or wind from 40 km/h: nobody goes into the sea, and 
   assert.ok(april.groups <= 1, `April: at most 1 group (${april.groups})`);
 
   // Rain starting: the ones in the water come out and they all leave.
-  const b = beach({ seed: 2 });
+  const b = beach({ seed: 1 }); // one whose first group goes into the sea, past the knees
   const inWater = () => b.life.families.groups.some((g) => g.members.some((m) => m.depth > 0.2));
   for (let i = 0; i < 3600 && !inWater(); i++) b.run(fakeDog(), 1);
   assert.ok(inWater(), "a group is in the water");

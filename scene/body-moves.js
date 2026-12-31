@@ -1,20 +1,24 @@
 // What a body does while someone plays (#650): each move as a pose of the whole figure, in shares of their height, and
 // how the body gets from one to the next. It only knows poses: no canvas, no ground, no groups. scene/families.js
 // decides who does which move and when; scene/human.js draws the body (its `body` option, whose keys these are). A ball
-// is caught or missed (#668); the castle is dug, and the sea waded, splashed, jumped and floated in (#670).
+// is caught or missed (#668); the castle is dug, and the sea waded, splashed, jumped and floated in (#670). Whoever has
+// nothing to do rests or, in a game, waits ready, and now and then does a small gesture (#671, GESTURES).
 //
-// - create({ seed, child }) gives someone's own body: step(dt, { move, k, t, at, both }) moves it a frame toward the
-//   move's pose and returns it. move: one of MOVES (another one, or none, is standing); k: 0..1 of the move; t: the time
-//   in ms; at: the point that matters to it, { f, l, h } in shares of H from the ground under them, or null; both: a kick
-//   or a stop whose ball goes between their own hands and foot (the flick up, the drop to the foot), optional.
-//   A dig's k is the phase of its cycle, a wade's how far up the arms are.
-// - goal(move, { child, k, at, own, both }) is the pose the body goes to, before any easing.
+// - create({ seed, child, shoulders }) gives someone's own body: step(dt, { move, k, t, at, both, side, crouch }) moves it
+//   a frame toward the move's pose and returns it. move: one of MOVES (another one, or none, is standing); k: 0..1 of the
+//   move; t: the time in ms; at: the point that matters to it, { f, l, h } in shares of H from the ground under them, or
+//   null. Optional: both, a kick or a stop whose ball goes between their own hands and foot (the flick up, the drop to the
+//   foot); side, the hand that does a small gesture, 1 or -1 (each one's own with none), for whoever holds something in the
+//   other; crouch, how far down the figure is (0..1); shoulders, how broad theirs are (their look's, 1 with none).
+//   A dig's k is the phase of its cycle, a wade's how far up the arms are; a rest and a ready go by t alone.
+// - goal(move, { child, k, t, at, own, both, side }) is the pose the body goes to, before any easing.
 //
 // A kick and a stop (#669) also say where the feet go: foot 1 plays the ball (`at`, at the foot) and foot -1 stays
 // planted, always the same point. No other move has `feet`: the figure stands and walks on its own.
 //
 // The body eases from the last one, never over 0.12 H a frame at 30 fps, and `amount` says how much of it shows over
-// the figure's own pose: at rest it is 0, and the figure stands and walks as it always did.
+// the figure's own pose: with no move it is 0, and the figure stands and walks as it always did. It has `shift`,
+// `shoulderYaw` and `head` only while a move takes them out of the middle.
 //
 // Pure and seeded (a stream of its own, never the beach's): the same seed and steps give the same bodies.
 (function (root) {
@@ -29,23 +33,54 @@
   const HAND_SPEED = 2.1; // H per second, at most (0.07 H a frame at 30 fps)
   // A foot follows its pose with no lag, so its toe is at the ball when the kick says so; only never faster than this.
   const FOOT_SPEED = 3.3; // H per second (0.11 H a frame at 30 fps)
+  const FOOT_BACK = 2.8; // and back to standing
   const AMOUNT_SPEED = 4; // per second: from none of the body to all of it in a quarter of a second
   const LEAN_SPEED = 3.4; // rad per second, at most: the neck stays under 0.12 H a frame
   const LIE_SPEED = 2; // per second, at most: from lying to standing in half a second
   const UPRIGHT = 0.02; // lying this little (of 1), someone is up
 
-  // Where a hand's shoulder is, in shares of H, for a trunk that leans or lies (as scene/human.js poses it): 0.3 along it
-  // from the hips. A hand on its way goes round it, SHOULDER_R away at least (or as near as the pose it goes to has it),
-  // never past it: there the elbow would flip over.
-  const HIPS = [0.49, 0.07]; // over the ground, standing and lying
+  // Where a hand's shoulder is, in shares of H, for a trunk that leans or lies (as scene/human.js poses it): up along it
+  // from the hips, and to its side. A hand on its way goes round it, SHOULDER_R away at least (or as near as the pose it
+  // goes to has it), never past it: there the elbow would flip over.
+  const HIPS = [0.498, 0.07]; // over the ground, standing and lying
+  const CROUCHED = [-0.12, 0.27]; // the hips of someone crouching: back, and their height
+  const SHOULDER_L = 0.112; // times the breadth of their shoulders (a look's)
   const SHOULDER_R = 0.17;
-  function clearOfShoulder(p, to, side, { lean, knees, lie }) {
+  const ROUND = [0.15, 0.1]; // in front of it, and out, the more the nearer: past it behind, the elbow would swing round
+  function shoulderAt(side, { lean, knees, lie, shift = [0, 0], crouch = 0, wide = SHOULDER_L }) {
     const a = lean - (lie * Math.PI) / 2;
-    const s = [0.3 * Math.sin(a), side * 0.112, HIPS[0] + (HIPS[1] - HIPS[0]) * lie - knees + 0.3 * Math.cos(a)];
+    const [f, h] = [CROUCHED[0] * crouch, HIPS[0] + (CROUCHED[1] - HIPS[0]) * crouch];
+    return [f + shift[0] + 0.305 * Math.sin(a), shift[1] + side * wide, h + (HIPS[1] - h) * lie - knees + 0.305 * Math.cos(a) - 0.02];
+  }
+  function clearOfShoulder(p, to, side, trunk) {
+    const s = shoulderAt(side, trunk);
     const off = p.map((v, i) => v - s[i]);
     const long = Math.hypot(...off);
     const room = Math.min(SHOULDER_R, Math.hypot(...to.map((v, i) => v - s[i])));
-    return long >= room || long < 1e-6 ? p : s.map((v, i) => v + (off[i] / long) * room);
+    if (long >= room) return p;
+    const near = 1 - long / room;
+    const by = [off[0] + ROUND[0] * near, off[1] + side * ROUND[1] * near, off[2]];
+    const far = Math.hypot(...by) || 1;
+    return s.map((v, i) => v + (by[i] / far) * room);
+  }
+
+  // Where the elbow is for a hand at p, as scene/human.js bends the arm: down, back and a little out. Near the shoulder a
+  // short way of the hand swings it far, so a hand's step is shortened (step, below) until the elbow keeps to ELBOW_SPEED.
+  const ELBOW_SPEED = 3; // H per second (0.1 H a frame at 30 fps)
+  const ARM = [0.17, 0.145]; // the upper arm and the forearm
+  function elbowAt(p, side, trunk) {
+    const s = shoulderAt(side, trunk);
+    const off = p.map((v, i) => v - s[i]);
+    const far = Math.hypot(...off) || 1e-6;
+    const dir = off.map((v) => v / far);
+    const long = Math.min(far, (ARM[0] + ARM[1]) * 0.995);
+    const ahead = (ARM[0] ** 2 - ARM[1] ** 2 + long ** 2) / (2 * long);
+    const out = Math.sqrt(Math.max(0, ARM[0] ** 2 - ahead ** 2));
+    const pole = [-0.45, side * 0.35, -1];
+    const along = pole.reduce((sum, v, i) => sum + v * dir[i], 0);
+    const bend = pole.map((v, i) => v - along * dir[i]);
+    const wide = Math.hypot(...bend) || 1;
+    return s.map((v, i) => v + dir[i] * ahead + (bend[i] / wide) * out);
   }
 
   // A small seeded stream (mulberry32).
@@ -75,6 +110,10 @@
   const BALL_F = [0.08, 0.2]; // how far ahead, aside and high the ball at the foot may be
   const BALL_L = [-0.05, 0.05];
   const BALL_H = [0.01, 0.05];
+
+  // The trunk that a move does not say: over its feet, square and looking ahead.
+  const TRUNK = { shift: [0, 0], shoulderYaw: 0, head: { turn: 0, dip: 0 } };
+  const TRUNK_LEFT = 1e-3; // this little of it left, it is gone
 
   const standing = () => ({ hands: { 1: STAND[1].slice(), "-1": STAND[-1].slice() }, lean: 0, knees: 0, lie: 0, amount: 0 });
 
@@ -219,9 +258,62 @@
     return { hands: handsAt(-0.2 + 0.05 * scull, 0.36 + 0.02 * own.spread, 0.1, lie), lean: 0, knees: 0, lie, amount: 1 };
   }
 
+  // ---- waiting and resting (#671) ---------------------------------------------------------------------------
+  // The weight goes from one leg to the other and the arms sway with it, each one at their own pace, moment and size.
+  const PACE_MS = [2200, 3400]; // from one leg to the other and back
+  const swaying = (t, own, quicker) => Math.sin(2 * Math.PI * ((t * quicker) / (PACE_MS[0] + (PACE_MS[1] - PACE_MS[0]) * own.pace) + own.phase));
+  function shifting(t, own, quicker, [f, l, h]) {
+    const s = swaying(t, own, quicker);
+    const shift = s * (0.014 + 0.006 * own.size);
+    const arm = s * (0.02 + 0.006 * own.size); // one hand forward as the other one goes back
+    return { s, shift: [0, shift], shoulderYaw: -0.06 * s, hands: { 1: [f + arm, l + 1.2 * shift, h], "-1": [f - arm, -l + 1.2 * shift, h] } };
+  }
+
+  // Standing with nothing to do: the arms hang, a little bent.
+  function resting({ t, own }) {
+    const { s, ...body } = shifting(t, own, 1, [STAND[1][0] + 0.01, STAND[1][1], STAND[1][2] + 0.006]);
+    return { ...body, lean: 0.015, knees: 0.005 + 0.003 * s, lie: 0, amount: 1 };
+  }
+
+  // Waiting for the ball: the knees and the back give, the hands apart and half up at the waist, lower and wider than for
+  // a catch, a little quicker from leg to leg.
+  function waiting({ child, t, own }) {
+    const { s, ...body } = shifting(t, own, 1.35, [0.15 + 0.01 * own.reach, 0.155 + 0.01 * own.spread, 0.56 + 0.01 * own.lift - (child ? 0.015 : 0)]);
+    for (const side of [1, -1]) body.hands[side][2] += 0.012 * side * s;
+    return { ...body, lean: 0.07, knees: (child ? 0.04 : 0.03) + 0.004 * s, lie: 0, amount: 1 };
+  }
+
+  // A small gesture leaves from resting and comes back to it: `to` says, once there, where a hand is ([f, out, h], out to
+  // its own side) and how the head goes with it; by is how far the hand goes round on the way, ahead and out.
+  const GESTURE_IN = 0.36; // of its k to get there, and as much to come back
+  const gesturing = (to) => (q) => {
+    const body = resting(q);
+    const mine = q.side || q.own.side;
+    const w = smooth(Math.min(q.k, 1 - q.k) / GESTURE_IN);
+    const { hands, by = [0, 0], head = {} } = to(q);
+    for (const side of [1, -1]) {
+      const at = hands[side * mine]; // 1: the hand that does it
+      if (!at) continue;
+      const end = [at[0], side * at[1] + body.shift[1], at[2]];
+      const round = Math.sin(Math.PI * w);
+      body.hands[side] = body.hands[side].map((v, i) => v + (end[i] - v) * w + round * [by[0], side * by[1], 0][i]);
+    }
+    return { ...body, head: { turn: (head.turn || 0) * mine * w, dip: (head.dip || 0) * w } };
+  };
+  const back = (k) => smooth((k - GESTURE_IN) / (1 - 2 * GESTURE_IN)); // from when it is there until it leaves
+  const wiggle = (k, times) => Math.sin(2 * Math.PI * times * k);
+  const HAIR = gesturing(({ k }) => ({ hands: { 1: [0.05 - 0.08 * back(k), 0.14, 0.93] }, by: [0.1, 0.05], head: { dip: 0.012 } })); // back through it
+  const SHADE = gesturing(({ k }) => ({ hands: { 1: [0.112, 0.085, 0.91] }, by: [0.08, 0.05], head: { turn: 0.35 * (2 * back(k) - 1) } })); // a hand over the brows, looking along the beach
+  const SCRATCH = gesturing(({ k }) => ({ hands: { 1: [0.11, -0.06, 0.6 + 0.02 * wiggle(k, 4)], "-1": [0.1, 0.12, 0.5] }, by: [0.04, 0], head: { turn: -0.25, dip: 0.012 } })); // one scratches the other arm
+  const ON_HIPS = gesturing(() => ({ hands: { 1: [0.02, 0.115, 0.555], "-1": [0.02, 0.115, 0.555] }, by: [0.02, 0.06] }));
+  const RUB = gesturing(({ k }) => {
+    const rub = 0.018 * wiggle(k, 4);
+    return { hands: { 1: [0.18 + rub, 0.022, 0.6], "-1": [0.18 - rub, 0.022, 0.6] }, head: { dip: 0.01 } };
+  });
+
   // Each move's pose at k. The throw's own pose is #553's (FM.human.throwPose), drawn over a standing body.
   const POSES = {
-    rest: standing,
+    rest: resting,
     throw: standing,
     catch: catching,
     miss: missing,
@@ -232,69 +324,110 @@
     splash: splashing,
     jump: jumping,
     float: floating,
+    ready: waiting,
+    hair: HAIR,
+    shade: SHADE,
+    arm: SCRATCH,
+    hips: ON_HIPS,
+    rub: RUB,
   };
   const MOVES = Object.keys(POSES);
+  const GESTURES = ["hair", "shade", "arm", "hips", "rub"];
+  const ONE_HANDED = ["hair", "shade", "arm"]; // the ones that leave the other hand down, with what it holds
 
   const finite = (p) => Boolean(p) && [p.f, p.l, p.h].every(Number.isFinite);
 
-  const AVERAGE = { lift: 0, reach: 0, spread: 0 };
+  const AVERAGE = { lift: 0, reach: 0, spread: 0, pace: 0.5, phase: 0, size: 0.5, side: 1 };
 
-  function goal(move, { child = false, k = 0, at = null, own = AVERAGE, both = false } = {}) {
+  function goal(move, { child = false, k = 0, t = 0, at = null, own = AVERAGE, both = false, side = 0 } = {}) {
     const pose = MOVES.includes(move) ? POSES[move] : standing;
-    return pose({ child: Boolean(child), k: Number.isFinite(k) ? clamp(k, 0, 1) : 0, at: finite(at) ? at : null, own, both: Boolean(both) });
+    return pose({ child: Boolean(child), k: Number.isFinite(k) ? clamp(k, 0, 1) : 0, t: Number.isFinite(t) ? t : 0, at: finite(at) ? at : null, own, both: Boolean(both), side: side === 1 || side === -1 ? side : 0 });
   }
 
-  function create({ seed = 1, child = false } = {}) {
+  function create({ seed = 1, child = false, shoulders = 1 } = {}) {
+    const wide = SHOULDER_L * shoulders;
     const rnd = stream(seed);
     // This one's own way of doing things, in −1..1.
-    const own = { lift: rnd() * 2 - 1, reach: rnd() * 2 - 1, spread: rnd() * 2 - 1 };
-    const goalOf = (q) => goal(q.move, { child, k: q.k, at: q.at, own, both: q.both });
+    const own = { lift: rnd() * 2 - 1, reach: rnd() * 2 - 1, spread: rnd() * 2 - 1, pace: rnd(), phase: rnd(), size: rnd(), side: rnd() < 0.5 ? 1 : -1 };
+    const goalOf = (q) => goal(q.move, { child, k: q.k, t: q.t, at: q.at, own, both: q.both, side: q.side });
     let body = standing();
-    let move = "rest";
+    let move = null; // one of MOVES, or none
+    let low = 0; // how far down they crouched
+    let placed = 0; // how much of a kick's or a stop's feet shows, 0..1: they leave the sand as gently as the body comes in
     const both = (points) => ({ 1: points[1].slice(), "-1": points[-1].slice() });
-    const copy = () => ({ ...body, hands: both(body.hands), ...(body.feet && { feet: both(body.feet) }) });
+    const copy = () => ({
+      ...body, hands: both(body.hands), ...(body.feet && { feet: both(body.feet) }),
+      ...(body.shift && { shift: body.shift.slice(), head: { ...body.head } }),
+    });
 
-    // The feet a frame later, or none: from a kick or a stop until they are back side by side.
+    // The feet a frame later, or none: from a kick or a stop until they are back side by side, and then, with no move
+    // after it, until the figure's own have taken over (`amount`, below): they may be walking already.
     function feetOf(to, d) {
       if (!to.feet && !body.feet) return null;
-      const target = to.feet || SOLES;
+      placed = Math.min(1, (body.feet ? placed : 0) + AMOUNT_SPEED * d);
+      const target = {};
+      for (const side of [1, -1]) target[side] = to.feet ? SOLES[side].map((v, i) => v + (to.feet[side][i] - v) * placed) : SOLES[side];
       const feet = {};
       let left = 0;
       for (const side of [1, -1]) {
         const from = (body.feet || SOLES)[side];
         const go = target[side].map((v, i) => v - from[i]);
         const long = Math.hypot(...go);
-        const share = long > FOOT_SPEED * d ? (FOOT_SPEED * d) / long : 1;
+        const most = (to.feet ? FOOT_SPEED : FOOT_BACK) * d;
+        const share = long > most ? most / long : 1;
         feet[side] = from.map((v, i) => v + go[i] * share);
         left += long * (1 - share);
       }
-      return to.feet || left > 1e-9 ? feet : null;
+      return to.feet || left > 1e-9 || (to.amount === 0 && body.amount > 0) ? feet : null;
+    }
+
+    // The trunk a frame later, or none: while a move says one, and then until it is back in the middle.
+    function trunkOf(to, toward) {
+      if (!to.shift && !body.shift) return null;
+      const [from, goes] = [body, to].map((b) => ({ ...TRUNK, ...b }));
+      const shift = goes.shift.map((v, i) => toward(from.shift[i], v));
+      const shoulderYaw = toward(from.shoulderYaw, goes.shoulderYaw);
+      const head = { turn: toward(from.head.turn, goes.head.turn), dip: toward(from.head.dip, goes.head.dip) };
+      return to.shift || [...shift, shoulderYaw, head.turn, head.dip].some((v) => Math.abs(v) > TRUNK_LEFT) ? { shift, shoulderYaw, head } : null;
     }
 
     function step(dt, q) {
       const d = Number.isFinite(dt) ? clamp(dt, 0, 0.25) : 0;
-      const to = goalOf(q || {});
-      move = q && MOVES.includes(q.move) ? q.move : "rest";
+      move = q && MOVES.includes(q.move) ? q.move : null;
+      // Whoever lies on the water gets up before anything else.
+      const to = body.lie > UPRIGHT && move !== "float" ? standing() : goalOf(q || {});
       const near = 1 - Math.exp(-d * EASE);
       const toward = (from, target) => from + (target - from) * near;
       const atMost = (from, target, speed) => from + clamp(toward(from, target) - from, -speed * d, speed * d);
       const lie = atMost(body.lie, to.lie, LIE_SPEED);
       const lean = atMost(body.lean, to.lean, LEAN_SPEED);
       const knees = toward(body.knees, to.knees);
+      const turned = trunkOf(to, toward);
+      const crouch = q && Number.isFinite(q.crouch) ? clamp(q.crouch, 0, 1) : 0;
+      const trunk = { lean, knees, lie, crouch, wide, shift: turned ? turned.shift : TRUNK.shift };
       const hands = {};
       for (const side of [1, -1]) {
         const from = body.hands[side];
-        const next = clearOfShoulder(from.map((v, i) => v + (to.hands[side][i] - v) * near), to.hands[side], side, { lean, knees, lie });
+        const next = clearOfShoulder(from.map((v, i) => v + (to.hands[side][i] - v) * near), to.hands[side], side, trunk);
         const go = next.map((v, i) => v - from[i]);
         const long = Math.hypot(...go);
-        const share = long > HAND_SPEED * d ? (HAND_SPEED * d) / long : 1;
-        hands[side] = from.map((v, i) => v + go[i] * share);
+        const elbow = elbowAt(from, side, { ...body, crouch: low, wide });
+        const most = HAND_SPEED * d * (0.5 + 0.5 * body.amount); // still taking over, what shows moves by that too
+        let share = long > most ? most / long : 1;
+        let least = Infinity; // of the steps tried, the one the elbow goes least in, or the first it is slow enough in
+        for (let i = 0; i < 8 && least > ELBOW_SPEED * d; i++, share *= 0.75) {
+          const p = from.map((v, j) => v + go[j] * share);
+          const swing = Math.hypot(...elbowAt(p, side, trunk).map((v, j) => v - elbow[j]));
+          if (swing < least) [least, hands[side]] = [swing, p];
+        }
       }
+      const apart = (points, at) => Math.max(...[1, -1].map((side) => Math.hypot(...points[side].map((v, i) => v - at[side][i]))));
       let amount = body.amount + clamp(to.amount - body.amount, -AMOUNT_SPEED * d, AMOUNT_SPEED * d);
       const feet = feetOf(to, d);
       // Back to standing, the body gets up, and the hands and the feet get there, before the figure's own take over.
-      if (to.amount === 0 && (feet || lie > UPRIGHT || [1, -1].some((side) => Math.hypot(...hands[side].map((v, i) => v - STAND[side][i])) > 0.05))) amount = body.amount;
-      body = { hands, lean, knees, lie, amount, ...(feet && { feet }) };
+      if (to.amount === 0 && ((crouch < low && crouch > 0.25) || (feet && apart(feet, SOLES) > 0.03) || lie > UPRIGHT || apart(hands, STAND) > 0.05)) amount = body.amount;
+      low = crouch;
+      body = { hands, lean, knees, lie, amount, ...(feet && (to.amount > 0 || amount > 0) && { feet }), ...turned };
       return copy();
     }
 
@@ -306,5 +439,5 @@
     };
   }
 
-  FM.bodyMoves = { create, goal, stream, MOVES, STAND, SOLES, FRONT, MISS_F, MISS_H, CONTACT, KICK_CONTACT, UPRIGHT, FLOAT_MS: FLOAT.ms };
+  FM.bodyMoves = { create, goal, stream, MOVES, GESTURES, ONE_HANDED, STAND, SOLES, FRONT, MISS_F, MISS_H, CONTACT, KICK_CONTACT, UPRIGHT, FLOAT_MS: FLOAT.ms };
 })(typeof self !== "undefined" ? self : this);
