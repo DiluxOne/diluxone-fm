@@ -1,13 +1,16 @@
 // Runs the tests scripts/test-select.mjs chose (#568), one suite at a time:
 //   node scripts/run-selected.mjs --suite unit <selection.json>   the chosen unit tests, as npm test runs them
-//   node scripts/run-selected.mjs --suite e2e <selection.json>    the chosen E2E specs, through playwright test
+//   node scripts/run-selected.mjs --suite e2e <selection.json> [--shard=<part>/<total>]
+//                                                                 the chosen E2E specs, through playwright test; with
+//                                                                 --shard, that part of them (CI's 3 parts, #644)
 // With every suite (selection.all) it runs npm test's own commands (read from package.json: the parallel run, then the
 // render tests alone after it) and playwright test whole. A chosen render test (`npm test`'s second run) still runs
 // alone after the parallel run. With FM_JUNIT_DIR set, the suites also write JUnit reports there (scripts/nightly-issue.mjs
-// reads them). A suite with nothing chosen runs nothing and passes, saying so.
+// reads them). A suite with nothing chosen runs nothing and passes, saying so; so does a part Playwright gives no test,
+// which happens when few specs are chosen (it splits by their tests, so any part may be the empty one, not only the last).
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -34,11 +37,20 @@ export function unitCommands(selection, testScript, junitDir) {
   return commands;
 }
 
-// playwright test's arguments: every spec, or the chosen ones.
-export function e2eArgs(selection) {
-  if (selection.all) return ["test"];
-  return selection.e2e.length ? ["test", ...selection.e2e] : null;
+// playwright test's arguments: every spec, or the chosen ones, and the part of them to run when one is given.
+export function e2eArgs(selection, shard) {
+  const part = [];
+  if (shard !== undefined) {
+    const m = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard);
+    if (!m || Number(m[1]) > Number(m[2])) throw new Error(`--shard=${shard} is not a part (<part>/<total>)`);
+    part.push(`--shard=${shard}`);
+  }
+  if (selection.all) return ["test", ...part];
+  return selection.e2e.length ? ["test", ...selection.e2e, ...part] : null;
 }
+
+// Whether playwright test --list counted no test.
+export const listedNone = (out) => /^Total: 0 tests in 0 files$/m.test(out);
 
 function exec(command, args) {
   console.log(`$ ${[path.basename(command), ...args].join(" ")}`);
@@ -51,8 +63,11 @@ function exec(command, args) {
 
 async function main(argv) {
   const suite = argv[argv.indexOf("--suite") + 1];
-  const file = argv.filter((a, i) => a !== "--suite" && argv[i - 1] !== "--suite")[0];
-  if (!["unit", "e2e"].includes(suite) || !file) throw new Error("usage: run-selected.mjs --suite unit|e2e <selection.json>");
+  const shard = argv.find((a) => a.startsWith("--shard="))?.slice("--shard=".length);
+  const [file, ...rest] = argv.filter((a, i) => a !== "--suite" && argv[i - 1] !== "--suite" && !a.startsWith("--shard="));
+  if (!["unit", "e2e"].includes(suite) || !file || rest.length || (suite === "unit" && shard !== undefined)) {
+    throw new Error("usage: run-selected.mjs --suite unit <selection.json> | --suite e2e <selection.json> [--shard=<part>/<total>]");
+  }
   const selection = JSON.parse(fs.readFileSync(file, "utf8"));
   if (typeof selection.all !== "boolean" || !Array.isArray(selection.unit) || !Array.isArray(selection.e2e)) throw new Error(`${file} is not a selection`);
   const junitDir = process.env.FM_JUNIT_DIR ? path.resolve(process.env.FM_JUNIT_DIR) : "";
@@ -67,9 +82,18 @@ async function main(argv) {
     }
     return 0;
   }
-  const args = e2eArgs(selection);
+  const args = e2eArgs(selection, shard);
   if (!args) { console.log("e2e: no spec chosen, nothing runs"); return 0; }
-  return exec(path.join(ROOT, "node_modules", ".bin", "playwright"), args);
+  const playwright = path.join(ROOT, "node_modules", ".bin", "playwright");
+  // A chosen list's part may be empty: Playwright says which. A listing that fails is no answer, so the part runs.
+  if (shard !== undefined && !selection.all) {
+    const listed = spawnSync(playwright, [...args, "--list"], { cwd: ROOT, encoding: "utf8" });
+    if (listed.status === 0 && listedNone(listed.stdout)) {
+      console.log(`e2e: none of the ${selection.e2e.length} chosen spec(s) falls in part ${shard}, nothing runs`);
+      return 0;
+    }
+  }
+  return exec(playwright, args);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
