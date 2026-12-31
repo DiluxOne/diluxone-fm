@@ -1,7 +1,8 @@
 // The Mar de Ajó fishing pier (opened in 1936, 270 m of reinforced concrete, the longest in La Costa) and the
 // people fishing on it. Everything is built in meters and projected with the shared camera (scene/space.js): a tall
 // deck on round piles that lean outward like an A, a big square block on top of each and a thick beam joining the two
-// of each row at the bottom, running straight out to sea along the left edge of the frame.
+// of each row at the bottom, running straight out to sea along the left edge of the frame. The concrete is old: stains,
+// rust and moss near the water. On the deck's edge, a railing of whitewashed posts with a pipe, and the lamp posts.
 // Its landward start is out of the frame, so the beach (and whoever walks on it) passes under the deck, between
 // the piles: the piles standing on the sand are sorted by depth with the figures (FM.pier.near), and are
 // footprints the walkers and the dogs steer around.
@@ -30,7 +31,9 @@
     pile: 0.5, // across: they are round
     bottomBeam: { h: 0.5, inSea: 0.15, onSand: 0.08 }, // the beam that joins the feet of a row: its height, and its top above the mean water and above the sand
     inset: 0.25, // piles stand this far inside the deck edges
-    rail: 1.0,
+    rail: 1.0, // how tall the railing's posts are
+    post: { width: 0.2, lamp: 0.45, first: 10, every: 3 }, // the railing's square posts: their side, the side of the one a lamp post stands on, the first one's Z (the one before is out of the frame) and how far apart they are
+    pipe: { h: 0.75, width: 0.08 }, // the metal pipe between them, above the deck
     start: 2.5, // the landward start, behind the camera's view
     length: 270,
     bent: 4.5, // a row of piles every 4.5 m
@@ -43,6 +46,7 @@
   const OUTER = M.inner - M.width;
   const CENTER_X_OF_DECK = M.inner - M.width / 2;
   const END = M.start + M.length;
+  const RAIL_END = END - M.head.length; // the railing runs up to the platform
   const UNDER = M.deck - M.slab; // the slab's underside
   const GIRDER_BOTTOM = UNDER - M.girder;
   const BEAM_BOTTOM = GIRDER_BOTTOM - M.beam;
@@ -51,7 +55,7 @@
   const LEAN = Math.tan((7 * Math.PI) / 180); // the piles open outward toward the bottom, like the real ones
   const BLOCK = M.cap.x; // m: the side of the square block on each pile, from its top up to the girder
   const BEAM_LIP = 0.06; // m: the lit edge along the top of the bottom beam
-  const FISH_X = M.inner - 1.0; // where the fisherman walks and stands, a step from the near rail
+  const FISH_X = M.inner - 0.55; // where the people fishing walk and stand, close to the near rail: seen from the beach, any farther back its thick posts hide them
   const REF_Z = 8; // gradients along the pier start here (the part before it is above the frame)
 
   const project = (X, h, Z) => [CX + (X * F) / Z, HZ + ((CAM - h) * F) / Z];
@@ -99,7 +103,25 @@
   const SEA_ROWS = ROWS.filter((row) => row.inSea);
   const LAST_ROW = ROWS[ROWS.length - 1];
 
-  // The same piles on the 1280x720 screen, those out of the frame included.
+  const LAMPS = [];
+  for (let Z = M.lampFirst; Z < RAIL_END; Z += M.lampEvery) LAMPS.push([M.inner - 0.6, Z]);
+  LAMPS.push([M.inner - 0.6, END - 1]);
+
+  // The railing's posts on the near edge of the deck, near to far, in meters: the only source for drawing them and for
+  // shape(). One by one while they are at least 3 px apart on screen (further out their faces cover the gaps between
+  // them), and then the block of each lamp post left. [{ Z, X, width, lamp }], X the middle of the post, flush with the edge.
+  const RAIL_ZS = [];
+  for (let Z = M.post.first; (Math.abs(M.inner) * F * M.post.every) / (Z * (Z + M.post.every)) >= 3; Z += M.post.every) RAIL_ZS.push(Z);
+  const RAIL_LAST = RAIL_ZS[RAIL_ZS.length - 1];
+  const LAMP_ZS = LAMPS.map(([, Z]) => Z);
+  const POSTS = deepFreeze([...RAIL_ZS, ...LAMP_ZS.filter((Z) => Z > RAIL_LAST)].map((Z) => {
+    const lamp = LAMP_ZS.includes(Z);
+    const width = lamp ? M.post.lamp : M.post.width;
+    return { Z, X: M.inner - width / 2, width, lamp };
+  }));
+
+  // The same piles and posts on the 1280x720 screen, those out of the frame included. A post's x, y is the middle of its
+  // foot on the deck.
   const SHAPE = deepFreeze({
     rows: ROWS.map(({ Z, inSea, piles, beam }) => ({
       Z,
@@ -107,14 +129,14 @@
       piles: piles.map((p) => ({ side: p.side, top: project(p.top.X, p.top.h, Z), foot: project(p.foot.X, p.foot.h, Z), width: p.width * ppmAt(Z) })),
       beam: { from: project(beam.from.X, beam.from.h, Z), to: project(beam.to.X, beam.to.h, Z), thickness: beam.thickness * ppmAt(Z) },
     })),
+    posts: POSTS.map(({ Z, X, width, lamp }) => {
+      const [x, y] = project(X, M.deck, Z);
+      return { Z, x, y, width: width * ppmAt(Z), height: M.rail * ppmAt(Z), lamp };
+    }),
   });
 
   // The X of a pile's axis at height h, below its foot too.
   const axisX = ({ top, foot }, h) => foot.X + ((top.X - foot.X) * (h - foot.h)) / (top.h - foot.h);
-
-  const LAMPS = [];
-  for (let Z = M.lampFirst; Z < END - M.head.length; Z += M.lampEvery) LAMPS.push([M.inner - 0.6, Z]);
-  LAMPS.push([M.inner - 0.6, END - 1]);
 
   // The offscreen area that holds the structure (screen pixels).
   const BOX = { x: 0, y: 0, w: 680, h: 480 };
@@ -125,6 +147,113 @@
   const WET_BOTTOM = -0.35;
   const WET_EDGE = 0.18; // m: the dark band the water leaves on the concrete, right above it
   const UNDERLAP = 0.05; // m: how far a strip goes up under the back part, so no seam shows
+
+  // ---- the marks of its age -------------------------------------------------------------------------------
+
+  // The same number, 0..1, for the same row, side and mark, always: where each stain is never changes.
+  function hash(row, side, n) {
+    let h = Math.imul(row + 1, 374761393) ^ Math.imul(side + 1, 668265263) ^ Math.imul(n + 1, 1274126177);
+    h = Math.imul(h ^ (h >>> 13), 1103515245);
+    h = Math.imul(h ^ (h >>> 15), 668265263);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+
+  const MARK = {
+    brown: { color: "#8d7350", alpha: 0.26 },
+    gray: { color: "#73706a", alpha: 0.26 },
+    rust: { color: "#8c4a22", alpha: 0.5 },
+    damp: { color: "#3c3830", alpha: 0.18 },
+    moss: { color: "#46602f", alpha: 0.6 },
+  };
+  const across = (u) => Math.max(-1, Math.min(1, u)); // on a pile or a block, u goes from -1 to 1 over its width
+
+  // The marks, as polygons of [u, h]: h in meters, u across what they are on. r gives the numbers of the hash in order.
+  const stainAt = (r, kind, u, h, ru, rh) => ({
+    ...MARK[kind],
+    points: Array.from({ length: 14 }, (_, i) => {
+      const a = (i / 14) * Math.PI * 2;
+      const k = 0.75 + 0.25 * r();
+      return [across(u + Math.cos(a) * ru * k), h + Math.sin(a) * rh * k];
+    }),
+  });
+  // A streak that runs down from h, thinner and thinner.
+  const streakAt = (r, kind, u, h, length, w) => {
+    const bend = (r() - 0.5) * w;
+    return { ...MARK[kind], points: [[u - w, h], [u + w, h], [u + w * 0.5 + bend, h - length * 0.4], [u + w * 0.3 + bend, h - length * 0.75], [u + bend, h - length], [u - w * 0.3 + bend, h - length * 0.6], [u - w * 0.6 + bend, h - length * 0.3]] };
+  };
+  // Everything from h0 up to an uneven edge between low and high.
+  const bandUpTo = (r, kind, h0, low, high) => {
+    const STEPS = 8;
+    const us = Array.from({ length: STEPS + 1 }, (_, i) => -1 + (2 * i) / STEPS);
+    return { ...MARK[kind], points: [...us.map((u) => [-u, h0]), ...us.map((u) => [u, low + (high - low) * r()])] };
+  };
+
+  // What the years and the sea left on each drawn row, beside ROWS: made once, at load.
+  // [{ piles: [marks of the outer pile, of the inner one], blocks: [the same two], beam: marks, drips: marks }], on the
+  // beam u goes from -1 at the outer foot to 1 at the inner one, and on the girder it is meters along the pier.
+  const MARKS = deepFreeze(ROWS.map(({ inSea, piles, beam }, row) => {
+    const numbers = (side) => {
+      let n = 0;
+      return () => hash(row, side, n++);
+    };
+    const onPile = ({ foot }, side) => {
+      const r = numbers(side);
+      const marks = [];
+      for (let i = 0; i < 4; i++) marks.push(stainAt(r, i % 2 ? "gray" : "brown", r() * 1.6 - 0.8, 1.1 + 0.62 * (i + r()), 0.35 + 0.4 * r(), 0.12 + 0.3 * r()));
+      const streaks = r() < 0.5 ? 1 : 2;
+      for (let i = 0; i < streaks; i++) marks.push(streakAt(r, "rust", (i ? -0.55 : 0.1) + 0.5 * r(), CAP_BOTTOM, 0.6 + 1.3 * r(), 0.09 + 0.09 * r()));
+      if (inSea) marks.push(bandUpTo(r, "damp", WET_BOTTOM, 0.85, 1.1), bandUpTo(r, "damp", WET_BOTTOM, 0.55, 0.85), bandUpTo(r, "moss", WET_BOTTOM, 0.42, 0.7));
+      else marks.push(bandUpTo(r, "damp", foot.h, foot.h + 0.25, foot.h + 0.5));
+      return marks;
+    };
+    // On the front of a block, clear of the part that shows past the deck's edge (drawFront paints it again, plain).
+    const onBlock = (side) => {
+      const r = numbers(2 + side);
+      return [
+        stainAt(r, r() < 0.5 ? "brown" : "gray", -0.4 + 0.4 * r(), CAP_BOTTOM + 0.3 + 0.15 * r(), 0.3 + 0.2 * r(), 0.14 + 0.1 * r()),
+        streakAt(r, "rust", -0.6 + 0.9 * r(), GIRDER_BOTTOM, 0.35 + 0.4 * r(), 0.04 + 0.05 * r()),
+      ];
+    };
+    const onBeam = () => {
+      const r = numbers(4);
+      const top = beam.from.h;
+      const bottom = top - beam.thickness;
+      const stains = [-0.6, 0, 0.6].map((u) => stainAt(r, "damp", u + 0.4 * (r() - 0.5), top - 0.12 - 0.1 * r(), 0.1 + 0.12 * r(), 0.05 + 0.05 * r()));
+      return [bandUpTo(r, "moss", bottom, top - 0.14, top - 0.01), ...stains];
+    };
+    const onGirder = () => {
+      const r = numbers(5);
+      return [-1.4, 0, 1.4].map((at, i) => {
+        const mark = streakAt(r, i === 1 ? "rust" : "gray", at + r() - 0.5, UNDER, 0.2 + 0.24 * r(), 0.05 + 0.06 * r());
+        return { ...mark, alpha: mark.alpha * 0.6 };
+      });
+    };
+    return { piles: piles.map(onPile), blocks: [onBlock(0), onBlock(1)], beam: inSea ? onBeam() : [], drips: onGirder() };
+  }));
+
+  // The part of a polygon of [u, h] between two heights, cut where its sides cross them.
+  function between(points, hFrom, hTo) {
+    let kept = points;
+    for (const [limit, sign] of [[hFrom, 1], [hTo, -1]]) {
+      const inside = ([, h]) => (h - limit) * sign >= 0;
+      kept = kept.flatMap((a, i) => {
+        const b = kept[(i + 1) % kept.length];
+        const own = inside(a) ? [a] : [];
+        if (inside(a) === inside(b)) return own;
+        return [...own, [a[0] + ((b[0] - a[0]) * (limit - a[1])) / (b[1] - a[1]), limit]];
+      });
+    }
+    return kept;
+  }
+
+  // Paints marks in the light of the moment. at(u, h): that point of what they are on, on the screen; light: how lit it is.
+  function drawMarks(ctx, C, marks, Z, light, at) {
+    for (const { color, alpha, points } of marks) {
+      if (points.length < 3) continue;
+      ctx.fillStyle = FM.beach.rgba(C.hazed(C.tone(light, C.cast(color)), Z), alpha);
+      quad(ctx, points.map(([u, h]) => at(u, h)));
+    }
+  }
 
   function makeCanvas(w, h) {
     if (typeof document !== "undefined" && document.createElement) {
@@ -153,12 +282,12 @@
     const haze = mix(P.skyBottom, fogColor, Math.min(1, wx.fog * 1.3));
     const visibility = 45 + 900 * (1 - wx.fog) ** 2;
     const sun = Array.isArray(P.sun) ? P.sun[2] : 0;
-    let concrete = mix("#d4cdbf", "#6b665e", 0.45 * wx.wetness);
-    concrete = mix(concrete, P.glow, 0.18 * sun * (1 - Math.min(1, Math.abs(light - 0.85) * 4)));
+    const cast = (c) => mix(mix(c, "#6b665e", 0.45 * wx.wetness), P.glow, 0.18 * sun * (1 - Math.min(1, Math.abs(light - 0.85) * 4)));
+    const concrete = cast("#d4cdbf");
     const night = (c) => mix(c, "#1a2238", (1 - light) * 0.95);
     const tone = (k, c) => night(mix(c || concrete, "#000000", 1 - k));
     const hazed = (c, Z) => mix(c, haze, Math.min(0.97, 1 - Math.exp(-Z / visibility)));
-    return { tone, hazed, haze, light, sun, lampOn: Math.max(0, Math.min(1, (0.8 - light) / 0.3)), fog: wx.fog };
+    return { cast, tone, hazed, haze, light, sun, lampOn: Math.max(0, Math.min(1, (0.8 - light) / 0.3)), fog: wx.fog };
   }
 
   // A gradient along a line of the pier at (X, h), toward the end, that fades into the haze.
@@ -235,6 +364,14 @@
     ctx.fillStyle = g;
     shaftPath(ctx, row, pile, hFrom, hTo);
     ctx.fill();
+    const marks = MARKS[ROWS.indexOf(row)].piles[row.piles.indexOf(pile)];
+    const seen = marks.map((mark) => ({ ...mark, points: between(mark.points, hFrom, hTo) }));
+    drawMarks(ctx, C, seen, row.Z, k, (u, h) => {
+      const [ax, ay] = project(axisX(pile, h), h, row.Z);
+      // At its foot on the sand, down to its round lower end (shaftPath).
+      const sag = !row.inSea && h === pile.foot.h ? (Math.sqrt(1 - u * u) * half * (CAM - h)) / row.Z : 0;
+      return [ax + u * half, ay + sag];
+    });
   }
 
   // The square block on top of a pile, up to the girder.
@@ -242,6 +379,7 @@
     const k = pile.side === "inner" ? 1 : 0.8;
     const color = (light) => C.hazed(C.tone(light * k), row.Z);
     box(ctx, pile.top.X, row.Z, BLOCK, BLOCK, CAP_BOTTOM, GIRDER_BOTTOM, color(0.72), color(0.9), color(0.42));
+    drawMarks(ctx, C, MARKS[ROWS.indexOf(row)].blocks[row.piles.indexOf(pile)], row.Z, 0.9 * k, (u, h) => project(pile.top.X + (u * BLOCK) / 2, h, row.Z - BLOCK / 2));
   }
 
   // The beam under the deck that joins the two blocks of a row.
@@ -266,6 +404,7 @@
     quad(ctx, face(thickness));
     ctx.fillStyle = C.hazed(C.tone(0.74), Z);
     quad(ctx, face(BEAM_LIP));
+    drawMarks(ctx, C, MARKS[ROWS.indexOf(row)].beam, Z, 0.8, (u, h) => project(from.X + ((to.X - from.X) * (u + 1)) / 2, h, Z));
     for (const pile of piles) drawPile(ctx, C, row, pile, WET_BOTTOM, DRY_TOP + UNDERLAP);
   }
 
@@ -335,10 +474,15 @@
     quad(ctx, [project(hx0, UNDER, hz), project(hx1, UNDER, hz), project(hx1, UNDER, END), project(hx0, UNDER, END)]);
   }
 
-  // In front of the fisherman: the near edge of the deck (girder and slab), the near rail and the lamp posts.
+  // In front of the fisherman: the near rail and the lamp posts, and the near edge of the deck (girder and slab), which
+  // hides the foot of their inner side.
   function drawFront(ctx, C) {
+    drawRail(ctx, C);
+    drawLampPosts(ctx, C);
+
     ctx.fillStyle = along(ctx, M.inner, M.deck, C.tone(0.84), C);
     quad(ctx, [project(M.inner, M.deck, M.start), project(M.inner, M.deck, END), project(M.inner, GIRDER_BOTTOM, END), project(M.inner, GIRDER_BOTTOM, M.start)]);
+    ROWS.forEach(({ Z }, i) => drawMarks(ctx, C, MARKS[i].drips, Z, 0.9, (u, h) => project(M.inner, h, Z + u)));
     // A lit drip edge along the top of the slab.
     ctx.fillStyle = along(ctx, M.inner, M.deck, C.tone(0.96), C);
     quad(ctx, [project(M.inner, M.deck, M.start), project(M.inner, M.deck, END), project(M.inner, M.deck - 0.08, END), project(M.inner, M.deck - 0.08, M.start)]);
@@ -353,22 +497,42 @@
       const out = piles[1].top.X + BLOCK / 2 - M.inner;
       box(ctx, M.inner + out / 2, Z, out, BLOCK, GIRDER_BOTTOM - 0.2, GIRDER_BOTTOM, C.hazed(C.tone(0.72), Z), C.hazed(C.tone(0.9), Z), null);
     }
+  }
 
-    drawRail(ctx, C, M.inner - 0.06, 0.95);
+  // The railing on the near edge of the deck: short, thick, whitewashed concrete posts, far to near, over the metal pipe
+  // that runs between them. Past the last one drawn alone, their faces are one pale band up to the platform.
+  function drawRail(ctx, C) {
+    const white = C.cast("#eceff1");
+    const top = M.deck + M.rail;
+    ctx.fillStyle = along(ctx, M.inner, top, C.tone(0.86, white), C);
+    quad(ctx, [project(M.inner, top, RAIL_LAST), project(M.inner, top, RAIL_END), project(M.inner, M.deck, RAIL_END), project(M.inner, M.deck, RAIL_LAST)]);
+    const X = M.inner - M.post.width / 2;
+    const h = M.deck + M.pipe.h;
+    ctx.fillStyle = along(ctx, X, h, C.tone(0.8, C.cast("#9aa3a6")), C);
+    quad(ctx, [project(X, h + M.pipe.width / 2, REF_Z), project(X, h + M.pipe.width / 2, RAIL_LAST), project(X, h - M.pipe.width / 2, RAIL_LAST), project(X, h - M.pipe.width / 2, REF_Z)]);
+    for (let i = POSTS.length - 1; i >= 0; i--) {
+      const { Z, X: middle, width } = POSTS[i];
+      box(ctx, middle, Z, width, width, M.deck, top, C.hazed(C.tone(0.84, white), Z), C.hazed(C.tone(1, white), Z), null);
+    }
+  }
 
-    // Lamp posts on the near rail: a slim post, a short arm over the deck and a lantern with a white globe.
-    for (const [X, Z] of LAMPS) {
+  // The lamp posts, far to near: a tall light-colored pole on a wider block of the railing, a short arm that curves over
+  // the deck and a lantern with a white globe.
+  function drawLampPosts(ctx, C) {
+    for (let i = LAMPS.length - 1; i >= 0; i--) {
+      const [X, Z] = LAMPS[i];
       const s = ppmAt(Z);
-      const postX = M.inner - 0.08;
-      const post = C.hazed(C.tone(0.7, "#46524f"), Z);
+      const poleX = M.inner - M.post.lamp / 2;
+      const post = C.hazed(C.tone(0.84, C.cast("#dcdfd9")), Z);
+      const topH = M.deck + M.lampHeight;
+      const [lx, ly] = project(X, topH - 0.05, Z);
       ctx.strokeStyle = post;
-      ctx.lineWidth = Math.max(0.6, 0.1 * s);
-      const base = project(postX, M.deck, Z);
-      const topP = project(postX, M.deck + M.lampHeight, Z);
-      const [lx, ly] = project(X, M.deck + M.lampHeight - 0.05, Z);
-      line(ctx, base, topP);
-      ctx.lineWidth = Math.max(0.5, 0.06 * s);
-      line(ctx, topP, [lx, ly]);
+      ctx.lineWidth = Math.max(0.7, 0.11 * s);
+      ctx.beginPath();
+      ctx.moveTo(...project(poleX, M.deck + M.rail, Z));
+      ctx.lineTo(...project(poleX, topH - 0.45, Z));
+      ctx.quadraticCurveTo(...project(poleX, topH + 0.05, Z), lx, ly);
+      ctx.stroke();
       const r = Math.max(0.7, 0.16 * s);
       const globe = C.tone(1, "#f2efe6");
       ctx.fillStyle = C.hazed(C.lampOn > 0.05 ? FM.beach.mixColor(globe, "#ffe9b0", C.lampOn) : globe, Z);
@@ -378,28 +542,6 @@
       ctx.fillStyle = post;
       ctx.fillRect(lx - r * 0.8, ly - r * 0.1, r * 1.6, r * 0.5);
     }
-  }
-
-  // A rail along the pier at X: posts every 2 m while they are far enough apart, then just the two bars,
-  // which are straight lines in perspective.
-  function drawRail(ctx, C, X, k) {
-    const color = C.tone(k, "#eceff1");
-    ctx.lineCap = "round";
-    for (let Z = REF_Z; Z < END - M.head.length; Z += 2) {
-      const step = (Math.abs(X) * F * 2) / (Z * (Z + 2));
-      if (step < 2.5) break;
-      ctx.strokeStyle = C.hazed(color, Z);
-      ctx.lineWidth = Math.max(0.7, (0.07 * F) / Z);
-      line(ctx, project(X, M.deck, Z), project(X, M.deck + M.rail, Z));
-    }
-    for (const [h, w] of [[M.deck + M.rail, 0.08], [M.deck + M.rail / 2, 0.05]]) {
-      const a = project(X, h, REF_Z);
-      const b = project(X, h, END - M.head.length);
-      const wa = Math.max(1, (w * F) / REF_Z);
-      ctx.fillStyle = along(ctx, X, h, color, C);
-      quad(ctx, [[a[0], a[1] - wa / 2], [b[0], b[1] - 0.4], [b[0], b[1] + 0.4], [a[0], a[1] + wa / 2]]);
-    }
-    ctx.lineCap = "butt";
   }
 
   // ---- kept parts -----------------------------------------------------------------------------------------
@@ -1240,7 +1382,9 @@
     lampLight, // (Z, lampOn): how much the lamp posts light somebody at Z on the deck, 0..1
     // Every pile drawn one by one, in pixels of the 1280x720 screen, near to far, frozen:
     // { rows: [{ Z, inSea, piles: [{ side: "outer"|"inner", top: [x, y], foot: [x, y], width }], beam: { from: [x, y],
-    // to: [x, y], thickness } }] }; the beam's from and to are on its top edge, at the outer and the inner foot.
+    // to: [x, y], thickness } }], posts: [{ Z, x, y, width, height, lamp }] }; the beam's from and to are on its top edge, at
+    // the outer and the inner foot. posts: the railing's drawn one by one and the block of every lamp post (lamp: true),
+    // each at the middle of its foot on the deck.
     shape: () => SHAPE,
     // The water at each row in the sea in the last frame drawn, near to far, as copies: [{ Z, h, y }], its height over the
     // mean water in meters and the row of the screen the concrete was shown down to. Empty before the first frame.
