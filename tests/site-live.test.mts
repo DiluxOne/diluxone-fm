@@ -4,7 +4,7 @@
 // restart; the site's schema check agrees with the controller's Ajv.
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -172,6 +172,17 @@ test("the last state survives a restart of the site, its last seq too (C3)", asy
   const two = await site(t, { dataDir: dir });
   assert.deepEqual(two.server.shown().brain, { status: "on", reason: null });
   assert.equal((await post(two.base, JSON.stringify({ v: 1, messages: [message(50)] }))).status, 409, "a replay across the restart");
+});
+
+test("closing the site ends a connection that never sent a request, as a browser's preconnect leaves one open", async (t) => {
+  const { port, server, close } = await site(t);
+  const accepted = new Promise((resolve) => server.once("connection", resolve));
+  const socket = connect(port, "127.0.0.1");
+  t.after(() => socket.destroy());
+  socket.on("error", () => {});
+  await accepted;
+  const late = new Promise<string>((resolve) => setTimeout(() => resolve("still open"), 3000).unref());
+  assert.equal(await Promise.race([close().then(() => "closed"), late]), "closed");
 });
 
 test("the site's dependency-free schema check agrees with the controller's Ajv (C3)", async () => {

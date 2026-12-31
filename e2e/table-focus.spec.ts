@@ -100,3 +100,24 @@ for (const { name, hash, table } of PAGES) {
     await axe(page, `${name} with the drawer open`);
   });
 }
+
+// #531 (A22, A23): "Ver detalle" shows its own focus ring in Seguridad and Registros, wide and with stacked rows.
+for (const { name, hash, table } of PAGES) {
+  for (const width of [1280, 900]) {
+    test(`#531: ${name}: Ver detalle shows a visible focus ring at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, hash, table);
+      const control = rowControl(page, table);
+      await control.focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(control).toBeFocused();
+      const ring = await control.evaluate((b) => {
+        const s = getComputedStyle(b);
+        return { style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
+      });
+      expect(ring.style).toBe("solid");
+      expect(ring.width).toBeGreaterThanOrEqual(2);
+    });
+  }
+}

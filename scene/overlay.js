@@ -1,4 +1,4 @@
-// On-air text, kept quiet: the logo with "Radio con IA" under it at the top left and one small "En vivo · Mar de Ajó ·
+// On-air text, kept quiet: the logo with "Música y Contenido con IA" under it at the top left and one small "En vivo · Mar de Ajó ·
 // time" pill against the top edge at the top right stay, the logo as far from the top as the pill (#435), and, while
 // there is a reading, the weather in one small fixed line right under the pill with its Open-Meteo attribution (#437);
 // the pill and that line fade out together while either would cover the moon or the sun (#430). The bottom carries the
@@ -12,6 +12,17 @@
   // positions (the vote panel is `.vote`), which would move the strip.
   const STRIP_CLASS = { playing: "playing", vote: "vote-line", howto: "howto" };
   const STRIP_KINDS = ["round", "track", "tip", "nap", "visit", "reply", "playing", "vote-line", "howto"];
+  // The frame's middle third ends at row 480 of 720: the band lifted over the vote panel never reaches it (#564).
+  const MIDDLE_BOTTOM = 480;
+  // The stage's height and the lifted band's distance from its bottom edge (`.strip.lifted` in styles.css): the band's
+  // top once it has settled over the panel, whatever its `bottom` transition shows right now.
+  const STAGE_HEIGHT = 720;
+  const LIFTED_BOTTOM = 127;
+  const REST_BOTTOM = 24; // `.strip`'s bottom while the panel is hidden
+  // #636: a band narrowed to clear a guard ends this far left of it, and is never narrower than this.
+  const GUARD_GAP = 8;
+  const MIN_WIDTH = 160;
+  const SLIDE = 10; // `.strip`'s translateY while it fades in: the band comes up from this much lower
 
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
@@ -29,10 +40,60 @@
     strip.setMessages(FM.stripMessages.defaults(), start); // until the controller sends its own list
     const greetings = FM.ticker.createGreetings({ start });
     greetings.configure(FM.stripMessages.defaults().find((m) => m.kind === "greetings"));
+    greetings.invite(FM.stripMessages.defaults().find((m) => m.kind === "invite"), start);
     const bubbles = new Map(); // key → node on screen
     let music = null;
     let shownKind = null;
+    let oneLine = false; // the lifted band held to one line until the panel leaves (#564)
     el.weatherLine.hidden = true; // until the first reading
+    // The band's size (#564): the default until the controller sends its setting.
+    const SIZE_CLASSES = FM.stripMessages.SIZES.map((s) => `size-${s}`);
+    function setSize(size) {
+      if (!FM.stripMessages.SIZES.includes(size)) return;
+      el.strip.classList.remove(...SIZE_CLASSES);
+      el.strip.classList.add(`size-${size}`);
+    }
+    setSize(FM.stripMessages.SIZE_DEFAULT);
+    let guardsNow = []; // Estelita and her neighbours, as the last update had them
+    let lifted = false;
+
+    // #636: a hidden band with the strip's classes, where a text is laid out before it goes on, so the band chooses a
+    // line (or a narrower layout of it) that clears every guarded box instead of fading one out for its whole turn.
+    const measure = el.overlay ? doc.createElement("div") : null;
+    if (measure) {
+      measure.setAttribute("aria-hidden", "true");
+      measure.style.visibility = "hidden";
+      el.overlay.append(measure);
+    }
+    // The measured band holding `text` at `maxWidth` (px, null for the stylesheet's), at its settled place.
+    function measured(text, maxWidth) {
+      measure.className = el.strip.className;
+      measure.classList.remove("on", "dodge");
+      measure.style.maxWidth = maxWidth ? `${maxWidth}px` : "";
+      measure.style.whiteSpace = oneLine ? "nowrap" : "";
+      measure.style.overflowWrap = "anywhere";
+      setText(measure, text);
+      const left = box(el.strip).x;
+      const bottom = STAGE_HEIGHT - (lifted ? LIFTED_BOTTOM : REST_BOTTOM);
+      return { x: left, y: bottom - measure.offsetHeight, w: measure.offsetWidth, h: measure.offsetHeight, overflow: measure.scrollWidth > measure.clientWidth };
+    }
+    let lineHeight = 0; // one line's band height at the current size, measured with the text
+    function fit(text) {
+      if (!guardsNow.length) return { maxWidth: null };
+      lineHeight = measured("x", null).h;
+      if (!lineHeight) return { maxWidth: null }; // nothing laid out (no stylesheet): the fade still guards her
+      const slid = (b) => ({ ...b, h: b.h + SLIDE }); // its box on the way in, too
+      const ok = (b) => !b.overflow && b.h < lineHeight * 2.5 && !guardsNow.some((g) => FM.ticker.overlaps(slid(b), g));
+      const natural = measured(text, null);
+      if (ok(natural)) return { maxWidth: null };
+      // The guards it meets, the slide counted as in `ok`: lifted right above the panel, the slide alone may reach her.
+      const hit = guardsNow.filter((g) => FM.ticker.overlaps(slid(natural), g) && g.x > natural.x);
+      if (!hit.length) return null;
+      const maxWidth = Math.min(...hit.map((g) => g.x)) - GUARD_GAP - natural.x;
+      if (maxWidth < MIN_WIDTH || maxWidth >= natural.w) return null;
+      return ok(measured(text, maxWidth)) ? { maxWidth } : null;
+    }
+    if (measure) strip.setFit(fit);
 
     function setText(node, text) {
       if (node.textContent !== text) node.textContent = text;
@@ -41,6 +102,17 @@
       if (!music) return "";
       const genre = FM.catalog.GENRE_LABELS[music.genre];
       return `${genre.charAt(0).toUpperCase()}${genre.slice(1)} ${FM.catalog.VIBE_LABELS[music.vibe]}`;
+    }
+    // Whether a title begins with a catalog label, a genre's or style's name and a vibe, capitalized, as a library
+    // track's does ("Pop tranqui · Susurro de las olas", libraryTitle in controller/library.ts): its line then names
+    // that style alone (#636), never the scene's label before it.
+    function styled(title) {
+      const names = FM.genres.ORDER.flatMap((id) => [id, ...(FM.genres.STYLES[id] || []).map((st) => [id, st])]).map((x) => (Array.isArray(x) ? FM.genres.get(x[0], x[1]) : FM.genres.get(x)).name);
+      return names.some((name) => Object.values(FM.catalog.VIBE_LABELS).some((vibe) => {
+        const text = `${name} ${vibe}`;
+        const label = `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+        return title === label || title.startsWith(`${label} · `);
+      }));
     }
     function color(name) {
       let h = 0;
@@ -63,6 +135,9 @@
       if (current) {
         // One countdown on air (#515): the vote's, on its own line or in the panel; no other line carries one.
         setText(el.stripText, current.text);
+        // The layout it was chosen in (#636): narrower than the stylesheet's only to clear a guard.
+        const width = current.layout && current.layout.maxWidth ? `${current.layout.maxWidth}px` : "";
+        if (el.strip.style.maxWidth !== width) el.strip.style.maxWidth = width;
         const kind = STRIP_CLASS[current.id] || current.kind;
         if (kind !== shownKind) {
           el.strip.classList.remove(...STRIP_KINDS);
@@ -77,10 +152,26 @@
     // right above it (option A). One step for both, so the panel never shows beside a band still carrying the vote.
     function renderBottom(now) {
       const up = Boolean(vote && vote.has() && panel.visible(now));
+      lifted = up;
       strip.suppress(up ? ["vote"] : [], now);
       renderStrip(now);
       el.strip.classList.toggle("lifted", up);
       if (vote) vote.show(up);
+      guardLifted(up);
+    }
+
+    // #564: while the panel is up, a band whose two lines would reach row 480 shows one line until the panel leaves,
+    // and a line that does not fit one waits (it is never cut or shrunk) while the rotation goes on.
+    // The lifted band's settled top on the stage, from its height: its `offsetTop` lags while `bottom` moves (0.6 s).
+    function liftedTop() {
+      return STAGE_HEIGHT - LIFTED_BOTTOM - el.strip.offsetHeight;
+    }
+
+    function guardLifted(up) {
+      if (!up) oneLine = false;
+      else if (!oneLine && el.strip.classList.contains("on") && liftedTop() < MIDDLE_BOTTOM) oneLine = true;
+      el.strip.classList.toggle("one-line", oneLine);
+      if (oneLine && el.stripText.scrollWidth > el.stripText.clientWidth) el.strip.classList.remove("on");
     }
 
     function bubble(key, build) {
@@ -136,13 +227,14 @@
       track(number, title) {
         setTimeout(() => {
           const label = musicLabel();
-          strip.track(label ? `♪ ${label} · ${title}` : `♪ ${title}`, Date.now());
+          // Its forms (#636): with the style once, then the title alone.
+          strip.track(label && !styled(title) ? [`♪ ${label} · ${title}`, `♪ ${title}`] : `♪ ${title}`, Date.now());
         }, TRACK_DELAY_MS);
       },
       // What plays, and a library track's own name (#501) while it is the one playing.
       playing(next, name) {
         music = { genre: next.genre, style: next.style, vibe: next.vibe };
-        strip.playing(FM.stripMessages.playingText(music, name));
+        strip.playing(FM.stripMessages.playingForms(music, name)); // its forms, longest first (#636)
         if (vote) vote.playing(FM.stripMessages.playingLabel(music)); // the panel's "ahora": the same music (#515)
       },
       round(screen) {
@@ -175,7 +267,7 @@
         // The strip's vote line (#443): labels and counts only, with the time left; none while nobody voted. After the
         // close it carries the result (#515).
         const any = m.fields.some((f) => f.values.length) || Boolean(m.options && m.options.length) || Boolean(m.result);
-        strip.vote(any ? (t) => FM.stripMessages.voteText(m, t) : null, now);
+        strip.vote(any ? (t) => FM.stripMessages.voteForms(m, t) : null, now); // its forms, longest first (#636)
         renderBottom(now);
       },
       // The weather is one fixed line under the pill (#437), with the current reading; hidden with none.
@@ -188,12 +280,15 @@
         strip.nap(on, Date.now());
       },
       // The rotating messages of the control center (Mensajes en pantalla).
-      // Since #515 also the vote panel's moments and the band's order, applied at once.
-      messages(items, now = Date.now(), { panel: moments, order } = {}) {
+      // Since #515 also the vote panel's moments and the band's order, and since #564 the band's size, applied at once
+      // (the size's change is interpolated by the band's transition).
+      messages(items, now = Date.now(), { panel: moments, order, size } = {}) {
         strip.setMessages(items, now);
         if (moments) panel.configure(moments);
         if (order) strip.setOrder(order);
+        if (size) setSize(size);
         greetings.configure(items.find((m) => m.kind === "greetings"));
+        greetings.invite(items.find((m) => m.kind === "invite"), Date.now());
       },
       tick() {
         setText(el.clock, FM.clock.hhmm12());
@@ -201,6 +296,7 @@
       // About five times a second: what shows now, out of the way of the guarded boxes (Estelita and her neighbours),
       // and the pill and the weather line out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
       update(now, guards, sky = []) {
+        guardsNow = guards;
         renderBottom(now);
         renderGreetings(now);
         const covers = (node, boxes = guards) => boxes.some((g) => FM.ticker.overlaps(box(node), g));
@@ -208,7 +304,13 @@
         const onDisc = (el.live && covers(el.live, sky)) || (!el.weatherLine.hidden && covers(el.weatherLine, sky));
         if (el.live) el.live.classList.toggle("dodge", onDisc);
         el.weatherLine.classList.toggle("dodge", onDisc);
-        el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
+        // A line that starts to cover a guard (#636): hidden at once and reported, so one that fits takes its place.
+        // Its settled place counts too, so a band about to move down from over the panel hides before it gets there.
+        const band = box(el.strip);
+        const settled = { ...band, y: STAGE_HEIGHT - (lifted ? LIFTED_BOTTOM : REST_BOTTOM) - band.h };
+        const hidden = el.strip.classList.contains("on") && guards.some((g) => FM.ticker.overlaps(band, g) || (band.h > 0 && FM.ticker.overlaps(settled, g)));
+        el.strip.classList.toggle("dodge", hidden);
+        if (hidden) strip.blocked(now);
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
         if (vote) {
           vote.tick(now);
@@ -218,5 +320,5 @@
     };
   }
 
-  FM.overlay = { create };
+  FM.overlay = { create, LIFTED_BOTTOM };
 })(typeof self !== "undefined" ? self : this);

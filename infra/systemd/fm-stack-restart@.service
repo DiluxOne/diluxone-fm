@@ -1,0 +1,14 @@
+# Restarts station %i's whole on-air chain (the display, PulseAudio, the browser and the stream) when its on-air
+# watchdog asks (fm-stack-restart@.path, #414, #599). It leaves out fm-scene@, the static server: fm-round@ Requires=
+# it, so restarting it would restart the controller and lose the ladder it keeps in memory.
+# It names only %i's units, runs one fixed command and never reads the trigger file, so diluxone gains no other power
+# and still has no sudo. At most 2 starts every 15 minutes, per station.
+[Unit]
+Description=DiloFM %i: restart for the music watchdog (stack)
+StartLimitIntervalSec=900
+StartLimitBurst=2
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart fm-xvfb@%i.service fm-audio@%i.service fm-browser@%i.service fm-stream@%i.service
+NoNewPrivileges=yes

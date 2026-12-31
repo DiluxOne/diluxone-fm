@@ -6,12 +6,12 @@ import { nameTracks, openNaming, printNaming } from "../controller/library-names
 
 let naming;
 try {
-  naming = openNaming(process.env);
+  naming = await openNaming(process.env);
 } catch (err) {
   console.error(`library: ${err.message}`);
   process.exit(1);
 }
 const result = await nameTracks(naming.library, naming.brain, { storage: naming.storage, settings: naming.settings, engine: naming.engine });
 printNaming(result);
-naming.close();
+await naming.close();
 process.exit(0);

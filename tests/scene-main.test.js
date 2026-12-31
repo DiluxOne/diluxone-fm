@@ -167,6 +167,9 @@ test("the controller's hello decides dev mode: production closes the panel and r
   assert.equal(debug.target.genre, "lofi");
   assert.deepEqual(debug.estelita, { asleep: false, still: "standing", speed: 0, x: 600, y: 500 });
   assert.deepEqual(debug.clock, { hour: null, speed: 1 });
+  // Whose turn it is on the beach, as the beach tells it (#656).
+  s.FM.life.turn = { on: "passer", paused: true, calmUntil: null };
+  assert.deepEqual(plain(s.FM.debug.state()).turn, { on: "passer", paused: true, calmUntil: null });
   assert.equal(sceneStates(s).length, 1);
   assert.equal(s.mute.hidden, false); // dev mode shows the mute button
 
@@ -501,7 +504,7 @@ test("next track and reset start our own track; reset brings a fresh stream", ()
   dev(s, "reset");
   assert.deepEqual(s.named("clock.setFake"), [[null]]);
   assert.equal(s.named("life.clear").length, 1);
-  assert.deepEqual(s.named("life.setDensity"), [[1]]);
+  assert.deepEqual(s.named("life.setDensity"), [[null]], "back to the saved density (#530)");
   assert.deepEqual(plain(s.named("overlay.greetings")), [[[]]]);
   assert.deepEqual(s.named("overlay.screen"), [[""]]);
   assert.deepEqual(s.named("overlay.nap"), [[false]]);
@@ -906,4 +909,17 @@ test("#558 C5: with the sunrise at 05:25 the fake clock at 04:49 shows no sun, a
   const [x, y] = drawnSun();
   assert.ok(x > 640, `over the sea (the coast faces east): x ${x}`);
   assert.ok(y - 34 < 292, `its top above the sea line: y ${y}`);
+});
+
+// #530: "Estelita y la playa" reaches the beach's life and the autopilot's step for Estelita's activities.
+test("the beach settings from the controller set the beach's life and Estelita's step on autopilot", () => {
+  const s = connected("production");
+  s.clear();
+  s.link.onMessage({ type: "beach", estelitaEverySec: 300, lifeDensity: 0.5, peopleMax: 3, friends: false, friendPauseMin: 12 });
+  assert.deepEqual(plain(s.named("life.setBeach")), [[{ density: 0.5, peopleMax: 3, friends: false, friendPauseMin: 12 }]]);
+  s.link.onMessage({ type: "status", mode: "autopilot" });
+  s.advance(60_000);
+  const steps = s.named("autopilot.currentBlock");
+  assert.ok(steps.length > 0, "the autopilot ran");
+  for (const args of steps) assert.equal(args[1], 300, "with the saved step");
 });
