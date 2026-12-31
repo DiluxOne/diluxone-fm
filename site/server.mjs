@@ -139,14 +139,17 @@ export function createSite(opts = {}) {
     if ((req.url || "").split("?")[0] !== "/live") return socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     live.upgrade(req, socket);
   });
-  // Closing drops the browsers first (their upgraded sockets would keep the server open) and writes the state.
+  // Closing drops the browsers first (their upgraded sockets would keep the server open), writes the state and ends
+  // every connection left: node's close waits without end for one that never sent a request, as a browser's preconnect.
   const closeServer = server.close.bind(server);
   server.close = (cb) => {
     live.close();
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = null;
     state.save();
-    return closeServer(cb);
+    closeServer(cb);
+    server.closeAllConnections();
+    return server;
   };
   server.snapshot = ingest.snapshot;
   server.shown = state.shown;
