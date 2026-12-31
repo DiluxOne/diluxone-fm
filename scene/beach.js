@@ -316,9 +316,10 @@
     ctx.fillStyle = g;
     ctx.fillRect(0, HORIZON, W, edge - HORIZON);
 
-    // Path of light from the sun or the moon on the water.
-    const source = P.sun[2] > P.moon[2] ? P.sun : P.moon;
-    if (source[2] > 0.05) {
+    // Path of light from the sun and the moon on the water, each under its own body: while one fades out and the
+    // other in (the evening, #558) both show, so the light never jumps from one side to the other.
+    for (const source of [P.sun, P.moon]) {
+      if (source[2] <= 0.05) continue;
       ctx.fillStyle = rgba(P.glow, 0.45 * source[2]);
       for (let y = HORIZON + 4; y < SHORE - 20; y += 7) {
         const k = (y - HORIZON) / (SHORE - HORIZON);

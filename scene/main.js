@@ -393,7 +393,7 @@
         mirrorSettled(Date.now());
       }
     } else if (m.command === "clock") {
-      const before = JSON.stringify(paletteTarget());
+      const before = JSON.stringify(daylightNow());
       clock.setFake(m.hour === null && m.speed === 1 ? null : { hour: m.hour, speed: m.speed });
       state.clock = { hour: m.hour, speed: m.speed };
       state.lastAutopilot = "";
@@ -402,7 +402,7 @@
       // The fade starts now, not at the next frame painted: an offscreen page may paint none for a while; when the
       // clock's jump moves "auto"'s light, it fades from what was drawn to the new hour's. A speed-only change, or a
       // clock under a fixed time of day, leaves the light (and the settled fade) as it was.
-      if (JSON.stringify(paletteTarget()) !== before) palette.restart(Date.now());
+      if (JSON.stringify(daylightNow()) !== before) palette.restart(Date.now());
       paletteNow(Date.now());
       mirrorSettled(Date.now());
       FM.activity.emit({ kind: "clock", hour: m.hour, speed: m.speed });
@@ -715,13 +715,14 @@
 
   const palette = FM.frameMath.paletteFader({ PALETTES: beach.PALETTES, mixPalette: beach.mixPalette, fadeMs: PALETTE_FADE_MS });
   // "auto" draws the light of the real sun every frame (#558, FM.weatherModel.daylightAt): it moves minute by minute
-  // from the hour and today's sunrise and sunset. A fixed time of day from the dev center draws its own palette.
-  function paletteTarget() {
-    const t = state.target.time_of_day;
-    return t === "auto" ? FM.weatherModel.daylightAt(clock.argentinaHour(), FM.skyWeather.sun()) : beach.PALETTES[t];
+  // from the hour and today's sunrise and sunset. With no daylight (a fixed time of day from the dev center, or a
+  // weather model without daylightAt, as in tests/helpers/main-sandbox.js) the period draws its own palette.
+  function daylightNow() {
+    return state.target.time_of_day === "auto" ? FM.weatherModel.daylightAt?.(clock.argentinaHour(), FM.skyWeather.sun()) : undefined;
   }
-  function paletteNow(now) {
-    return palette(state.target.time_of_day, now, paletteTarget());
+  function paletteNow(now, period = periodNow()) {
+    const daylight = daylightNow();
+    return palette(daylight ? "auto" : period, now, daylight);
   }
   // Development only (#558): whether the sun drawn last is up (over 0.01 and its top above the horizon), for the E2E.
   let sunShown = false;
@@ -771,7 +772,7 @@
     FM.skyWeather.update(dt, t);
     const period = periodNow();
     lastPeriod = period;
-    const P = FM.skyWeather.adjust(paletteNow(now));
+    const P = FM.skyWeather.adjust(paletteNow(now, period));
     sunShown = Array.isArray(P.sun) && P.sun[2] > 0.01 && P.sun[1] - FM.frameMath.SUN_R < beach.HORIZON;
     const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, hour: clock.argentinaHour(), life, palette: P };
     estelita.update(dt, t, env);
