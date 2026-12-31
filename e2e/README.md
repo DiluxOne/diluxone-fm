@@ -96,6 +96,8 @@ A loaded runner may reload the scene while a spec reads it: its music watchdog's
 - `reloadScene(page)` reloads the scene and resolves on its new document's `hello`.
 - `sceneStep(page, step)` runs a step whose effect lives on the scene's document (a visit walking in, a life kind's line) again on the new document only when the scene reloaded during it; a step that fails with no reload fails as it is.
 
+Laboratorio's Actividad keeps its latest 6 rows and folds consecutive lines of one kind into a summary ("Pasaron varias personas ×2"). `expectActivity(page, line, timeout, { kind, before })` takes the line itself or, with its `kind`, a summary that was not among the rows read `before` the click (`helpers/activity-lines.mts`, unit-tested in `tests/e2e-activity-lines.test.mts`, #646). A line already seen is never asked for again after newer rows.
+
 The specs wait on the event that makes their state true, never a fixed `waitForTimeout`: the audience's batch reports N sent and stopped (`lab-audience.spec.ts` `sendOnce`) before a pass, and a pass reaches the public site's ingest before the page's list is polled (`site-live.spec.ts`). `tests/e2e-flaky-waits.test.mts` scans them.
 
 ## The brain
