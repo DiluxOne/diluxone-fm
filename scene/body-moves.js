@@ -303,7 +303,7 @@
   const back = (k) => smooth((k - GESTURE_IN) / (1 - 2 * GESTURE_IN)); // from when it is there until it leaves
   const wiggle = (k, times) => Math.sin(2 * Math.PI * times * k);
   const HAIR = gesturing(({ k }) => ({ hands: { 1: [0.05 - 0.08 * back(k), 0.14, 0.93] }, by: [0.1, 0.05], head: { dip: 0.012 } })); // back through it
-  const SHADE = gesturing(({ k }) => ({ hands: { 1: [0.13, 0.1, 0.925] }, by: [0.08, 0.05], head: { turn: 0.35 * (2 * back(k) - 1) } })); // a hand over the brows, looking along the beach
+  const SHADE = gesturing(({ k }) => ({ hands: { 1: [0.112, 0.085, 0.91] }, by: [0.08, 0.05], head: { turn: 0.35 * (2 * back(k) - 1) } })); // a hand over the brows, looking along the beach
   const SCRATCH = gesturing(({ k }) => ({ hands: { 1: [0.11, -0.06, 0.6 + 0.02 * wiggle(k, 4)], "-1": [0.1, 0.12, 0.5] }, by: [0.04, 0], head: { turn: -0.25, dip: 0.012 } })); // one scratches the other arm
   const ON_HIPS = gesturing(() => ({ hands: { 1: [0.02, 0.115, 0.555], "-1": [0.02, 0.115, 0.555] }, by: [0.02, 0.06] }));
   const RUB = gesturing(({ k }) => {
