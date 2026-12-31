@@ -165,6 +165,7 @@ test("the fixed parts are kept: canvases made once, redrawn only when the light 
 test("with no canvas the same parts are drawn directly, and the same moment draws the same", () => {
   const FM = world();
   const P = FM.beach.PALETTES.day;
+  FM.beach.shoreline(5000, 0.5); // the sea is drawn first in every frame, and moves its swell on
   const draw = () => {
     const { ctx, calls } = recorder();
     FM.pier.draw(ctx, P, 5000, 0.5);
@@ -259,4 +260,94 @@ test("C2: the beam is painted from foot to foot in each kept part, and it is no 
     assert.deepEqual([p.x, p.y, p.r], [...FM.pier.project(p.X, 0, p.Z), 0.375]);
     assert.equal(p.x, piles[1].foot[0], "at the inner foot, as with no beam");
   }
+});
+
+const FRAME = 1000 / 30;
+const BEAM_TOP = 0.15; // m, above the mean water
+
+// A minute of the pier drawn at 30 frames a second, the sea advanced first in each frame as the scene does. each(water,
+// calls) gets what FM.pier.water() says of the frame and what was drawn on the scene.
+function minute(FM, waves, each) {
+  assert.equal(typeof FM.pier.water, "function", "the pier says where its water is");
+  for (let i = 1; i <= 30 * 60; i++) {
+    const t = i * FRAME;
+    FM.beach.shoreline(t, waves);
+    const { ctx, calls } = recorder();
+    FM.pier.draw(ctx, FM.beach.PALETTES.day, t, waves);
+    each(FM.pier.water(), calls);
+  }
+}
+
+// Checks that in this frame the concrete of every sea row ends exactly at its water: cuts are the parts shown down to a
+// row of the screen ([{ y, h, height }], height of the whole part), one for each sea row.
+function noGap(FM, water, cuts) {
+  const { rows } = FM.pier.shape();
+  for (const { Z, h, y } of water) {
+    const row = rows.find((r) => r.Z === Z);
+    assert.ok(Math.abs(y - FM.pier.project(0, h, Z)[1]) < 1e-9, "the height and the row of the screen are the same water");
+    const cut = cuts.filter((c) => Math.abs(c.y + c.h - y) < 1e-9 && c.y < FM.pier.project(0, 0.3, Z)[1]);
+    assert.equal(cut.length, 1, `the row at ${Z} m is shown down to its water at ${y}`);
+    assert.ok(cut[0].h < cut[0].height, `the water at ${Z} m is above the end of what is kept`);
+    assert.ok(row.beam.from[1] + row.beam.thickness > y, `the beam at ${Z} m reaches down into the water`);
+  }
+}
+
+test("C3: the beam in the sea is never covered at waves 0.2, and covered and uncovered at 0.8, with no gap to the water", () => {
+  for (const waves of [0.2, 0.8, 1]) {
+    const FM = world({ document: fakeDocument() });
+    const sea = [...beamRows(FM)].filter((row) => row.inSea);
+    const range = new Map(sea.map((row) => [row.Z, [Infinity, -Infinity]]));
+    minute(FM, waves, (water, calls) => {
+      assert.deepEqual([...water].map((w) => w.Z), sea.map((row) => row.Z), "one for each row in the sea, near to far");
+      for (const { Z, h } of water) {
+        const seen = range.get(Z);
+        seen[0] = Math.min(seen[0], h);
+        seen[1] = Math.max(seen[1], h);
+      }
+      const cuts = calls.filter(([key, , ...at]) => key === "drawImage" && at.length === 8).map(([, canvas, , , , , , y, , h]) => ({ y, h, height: canvas.height }));
+      assert.equal(cuts.length, sea.length);
+      noGap(FM, water, cuts);
+    });
+    for (const [Z, [low, high]] of range) {
+      assert.ok(low < 0 && high > 0, `the water rises and falls at ${Z} m`);
+      if (waves === 0.2) assert.ok(high < BEAM_TOP, `the beam at ${Z} m is covered at waves 0.2: ${high} m`);
+      else assert.ok(high > BEAM_TOP && low < BEAM_TOP, `the beam at ${Z} m is covered and uncovered at waves ${waves}: ${low} to ${high} m`);
+    }
+  }
+});
+
+test("C3: with no canvas the foot of each row is drawn down to its water, clipped alike", () => {
+  const FM = world();
+  const sea = beamRows(FM).filter((row) => row.inSea);
+  minute(FM, 0.8, (water, calls) => {
+    const cuts = calls.filter(([key]) => key === "rect").map(([, , y, , h]) => ({ y, h, height: Infinity }));
+    assert.ok(cuts.length >= sea.length);
+    noGap(FM, water, cuts);
+  });
+});
+
+test("C3: the water at the piles follows the sea's swell, and water() gives copies of the last frame's", () => {
+  const FM = world();
+  assert.equal(typeof FM.pier.water, "function", "the pier says where its water is");
+  assert.equal(FM.pier.water().length, 0, "no frame yet");
+  const draw = (t, waves) => FM.pier.draw(recorder().ctx, FM.beach.PALETTES.day, t, waves);
+  FM.beach.shoreline(1000, 0.8);
+  draw(1000, 0.8);
+  const { phase } = FM.beach.swell();
+  const first = FM.pier.water();
+  for (const { Z, h } of first) assert.ok(Math.abs(h - 0.22 * Math.sin(phase + 0.45 * Z)) < 1e-9, `the swell at ${Z} m`);
+  first[0].h = 9;
+  assert.notEqual(FM.pier.water()[0].h, 9, "a reader cannot move it");
+  // The sea stands still: so does the water at the piles, whatever the time says.
+  first[0].h = FM.pier.water()[0].h;
+  draw(3000, 0.8);
+  assert.deepEqual(FM.pier.water(), first);
+  // A change of waves only changes how high it goes, never where in the swell it is.
+  draw(3000, 0.2);
+  FM.pier.water().forEach(({ h }, i) => assert.ok(Math.abs(h / first[i].h - 0.1 / 0.22) < 1e-9));
+  // The sea moves on, and the water at the piles with it.
+  FM.beach.shoreline(3200, 0.8);
+  assert.ok(FM.beach.swell().phase > phase);
+  draw(3200, 0.8);
+  assert.notEqual(FM.pier.water()[0].h, first[0].h);
 });

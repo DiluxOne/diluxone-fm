@@ -123,6 +123,7 @@
   // (drawSeaRow) goes from there down to WET_BOTTOM, below the lowest; each frame shows it down to the water.
   const DRY_TOP = 0.3;
   const WET_BOTTOM = -0.35;
+  const WET_EDGE = 0.18; // m: the dark band the water leaves on the concrete, right above it
   const UNDERLAP = 0.05; // m: how far a strip goes up under the back part, so no seam shows
 
   function makeCanvas(w, h) {
@@ -476,11 +477,17 @@
 
   // ---- water and lights, every frame ----------------------------------------------------------------------
 
-  // The water at a pile rises and falls with the swell passing by, the swell travelling toward the beach.
-  function waterLevel(t, waves, Z) {
-    const period = 6.5 - 2.5 * waves;
-    return (0.06 + 0.2 * waves) * Math.sin((t / 1000 / period) * Math.PI * 2 + Z * 0.45);
-  }
+  const clamp01 = (k) => Math.max(0, Math.min(1, k));
+
+  // Where the sea's own swell (scene/beach.js, already advanced in this frame) is at Z, in radians: it travels toward
+  // the beach. The pier only reads it.
+  const swellAt = (Z) => FM.beach.swell().phase + Z * 0.45;
+
+  // The water at a pile rises and falls with the swell passing by: its height over the mean water, in meters. At waves
+  // 0.2 it never reaches the top of the bottom beam; at 0.8 it goes over and under it; it is never under WET_BOTTOM.
+  const waterLevel = (waves, Z) => (0.06 + 0.2 * waves) * Math.sin(swellAt(Z));
+
+  let lastWater = []; // the water at each sea row in the last frame drawn, near to far: { Z, h, y }
 
   function foamRing(ctx, P, x, y, rx, Z, alpha) {
     ctx.fillStyle = FM.beach.rgba(P.foam, alpha);
@@ -489,33 +496,77 @@
     ctx.fill();
   }
 
-  // The rows in the sea, far to near: the foot of the row down to the water, the piles' wet edge, a broken reflection and
-  // a ring of foam, all of them on the pile's axis at the water's height.
+  // The water along the bottom beam of a row, between its two piles, at height hw: what is out of it is wet at its lower
+  // edge and has a broken reflection, both less and less until the water reaches the beam's top; a line of foam lies
+  // along it, and spreads over the beam when the water goes over.
+  function drawBeamWater(ctx, P, C, row, t, hw, foamAlpha) {
+    const { Z, piles: [outer, inner], beam } = row;
+    const rgba = FM.beach.rgba;
+    const s = ppmAt(Z);
+    const half = M.pile / 2;
+    const left = (h) => axisX(outer, h) + half;
+    const right = (h) => axisX(inner, h) - half;
+    const top = beam.from.h;
+    const [x0, yw] = project(left(hw), hw, Z);
+    const [x1] = project(right(hw), hw, Z);
+    const dry = top - hw; // m of the beam out of the water
+    if (dry > 0) {
+      const h = hw + Math.min(dry, WET_EDGE);
+      ctx.fillStyle = rgba("#14202a", 0.18);
+      quad(ctx, [project(left(h), h, Z), project(right(h), h, Z), [x1, yw], [x0, yw]]);
+      for (let j = 0; j < 3; j++) {
+        const seen = clamp01((dry - j * 0.12) / 0.12);
+        if (seen <= 0) break;
+        ctx.fillStyle = rgba("#14202a", 0.09 * seen * (0.4 + 0.6 * C.light));
+        ctx.fillRect(x0 + (0.1 + 0.2 * j + Math.sin(t * 0.003 + Z + j * 1.9) * 0.06) * s, yw + 1 + j * 0.2 * s, Math.max(0, x1 - x0 - (0.2 + 0.4 * j) * s), 0.1 * s);
+      }
+    }
+    const over = clamp01((0.05 - dry) / 0.1);
+    const STEPS = 16;
+    const edge = (i, side) => {
+      const taper = clamp01(Math.min(i, STEPS - i) / 2); // it thins out into the rings of foam round the piles
+      const wave = 0.6 + 0.4 * Math.sin(i * 1.3 + Z + side + t * 0.0016) * Math.sin(i * 0.5 + side * 2 - t * 0.0009);
+      return [x0 + ((x1 - x0) * i) / STEPS, yw + side * Math.max(0.5, (0.035 + 0.05 * over) * s) * wave * taper];
+    };
+    const band = [];
+    for (let i = 0; i <= STEPS; i++) band.push(edge(i, -1));
+    for (let i = STEPS; i >= 0; i--) band.push(edge(i, 1));
+    ctx.fillStyle = rgba(P.foam, (0.7 + 0.3 * over) * foamAlpha);
+    quad(ctx, band);
+  }
+
+  // The rows in the sea, far to near: the foot of the row down to the water, the water along its beam, the piles' wet
+  // edge, a broken reflection and a ring of foam, all of them on the pile's axis at the water's height.
   function drawWater(ctx, P, C, t, waves) {
     const rgba = FM.beach.rgba;
-    const period = 6.5 - 2.5 * waves;
+    const water = [];
     const foamAlpha = 1 - 0.6 * C.fog;
     for (let i = SEA_ROWS.length - 1; i >= 0; i--) {
       const row = SEA_ROWS[i];
       const { Z } = row;
       const s = ppmAt(Z);
-      const hw = waterLevel(t, waves, Z);
-      const surge = 0.5 + 0.5 * Math.cos((t / 1000 / period) * Math.PI * 2 + Z * 0.45);
+      const hw = waterLevel(waves, Z);
+      const surge = 0.5 + 0.5 * Math.cos(swellAt(Z));
       const w = M.pile * s;
-      SEA_STRIPS[i].paint(ctx, project(0, hw, Z)[1]);
+      const foam = (0.35 + 0.45 * waves * surge) * foamAlpha;
+      const [, y] = project(0, hw, Z);
+      SEA_STRIPS[i].paint(ctx, y);
+      water.unshift({ Z, h: hw, y });
+      drawBeamWater(ctx, P, C, row, t, hw, foam);
       for (const pile of row.piles) {
         const [x, yw] = project(axisX(pile, hw), hw, Z);
         ctx.fillStyle = rgba("#14202a", 0.18);
-        shaftPath(ctx, row, pile, hw, hw + 0.18);
+        shaftPath(ctx, row, pile, hw, hw + WET_EDGE);
         ctx.fill();
         ctx.fillStyle = rgba("#14202a", 0.07 * (0.4 + 0.6 * C.light));
         for (let j = 0; j < 3; j++) {
           const yy = yw + 1 + j * 0.2 * s;
           ctx.fillRect(x - w * 0.35 + Math.sin(t * 0.003 + Z + j * 1.9) * 0.06 * s, yy, w * 0.7 * (1 - j * 0.25), 0.1 * s);
         }
-        foamRing(ctx, P, x, yw, w * 0.7 + 0.1 * s * (0.5 + waves) * (0.5 + 0.5 * surge), Z, (0.35 + 0.45 * waves * surge) * foamAlpha);
+        foamRing(ctx, P, x, yw, w * 0.7 + 0.1 * s * (0.5 + waves) * (0.5 + 0.5 * surge), Z, foam);
       }
     }
+    lastWater = water;
   }
 
   // How bright a lamp looks from the beach: they fade in at dusk and the haze swallows the far ones.
@@ -1088,7 +1139,7 @@
       ctx.stroke();
     }
     if (!T.flying) {
-      const bob = waterLevel(t, waves, f.spotZ + 8) * ps;
+      const bob = waterLevel(waves, f.spotZ + 8) * ps;
       ctx.fillStyle = C.tone(0.95, "#e8572a");
       ctx.beginPath();
       ctx.arc(sk[0], sk[1] - bob, Math.max(0.8, 0.07 * ps), 0, Math.PI * 2);
@@ -1191,6 +1242,9 @@
     // { rows: [{ Z, inSea, piles: [{ side: "outer"|"inner", top: [x, y], foot: [x, y], width }], beam: { from: [x, y],
     // to: [x, y], thickness } }] }; the beam's from and to are on its top edge, at the outer and the inner foot.
     shape: () => SHAPE,
+    // The water at each row in the sea in the last frame drawn, near to far, as copies: [{ Z, h, y }], its height over the
+    // mean water in meters and the row of the screen the concrete was shown down to. Empty before the first frame.
+    water: () => lastWater.map((w) => ({ ...w })),
     // The piles standing on the sand in the frame, at their feet: [{ id, x, y, r, X, Z, draw(ctx) }].
     near: () => VISIBLE_NEAR,
     fishermen,
