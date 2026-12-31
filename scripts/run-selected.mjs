@@ -42,7 +42,7 @@ export function e2eArgs(selection, shard) {
   const part = [];
   if (shard !== undefined) {
     const m = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard);
-    if (!m || Number(m[1]) > Number(m[2])) throw new Error(`--shard=${shard} is not a part (<part>/<total>)`);
+    if (!m || Number(m[1]) > Number(m[2])) throw new Error(`--shard=${shard} is not a part of the suite, as 2/3`);
     part.push(`--shard=${shard}`);
   }
   if (selection.all) return ["test", ...part];
