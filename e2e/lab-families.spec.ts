@@ -330,6 +330,6 @@ test("C4: a child digs at the castle with both hands, and someone wades into the
     const acts = ["jump", "splash", "float"]; // whichever comes: it is drawn by lot
     await expect.poll(async () => (await movesDone()).filter((move) => acts.includes(move)).length, { timeout: 150_000, message: "a jump, a splash or a float with both hands" }).toBeGreaterThan(0);
     const order = await movesSeen(testInfo);
-    expect(order[0], "they wade in first").toBe("wade");
+    expect(order.find((move) => ["wade", ...acts].includes(move)), "they wade in first, after a rest at the towel").toBe("wade");
   });
 });
