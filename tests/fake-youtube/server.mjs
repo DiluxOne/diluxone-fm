@@ -138,6 +138,7 @@ export function startFakeYouTube(options = {}) {
       viewers: 1, // the video's concurrentViewers; null leaves the figure out, as YouTube sometimes does
       hideActive: false, // the video answers without activeLiveChatId while live
       failures: [], // queued failures: { mode, times, on }
+      delays: {}, // how long the answers of an endpoint wait, in ms: { list, broadcasts, videos } (#566)
       weather: { scenario: "default", forecast: 0, models: 0, glmListings: 0, glmFiles: 0, radiation: 0 }, // #634, #659
     };
     newBroadcast();
@@ -387,6 +388,7 @@ export function startFakeYouTube(options = {}) {
     if (route === "GET /youtube/v3/liveBroadcasts") {
       if (!authorized(req, res, COSTS.broadcasts)) return;
       state.calls.broadcasts++;
+      await held("broadcasts");
       const failure = takeFailure("broadcasts");
       if (failure === "server-error") return apiError(res, 503, "backendError");
       if (!charge(res, COSTS.broadcasts)) return;
@@ -403,6 +405,7 @@ export function startFakeYouTube(options = {}) {
     if (route === "GET /youtube/v3/videos") {
       if (!authorized(req, res, COSTS.videos)) return;
       state.calls.videos++;
+      await held("videos");
       const failure = takeFailure("videos");
       if (failure === "server-error") return apiError(res, 503, "backendError");
       if (!charge(res, COSTS.videos)) return;
@@ -484,6 +487,7 @@ export function startFakeYouTube(options = {}) {
     if (route === "GET /youtube/v3/liveChat/messages") {
       if (!authorized(req, res, COSTS.list)) return;
       state.calls.list++;
+      await held("list");
       const failure = takeFailure("list");
       if (failure === "unauthorized") {
         state.tokens.clear();
@@ -670,6 +674,14 @@ export function startFakeYouTube(options = {}) {
     state.tokens.clear();
   }
 
+  // Every later answer of one endpoint ("list", "broadcasts" or "videos") waits ms first, as on a loaded machine
+  // (#566); 0 answers at once again. The call is counted when it arrives.
+  function delay(ms, on) {
+    if (!["list", "broadcasts", "videos"].includes(on)) throw new Error(`no delay for ${on}`);
+    state.delays[on] = ms;
+  }
+  const held = (on) => (state.delays[on] ? new Promise((r) => setTimeout(r, state.delays[on])) : null);
+
   function fail(mode, times = 1, on) {
     const defaults = { quota: "list", unauthorized: "list", "server-error": "list", "no-answer": "list", "invalid-grant": "token", "stream-unavailable": "stream-open", "stream-drop": "stream-open" };
     state.failures.push({ mode, times, on: on || defaults[mode] });
@@ -706,6 +718,7 @@ export function startFakeYouTube(options = {}) {
           posts: () => state.posts.slice(),
           stats,
           fail,
+          delay,
           endBroadcast,
           startBroadcast: () => newBroadcast(),
           clearBroadcasts,
