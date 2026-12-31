@@ -936,6 +936,7 @@
     {
       "glob": "controller/access.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -973,6 +974,7 @@
     {
       "glob": "controller/admin-guard.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -1011,6 +1013,7 @@
       "glob": "controller/announcements.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -1133,6 +1136,7 @@
       "glob": "controller/api-brain.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -1226,6 +1230,7 @@
       "glob": "controller/artists.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -1351,6 +1356,7 @@
       "glob": "controller/audience.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -1475,6 +1481,7 @@
       "glob": "controller/audio-quality.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -1592,6 +1599,7 @@
       "glob": "controller/autopilot.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -1691,6 +1699,7 @@
       "glob": "controller/blob-store.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -1789,6 +1798,7 @@
       "glob": "controller/block.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -1911,6 +1921,7 @@
       "glob": "controller/brain.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2004,6 +2015,7 @@
       "glob": "controller/chat.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2136,6 +2148,7 @@
     {
       "glob": "controller/composer.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2202,6 +2215,7 @@
     {
       "glob": "controller/control-server.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2237,6 +2251,7 @@
     {
       "glob": "controller/control.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/container-image.test.mts",
         "tests/data-dir.test.mts",
@@ -2298,6 +2313,7 @@
     {
       "glob": "controller/controller.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2361,6 +2377,7 @@
     {
       "glob": "controller/costs-api.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2396,6 +2413,7 @@
     {
       "glob": "controller/costs.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2506,6 +2524,7 @@
     {
       "glob": "controller/data-dir.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/container-image.test.mts",
         "tests/data-archive.test.mts",
@@ -2529,6 +2548,7 @@
       "glob": "controller/dates.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2661,6 +2681,7 @@
       "glob": "controller/decide.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2783,6 +2804,7 @@
     {
       "glob": "controller/deploy-status.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/container-image.test.mts",
         "tests/data-dir.test.mts",
@@ -2811,6 +2833,7 @@
     {
       "glob": "controller/dev-overrides.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2877,6 +2900,7 @@
       "glob": "controller/engine-settings.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -2996,8 +3020,47 @@
       "e2e": []
     },
     {
+      "glob": "controller/entra.ts",
+      "unit": [
+        "tests/admin-entra.test.mts",
+        "tests/admin-folder.test.mts",
+        "tests/admin-security.test.mts",
+        "tests/admin-tailscale.test.mts",
+        "tests/announcements-settings.test.mts",
+        "tests/beach-log.test.mts",
+        "tests/container-image.test.mts",
+        "tests/container-supervisor.test.mts",
+        "tests/costs.test.mts",
+        "tests/data-dir.test.mts",
+        "tests/data-paths.test.mts",
+        "tests/deploy-status.test.mts",
+        "tests/dev-site.test.mts",
+        "tests/e2e-flaky-waits.test.mts",
+        "tests/estelita-liveliness.test.mts",
+        "tests/infra.test.mts",
+        "tests/lab-rest.test.js",
+        "tests/library-admin-db.test.mts",
+        "tests/library-admin.test.mts",
+        "tests/library-batch.test.mts",
+        "tests/library-sync.test.mts",
+        "tests/library-titles.test.mts",
+        "tests/mode.test.mts",
+        "tests/music-admin.test.mts",
+        "tests/music-source-switch.test.mts",
+        "tests/onair-frame.test.mts",
+        "tests/playwright-way.test.mts",
+        "tests/run-dir.test.mts",
+        "tests/screen-messages.test.mts",
+        "tests/settings-rev.test.mts",
+        "tests/settings-secrets.test.mts",
+        "tests/tracks.test.mts"
+      ],
+      "e2e": []
+    },
+    {
       "glob": "controller/env-local.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/bench.test.mts",
         "tests/container-image.test.mts",
@@ -3021,6 +3084,7 @@
       "glob": "controller/estelita-line.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -3115,6 +3179,7 @@
       "glob": "controller/filter.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -3240,6 +3305,7 @@
     {
       "glob": "controller/glm.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -3307,6 +3373,7 @@
       "glob": "controller/interactions.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -3389,8 +3456,47 @@
       "e2e": []
     },
     {
+      "glob": "controller/jwks.ts",
+      "unit": [
+        "tests/admin-entra.test.mts",
+        "tests/admin-folder.test.mts",
+        "tests/admin-security.test.mts",
+        "tests/admin-tailscale.test.mts",
+        "tests/announcements-settings.test.mts",
+        "tests/beach-log.test.mts",
+        "tests/container-image.test.mts",
+        "tests/container-supervisor.test.mts",
+        "tests/costs.test.mts",
+        "tests/data-dir.test.mts",
+        "tests/data-paths.test.mts",
+        "tests/deploy-status.test.mts",
+        "tests/dev-site.test.mts",
+        "tests/e2e-flaky-waits.test.mts",
+        "tests/estelita-liveliness.test.mts",
+        "tests/infra.test.mts",
+        "tests/lab-rest.test.js",
+        "tests/library-admin-db.test.mts",
+        "tests/library-admin.test.mts",
+        "tests/library-batch.test.mts",
+        "tests/library-sync.test.mts",
+        "tests/library-titles.test.mts",
+        "tests/mode.test.mts",
+        "tests/music-admin.test.mts",
+        "tests/music-source-switch.test.mts",
+        "tests/onair-frame.test.mts",
+        "tests/playwright-way.test.mts",
+        "tests/run-dir.test.mts",
+        "tests/screen-messages.test.mts",
+        "tests/settings-rev.test.mts",
+        "tests/settings-secrets.test.mts",
+        "tests/tracks.test.mts"
+      ],
+      "e2e": []
+    },
+    {
       "glob": "controller/library-api.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -3490,6 +3596,7 @@
       "glob": "controller/library-sync.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -3587,6 +3694,7 @@
       "glob": "controller/library.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -3729,6 +3837,7 @@
       "glob": "controller/mode.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -3852,6 +3961,7 @@
       "glob": "controller/music-health.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -3958,6 +4068,7 @@
       "glob": "controller/music-settings.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4075,6 +4186,7 @@
       "glob": "controller/names.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4198,6 +4310,7 @@
       "glob": "controller/normalize.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4290,6 +4403,7 @@
     {
       "glob": "controller/offsite-backup.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/container-image.test.mts",
         "tests/data-dir.test.mts",
@@ -4307,6 +4421,7 @@
     {
       "glob": "controller/on-air-level.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4371,6 +4486,7 @@
     {
       "glob": "controller/onair-frame.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4413,6 +4529,7 @@
       "glob": "controller/paths.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4517,6 +4634,7 @@
     {
       "glob": "controller/pre-deploy-backups.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4581,6 +4699,7 @@
       "glob": "controller/pricing.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4690,6 +4809,7 @@
     {
       "glob": "controller/public-feed.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4756,6 +4876,7 @@
     {
       "glob": "controller/records-api.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4794,6 +4915,7 @@
       "glob": "controller/reply-texts.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -4917,6 +5039,7 @@
       "glob": "controller/reply.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -5041,6 +5164,7 @@
       "glob": "controller/round.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -5125,6 +5249,7 @@
     {
       "glob": "controller/run-health.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/container-image.test.mts",
         "tests/data-dir.test.mts",
@@ -5142,6 +5267,7 @@
     {
       "glob": "controller/scene-env.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/container-image.test.mts",
         "tests/data-dir.test.mts",
@@ -5162,6 +5288,7 @@
       "glob": "controller/scene-report.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -5271,6 +5398,7 @@
       "glob": "controller/screen-messages.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -5388,6 +5516,7 @@
       "glob": "controller/security.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -5500,6 +5629,7 @@
       "glob": "controller/settings-change.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -5613,6 +5743,7 @@
       "glob": "controller/settings.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -5794,6 +5925,7 @@
     {
       "glob": "controller/storage.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -5927,6 +6059,7 @@
     {
       "glob": "controller/store/connect.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -6016,6 +6149,7 @@
       "glob": "controller/store/db.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -6132,6 +6266,7 @@
     {
       "glob": "controller/store/dump.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -6221,6 +6356,7 @@
       "glob": "controller/store/events.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -6318,6 +6454,7 @@
     {
       "glob": "controller/store/migrations.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -6407,6 +6544,7 @@
       "glob": "controller/store/repos.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -6564,6 +6702,7 @@
       "glob": "controller/store/settings-repo.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -6680,6 +6819,7 @@
     {
       "glob": "controller/stream-config.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/container-image.test.mts",
         "tests/data-dir.test.mts",
@@ -6760,6 +6900,7 @@
     {
       "glob": "controller/sun.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -6827,6 +6968,7 @@
       "glob": "controller/understand.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -6952,6 +7094,7 @@
       "glob": "controller/usage.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -7092,6 +7235,7 @@
       "glob": "controller/validation.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -7215,6 +7359,7 @@
       "glob": "controller/vote-options.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -7336,6 +7481,7 @@
     {
       "glob": "controller/weather-check.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -7402,6 +7548,7 @@
     {
       "glob": "controller/weather.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -7469,6 +7616,7 @@
     {
       "glob": "controller/ws.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -7535,6 +7683,7 @@
       "glob": "controller/youtube.ts",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -8168,6 +8317,7 @@
     {
       "glob": "infra/container/processes.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/container-image.test.mts",
         "tests/container-smoke.test.mts",
         "tests/container-supervisor.test.mts",
@@ -8185,6 +8335,7 @@
     {
       "glob": "infra/container/supervisor.ts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/container-image.test.mts",
         "tests/container-supervisor.test.mts"
       ],
@@ -8477,6 +8628,7 @@
         "tests/abuse.test.mts",
         "tests/activity-feed.test.js",
         "tests/activity.test.js",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -8594,6 +8746,7 @@
       "glob": "scene/autopilot.js",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -9085,6 +9238,7 @@
         "tests/activity-layout.test.js",
         "tests/activity-strip.test.js",
         "tests/activity.test.js",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -9245,6 +9399,7 @@
       "unit": [
         "tests/abuse.test.mts",
         "tests/activity-layout.test.js",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -9635,6 +9790,7 @@
         "tests/activity-layout.test.js",
         "tests/activity-strip.test.js",
         "tests/activity.test.js",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -9813,6 +9969,7 @@
         "tests/abuse.test.mts",
         "tests/activity-feed.test.js",
         "tests/activity.test.js",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -9946,6 +10103,7 @@
         "tests/abuse.test.mts",
         "tests/activity-layout.test.js",
         "tests/activity-strip.test.js",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -10607,6 +10765,7 @@
     {
       "glob": "scene/sheet.js",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -10831,6 +10990,7 @@
         "tests/abuse.test.mts",
         "tests/activity-layout.test.js",
         "tests/activity-strip.test.js",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -11014,6 +11174,7 @@
       "unit": [
         "tests/abuse.test.mts",
         "tests/activity-layout.test.js",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -11170,6 +11331,7 @@
       "unit": [
         "tests/abuse.test.mts",
         "tests/activity-layout.test.js",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -11393,6 +11555,7 @@
     {
       "glob": "schema/deploy-status.schema.json",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/container-image.test.mts",
         "tests/data-dir.test.mts",
@@ -11419,6 +11582,7 @@
     {
       "glob": "schema/public-feed.schema.json",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -11487,6 +11651,7 @@
       "glob": "schema/round.schema.json",
       "unit": [
         "tests/abuse.test.mts",
+        "tests/admin-entra.test.mts",
         "tests/admin-folder.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
@@ -12815,6 +12980,7 @@
     {
       "glob": "tests/helpers/pg.mts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/announcements-settings.test.mts",
@@ -12975,6 +13141,7 @@
     {
       "glob": "tests/helpers/settings-rev.mts",
       "unit": [
+        "tests/admin-entra.test.mts",
         "tests/admin-security.test.mts",
         "tests/admin-tailscale.test.mts",
         "tests/announcements-settings.test.mts",
