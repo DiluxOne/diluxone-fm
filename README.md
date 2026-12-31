@@ -1,6 +1,6 @@
-# DiloFM
+# Dilo Radio
 
-24/7 generative YouTube live stream from a beach in Mar de Ajó. The scene and the music are generated in real time with code, Estelita is the star, and the chat votes live: the music changes per block by count, and Claude reads what the counting could not.
+Música y Contenido con IA. Dilo Radio (formerly DiloFM and DiluxOne FM; the repository keeps the old name) is a 24/7 generative YouTube live stream from a beach in Mar de Ajó. The scene and the music are generated in real time with code, Estelita is the star, and the chat votes live: the music changes per block by count, and Claude reads what the counting could not.
 
 - Permanent repo rules: [`AGENTS.md`](AGENTS.md)
 - Technical specification: [`docs/SPEC.md`](docs/SPEC.md)
@@ -10,7 +10,7 @@
 ## Run the scene on the laptop
 
 ```bash
-npm ci --ignore-scripts && npm rebuild better-sqlite3   # no dependency runs its install script but better-sqlite3
+npm ci --ignore-scripts   # no dependency runs its install script
 npm run scene          # http://127.0.0.1:8080 (FM_SCENE_PORT to change it)
 ```
 

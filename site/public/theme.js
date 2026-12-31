@@ -1,4 +1,4 @@
-// DiloFM's public page: the light/dark switch (#477), like pablodiloreto.com's. Loaded in <head> without defer, so
+// Dilo Radio's public page: the light/dark switch (#477), like pablodiloreto.com's. Loaded in <head> without defer, so
 // a stored choice is on <html> before the first paint. With no choice the page follows the system (the CSS's
 // prefers-color-scheme block, no data-theme); the header's button picks a theme and keeps it in
 // localStorage["dilofm-theme"]. Only "light" or "dark" is ever read back: anything else is ignored, never written

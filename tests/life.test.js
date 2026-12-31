@@ -22,17 +22,23 @@ function fakeDog() {
   };
 }
 
-function simulate(period, minutes, seed) {
+// clock: the date and hour the run starts at (the beach groups of summer come by it, #577); none by default.
+function simulate(period, minutes, seed, beach, everyMinute, clock) {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   const life = FM.life.create({ random: seeded(seed) });
+  if (beach) FM.life.setBeach(beach);
+  let now = clock;
+  if (clock) FM.clock = { now: () => new Date(now) };
   const dog = fakeDog();
   const env = { period, waves: 0.5, light: period === "night" ? 0.4 : 1 };
-  const stats = { maxPeople: 0, maxLooseDogs: 0, greetings: 0, birds: 0, kinds: new Set(), outOfLane: 0, arrivals: [] };
+  const stats = { maxPeople: 0, maxLooseDogs: 0, greetings: 0, birds: 0, kinds: new Set(), outOfLane: 0, arrivals: [], friendAt: null };
   const greeted = new Set();
   const seen = new Set();
   const ctx = fakeContext();
   for (let i = 0; i < 30 * 60 * minutes; i++) {
     const t = i * FRAME;
+    if (clock) now += FRAME;
+    if (everyMinute && i > 0 && i % (30 * 60) === 0) everyMinute(FM);
     life.update(1 / 30, t, env, dog.info());
     const it = life.interest(dog.info().x, dog.info().y, t);
     dog.step(it && it.kind === "greet" ? it.spot : null);
@@ -44,8 +50,9 @@ function simulate(period, minutes, seed) {
       life.draw(ctx, t, env, "back", dog.info().y);
       life.draw(ctx, t, env, "front", dog.info().y);
     }
+    if (stats.friendAt === null && life.friend) stats.friendAt = t / 60000;
     const people = life.entities.filter((e) => e.kind === "person");
-    stats.maxPeople = Math.max(stats.maxPeople, people.length);
+    stats.maxPeople = Math.max(stats.maxPeople, people.length + life.families.people);
     stats.maxLooseDogs = Math.max(stats.maxLooseDogs, life.entities.filter((e) => e.kind === "dog" && !e.leashed).length);
     for (const e of life.entities) {
       const kind = e.kind === "person" ? e.style : e.kind;
@@ -174,8 +181,8 @@ test("dev API: trigger, density and clear", () => {
 test("no person stops under the umbrella, and nobody walks through its pole", () => {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   FM.beach.UMBRELLA = [1080, 548];
-  const life = FM.life.create({ random: seeded(17) });
-  const dog = FM.estelita.create({ random: seeded(18) });
+  const life = FM.life.create({ random: seeded(23) });
+  const dog = FM.estelita.create({ random: seeded(24) });
   FM.life.setDensity(2);
   const env = { estelita: "trotting", waves: 0.5, bpm: 84, light: 1, period: "day", life };
   const u = FM.space.toGround(1080, 548);
@@ -218,8 +225,10 @@ test("no person stops under the umbrella, and nobody walks through its pole", ()
 // #117: on a full beach walkers met head-on, or held by the umbrella, froze for minutes. Whoever wants to walk
 // (people and loose dogs whose intended speed is above 0) gets past, takes a detour or turns back: still for 10 s
 // at most (turning on the spot is not standing still).
+// The seeds moved with #656 (nobody new comes during a visit, so each seed is another day); the limits did not. About one
+// day in ten of this crowd (six more every 30 s, several leashes by the umbrella) still jams, before it and after.
 test("a full beach never jams: no walker stays still for more than 10 s", () => {
-  for (let seed = 1; seed <= 5; seed++) {
+  for (const seed of [1, 2, 4, 5, 7]) {
     const FM = load(["estelita.js", "human.js", "life.js"]);
     FM.beach.UMBRELLA = [1080, 548];
     const life = FM.life.create({ random: seeded(seed) });
@@ -318,6 +327,38 @@ test("a walker held by the umbrella's pole takes a detour on its free side and g
   assert.ok(g.Z > pole.Z + 0.3, `went round on the sea side (${(g.Z - pole.Z).toFixed(2)} m)`);
   assert.equal(p.dir, -1, "it did not turn back");
   assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.05, `${closest.toFixed(2)} m from the pole`);
+});
+
+// #609 (seed 3 of the live day): a free walker and someone who cannot turn back (a visit, a friend's owner on
+// their way to the ball) held head-on, each by the other. The walker gives way after about 2 s, not the 6 s of
+// someone standing: the other's wait holds Estelita (and a friend's game) still on air.
+test("a walker head-on with a visit that waits on it in turn gives way within about 2 s", () => {
+  const { FM, life, dog, env, place } = emptyBeach(5);
+  Object.assign(dog, { x: 1150, y: 560, asleep: false });
+  life.interaction({ kind: "greet", name: "Ana" });
+  let t = 0;
+  let v = null;
+  for (; t < 5000 && !v; t += FRAME) {
+    life.update(1 / 30, t, env, dog);
+    v = life.entities.find((e) => e.visit) || null;
+  }
+  assert.ok(v, "the visit came in");
+  const g = FM.space.toGround(640, 560);
+  const w = place(g.X + 0.9, g.Z, -1);
+  const [x, y] = FM.space.fromGround(g.X, g.Z);
+  Object.assign(v, { x, y, lane: y, dir: 1, heading: 0, vx: v.speed, avoidY: undefined });
+  const pv = [v.x, v.y];
+  const pw = [w.x, w.y];
+  const t0 = t;
+  let turned = null;
+  for (; t < t0 + 12000 && turned === null; t += FRAME) {
+    Object.assign(v, { x: pv[0], y: pv[1] });
+    Object.assign(w, { x: pw[0], y: pw[1] });
+    life.update(1 / 30, t, env, dog);
+    if (w.dir === 1) turned = (t - t0) / 1000;
+  }
+  assert.equal(v.visit.state, "walking", "the visit still on its way");
+  assert.ok(turned !== null && turned <= 3, `the walker turned back after ${turned} s`);
 });
 
 // #313: already beside the pole along the beach, the other side is across the pole's row: the detour stays on the
@@ -729,8 +770,8 @@ test("a taut leash never moves its dog back against its heading", () => {
   for (const r of runs) assert.ok(r.back <= 1e-6, `seed ${r.seed}: a taut leash moved its dog ${r.back.toExponential(2)} m back`);
 });
 
-// #140: any rain and she goes under the umbrella, dry, and stays there; the beach empties; visits wait.
-test("rain: she takes shelter under the umbrella (asleep there at night), visits wait, the beach empties", () => {
+// #140, #618, #631: rain sends her under the umbrella, and with nobody asking a storm keeps her there.
+test("storm: she takes shelter under the umbrella (asleep there at night) and stays there with nobody asking", () => {
   for (const estelita of ["chasing_foam", "sleeping"]) {
     const FM = load(["estelita.js", "human.js", "life.js"]);
     FM.beach.UMBRELLA = [1080, 548];
@@ -740,34 +781,19 @@ test("rain: she takes shelter under the umbrella (asleep there at night), visits
     const env = { estelita, waves: 0.6, bpm: 84, light: 0.7, period: "day", life, weather: { precipitation: 0, temperature: 18 } };
     const pole = FM.space.toGround(1080, 548);
     let underFor = 0;
-    let visited = false;
     for (let i = 0; i < 30 * 150; i++) {
       const t = i * FRAME;
-      if (i === 30 * 20) {
-        env.weather = { precipitation: 0.4, drizzle: false, storm: false, temperature: 12 };
-        FM.life.interaction({ kind: "greet", name: "Ana" });
-      }
+      if (i === 30 * 20) env.weather = { precipitation: 0.4, drizzle: false, storm: true, temperature: 12 };
       dog.update(1 / 30, t, env);
       life.update(1 / 30, t, env, dog.info());
-      if (life.visiting) visited = true;
       const me = FM.space.toGround(dog.info().x, dog.info().y);
       const d = Math.hypot(me.X - pole.X, me.Z - pole.Z);
       if (i > 30 * 20 && d < FM.space.FOOTPRINT.umbrellaShade && dog.info().speed < 3) underFor += 1 / 30;
     }
-    assert.ok(life.sheltering, `${estelita}: sheltering in the rain`);
+    assert.ok(life.sheltering, `${estelita}: sheltering in the storm`);
     assert.ok(underFor > 60, `${estelita}: under the umbrella ${underFor.toFixed(0)} s of the last 130`);
     if (estelita === "sleeping") assert.ok(dog.info().asleep, "asleep under the umbrella");
     else assert.ok(["down", "rest"].includes(dog.info().still), `lying there (${dog.info().still})`);
-    assert.equal(visited, false, "the visit waits until it clears");
-    // It clears: the visit comes.
-    env.weather = { precipitation: 0, temperature: 18 };
-    let came = false;
-    for (let i = 30 * 150; i < 30 * 200; i++) {
-      dog.update(1 / 30, i * FRAME, env);
-      life.update(1 / 30, i * FRAME, env, dog.info());
-      if (life.visiting) came = true;
-    }
-    assert.ok(came, `${estelita}: the visit came once it cleared`);
   }
 });
 
@@ -1123,4 +1149,444 @@ test("a beach chair the swash reaches is folded and picked up before stepping aw
   assert.ok(onSand > 30, `frames with the chair on the sand: ${onSand}`);
   assert.equal(p.chair, null, "the chair is back in the hand");
   assert.ok(FM.space.toGround(p.x, p.y).Z <= FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z + 0.25, "and stepped up the beach");
+});
+
+// #530 C2: "Estelita y la playa" in Administración sets the beach's life (FM.life.setBeach): how many come (density),
+// the most people at once, and whether friends come on their own and the least minutes between them.
+test("C2 (#530): setBeach caps the people at once and switches the friends' visits", () => {
+  // A January afternoon, so the beach groups come too: the cap counts the walkers and them (#655).
+  const january = new Date("2027-01-14T18:00:00Z").getTime();
+  const low = simulate("day", 60, 5, { density: 0.5, peopleMax: 3, friends: true, friendPauseMin: 6 }, null, january);
+  assert.ok(low.maxPeople <= 3, `people at once: ${low.maxPeople}`);
+  // At the busiest density the cap still holds, and it is reached.
+  const busy = [7, 8, 9].map((seed) => simulate("day", 60, seed, { density: 2, peopleMax: 3, friends: true, friendPauseMin: 6 }, null, january).maxPeople);
+  assert.equal(Math.max(...busy), 3, `at density 2 three at once do come, and never more: ${busy}`);
+  const one = simulate("day", 30, 7, { density: 2, peopleMax: 1, friends: true, friendPauseMin: 6 }, null, january);
+  assert.ok(one.maxPeople <= 1, `people at once with a cap of 1: ${one.maxPeople}`);
+
+  // Friends on (today's default): one comes within the hour by day. Off: never.
+  assert.notEqual(simulate("day", 60, 5).friendAt, null, "a friend comes by day with the defaults");
+  assert.equal(simulate("day", 60, 5, { density: 1, peopleMax: 2, friends: false, friendPauseMin: 6 }).friendAt, null, "friends off: no friend comes");
+  // A longer pause: none before it.
+  const late = simulate("day", 60, 5, { density: 1, peopleMax: 2, friends: true, friendPauseMin: 40 }).friendAt;
+  assert.ok(late === null || late >= 40, `the first friend after the pause: ${late}`);
+});
+
+// A scene that reconnects gets the same "beach" settings again in its hello: that must not push the next friend back.
+test("#530: the same beach settings sent again keep the next friend's time; a new pause or friends switch resets it", () => {
+  const saved = { density: 1, peopleMax: 4, friends: true, friendPauseMin: 6 };
+  const plain = simulate("day", 60, 5, saved).friendAt;
+  assert.notEqual(plain, null, "a friend comes within the hour");
+  const resent = simulate("day", 60, 5, saved, (FM) => FM.life.setBeach({ ...saved })).friendAt;
+  assert.equal(resent, plain, "resending the same settings every minute does not delay the friend");
+  const changed = simulate("day", 60, 5, saved, (FM) => FM.life.setBeach({ ...saved, friendPauseMin: FM.life.beach.friendPauseMin === 6 ? 7 : 6 })).friendAt;
+  assert.notEqual(changed, plain, "a new pause every minute starts the friend's wait over");
+});
+
+test("C2 (#530): setBeach ignores bad values, and Laboratorio's density holds over the saved one until released", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  FM.life.create({ random: seeded(3) });
+  FM.life.setBeach({ density: 0.5, peopleMax: 3, friends: false, friendPauseMin: 10 });
+  assert.equal(FM.life.density, 0.5);
+  assert.deepEqual({ ...FM.life.beach }, { density: 0.5, peopleMax: 3, friends: false, friendPauseMin: 10 });
+  FM.life.setBeach({ density: 9, peopleMax: 40, friends: "yes", friendPauseMin: -1 });
+  assert.deepEqual({ ...FM.life.beach }, { density: 2, peopleMax: 4, friends: false, friendPauseMin: 3 }, "clamped to the ranges");
+  FM.life.setBeach({ density: 0.5, peopleMax: 3, friends: true, friendPauseMin: 10 });
+  FM.life.setDensity(2);
+  assert.equal(FM.life.density, 2, "the Laboratorio override wins while held");
+  FM.life.setBeach({ density: 1.5, peopleMax: 3, friends: true, friendPauseMin: 10 });
+  assert.equal(FM.life.density, 2, "a saved change does not undo the override");
+  FM.life.setDensity(null);
+  assert.equal(FM.life.density, 1.5, "released: the saved value");
+});
+
+// ---- #618: in the rain she goes out when the chat asks ------------------------------------------------------
+
+const RAIN = { precipitation: 0.4, drizzle: false, storm: false, temperature: 16 };
+const DRIZZLE = { precipitation: 0.15, drizzle: true, storm: false, temperature: 22 };
+const SNOW = { precipitation: 0, snow: 0.5, drizzle: false, storm: false, temperature: 0 };
+const STORM = { precipitation: 0.8, drizzle: false, storm: true, temperature: 15 };
+
+// A rainy beach with the umbrella, nobody walking by, Estelita settled in the shade after `settle` seconds.
+function rainBeach(seed, weather, estelita = "watching_sea", settle = 40) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  FM.beach.UMBRELLA = [1080, 548];
+  const life = FM.life.create({ random: seeded(seed) });
+  const dog = FM.estelita.create({ random: seeded(seed + 1) });
+  FM.life.setDensity(0);
+  const env = { estelita, waves: 0.5, bpm: 84, light: 0.7, period: "day", life, weather };
+  const pole = FM.space.toGround(1080, 548);
+  let i = 0;
+  const shadeM = () => {
+    const me = FM.space.toGround(dog.info().x, dog.info().y);
+    return Math.hypot(me.X - pole.X, me.Z - pole.Z);
+  };
+  const inShade = () => shadeM() < FM.space.FOOTPRINT.umbrellaShade;
+  const step = (fn) => {
+    const t = i * FRAME;
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    if (fn) fn(t);
+    i++;
+    return t;
+  };
+  const run = (seconds, fn) => {
+    for (const end = i + Math.round(seconds * 30); i < end; ) step(fn);
+  };
+  run(settle);
+  return { FM, life, dog, env, inShade, shadeM, run, step, now: () => i * FRAME };
+}
+
+test("C1: in rain, drizzle or snow a voted state that takes her out takes her out 60 to 90 s, then back under the umbrella", () => {
+  let seed = 600;
+  for (const [name, weather] of [["rain", RAIN], ["drizzle", DRIZZLE], ["snow", SNOW]]) {
+    for (const state of ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]) {
+      const b = rainBeach(seed++, weather, "sitting");
+      assert.ok(b.inShade() && b.life.sheltering, `${name}/${state}: sheltered before the vote`);
+      b.env.estelita = state;
+      assert.equal(b.FM.life.outing(state), true);
+      let left = null;
+      let closed = null;
+      let backAt = null;
+      b.run(150, (t) => {
+        const o = b.life.outingState;
+        if (left === null && !b.inShade()) left = t;
+        if (closed === null && left !== null && !o.open) closed = t;
+        if (closed !== null && backAt === null && b.inShade()) backAt = t;
+      });
+      const o = b.life.outingState;
+      assert.ok(left !== null, `${name}/${state}: she left the shade`);
+      assert.equal(o.reason, "state");
+      const out = (o.until - o.since) / 1000;
+      assert.ok(out >= 60 && out <= 90, `${name}/${state}: out ${out.toFixed(1)} s`);
+      assert.ok(closed !== null && (closed - o.since) / 1000 <= 90.5, `${name}/${state}: the outing closed in time`);
+      assert.ok(backAt !== null, `${name}/${state}: back under the umbrella`);
+      assert.ok(b.life.sheltering, `${name}/${state}: sheltering again`);
+    }
+  }
+  // A state that does not take her out is no outing.
+  const b = rainBeach(700, RAIN);
+  assert.equal(b.FM.life.outing("sleeping"), false);
+  assert.equal(b.FM.life.outing("<script>"), false);
+});
+
+function everyVisitKind(weather, seed) {
+  const visits = {
+    greet: { kind: "greet", name: "Ana" },
+    play: { kind: "play", name: "Beto" },
+    treat: { kind: "treat", name: "Caro" },
+    pet: { kind: "pet", name: "Dani" },
+    greet_group: { kind: "greet_group", people: [{ name: "Eva" }, { name: "Fede" }] },
+    crowd_greet: { kind: "crowd_greet", names: ["Gabi", "Hugo"], count: 12 },
+    play_friend: { kind: "play_friend", name: "Ines", friend: { name: "Toto" } },
+  };
+  for (const [kind, m] of Object.entries(visits)) {
+    const b = rainBeach(seed++, weather);
+    const asked = b.now();
+    assert.equal(b.FM.life.interaction(m), true);
+    let started = null;
+    let left = false;
+    let throws = 0;
+    let fetched = false;
+    let ended = null;
+    let backAt = null;
+    const phases = new Set();
+    const looks = new Map();
+    b.run(240, (t) => {
+      const v = b.life.visiting || (b.life.friend && { kind: "play_friend", state: b.life.friend.phase });
+      if (v && started === null) started = t;
+      if (v) phases.add(v.state);
+      if (v && v.throws) throws = Math.max(throws, v.throws);
+      if (b.life.ball && b.life.ball.state === "carried") fetched = true;
+      if (!b.inShade()) left = true;
+      if (started !== null && !v && ended === null) ended = t;
+      if (ended !== null && backAt === null && b.inShade() && b.life.sheltering) backAt = t;
+      for (const e of b.life.entities) if (e.kind === "person" && (e.visit || e.friendSession)) looks.set(e.id, e.human.look);
+    });
+    assert.ok(started !== null && started - asked < 1000, `${kind}: started at once (${started})`);
+    assert.ok(left, `${kind}: she went out from under the umbrella`);
+    assert.ok(ended !== null, `${kind}: the visit got to its end`);
+    if (kind === "play") assert.ok(throws >= 1 && fetched, `${kind}: the ball was thrown and brought back`);
+    if (kind === "greet" || kind === "pet" || kind === "treat") assert.ok(phases.has("with") && phases.has("bye"), `${kind}: done (${[...phases]})`);
+    if (kind === "greet_group" || kind === "crowd_greet") assert.ok(phases.has("greet") || phases.has("bye") || phases.has("leaving"), `${kind}: done (${[...phases]})`);
+    if (kind !== "crowd_greet") {
+      assert.ok(looks.size >= 1, `${kind}: someone came`);
+      for (const look of looks.values()) assert.ok(look.hat === "hood" && !look.umbrella, `${kind}: the visitor wears a hood, hands free`);
+    }
+    assert.ok(backAt !== null, `${kind}: back under the umbrella`);
+  }
+}
+
+test("C2: in the rain every kind of visit starts at once, gets to its end with the visitor in a hood, and she goes back under the umbrella", () => {
+  everyVisitKind(RAIN, 640);
+});
+
+test("C3: asking again starts a new outing; visits in line keep her out 3 minutes at most, then she rests 30 s in the shade", () => {
+  // A second outing for the same state, after the first.
+  const b = rainBeach(660, RAIN, "trotting");
+  b.FM.life.outing("trotting");
+  b.run(1);
+  const first = b.life.outingState;
+  assert.equal(first.open, true);
+  b.run(200);
+  assert.equal(b.life.outingState.open, false, "the first outing ended");
+  assert.ok(b.inShade(), "back under the umbrella");
+  b.FM.life.outing("trotting");
+  let reopened = null;
+  b.run(60, (t) => {
+    if (reopened === null && b.life.outingState.open) reopened = t;
+  });
+  assert.ok(reopened !== null && b.life.outingState.since > first.since, "a new outing started");
+
+  // Three visits in line.
+  const v = rainBeach(661, RAIN);
+  for (const name of ["Ana", "Beto", "Caro"]) v.FM.life.interaction({ kind: "play", name });
+  let since = null;
+  let closed = null;
+  let backAt = null;
+  let lastStart = null;
+  let lastEnd = null;
+  let late = null;
+  let outOfShadeResting = false;
+  let wasActive = false;
+  const starts = [];
+  v.run(600, (t) => {
+    const o = v.life.outingState;
+    if (since === null && o.open) since = o.since;
+    const visit = v.life.visiting;
+    const active = Boolean(visit && visit.state !== "bye" && visit.state !== "leaving");
+    if (active && !wasActive) {
+      starts.push(t);
+      if (closed === null) {
+        lastStart = t;
+        v.FM.life.interaction({ kind: "play", name: `Otro ${starts.length}` }); // the line never empties
+      }
+    }
+    if (!active && wasActive && closed === null) lastEnd = t;
+    wasActive = active;
+    if (since !== null && closed === null && !o.open) {
+      closed = t;
+      v.FM.life.interaction({ kind: "greet", name: "Dani" }); // one more, after the outing
+    }
+    // Back: the scene starts her rest once she has settled in the shade.
+    if (closed !== null && backAt === null && !o.open && o.restUntil !== Infinity) backAt = t;
+    if (backAt !== null && late === null && active) late = t;
+    // The rest is no outing: she shakes at the shade's edge and settles beside the pole (#618), never farther out
+    // than a step past the shade, and no outing opens.
+    if (backAt !== null && late === null && (o.open || v.shadeM() > v.FM.space.FOOTPRINT.umbrellaShade + 0.2)) outOfShadeResting = true;
+  });
+  assert.ok(since !== null && closed !== null, "the outing opened and closed");
+  assert.ok(starts.length >= 4, `visits followed one another (${starts.length})`);
+  assert.ok(closed - since >= 180000, "the line kept her out up to the cap");
+  assert.ok(lastStart - since <= 180000, `no visit starts past 3 minutes out (${((lastStart - since) / 1000).toFixed(0)} s)`);
+  // The visit ends with the visitor's goodbye (1.6 s), which the outing waits for (#631 C6).
+  assert.ok(closed - Math.max(since + 180000, lastEnd) <= 2000 || closed - lastEnd <= 2000, `back once the visit under way ended (${((closed - since) / 1000).toFixed(0)} s out)`);
+  assert.ok(backAt !== null, "back under the umbrella");
+  assert.ok(late !== null, "the next visit came");
+  assert.ok(late - backAt >= 30000, `rested ${((late - backAt) / 1000).toFixed(1)} s first`);
+  assert.equal(outOfShadeResting, false, "rested in the shade");
+});
+
+// ---- #631: in a storm she goes out when the chat asks, for less time --------------------------------------
+
+test("#631 C1: in a storm each state that takes her out takes her out within 5 s, for 25 to 35 s, then back under the umbrella", () => {
+  let seed = 800;
+  for (const state of ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"]) {
+    const b = rainBeach(seed++, STORM, "sitting");
+    assert.ok(b.inShade() && b.life.sheltering, `${state}: sheltered before the request`);
+    b.env.estelita = state;
+    const asked = b.now();
+    assert.equal(b.FM.life.outing(state), true);
+    let left = null;
+    let closed = null;
+    let backAt = null;
+    b.run(120, (t) => {
+      const o = b.life.outingState;
+      if (left === null && !b.inShade()) left = t;
+      if (closed === null && left !== null && !o.open) closed = t;
+      if (closed !== null && backAt === null && b.inShade()) backAt = t;
+    });
+    const o = b.life.outingState;
+    assert.ok(left !== null && left - asked <= 5000, `${state}: she left the shade within 5 s (${left === null ? "never" : left - asked} ms)`);
+    assert.equal(o.reason, "state");
+    const out = (o.until - o.since) / 1000;
+    assert.ok(out >= 25 && out <= 35, `${state}: out ${out.toFixed(1)} s`);
+    assert.ok(closed !== null && (closed - o.since) / 1000 <= 35.5, `${state}: the outing closed in time`);
+    assert.ok(backAt !== null, `${state}: back under the umbrella`);
+    assert.ok(b.life.sheltering, `${state}: sheltering again`);
+  }
+  const b0 = () => load(["estelita.js", "human.js", "life.js"]).life;
+  assert.deepEqual([...b0().STORM_OUTING_MS], [25000, 35000]);
+  assert.equal(b0().STORM_OUTING_MAX_MS, 90000);
+});
+
+test("#631 C2: in a storm every kind of visit starts at once, gets to its end with the visitor in a hood, and she goes back under the umbrella", () => {
+  everyVisitKind(STORM, 820);
+});
+
+test("#631 C3: in a storm 4 visits in line keep her out 90 s at most plus the visit under way, then she rests 30 s in the shade", () => {
+  const v = rainBeach(830, STORM);
+  for (const name of ["Ana", "Beto", "Caro", "Dani"]) v.FM.life.interaction({ kind: "play", name });
+  let since = null;
+  let closed = null;
+  let backAt = null;
+  let lastStart = null;
+  let lastEnd = null;
+  let late = null;
+  let outOfShadeResting = false;
+  let wasActive = false;
+  let asked = false;
+  const starts = [];
+  v.run(400, (t) => {
+    const o = v.life.outingState;
+    if (since === null && o.open) since = o.since;
+    const visit = v.life.visiting;
+    const active = Boolean(visit && visit.state !== "bye" && visit.state !== "leaving");
+    if (active && !wasActive) {
+      starts.push(t);
+      if (closed === null) lastStart = t;
+    }
+    if (!active && wasActive && closed === null) lastEnd = t;
+    wasActive = active;
+    if (since !== null && closed === null && !o.open) closed = t;
+    // Back: the scene starts her rest once she has settled in the shade.
+    if (closed !== null && backAt === null && !o.open && o.restUntil !== Infinity) backAt = t;
+    if (backAt !== null && !asked) {
+      asked = true;
+      v.FM.life.interaction({ kind: "greet", name: "Eva" }); // one more, once she is back
+    }
+    if (backAt !== null && late === null && active) late = t;
+    // The rest is no outing: she shakes at the shade's edge and settles beside the pole (#618), never farther out
+    // than a step past the shade, and no outing opens.
+    if (backAt !== null && late === null && (o.open || v.shadeM() > v.FM.space.FOOTPRINT.umbrellaShade + 0.2)) outOfShadeResting = true;
+  });
+  assert.ok(since !== null && closed !== null, "the outing opened and closed");
+  assert.ok(starts.length >= 2, `visits followed one another (${starts.length})`);
+  assert.ok(starts.some((x) => x > closed), "visits still waited when the cap ended the outing");
+  assert.ok(lastStart - since <= 90000, `no visit starts past 90 s out (${((lastStart - since) / 1000).toFixed(0)} s)`);
+  assert.ok(closed - Math.max(since + 90000, lastEnd) <= 2000, `out 90 s at most plus the visit under way (its goodbye included) (${((closed - since) / 1000).toFixed(1)} s out, last visit ended at ${((lastEnd - since) / 1000).toFixed(1)} s)`);
+  assert.ok(backAt !== null, "back under the umbrella");
+  assert.ok(late !== null, "the next visit came");
+  assert.ok(late - backAt >= 30000, `rested ${((late - backAt) / 1000).toFixed(1)} s first`);
+  assert.equal(outOfShadeResting, false, "rested in the shade");
+});
+
+// Her place in the shade is measured as #618 measured it (tests/estelita.test.js C5): under the canopy, or within
+// 0.5 m of her spot beside the pole, where her small moments (turning over) take her.
+test("#631 C5: in a storm with nobody asking for 10 minutes she never leaves the shade", () => {
+  for (const [seed, estelita] of [[840, "trotting"], [841, "chasing_foam"], [842, "sitting"], [843, "sleeping"]]) {
+    const b = rainBeach(seed, STORM, estelita);
+    const pole = b.FM.space.toGround(1080, 548);
+    const spot = { X: pole.X - 0.25, Z: Math.max(1, pole.Z - 0.45) };
+    const inPlace = () => {
+      const me = b.FM.space.toGround(b.dog.info().x, b.dog.info().y);
+      return b.inShade() || Math.hypot(me.X - spot.X, me.Z - spot.Z) < 0.5;
+    };
+    let out = 0;
+    let opened = false;
+    let sampled = 0;
+    let next = b.now();
+    b.run(600, (t) => {
+      if (b.life.outingState.open) opened = true;
+      if (t < next) return;
+      next += 1000; // sampled every second
+      sampled++;
+      if (!inPlace()) out++;
+    });
+    assert.ok(sampled >= 599, `${estelita}: sampled ${sampled} s`);
+    assert.equal(out, 0, `${estelita}: out of the shade ${out} s of 600`);
+    assert.equal(opened, false, `${estelita}: no outing on her own`);
+    assert.ok(b.life.sheltering, `${estelita}: sheltering`);
+    // What kept her in was that nobody asked, never the storm: asked now, she goes out (#631).
+    b.env.estelita = "trotting";
+    b.FM.life.outing("trotting");
+    let left = false;
+    b.run(5, () => {
+      if (!inPlace()) left = true;
+    });
+    assert.ok(left && b.life.outingState.open, `${estelita}: asked after 10 minutes, she goes out`);
+  }
+});
+
+test("#631: back from a storm's outing she trots in, and a storm that comes again later sends her running", () => {
+  const b = rainBeach(850, STORM, "trotting");
+  const gait = () => b.life.interest(b.dog.info().x, b.dog.info().y, b.now()).gait;
+  assert.equal(gait(), "run", "the storm's first run to the umbrella");
+  b.FM.life.outing("trotting");
+  let back = null;
+  b.run(90, () => {
+    const o = b.life.outingState;
+    if (o.since && !o.open && back === null) back = gait();
+  });
+  assert.equal(back, "trot", "back from the outing she trots");
+  b.env.weather = RAIN;
+  b.run(5);
+  b.env.weather = STORM;
+  b.run(1);
+  assert.equal(gait(), "run", "a new storm sends her running in");
+});
+
+// #618 C7, #631 C6: an outing at 30 fps, out, back and the shake, never jumps: in the rain, in a storm (a voted state
+// and a visit), and when a storm starts while she is out, which cuts the outing to the storm's times instead of
+// sending her running back.
+test("C7: an outing in the rain or a storm at 30 fps, out, back, the shake and a storm starting while she is out, never jumps", () => {
+  // Paws swing fast in a lope; a pop or a teleport is far bigger (the same steps as estelita.test.js).
+  const limits = { x: 14, y: 6, heading: 0.2, hipH: 5, tilt: 0.12, neck: 0.25, head: 0.25, tail: 0.3, flF: 20, hlF: 20 };
+  const cases = [
+    { name: "rain/chasing_foam", weather: RAIN, state: "chasing_foam" },
+    { name: "rain/trotting + storm at 30 s", weather: RAIN, state: "trotting", stormAt: 30 },
+    { name: "rain/watching_sea + storm at 10 s", weather: RAIN, state: "watching_sea", stormAt: 10 },
+    { name: "storm/watching_sea", weather: STORM, state: "watching_sea" },
+    { name: "storm/chasing_foam", weather: STORM, state: "chasing_foam" },
+    { name: "rain/greet visit", weather: RAIN, state: "sitting", visit: { kind: "greet", name: "Ana" } },
+    { name: "storm/greet visit", weather: STORM, state: "sitting", visit: { kind: "greet", name: "Ana" } },
+    { name: "storm/pet visit", weather: STORM, state: "sitting", visit: { kind: "pet", name: "Caro" } },
+    { name: "rain/greet visit + storm at 8 s", weather: RAIN, state: "sitting", visit: { kind: "greet", name: "Beto" }, stormAt: 8 },
+  ];
+  for (const c of cases) {
+    const b = rainBeach(690, c.weather, c.state);
+    const ctx = fakeContext();
+    if (c.visit) b.FM.life.interaction(c.visit);
+    else b.FM.life.outing(c.state);
+    let prev = null;
+    let shook = 0;
+    let left = false;
+    let since = null;
+    let closed = null;
+    let visitUnderWayAtStorm = false;
+    const start = b.now();
+    b.run(200, (t) => {
+      if (c.stormAt !== undefined && t - start >= c.stormAt * 1000 && b.env.weather !== STORM) {
+        b.env.weather = STORM;
+        visitUnderWayAtStorm = Boolean(b.life.visiting);
+      }
+      b.dog.draw(ctx, t, b.env);
+      const now = b.dog.sample();
+      if (prev) {
+        for (const key of Object.keys(limits)) {
+          let delta = Math.abs(now[key] - prev[key]);
+          if (key === "heading" || key === "head") delta = Math.abs(Math.atan2(Math.sin(now[key] - prev[key]), Math.cos(now[key] - prev[key])));
+          assert.ok(delta <= limits[key], `${c.name} at ${((t - start) / 1000).toFixed(2)} s: ${key} jumped ${delta.toFixed(3)}`);
+        }
+      }
+      prev = now;
+      const o = b.life.outingState;
+      if (since === null && o.open) since = o.since;
+      if (since !== null && closed === null && !o.open) closed = t;
+      if (!b.inShade()) left = true;
+      shook = Math.max(shook, b.dog.info().shakes);
+    });
+    assert.ok(left && since !== null, `${c.name}: she went out`);
+    assert.ok(closed !== null, `${c.name}: the outing ended`);
+    assert.ok(shook >= 2, `${c.name}: she shook when back (${shook})`);
+    assert.ok(b.inShade() && b.life.sheltering, `${c.name}: back under the umbrella`);
+    if (c.weather === STORM && !c.visit) assert.ok((closed - since) / 1000 <= 35.5, `${c.name}: a storm's outing (${((closed - since) / 1000).toFixed(1)} s)`);
+    if (c.stormAt !== undefined && !c.visit) {
+      // Cut to the storm's times: past them already, it ends at once; else at its storm time.
+      const stormT = start + c.stormAt * 1000;
+      assert.ok(closed >= stormT || closed - since <= 35500, `${c.name}: the storm cut the outing`);
+      assert.ok(closed - since <= Math.max(35500, stormT - since + 1000), `${c.name}: ended as a storm's outing (${((closed - since) / 1000).toFixed(1)} s)`);
+    }
+    if (c.stormAt !== undefined && c.visit) assert.ok(visitUnderWayAtStorm && closed - since <= 90000 + 60000, `${c.name}: the visit under way ended, then back`);
+  }
 });

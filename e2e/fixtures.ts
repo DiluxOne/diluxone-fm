@@ -1,6 +1,6 @@
 // The specs' test and expect. With COVERAGE=1 (npm run coverage, CI) every page any spec opens records Chromium's
 // V8 JS coverage, saved under coverage/raw/browser/ when the page or its context closes, with each script's URL
-// turned into its file in the repo (scene/ or simulator/), so scripts/coverage-report.mjs can merge it with the
+// turned into its file in the repo (scene/ or admin/), so scripts/coverage-report.mjs can merge it with the
 // unit tests' coverage. Without COVERAGE it is plain Playwright.
 import fs from "node:fs";
 import path from "node:path";
@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, "..");
 const OUT = path.join(ROOT, "coverage", "raw", "browser");
 const ON = process.env.COVERAGE === "1";
 
-// http://127.0.0.1:8400/main.js → scene/main.js; http://127.0.0.1:8402/app.js → simulator/app.js. The two folders
+// http://127.0.0.1:8400/main.js → scene/main.js; http://127.0.0.1:8402/app.js → admin/app.js. The two folders
 // share no file names; the scene server also serves sub-folders (scene/vendor is left out of the report).
 function fileFor(url: string): string | null {
   let pathname: string;
@@ -24,7 +24,7 @@ function fileFor(url: string): string | null {
     return null;
   }
   if (!pathname.endsWith(".js")) return null;
-  for (const dir of ["simulator", "scene"]) {
+  for (const dir of ["admin", "scene"]) {
     const file = path.join(ROOT, dir, pathname);
     if (file.startsWith(path.join(ROOT, dir)) && fs.existsSync(file)) return file;
   }

@@ -73,12 +73,13 @@ export function quotesViewer(text: string, messages: string[]): boolean {
   return false;
 }
 
-// A viewer named like the radio ("DiloFM (IA)", "D1l0 FM", the old "DiluxOne FM", "Moderador", "@admin") would read on
-// screen as the radio itself speaking. The name is folded (accents, case, the handle's @, leetspeak, spaces and
-// punctuation) and refused when it holds any of these. "diluxone" stays after the rename (#421) so nobody poses as the
-// radio under its old name; the bare "dilo" is not on the list, as it would catch ordinary names.
+// A viewer named like the radio ("Dilo Radio (IA)", "D1lo R4dio", the old "DiloFM" and "DiluxOne FM", "Moderador",
+// "@admin") would read on screen as the radio itself speaking. The name is folded (accents, case, the handle's @,
+// leetspeak, spaces and punctuation) and refused when it holds any of these. "dilofm" and "diluxone" stay after the
+// renames (#421, #578) so nobody poses as the radio under an old name; the bare "dilo" is not on the list, as it would
+// catch ordinary names.
 const fold = (name: string) => unmask(name.replace(/^@+/, "")).replace(/[^\p{L}\p{N}]/gu, "");
-const BOT_LIKE = ["dilofm", "diluxone", "moderador", "moderator", "admin", fold(BOT_NAME)];
+const BOT_LIKE = ["diloradio", "dilofm", "diluxone", "moderador", "moderator", "admin", fold(BOT_NAME)];
 export function impersonatesBot(name: string): boolean {
   const folded = fold(name);
   return BOT_LIKE.some((word) => folded.includes(word));
@@ -298,14 +299,17 @@ export function validateInteractions(
     const author = item.author.toLowerCase();
     const viewer = voterKey(item);
     const handle = item.author.replace(/^@/, "");
-    const name = usable(item.name, "interactions.name") || (offenseOf(handle) ? "" : sanitizeName(handle));
+    const fromName = usable(item.name, "interactions.name");
+    const name = fromName || (offenseOf(handle) ? "" : sanitizeName(handle));
+    // The name as written too: sanitizeName drops digits, so "D1lo R4dio" would read "D lo R dio" (#578).
+    const raw = fromName ? item.name : handle;
     let reason = "";
     if (!INTERACTION_KINDS.includes(item.kind)) reason = "unknown kind";
     else if (!inRound.has(author)) reason = "author not in this round";
     else if (taken.has(viewer)) reason = "one per author";
     else if (kept.length >= INTERACTIONS_PER_ROUND) reason = "too many this round";
     else if (!name) reason = "no usable name";
-    else if (impersonatesBot(name)) reason = "named like the radio";
+    else if (impersonatesBot(name) || impersonatesBot(raw)) reason = "named like the radio";
     if (reason) dropped.push({ item, reason });
     else {
       taken.add(viewer);

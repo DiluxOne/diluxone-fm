@@ -18,7 +18,7 @@ export type SceneSource = { id: string; embed: (typeof SCENE_EMBEDS)[number] };
 export type SceneActivity = { type: "activity"; kind: string; text: string; track?: number; scene?: SceneSource; db?: number | null; running?: boolean };
 export type SceneState = {
   type: "scene_state";
-  estelita: { manual: boolean; state: string; pose?: string }; // pose: "asleep", or the still pose name
+  estelita: { manual: boolean; state: string; pose?: string; sheltering?: boolean }; // pose: "asleep", or the still pose name; sheltering: under the umbrella in the rain
   music: { manual: boolean; genre: string; style?: string; vibe: string; bpm: number };
   clock: { forced: boolean; hour: number | null; speed: number };
   mode: string;
@@ -154,14 +154,14 @@ export function validateSceneReport(m: unknown): SceneReport | null {
   }
   if (m.type === "scene_state") {
     const { estelita: e, music: mu, clock: c } = m;
-    if (!isObject(e) || !isBool(e.manual) || !isWord(e.state) || (e.pose !== undefined && !isWord(e.pose))) return null;
+    if (!isObject(e) || !isBool(e.manual) || !isWord(e.state) || (e.pose !== undefined && !isWord(e.pose)) || (e.sheltering !== undefined && !isBool(e.sheltering))) return null;
     if (!isObject(mu) || !isBool(mu.manual) || !isWord(mu.genre) || !isWord(mu.vibe) || !isNum(mu.bpm)) return null;
     if (mu.style !== undefined && !isStyleOf(mu.genre, mu.style)) return null;
     if (!isObject(c) || !isBool(c.forced) || !(c.hour === null || isNum(c.hour)) || !isNum(c.speed)) return null;
     if (!isWord(m.mode)) return null;
     return {
       type: "scene_state",
-      estelita: { manual: e.manual, state: e.state, ...(e.pose !== undefined && { pose: e.pose }) },
+      estelita: { manual: e.manual, state: e.state, ...(e.pose !== undefined && { pose: e.pose }), ...(e.sheltering !== undefined && { sheltering: e.sheltering }) },
       music: { manual: mu.manual, genre: mu.genre, ...(mu.style !== undefined && { style: mu.style }), vibe: mu.vibe, bpm: mu.bpm },
       clock: { forced: c.forced, hour: c.hour, speed: c.speed },
       mode: m.mode,

@@ -24,6 +24,24 @@
   const COAT_FAR = "#0a0a0a";
   const COAT_LIGHT = "#212121";
   const K = 0.32; // screen pixels per unit of depth toward the camera (ground foreshortening)
+  const GREETED_MS = 2500; // how long she reacts to a greeting from the chat (#514)
+  // The rain (#618): out in it her coat is soaked in about RAIN_WET_S; back in the shade wetter than SHAKE_FROM she
+  // shakes 2 or 3 bursts of SHAKE_S, then lies down and dries in SHELTER_DRY_S at most.
+  const RAIN_WET_S = 60;
+  const SHAKE_FROM = 0.3;
+  const SHAKE_S = 1.1;
+  const SHAKE_GAP_MS = 350;
+  const SHELTER_DRY_S = 240;
+  const DROPS_MAX = 64; // the drops' pool: never more at once
+  const DROP_MIN = 1.1; // a shaken-off drop's radius, at least: over 2 px wide at 1280×720
+  // Awake under the umbrella she does one of these small things every MOMENT_EVERY_MS, never one twice in a row,
+  // never leaving the shade (#618): each lasts MOMENT_MS.
+  const MOMENTS = ["nose_out", "watch_drops", "head_tilt", "sit_up_look_sea", "turn_over", "look_at_camera"];
+  const MOMENT_EVERY_MS = [20000, 60000];
+  const MOMENT_FIRST_MS = [6000, 16000]; // the first one after she has settled
+  const MOMENT_MS = { nose_out: 3200, watch_drops: 4200, head_tilt: 2200, sit_up_look_sea: 6500, turn_over: 5000, look_at_camera: 3600 };
+  const SHELTER_NEAR_M = 0.5; // with no umbrella drawn (tests), this close to her shelter spot she is under it
+  const BUBBLES = [1280, 720]; // the frame's bottom-right corner, where the greeting bubbles show
   const SHOULDER = [66, -2]; // from the hip along the spine (s, height)
   const FRONT = [32, 46]; // shoulder→elbow, elbow→carpus
   const HIND = [34, 33]; // hip→stifle, stifle→hock
@@ -328,6 +346,28 @@
     b.phase = (b.phase + dt * b.rate) % 1;
     const a = b.phase * Math.PI * 2;
     return { wave: Math.sin(a), pant: 0.5 - 0.5 * Math.cos(a) };
+  }
+
+  // A fidget of a dog lying at rest (#611, a friend's rest in scene/friends.js): { kind, t0, dur } on the beach's
+  // clock. Returns the offsets it puts on the pose at time t on a smooth envelope (no jump in or out), or null
+  // outside it: ear (one ear's spring target), tail (its height: quick beats on the sand), paw (the near foreleg
+  // reaching out, model units), roll (the head and the body leaning onto the side) and hip (the body lowering
+  // with it). The looks (look_sea, look_other, look_owner) only turn the head, toward the angle the beach gives.
+  function fidgetAt(f, t) {
+    if (!f || !(f.dur > 0)) return null;
+    const k = (t - f.t0) / f.dur;
+    if (k < 0 || k > 1) return null;
+    const e = Math.sin(Math.PI * k) ** 2;
+    const out = { ear: 0, tail: 0, paw: 0, roll: 0, hip: 0 };
+    if (f.kind === "ear_flick") out.ear = -0.65 * e;
+    else if (f.kind === "tail_thump") out.tail = 0.45 * e * Math.sin(Math.PI * 3 * k) ** 2;
+    else if (f.kind === "paw_stretch") out.paw = 18 * e;
+    else if (f.kind === "roll_side") {
+      out.roll = 0.5 * e;
+      out.hip = 5 * e;
+      out.paw = 6 * e;
+    }
+    return out;
   }
 
   // How open the jaw is for a pant: a little open always (tongue out), wider and deeper after a run.
@@ -1142,6 +1182,15 @@
     return Math.hypot(a.X - b.X, a.Z - b.Z) < FM.space.FOOTPRINT.umbrellaShade + FOOTPRINT;
   }
 
+  // The weather now (scene/sky-weather.js), or the one a test passes in env.weather; any rain, drizzle, snow or storm.
+  function weatherOf(env) {
+    if (env && env.weather) return env.weather;
+    return FM.weather && FM.weather.current ? FM.weather.current() : null;
+  }
+  function raining(w) {
+    return Boolean(w && ((w.precipitation || 0) > 0.03 || w.drizzle || (w.snow || 0) > 0.03 || w.storm));
+  }
+
   function create(options) {
     const opts = options || {};
     const rnd = opts.random || Math.random;
@@ -1150,16 +1199,22 @@
       x: 700, y: 600, heading: -1.1, speed: 0, omega: 0, phase: 0, run: 0, gait: "trot",
       still: { name: "alert", from: ALERT, k: 1, down: false }, stillPose: ALERT, pose: { ...ALERT },
       sleepTimer: 0, sleepDepth: { x: 0, v: 0 }, wet: 0, shake: 0, drops: [], exertion: 0,
-      bend: { x: 0, v: 0 }, headTurn: { x: 0, v: 0 }, neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 },
+      bend: { x: 0, v: 0 }, headTurn: { x: 0, v: 0 }, neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 }, stoop: { x: 0, v: 0 },
       roll: { x: 0, v: 0 }, tail: { x: ALERT.tail, v: 0 }, tailAmp: { x: 0, v: 0 }, tailHz: { x: 1, v: 0 }, tailPhase: 0, wagS: { x: 0, v: 0 }, earNear: { x: 1, v: 0 }, earFar: { x: 1, v: 0 },
       excite: { x: 0, v: 0 }, eyelid: { x: 0, v: 0 },
       goal: null, goalState: null, goalUntil: 0, pauseUntil: 0,
-      look: 0, lookUntil: 0, sniffUntil: 0, nextIdle: 2500, cam: null, nextCam: 9000 + rnd() * 12000,
+      look: 0, lookUntil: 0, greetAsked: false, glanceAsk: null, glanceDir: 0, glanceUntil: 0, greetedUntil: 0, lastT: 0, sniffUntil: 0, nextIdle: 2500, cam: null, nextCam: 9000 + rnd() * 12000,
       blinkAt: 2500, lastBlink: -1000, twitchAt: 1800, barks: [], nextBark: 90000 + rnd() * 120000,
       focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
       waking: [], wakeDeadline: 0, awakeUntil: 0, standUntil: 0, stroll: null, strollUntil: 0,
       play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null, playMouth: { x: 0, v: 0 }, petted: { x: 0, v: 0 }, sheltered: { x: 0, v: 0 }, touchSide: 1, breathing: { phase: 0, rate: 0.3 },
+      whim: null, whimAmt: { x: 0, v: 0 }, whimTilt: { x: 0, v: 0 }, prop: null,
+      moment: null, lastMoment: null, moments: 0, nextMoment: 0, shelterFlip: false,
+      rainShake: null, rainShook: false, shakes: 0, dropsEmitted: 0, shakeHead: 0, rainBurst: false,
     };
+    // Her moments on her own (#556, scene/whims.js decides, this file plays them). Without the module, none.
+    const whims = FM.whims || null;
+    const whimClock = whims ? whims.createScheduler({ random: rnd, liveliness: opts.liveliness }) : null;
     const v = {
       hipHeading: dog.heading, shoulderHeading: dog.heading, neckHeading: dog.heading, headHeading: dog.heading,
       neck: ALERT.neck, tail: ALERT.tail, wag: 0, breath: 1, face: null,
@@ -1171,6 +1226,20 @@
         dog.barks.push({ at: when, fired: false, first: i === 0 });
         when += 280 + rnd() * 140;
       }
+    }
+
+    // How far she is from a point on screen, in meters on the sand.
+    function metersTo(p) {
+      const s = scaleAt(dog.y);
+      return Math.hypot((p[0] - dog.x) / s, (p[1] - dog.y) / (K * s)) * UNIT_M;
+    }
+    // Under the umbrella's canopy (its shade's footprint); with no umbrella on the beach, at her shelter spot.
+    function underCanopy(spot) {
+      const at = FM.beach && FM.beach.UMBRELLA;
+      if (!at) return metersTo(spot) < SHELTER_NEAR_M;
+      const a = FM.space.toGround(dog.x, dog.y);
+      const b = FM.space.toGround(at[0], at[1]);
+      return Math.hypot(a.X - b.X, a.Z - b.Z) < FM.space.FOOTPRINT.umbrellaShade;
     }
 
     function foamAt(x, t, env) {
@@ -1397,8 +1466,9 @@
       else if (action === "look_at_camera") dog.cam = { start: t, end: t + 4200, tilt: (rnd() < 0.5 ? -1 : 1) * 0.28, asked: true };
       else if (action === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.32 };
       else if (action === "shake") {
-        dog.shake = 1.1;
+        dog.shake = SHAKE_S;
         dog.shakeWet = dog.wet > 0.3;
+        dog.rainBurst = false;
       } else if (action === "sniff") {
         if (nearSea(t, env)) {
           // Never at the water line (it would look like drinking the sea, #398): a few steps up the beach first,
@@ -1433,11 +1503,291 @@
       }
     }
 
+    // ---- her whims alone (#556) ----------------------------------------------------------------------------
+    // scene/whims.js says which and when; here each phase sets a goal and a still pose that go through the same
+    // steering, setStill and springs as everything else, so nothing snaps. Anything that comes first (a visit, a
+    // friend, a greeting, the chat's or the Laboratorio's state or action, the rain) ends it: the springs carry
+    // her out of it in WHIM_END_MS before she goes.
+    const PIER_SPOT = [230, 470]; // far away to her left: the pier and its fisherman
+    const IN_PLACE_WHIMS = { dig: 1, roll: 1, stretch: 1, scratch: 1 };
+    const WHIM_STILL = {
+      dig: { start: "bow", dig: "bow", sniff: "stand" },
+      roll: { down: "down", roll: "down", up: "stand", shake: "stand" },
+      stretch: { bow: "bow", down: "down", yawn: "down" },
+      scratch: { sit: "sit", scratch: "sit", end: "sit" },
+      stick: { find: "stand", pick: "stand", toss: "alert", fetch: "stand", carry: "alert", drop: "stand" },
+      gulls: { stalk: "bow", run: "alert", watch: "alert" },
+      joy_run: { start: "bow", run: "alert", end: "stand" },
+      look_far: { walk: "alert", look: "alert", end: "stand" },
+    };
+    // The phases with a pose of their own on top of the still pose (paws scraping, wriggling, a leg up…).
+    const WHIM_FX = { "dig.dig": 1, "roll.roll": 1, "scratch.scratch": 1, "stretch.yawn": 1, "gulls.stalk": 1, "look_far.look": 1 };
+    const WHIM_END_MS = 700;
+    let whimShelter = false; // under the umbrella in the rain, as of the last frame
+    let whimAsked = null; // a whim the Laboratorio asked for, started on the next frame
+
+    function whimPhase() {
+      const W = dog.whim;
+      return W ? whims.WHIMS[W.id].phases[Math.min(W.phase, whims.WHIMS[W.id].phases.length - 1)].id : null;
+    }
+
+    function faceTo(p) {
+      return Math.atan2((p[1] - dog.y) / K, p[0] - dog.x);
+    }
+
+    function startWhim(id, t, env, shelter) {
+      const W = { id, phase: 0, at: t, x0: dog.x, y0: dog.y, state: env.estelita, shelter, ending: false, endAt: 0, arrivedAt: 0, lookAt: null };
+      const g = FM.space.toGround(dog.x, dog.y);
+      const away = (m, dir) => {
+        const p = FM.space.fromGround(g.X + Math.cos(dir) * m, Math.max(1.2, g.Z + Math.sin(dir) * m));
+        return validSpot(p[0], p[1], t, env);
+      };
+      const seen = env.life && env.life.sights ? env.life.sights(dog.x, dog.y) : null;
+      if (id === "stick") {
+        const at = away(1.5 + rnd() * 1.5, rnd() * Math.PI * 2);
+        dog.prop = { kind: rnd() < 0.5 ? "stick" : "shell", x: at[0], y: at[1], ground: at[1], vx: 0, vy: 0, held: false, flying: false, fade: 1, angle: (rnd() - 0.5) * 0.8 };
+        W.carry = away(2 + rnd() * 1.5, rnd() * Math.PI * 2);
+      } else if (id === "gulls") {
+        const gull = seen && seen.gull;
+        const x = gull ? gull[0] : clamp(dog.x + (rnd() - 0.5) * 300, 320, 960);
+        W.target = validSpot(x, gull ? gull[1] : foamAt(x, t, env) + 40, t, env);
+        // The stalk stops a few meters short of them (they take off at 2.5 m, scene/life.js).
+        const gt = FM.space.toGround(W.target[0], W.target[1]);
+        const d = Math.hypot(gt.X - g.X, gt.Z - g.Z);
+        W.stalk = d > 4 ? away(d - 3.5, Math.atan2(gt.Z - g.Z, gt.X - g.X)) : [dog.x, dog.y];
+      } else if (id === "joy_run") {
+        W.spots = [away(3 + rnd() * 2, rnd() * Math.PI * 2), away(2 + rnd() * 2, rnd() * Math.PI * 2), [dog.x, dog.y]];
+        W.i = 0;
+      } else if (id === "look_far") {
+        W.target = seen && seen.person && rnd() < 0.6 ? [seen.person[0], seen.person[1]] : PIER_SPOT;
+        const gt = FM.space.toGround(W.target[0], Math.max(W.target[1], FM.space.HORIZON + 30));
+        W.walk = away(1.2 + rnd(), Math.atan2(gt.Z - g.Z, gt.X - g.X));
+      }
+      dog.whim = W;
+      report({ kind: "estelita_whim", whim: id });
+    }
+
+    // Cut short: what she holds falls to the sand, and the springs bring her out of it.
+    function endWhim(t) {
+      const W = dog.whim;
+      if (!W || W.ending) return;
+      W.ending = true;
+      W.endAt = t + WHIM_END_MS;
+      dropProp();
+    }
+
+    function finishWhim() {
+      const W = dog.whim;
+      dropProp();
+      dog.whim = null;
+      if (W && !IN_PLACE_WHIMS[W.id]) dog.goal = null; // she moved: back to her state from where she is
+    }
+
+    // A prop in her mouth falls from it to the sand below (always on an anchor: her mouth, an arc, the sand).
+    function dropProp() {
+      const P = dog.prop;
+      if (!P || !P.held) return;
+      const m = dog.body && dog.body.mouth;
+      P.held = false;
+      P.flying = true;
+      P.vx = 0;
+      P.vy = 0;
+      if (m) {
+        P.x = m.x;
+        P.y = m.y;
+        P.ground = m.gy;
+      }
+    }
+
+    function stepProp(dt) {
+      const P = dog.prop;
+      if (!P) return;
+      if (P.held && dog.body) {
+        P.x = dog.body.mouth.x;
+        P.y = dog.body.mouth.y;
+        P.ground = dog.body.mouth.gy;
+      } else if (P.flying) {
+        P.vy += 900 * dt;
+        P.x = clamp(P.x + P.vx * dt, 150, 1160);
+        P.y += P.vy * dt;
+        if (P.y >= P.ground) {
+          P.y = P.ground;
+          P.flying = false;
+        }
+      } else if (!dog.whim || dog.whim.id !== "stick") {
+        P.fade -= dt / 20; // left on the sand, it fades after a while
+        if (P.fade <= 0) dog.prop = null;
+      }
+    }
+
+    function stepWhim(t) {
+      const W = dog.whim;
+      if (W.ending) {
+        if (t > W.endAt) finishWhim();
+        return;
+      }
+      const phases = whims.WHIMS[W.id].phases;
+      const ph = phases[W.phase];
+      const elapsed = t - W.at;
+      const there = W.arrivedAt && t - W.arrivedAt > 250;
+      if (W.id === "joy_run" && ph.id === "run" && there && W.i < W.spots.length - 1) {
+        W.i++;
+        W.arrivedAt = 0;
+      }
+      if (W.id === "stick" && ph.id === "toss" && dog.prop && dog.prop.held && elapsed > 450) {
+        // A toss of the head: it flies a meter or so ahead of her and lands on the sand.
+        const P = dog.prop;
+        const ppm = FM.space.ppm(dog.y);
+        P.held = false;
+        P.flying = true;
+        P.vx = Math.cos(dog.heading) * (1.1 + rnd() * 0.6) * ppm;
+        P.vy = -200 - rnd() * 60;
+        P.ground = clamp(P.ground + Math.sin(dog.heading) * 0.3 * ppm * K, FM.space.HORIZON + 60, 676);
+        // Never onto the sand under the overlay cards (she would follow it there): the other way instead.
+        if (inNoStop(P.x + P.vx * 0.6, P.ground)) P.vx = -P.vx;
+      }
+      const walks = W.id === "gulls" ? ph.id !== "watch" : W.id === "look_far" ? ph.id === "walk" : W.id === "stick" ? ph.id === "find" || ph.id === "carry" : false;
+      const fetched = W.id === "stick" && ph.id === "fetch" && W.arrivedAt && t - W.arrivedAt > 900;
+      if (elapsed < ph.ms && !(walks && there) && !fetched) return;
+      if (W.id === "stick" && (ph.id === "pick" || ph.id === "fetch") && dog.prop) {
+        dog.prop.held = true;
+        dog.prop.flying = false;
+      }
+      if (W.id === "stick" && ph.id === "drop") dropProp();
+      W.phase++;
+      W.at = t;
+      W.arrivedAt = 0;
+      if (W.phase >= phases.length) {
+        finishWhim();
+        return;
+      }
+      if (W.id === "roll" && phases[W.phase].id === "shake") {
+        dog.shake = 1.1; // the sand off her coat (dry: no drops)
+        dog.shakeWet = false;
+      }
+    }
+
+    // Where she goes and how she stands for the phase she is in.
+    function whimGoal(t) {
+      const W = dog.whim;
+      const p = whimPhase();
+      const still = WHIM_STILL[W.id][p] || "stand";
+      const here = { at: [dog.x, dog.y], face: null, gait: "trot", still };
+      W.lookAt = null;
+      if (IN_PLACE_WHIMS[W.id]) return { at: [W.x0, W.y0], face: null, gait: "trot", still };
+      if (W.id === "stick") {
+        const P = dog.prop;
+        if (!P) return here;
+        if (p === "find" || (p === "fetch" && !P.flying)) {
+          const spot = pickupSpot(dog.x, dog.y, [P.x, P.y], scaleAt(P.y));
+          const near = Math.hypot((spot[0] - dog.x) / scaleAt(dog.y), (spot[1] - dog.y) / (K * scaleAt(dog.y))) * UNIT_M;
+          if (near < PICKUP_NEAR_M || W.arrivedAt) dog.picking = [P.x, P.y];
+          return { at: dog.picking ? [dog.x, dog.y] : spot, face: null, gait: p === "fetch" ? "trot" : "stroll", still: "stand" };
+        }
+        if (p === "pick") dog.picking = [P.x, P.y];
+        if (p === "drop" && dog.body) dog.picking = [dog.body.mouth.gx, dog.body.mouth.gy];
+        if (p === "carry") return { at: W.carry, face: null, gait: "trot", still };
+        return here;
+      }
+      if (W.id === "gulls") {
+        if (p === "stalk") return { at: W.stalk, face: null, gait: "stroll", still };
+        if (p === "run") return { at: W.target, face: null, gait: "run", still };
+        W.lookAt = W.target;
+        return here;
+      }
+      if (W.id === "joy_run") return p === "run" ? { at: W.spots[W.i], face: null, gait: "run", still } : here;
+      // look_far
+      if (p === "walk") return { at: W.walk, face: null, gait: "stroll", still };
+      W.lookAt = W.target;
+      return p === "look" ? { ...here, face: faceTo(W.target) } : here;
+    }
+
+    // What comes first takes her from a whim, and when she is free and calm the scheduler may start the next one.
+    function whimTick(dt, t, env, state, interest) {
+      const shelter = Boolean(interest && interest.shelter);
+      whimShelter = shelter;
+      const W = dog.whim;
+      const sleepy = (state === "sleeping" && t > dog.awakeUntil) || (!W && dog.sleepDepth.x > 0.3);
+      const lively = (W && !W.ending && whims.WHIMS[W.id].lively) || state === "trotting" || state === "chasing_foam" || dog.speed > 160;
+      whimClock.tick(dt * 1000, t, sleepy ? "asleep" : lively ? "lively" : "calm");
+      const taken = Boolean(
+        (interest && !interest.shelter && (interest.kind === "greet" || interest.kind === "visit"))
+        || (interest && interest.kind === "dog" && t < dog.approachUntil)
+        || dog.actions.length || dog.waking.length || dog.forced || t < dog.zoomUntil || (dog.stroll && t < dog.strollUntil) || dog.sniffAsked,
+      );
+      if (whimAsked) {
+        const id = whimAsked;
+        whimAsked = null;
+        if (W) finishWhim();
+        if (!(shelter && whims.WHIMS[id].lively)) {
+          // The Laboratorio's button: she drops what she was doing (a walk, a pose) and does it now.
+          dog.forced = null;
+          dog.zoomUntil = 0;
+          dog.strollUntil = 0;
+          if (state === "sleeping" || dog.sleepDepth.x > 0.3) dog.awakeUntil = Math.max(dog.awakeUntil, t + whims.lengthOf(id) + AWAKE_MS);
+          whimClock.started(id, t);
+          startWhim(id, t, env, shelter);
+          return;
+        }
+      }
+      if (W) {
+        if (taken || sleepy || state !== W.state || W.shelter !== shelter) endWhim(t);
+        if (dog.whim) stepWhim(t);
+        return;
+      }
+      // Under the umbrella a whim never overlaps one of its moments or the shake after an outing (#618).
+      const settled = dog.speed < 3 && dog.still.k >= 1 && t - dog.hopAt > 2000 && !dog.play && (!shelter || (dog.still.name === "down" && !dog.moment && !dog.rainShake));
+      const free = !taken && !sleepy && (whims.CALM_STATES.includes(state) || shelter) && settled;
+      // Out in the rain (an outing the chat asked for, #618) she starts none: only under the umbrella.
+      const id = whimClock.poll(t, { free, hour: env.hour, period: env.period, rain: shelter || raining(weatherOf(env)), underUmbrella: shelter, exclude: nearSea(t, env, 0.5) ? ["dig", "roll"] : [] });
+      if (id) startWhim(id, t, env, shelter);
+    }
+
+    // The pose of a whim's own phase on top of her pose, by `a` (0..1, on a spring), so it eases in and out.
+    function whimPose(pose, fx, a, t) {
+      if (fx === "dig.dig") {
+        const s = Math.sin(t / 85);
+        return { ...pose, fl: [pose.fl[0] + 7 * s * a, pose.fl[1] + a * (3 + 3 * s)], fr: [pose.fr[0] - 7 * s * a, pose.fr[1] + a * (3 - 3 * s)] };
+      }
+      if (fx === "roll.roll") {
+        const w = (k) => a * (12 + 4 * Math.sin(t / 150 + k));
+        return {
+          ...pose, hip: [pose.hip[0], pose.hip[1] - 6 * a], tilt: pose.tilt + 0.12 * a * Math.sin(t / 380),
+          fl: [pose.fl[0], pose.fl[1] + w(0)], fr: [pose.fr[0], pose.fr[1] + w(1.6)], hl: [pose.hl[0], pose.hl[1] + w(3.1)], hr: [pose.hr[0], pose.hr[1] + w(4.7)],
+        };
+      }
+      if (fx === "scratch.scratch") return { ...pose, hl: [pose.hl[0] + 26 * a, pose.hl[1] + a * (22 + 4 * Math.sin(t / 48))] };
+      if (fx === "gulls.stalk") return { ...pose, hip: [pose.hip[0], pose.hip[1] - 14 * a], ears: pose.ears + 0.1 * a };
+      if (fx === "look_far.look") return { ...pose, ears: pose.ears + 0.1 * a };
+      return pose;
+    }
+
+    // One of the shelter's moments, never the last one again (#618).
+    function startMoment(t) {
+      const kinds = MOMENTS.filter((k) => k !== dog.lastMoment);
+      const kind = kinds[Math.floor(rnd() * kinds.length)];
+      dog.moment = { kind, start: t, end: t + MOMENT_MS[kind] };
+      dog.lastMoment = kind;
+      dog.moments++;
+      dog.nextMoment = t + MOMENT_EVERY_MS[0] + rnd() * (MOMENT_EVERY_MS[1] - MOMENT_EVERY_MS[0]);
+      if (kind === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.3 }; // at the patter on the canopy
+      else if (kind === "look_at_camera") dog.cam = { start: t, end: t + MOMENT_MS[kind], tilt: (rnd() < 0.5 ? -1 : 1) * 0.24, asked: true };
+      else if (kind === "turn_over") dog.shelterFlip = !dog.shelterFlip;
+    }
+
     function update(dt, t, env) {
       const state = env.estelita;
       const asleep = dog.sleepDepth.x > 0.3;
+      if (dog.actions.length && dog.whim) endWhim(t); // an action comes first
       if (dog.actions.length) runActions(t, env);
       if (dog.waking.length) runWaking(t, env);
+      dog.lastT = t;
+      // A greeting from the chat (#514): awake, a short wag and a look toward the bubbles; asleep, nothing.
+      if (dog.greetAsked) {
+        dog.greetAsked = false;
+        if (!asleep) dog.greetedUntil = t + GREETED_MS;
+      }
+      if (asleep) dog.greetedUntil = 0;
 
       // ---- what catches her attention ---------------------------------------------------------------
       // A viewer's visit (greet, play, treat, pet) wakes her up; nothing else does.
@@ -1452,6 +1802,10 @@
           if (state === "chasing_foam" || (state === "trotting" && rnd() < 0.4)) dog.chaseUntil = t + 2500;
         } else if ((interest.kind === "greet" || interest.kind === "visit") && rnd() < 0.35) {
           scheduleBarks(t + 300 + rnd() * 400, 1);
+        } else if (interest.kind === "family" && state !== "sitting" && rnd() < 0.3) {
+          // A beach group's ball or someone in the water (scene/families.js): now and then a few steps closer.
+          dog.approachUntil = t + 3000 + rnd() * 3000;
+          dog.watchAt = [dog.x + (interest.x - dog.x) * 0.3, dog.y + (interest.y - dog.y) * 0.3];
         }
       }
       dog.focus = interest;
@@ -1465,10 +1819,34 @@
       spring(dog.petted, interest && interest.petted ? 1 : 0, dt, 8, 5);
       // Sheltering from the rain under the umbrella: the ears go down (she never gets wet there).
       spring(dog.sheltered, interest && interest.shelter ? 1 : 0, dt, 5, 4);
+      // Rain (#618): under the canopy (at her spot there) she stays dry; anywhere else it falls on her.
+      const rainOn = raining(weatherOf(env));
+      const inShelter = Boolean(interest && interest.shelter && interest.spot && underCanopy(interest.spot));
+      if (!(interest && interest.shelter)) {
+        dog.rainShake = null;
+        dog.rainShook = false; // out again: the next time back she shakes again
+      }
+      // Awake under the umbrella, a small moment now and then (#618); none asleep, while she shakes or out of it.
+      const resting = inShelter && !dog.rainShake && !asleep && state !== "sleeping";
+      if (!resting) {
+        if (!inShelter || asleep || state === "sleeping") {
+          dog.moment = null;
+          dog.nextMoment = 0;
+        }
+      } else if (!dog.nextMoment) dog.nextMoment = t + MOMENT_FIRST_MS[0] + rnd() * (MOMENT_FIRST_MS[1] - MOMENT_FIRST_MS[0]);
+      else if (!dog.moment && !dog.whim && t >= dog.nextMoment && dog.speed < 3) startMoment(t);
+      if (dog.moment && t > dog.moment.end) dog.moment = null;
+      // Back wet under the umbrella (#618): she plants her feet and shakes 2 or 3 bursts, once, then lies down.
+      if (inShelter && !dog.rainShake && !dog.rainShook && dog.wet > SHAKE_FROM && !asleep) {
+        dog.rainShake = { n: 2 + (rnd() < 0.5 ? 1 : 0), done: 0, next: t + 300 };
+        dog.rainShook = true;
+        dog.shakes = 0;
+      }
       if (!asleep && state !== "sleeping" && t > dog.nextBark) {
         scheduleBarks(t, 1 + Math.floor(rnd() * 2));
         dog.nextBark = t + 120000 + rnd() * 180000;
       }
+      if (whimClock) whimTick(dt, t, env, state, interest);
 
       // ---- where to go ------------------------------------------------------------------------------
       if (state !== dog.goalState || !dog.goal) {
@@ -1496,6 +1874,16 @@
         // rub, run after the ball. She faces the visitor unless she is chasing (or the beach gives a facing).
         const face = interest.face === null ? null : typeof interest.face === "number" ? interest.face : Math.atan2((interest.y - interest.spot[1]) / K, interest.x - interest.spot[0]);
         goal = { at: [interest.spot[0], interest.spot[1]], face, gait: interest.gait || "trot", still: interest.still || "sit", visit: true };
+        // Back wet under the umbrella she stays on her feet until she has shaken it off (#618).
+        // Standing she is too big for her spot by the pole: she shakes where she stopped, already under the canopy.
+        if (interest.shelter && dog.rainShake) goal = { ...goal, at: dog.rainShake.at || (dog.rainShake.at = [dog.x, dog.y]), still: "stand" };
+        else if (interest.shelter) {
+          // Her moments there: turned the other way (she gets up, turns and lies down again), sitting up to look.
+          if (dog.shelterFlip && typeof goal.face === "number") goal.face = Math.PI - goal.face;
+          const m = dog.moment;
+          if (m && m.kind === "sit_up_look_sea") goal.still = "sit";
+          if (m && m.kind === "turn_over" && t < m.start + 1800) goal = { ...goal, at: [dog.x, dog.y], still: "stand" };
+        }
         if (interest.pickup) {
           // Something to pick up (the fetch ball): she goes to stand short of it by her mouth's reach, then stops
           // there and reaches down to it.
@@ -1507,12 +1895,17 @@
       } else if (interest && interest.kind === "dog" && t < dog.approachUntil) {
         const side = Math.sign(dog.x - interest.x) || 1;
         goal = { at: validSpot(interest.x + side * 110, interest.y + 10, t, env), face: null, gait: "trot", still: "alert" };
+      } else if (interest && interest.kind === "family" && t < dog.approachUntil && dog.watchAt) {
+        // A little closer to watch, on the sand (validSpot keeps her out of the water), never up to their ball.
+        goal = { at: validSpot(dog.watchAt[0], dog.watchAt[1], t, env), face: null, gait: "stroll", still: "alert" };
       } else if (interest && interest.kind === "bird" && t < dog.chaseUntil) {
         goal = { at: [interest.x, interest.y + 6], face: null, gait: "run", still: "alert" };
       } else if (state === "chasing_foam") {
         goal = playGoal(t, env, scaleAt(dog.y));
       }
       if (state !== "chasing_foam") dog.play = null;
+      const whimGoalNow = dog.whim && !dog.whim.ending ? whimGoal(t) : null;
+      if (whimGoalNow) goal = whimGoalNow;
 
       const s = scaleAt(dog.y);
       const gdx = (goal.at[0] - dog.x) / s;
@@ -1521,6 +1914,7 @@
       const arrived = dist < 5;
       // Settling in front of someone to sit or lie down for them: she already takes the room of a dog sitting.
       dog.settling = Boolean(goal.visit && LOW[goal.still] && dist < 0.6 / UNIT_M);
+      if (whimGoalNow && arrived && dog.speed < 3 && !dog.whim.arrivedAt) dog.whim.arrivedAt = t;
 
       // A goal reached: chasing re-aims with the waves, wandering pauses and picks the next spot.
       if (arrived && goal === dog.goal) {
@@ -1636,6 +2030,14 @@
         const gaitPose = dog.run > 0 ? mixPose(trot(dog.phase, trotStride), gallop(dog.phase, runStride), dog.run) : trot(dog.phase, trotStride);
         pose = mixPose(pose, gaitPose, ease(moving));
       }
+      // A whim's own phase (paws scraping, a leg up to the ear…) eases in and out on a spring; one kind at a time.
+      const fxNow = dog.whim && !dog.whim.ending ? `${dog.whim.id}.${whimPhase()}` : null;
+      if (fxNow && WHIM_FX && WHIM_FX[fxNow] && (dog.whimFx === fxNow || dog.whimAmt.x < 0.02)) dog.whimFx = fxNow;
+      spring(dog.whimAmt, fxNow && dog.whimFx === fxNow ? 1 : 0, dt, 12, 7);
+      const wa = dog.whimFx ? clamp(dog.whimAmt.x, 0, 1.2) : 0;
+      const fx = wa > 0.001 ? dog.whimFx : null;
+      if (fx) pose = whimPose(pose, fx, wa, t);
+      if (fxNow === "dig.sniff" && !nearSea(t, env)) dog.sniffUntil = Math.max(dog.sniffUntil, t + 300); // sniffs the hole
 
       // ---- idle life ----------------------------------------------------------------------------------
       const idle = 1 - moving;
@@ -1650,7 +2052,13 @@
         dog.strollUntil = Math.max(dog.strollUntil, t + SNIFF_MS); // she stays there while she sniffs
         dog.sniffAsked = 0;
       } else if (dog.sniffAsked && t >= dog.sniffAsked) dog.sniffAsked = 0;
-      if (t > dog.nextIdle && idle > 0.9 && !asleep) {
+      // A glance asked by the beach (toward the pier, #576): only where her head looks while she idles.
+      if (dog.glanceAsk) {
+        dog.glanceDir = dog.glanceAsk.look;
+        dog.glanceUntil = t + dog.glanceAsk.ms;
+        dog.glanceAsk = null;
+      }
+      if (t > dog.nextIdle && idle > 0.9 && !asleep && !dog.whim) {
         if (dog.still.name === "stand" && rnd() < 0.35) {
           const length = 2200 + rnd() * 1500;
           if (atSea) {
@@ -1667,7 +2075,7 @@
       pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2700) * idle, pose.hip[1] + 0.5 * Math.sin(t / 1900) * idle] };
 
       // Looking at the camera now and then: head turns to the viewer, tilts, holds, goes back.
-      if (!dog.cam && t > dog.nextCam && idle > 0.8 && !asleep && !sniffing && !interest) {
+      if (!dog.cam && t > dog.nextCam && idle > 0.8 && !asleep && !sniffing && !interest && !dog.whim) {
         const toCam = angleTo(dog.heading, Math.PI / 2);
         if (Math.abs(toCam) < 1.75) dog.cam = { start: t, end: t + 2600 + rnd() * 2200, tilt: (rnd() < 0.5 ? -1 : 1) * (0.22 + rnd() * 0.12) };
         dog.nextCam = t + 16000 + rnd() * 26000;
@@ -1718,26 +2126,59 @@
 
       // ---- water --------------------------------------------------------------------------------------
       const nearWater = dog.y < foamAt(dog.x, t, env) + 40;
-      dog.wet = clamp01(dog.wet + (nearWater ? dt * 0.4 : -dt / 300));
-      if (!nearWater && dog.wet > 0.55 && dog.speed < 5 && dog.shake <= 0 && state !== "chasing_foam") {
-        dog.shake = 1.1;
+      const rainOut = rainOn && !inShelter;
+      dog.wet = clamp01(dog.wet + (nearWater ? dt * 0.4 : rainOut ? dt / RAIN_WET_S : inShelter ? -dt / SHELTER_DRY_S : -dt / 300));
+      // Out of the sea and wet, she shakes once where she stops; in the rain the shade's routine does it (below).
+      if (!rainOn && !nearWater && dog.wet > 0.55 && dog.speed < 5 && dog.shake <= 0 && state !== "chasing_foam") {
+        dog.shake = SHAKE_S;
         dog.shakeWet = true;
+        dog.rainBurst = false;
         dog.wet -= 0.35;
       }
+      // Up from a rest by a friend, she shakes the sand off (#611): once for each rest, on her feet.
+      if (interest && interest.shake && interest.shake !== dog.shookFor && dog.shake <= 0 && dog.still.name === "stand" && dog.still.k > 0.6 && dog.speed < 40) {
+        dog.shake = SHAKE_S;
+        dog.shakeWet = false;
+        dog.rainBurst = false;
+        dog.shookFor = interest.shake;
+      }
+      if (dog.rainShake && dog.shake <= 0 && t >= dog.rainShake.next) {
+        const R = dog.rainShake;
+        if (R.done >= R.n) dog.rainShake = null;
+        else if (dog.still.name === "stand" && dog.still.k >= 1 && dog.speed < 3 && Math.abs(dog.omega) < 0.15) {
+          dog.shake = SHAKE_S;
+          dog.shakeWet = true;
+          dog.rainBurst = true;
+          R.done++;
+          R.next = t + SHAKE_S * 1000 + SHAKE_GAP_MS;
+          dog.shakes = R.done;
+          dog.wet = Math.max(0, dog.wet - 0.12);
+        }
+      }
+      dog.shakeHead = 0;
       if (dog.shake > 0) {
         dog.shake = Math.max(0, dog.shake - dt);
-        const env1 = Math.sin(Math.PI * (1 - dog.shake / 1.1));
+        const along = 1 - dog.shake / SHAKE_S; // the shake runs from her head to her tail
+        const env1 = Math.sin(Math.PI * along);
         const k = Math.sin(dog.shake * 38) * env1;
-        pose = { ...pose, tilt: pose.tilt + 0.05 * k, hip: [pose.hip[0] + 2 * k, pose.hip[1]] };
-        // Water flies off her coat radially from the body, in arcs; only after she has been in the sea.
-        if (dog.shakeWet && dog.drops.length < 36 && rnd() < 0.8) {
+        const hipK = dog.rainBurst ? 0.4 + 0.6 * along : 1;
+        pose = { ...pose, tilt: pose.tilt + 0.05 * k, hip: [pose.hip[0] + 2 * k * hipK, pose.hip[1]] };
+        if (dog.rainBurst) dog.shakeHead = 0.22 * k * (1 - along);
+        // Water flies off her coat radially from the body, in arcs; only when she is wet (the sea or the rain).
+        const n = dog.rainBurst ? (rnd() < 0.5 ? 2 : 1) : rnd() < 0.8 ? 1 : 0;
+        for (let j = 0; j < n && dog.shakeWet && dog.drops.length < (dog.rainBurst ? DROPS_MAX : 36); j++) {
           const s = scaleAt(dog.y);
           const a = rnd() * Math.PI * 2;
-          const cx = dog.x + Math.cos(dog.heading) * 4 * s;
-          const cy = dog.y - (dog.pose.hip[1] + 6) * s;
+          // From where the shake is along her body: the head first, the tail last (#618); from the middle after the sea.
+          const off = dog.rainBurst ? 14 - 30 * along : 4;
+          const cx = dog.x + Math.cos(dog.heading) * off * s;
+          const cy = dog.y - (dog.pose.hip[1] + 6) * s + Math.sin(dog.heading) * off * K * s;
           const r = (12 + rnd() * 14) * s;
           const speed = (110 + rnd() * 120) * Math.min(1.4, s);
-          dog.drops.push({ size: (1.2 + rnd() * 1.2) * Math.min(1.3, s), x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.7, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed * 0.6 - 60, life: 0.9 });
+          const size = (1.2 + rnd() * 1.2) * Math.min(1.3, s);
+          // A rain shake's drops land on the sand around her (a row a little in front of or behind her feet).
+          dog.drops.push({ size: dog.rainBurst ? Math.max(DROP_MIN, size) : size, x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.7, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed * 0.6 - 60, life: 0.9, floor: dog.rainBurst ? dog.y + (rnd() - 0.3) * 14 * s : null });
+          if (dog.rainBurst) dog.dropsEmitted++;
         }
       }
       if (dog.y < foamAt(dog.x, t, env) + 12 && dog.speed > 120 && dog.drops.length < 40 && rnd() < dt * 18) {
@@ -1754,14 +2195,31 @@
         };
       }
       for (const d of dog.drops) {
-        d.vy += 380 * dt;
-        d.x += d.vx * dt;
-        d.y += d.vy * dt;
+        if (d.floor && !d.landed && d.vy > 0 && d.y >= d.floor) {
+          // On the sand: it stops there and soaks in.
+          d.y = d.floor;
+          d.vx = d.vy = 0;
+          d.landed = true;
+          d.life = Math.min(d.life, 0.3);
+        }
+        if (!d.landed) {
+          d.vy += 380 * dt;
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+        }
         d.life -= dt * 1.4;
       }
       if (dog.drops.length && dog.drops[0].life <= 0) dog.drops = dog.drops.filter((d) => d.life > 0);
 
-      pose = { ...pose, hip: [pose.hip[0] - 1.2 * bark, pose.hip[1]] };
+      // A fidget while she lies at rest by a friend (#611): a foreleg reaching out, the body leaning onto its side.
+      const fidget = interest && interest.kind === "visit" ? fidgetAt(interest.fidget, t) : null;
+      dog.fidgetNow = fidget ? interest.fidget.t0 : null;
+      pose = { ...pose, hip: [pose.hip[0] - 1.2 * bark, pose.hip[1] - (fidget ? fidget.hip : 0)], ...(fidget && fidget.paw && { fl: [pose.fl[0] + fidget.paw, pose.fl[1]] }) };
+      // Picking something up on the dune (#553): on the flat her last steps toward the camera bring her mouth down onto
+      // it, but the dune rises under those steps as much as they lower her, so there she goes down on her elbows for it.
+      spring(dog.stoop, dog.picking && onDune(...dog.picking)[0] + onDune(dog.x, dog.y)[0] > 0 ? 1 : 0, dt, 40, 12);
+      const stoop = clamp01(dog.stoop.x);
+      if (stoop > 0.001) pose = mixPose(pose, { ...pose, hip: BOW.hip, tilt: BOW.tilt, fl: BOW.fl, fr: BOW.fr, pastL: BOW.pastL, pastR: BOW.pastR }, stoop);
       dog.pose = pose;
 
       // ---- headings: shoulders lead, hips follow, the head leads them all ---------------------------
@@ -1770,18 +2228,30 @@
       v.hipHeading = dog.heading - dog.bend.x * 0.5;
 
       let headTarget = 0;
-      if (dog.cam) headTarget = clamp(angleTo(v.shoulderHeading, Math.PI / 2), -1.5, 1.5);
+      const mk = dog.moment ? dog.moment.kind : null;
+      if (mk === "nose_out" || mk === "sit_up_look_sea") {
+        // Out toward the rain and the sea; the nose out ends in a little flick of the head, shaking the drop off.
+        headTarget = clamp(angleTo(v.shoulderHeading, -Math.PI / 2), -1.3, 1.3);
+        if (mk === "nose_out" && t > dog.moment.end - 700) headTarget += 0.22 * Math.sin((t - dog.moment.end) / 45);
+      } else if (mk === "watch_drops") headTarget = 0.5 * Math.sin((t - dog.moment.start) / 450); // following the drops
+      else if (dog.cam) headTarget = clamp(angleTo(v.shoulderHeading, Math.PI / 2), -1.5, 1.5);
+      else if (interest && typeof interest.look === "number") headTarget = clamp(angleTo(v.shoulderHeading, interest.look), -1.2, 1.2); // where the beach has her look (#611)
       else if (interest) {
         const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
         headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
+      } else if (dog.whim && dog.whim.lookAt) {
+        const toIt = Math.atan2((dog.whim.lookAt[1] - dog.y) / (K * s), (dog.whim.lookAt[0] - dog.x) / s);
+        headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
       } else if (moving > 0.2 && wantsToMove) headTarget = clamp(angleTo(dog.heading, desiredHeading) * 0.6, -0.6, 0.6);
+      else if (t < dog.greetedUntil) headTarget = clamp(angleTo(v.shoulderHeading, Math.atan2((BUBBLES[1] - dog.y) / K, BUBBLES[0] - dog.x)), -1.2, 1.2);
+      else if (t < dog.glanceUntil && !asleep) headTarget = clamp(angleTo(v.shoulderHeading, dog.glanceDir), -1.2, 1.2);
       else if (t < dog.lookUntil) headTarget = dog.look;
-      spring(dog.headTurn, headTarget + dog.snapSide.x * 0.55, dt, 20, 7.5);
+      spring(dog.headTurn, headTarget + dog.snapSide.x * 0.55 + dog.shakeHead, dt, 20, 7.5);
       v.headHeading = v.shoulderHeading + dog.headTurn.x;
       v.neckHeading = v.shoulderHeading + dog.headTurn.x * 0.45;
 
       // ---- secondary motion on springs --------------------------------------------------------------
-      const excited = interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit") ? 1 : 0;
+      const excited = (interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit")) || t < dog.greetedUntil ? 1 : interest && interest.kind === "family" ? 0.6 : 0;
       spring(dog.playMouth, interest && interest.mouth ? interest.mouth * Math.sin(t / 160) ** 2 : 0, dt, 40, 9);
       spring(dog.excite, excited, dt, 6, 4);
       dog.exertion = clamp01(dog.exertion + (dog.speed / SPEED.run) * dt * 0.35 - dt * 0.03);
@@ -1793,6 +2263,7 @@
         : moving < 0.2 ? (dog.still.name === "alert" ? "alert" : "walking")
         : dog.speed > 100 ? "trotting" : "walking";
       driveTail(dog, v, dt, t, tailState, dog.excite.x, dog.speed, dog.sleepDepth.x);
+      if (fidget) v.tail += fidget.tail;
       // Biting the foam: how far the neck and head go down (0..1 of NECK_REACH and PITCH_REACH) for the nose
       // to reach the white band at the water's edge, found on the same geometry the drawing uses.
       const biting = state === "chasing_foam" && dog.play && (dog.play.mode === "bite" || t < (dog.play.runSnapUntil || 0));
@@ -1825,34 +2296,40 @@
       if (!biting && dog.snaps.length) dog.snaps = dog.snaps.filter((sn) => t >= sn.at);
       if (biting) dog.snapBackUntil = t + 800;
       const quick = !sniffing && !picking && (biting || dog.snaps.length > 0 || t < (dog.snapBackUntil || 0));
-      const neckTo = sniffing && !picking ? -1.0 : 0.1 * bark - (low ? NECK_REACH * down : 0);
-      const pitchTo = sniffing && !picking ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - (low ? PITCH_REACH * down : 0);
+      const whimNeck = fx === "dig.dig" ? -0.9 * wa : fx === "gulls.stalk" ? -0.3 * wa : fx === "look_far.look" ? 0.12 * wa : 0;
+      const whimPitch = fx === "dig.dig" ? -0.5 * wa : fx === "scratch.scratch" ? -0.1 * wa : fx === "look_far.look" ? 0.1 * wa : 0;
+      const neckTo = sniffing && !picking ? -1.0 : 0.1 * bark - (low ? NECK_REACH * down : 0) + whimNeck;
+      const pitchTo = sniffing && !picking ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - (low ? PITCH_REACH * down : 0) + whimPitch;
       v.neck = pose.neck + (quick ? follow(dog.neckOff, neckTo, dt, SNAP_RATE) : spring(dog.neckOff, neckTo, dt, low ? 50 : 26, low ? 11 : 8)) + (picking ? 0 : alive * 0.6);
       const pitch = pose.pitch + (quick ? follow(dog.pitchOff, pitchTo, dt, SNAP_RATE * 0.8) : spring(dog.pitchOff, pitchTo, dt, low ? 55 : 30, low ? 12 : 9)) + (picking ? 0 : alive);
       const camTilt = dog.cam && t > dog.cam.start + 700 && t < dog.cam.end - 600 ? dog.cam.tilt : 0;
-      spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt + 0.16 * dog.petted.x * dog.touchSide, dt, 14, 6);
+      const whimRoll = fx === "roll.roll" ? 0.4 * wa * Math.sin(t / 420) : fx === "scratch.scratch" ? 0.3 * wa : 0;
+      spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt + 0.16 * dog.petted.x * dog.touchSide + (fidget ? fidget.roll : 0) + whimRoll, dt, 14, 6);
 
       if (t > dog.twitchAt) {
         (rnd() < 0.5 ? dog.earNear : dog.earFar).v -= 9;
         dog.twitchAt = t + 1800 + rnd() * 4200;
       }
       const earTarget = Math.max(0.15, pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x - 0.3 * dog.petted.x - 0.55 * dog.sheltered.x);
-      const earNear = spring(dog.earNear, earTarget, dt, 70, 9);
+      const earNear = spring(dog.earNear, earTarget + (fidget ? fidget.ear : 0), dt, 70, 9);
       const earFar = spring(dog.earFar, earTarget, dt, 70, 9);
 
       const { wave: breathWave, pant } = breathe(dog.breathing, dt, dog.exertion, moving, dog.sleepDepth.x);
       v.breath = 1 + (0.012 + 0.012 * dog.exertion + 0.01 * dog.sleepDepth.x) * breathWave;
+      // Lying down awake, the pant moves her back too: the torso rises and falls with each breath (#611).
+      if (dog.still.name === "down" && moving < 0.2) dog.pose.hip[1] += (0.6 + 1.2 * dog.exertion) * breathWave;
 
       if (t > dog.blinkAt) {
         dog.lastBlink = t;
         dog.blinkAt = t + 2600 + rnd() * 4200;
       }
       const blink = Math.sin(Math.PI * clamp01((t - dog.lastBlink) / 150));
-      const eyelid = Math.max(blink, spring(dog.eyelid, dog.sleepDepth.x > 0.5 ? 1 : 0.6 * dog.petted.x, dt, 6, 4.5));
+      const yawn = fx === "stretch.yawn" ? wa : 0;
+      const eyelid = Math.max(blink, spring(dog.eyelid, dog.sleepDepth.x > 0.5 ? 1 : 0.6 * dog.petted.x, dt, 6, 4.5), 0.5 * yawn);
 
       v.face = {
         heading: v.headHeading, pitch, roll: dog.roll.x, ears: [earNear, earFar], tongue: sniffing || bark > 0.3 ? 0 : pose.tongue * (0.75 + 0.45 * dog.exertion) * (1 - dog.sleepDepth.x),
-        pant, jaw: sniffing ? 0 : pantJaw(pant, dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)) + 9 * dog.playMouth.x, eyelid, widen: 1, speckle: dog.wet,
+        pant, jaw: sniffing ? 0 : pantJaw(pant, dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)) + 9 * dog.playMouth.x + 13 * yawn, eyelid, widen: 1, speckle: dog.wet,
       };
       if (dog.body || picking) placeBody(); // kept current as she moves, once drawn (what rides on her follows)
       if (picking) {
@@ -1863,6 +2340,7 @@
         dog.y += dy;
         if (dx || dy) placeBody();
       }
+      stepProp(dt);
     }
 
     // Where a hand (or the fetch ball) can touch her, on screen, for the pose she has now (the flank toward
@@ -1915,8 +2393,39 @@
       const nose = noseAt(dog.pose, v, v.face.pitch);
       dog.noseScreen = [dog.x + nose[0] * s, gy + nose[1] * s];
       dog.noseToFoam = dog.noseScreen[1] - foamAt(dog.noseScreen[0], t, env); // pixels below the foam line
+      if (dog.prop) drawProp(ctx, dog.prop, env.light);
       if (dog.drops.length) drawDrops(ctx, dog.drops, env.light);
       if (dog.sleepDepth.x > 0.5) drawSnore(ctx, t, dog.x + head[0] * s, gy + (head[1] - 26) * s, (dog.sleepDepth.x - 0.5) * 2, colors);
+    }
+
+    // The stick or shell of a whim: on the sand, in her mouth or in the air between (never floating).
+    function drawProp(ctx, P, light) {
+      const ppm = FM.space.ppm(P.ground);
+      const tint = (c) => (light >= 0.99 ? c : FM.beach.mixColor(c, "#1a2238", (1 - light) * 0.55));
+      ctx.save();
+      ctx.globalAlpha = clamp01(P.fade);
+      ctx.translate(P.x, P.y);
+      if (P.kind === "stick") {
+        ctx.rotate(P.held ? 0.1 : P.angle);
+        ctx.strokeStyle = tint("#7a5a3a");
+        ctx.lineCap = "round";
+        ctx.lineWidth = Math.max(1.5, 0.045 * ppm);
+        ctx.beginPath();
+        ctx.moveTo(-0.18 * ppm, 0);
+        ctx.lineTo(0.18 * ppm, 0);
+        ctx.moveTo(0.05 * ppm, 0);
+        ctx.lineTo(0.11 * ppm, -0.05 * ppm);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = tint("#e9dcc4");
+        ctx.beginPath();
+        ctx.ellipse(0, -0.02 * ppm, 0.05 * ppm, 0.035 * ppm, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = tint("#b9a588");
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     function drawShadow(ctx) {
@@ -1934,22 +2443,46 @@
       update,
       draw,
       drawShadow,
+      // A viewer greeted her from the chat (#514): read at the next frame, ignored while she sleeps; never wakes her.
+      greeted() {
+        dog.greetAsked = true;
+      },
       act(action) {
         if (!ACTIONS.includes(action)) return false;
         dog.actions.push(action);
         return true;
       },
+      // Look toward a direction on the beach (radians, as her heading) for ms while she idles; nothing else changes.
+      glance(look, ms) {
+        if (!Number.isFinite(look) || !(ms > 0)) return false;
+        dog.glanceAsk = { look, ms: Math.min(ms, 10000) };
+        return true;
+      },
       get position() {
         return [dog.x, dog.y];
+      },
+      // For tests: the drops in the air or on the sand right now.
+      dropsNow() {
+        return dog.drops.slice();
       },
       // What the rest of the beach needs to know about her.
       info() {
         return {
-          x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3, sheltered: dog.sheltered.x, wet: dog.wet, drops: dog.drops.length,
+          x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3, greeted: dog.lastT < dog.greetedUntil, sheltered: dog.sheltered.x, wet: dog.wet, drops: dog.drops.length,
+          // The rain's shake (#618): the bursts of the latest one and the drops shaken off the rain since she was made.
+          shakes: dog.shakes, dropsEmitted: dog.dropsEmitted, shaking: Boolean(dog.rainShake),
+          // Her moments under the umbrella (#618): the latest kind and how many since she was made.
+          moment: dog.lastMoment, moments: dog.moments,
+          whim: dog.whim && !dog.whim.ending ? dog.whim.id : null, // a moment of her own, if she is in one (#556)
           r: (LOW[dog.still.name] && dog.still.k > 0.5) || dog.settling ? FOOTPRINT_LOW : FOOTPRINT, // sitting or lying she is compact
           head: dog.headScreen ? [dog.headScreen[0], dog.headScreen[1]] : [dog.x, dog.y],
           get body() { return dog.body || null; }, // always the last drawn one, so what rides on her follows exactly
           headHeading: v.headHeading === undefined ? dog.heading : v.headHeading,
+          focus: dog.focus ? dog.focus.id : null, // what has her attention (an id: the ball, a visitor, a dog)
+          // The signature of her pose a viewer sees move (#611): head, ears, tail, near foreleg, roll, still, fidget.
+          get pose() {
+            return { head: v.headHeading, ears: v.face ? [v.face.ears[0], v.face.ears[1]] : [1, 1], tail: v.tail, paw: dog.pose.fl[0], roll: dog.roll.x, still: dog.still.name, fidget: dog.fidgetNow === undefined ? null : dog.fidgetNow };
+          },
           // The beach may push her out of someone's footprint (pixels).
           nudge(dx, dy) {
             dog.x += dx;
@@ -1969,7 +2502,23 @@
           headDown: headDown(), atWater: noseNearFoam(AT_WATER_M),
           // Her tail as the springs have it: height (tailPoints' angle), the wag's frequency and the wag.
           tailNow: { height: v.tail, hz: dog.tailHz.x, wag: v.wag },
+          whim: dog.whim ? dog.whim.id : null, whimPhase: dog.whim ? (dog.whim.ending ? "ending" : whimPhase()) : null,
+          prop: dog.prop ? { kind: dog.prop.kind, x: dog.prop.x, y: dog.prop.y, held: dog.prop.held, flying: dog.prop.flying } : null,
         };
+      },
+      // A whim now (the Laboratorio): refused when unknown, or lively in the rain (she stays under the umbrella).
+      whim(id) {
+        if (!whims || typeof id !== "string" || !Object.hasOwn(whims.WHIMS, id)) return { ok: false, reason: "unknown" };
+        if (whimShelter && whims.WHIMS[id].lively) return { ok: false, reason: "rain" };
+        whimAsked = id;
+        return { ok: true };
+      },
+      // How lively she is on her own (Administración): "calm", "normal" or "lively", applied live.
+      setLiveliness(level) {
+        return Boolean(whimClock && whimClock.setLiveliness(level));
+      },
+      get liveliness() {
+        return whimClock ? whimClock.liveliness : null;
       },
     };
     live = api;
@@ -2011,13 +2560,15 @@
       neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 }, tail: { x: STAND.tail, v: 0 }, tailAmp: { x: 0, v: 0 }, tailHz: { x: 1, v: 0 }, tailPhase: 0, wagS: { x: 0, v: 0 }, ears: [{ x: 1, v: 0 }, { x: 1, v: 0 }],
       excite: { x: 0, v: 0 }, sniff: { x: 0, v: 0 }, blinkAt: 2000 + rnd() * 3000, lastBlink: -1000, twitchAt: 1500 + rnd() * 3000,
       still: { name: "stand", from: STAND, k: 1, down: false }, stillPose: STAND, mouth: { x: 0, v: 0 }, breathing: { phase: rnd(), rate: 0.3 },
+      rollS: { x: 0, v: 0 }, roll: 0, fidget: null,
     };
     const v = { hipHeading: 0, shoulderHeading: 0, neckHeading: 0, headHeading: 0, neck: STAND.neck, tail: STAND.tail, wag: 0, breath: 1, face: null };
     const scale = breedScale(breed);
 
     // o: { speed (own units/s), omega (rad/s), heading, look (radians relative, or null), sniff, excite, bpm,
     //      still: "stand" | "alert" | "sit" | "down" | "bow" when it stops (default "stand"), mouth: 0..1 (play),
-    //      pickup: [x, y] the point on the sand its mouth reaches down to (model units from its ground point) }
+    //      pickup: [x, y] the point on the sand its mouth reaches down to (model units from its ground point),
+    //      fidget: { kind, t0, dur } lying at rest (#611, fidgetAt) }
     function update(dt, t, o) {
       const speed = o.speed || 0;
       // The pose it holds when still, changing like Estelita's (lying down and getting up take their time).
@@ -2040,7 +2591,10 @@
         const gaitPose = st.run > 0 ? mixPose(trot(st.phase, trotStride), gallop(st.phase, runStride), st.run) : trot(st.phase, trotStride);
         pose = mixPose(st.stillPose, gaitPose, ease(moving));
       }
-      st.pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2500) * (1 - moving), pose.hip[1]] };
+      const fidget = fidgetAt(o.fidget, t);
+      st.fidget = fidget ? o.fidget.t0 : null;
+      st.roll = fidget ? fidget.roll : 0;
+      st.pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2500) * (1 - moving), pose.hip[1] - (fidget ? fidget.hip : 0)], ...(fidget && fidget.paw && { fl: [pose.fl[0] + fidget.paw, pose.fl[1]] }) };
 
       spring(st.bend, clamp((o.omega || 0) * 0.32, -0.5, 0.5), dt, 30, 9);
       v.shoulderHeading = o.heading + st.bend.x * 0.5;
@@ -2058,6 +2612,7 @@
         : moving < 0.2 ? (st.still.name === "alert" ? "alert" : "walking")
         : speed > 100 ? "trotting" : "walking";
       driveTail(st, v, dt, t, tailState, st.excite.x, speed);
+      if (fidget) v.tail += fidget.tail;
       // Picking something up (the fetch ball): head down until the mouth is at its height.
       const down = o.pickup ? pickupReach(legPose(pose, breed), v, v.headHeading, o.pickup[1], breed.snout) : 0;
       v.neck = pose.neck + spring(st.neckOff, o.pickup ? -NECK_REACH * down : -1.0 * sniff, dt, o.pickup ? 50 : 18, o.pickup ? 11 : 7) + (o.pickup ? 0 : 0.02 * Math.sin(t / 1300));
@@ -2070,13 +2625,14 @@
       const earTarget = pose.ears + 0.06 * bob + 0.04 * st.excite.x;
       const { wave: breathWave, pant } = breathe(st.breathing, dt, st.exertion, moving, 0);
       v.breath = 1 + (0.012 + 0.012 * st.exertion) * breathWave;
+      if (st.still.name === "down" && moving < 0.2) st.pose.hip[1] += (0.6 + 1.2 * st.exertion) * breathWave; // the pant lifts the back (#611)
       if (t > st.blinkAt) {
         st.lastBlink = t;
         st.blinkAt = t + 2500 + rnd() * 4000;
       }
       v.face = {
-        heading: v.headHeading, pitch, roll: 0,
-        ears: [spring(st.ears[0], earTarget, dt, 70, 9), spring(st.ears[1], earTarget, dt, 70, 9)],
+        heading: v.headHeading, pitch, roll: spring(st.rollS, st.roll, dt, 14, 6),
+        ears: [spring(st.ears[0], earTarget + (fidget ? fidget.ear : 0), dt, 70, 9), spring(st.ears[1], earTarget, dt, 70, 9)],
         tongue: sniff > 0.5 ? 0 : pose.tongue * (0.6 + 0.5 * st.exertion), pant,
         jaw: pantJaw(pant, st.exertion) + 9 * spring(st.mouth, (o.mouth || 0) * Math.sin(t / 170) ** 2, dt, 40, 9),
         eyelid: Math.sin(Math.PI * clamp01((t - st.lastBlink) / 150)), widen: 1,
@@ -2139,6 +2695,11 @@
       get tail() {
         return { height: v.tail, hz: st.tailHz.x, wag: v.wag };
       },
+      // The signature of its pose a viewer sees move (#611): head, ears, tail, near foreleg, roll, still, fidget.
+      get signature() {
+        const f = v.face;
+        return { head: v.headHeading, ears: f ? [f.ears[0], f.ears[1]] : [1, 1], tail: v.tail, paw: st.pose.fl[0], roll: f ? f.roll : 0, still: st.still.name, fidget: st.fidget };
+      },
     };
   }
 
@@ -2161,8 +2722,12 @@
   FM.estelita = {
     create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, tailPose, tailPoints, withersUnits, pickupSpot, pickupStep, PICKUP_NEAR_M, PICKUP_STEP_MS,
     // Pure pieces of the body, for tests.
-    breathe, pantJaw, sectionAt, CHEST_CAP,
+    breathe, pantJaw, sectionAt, CHEST_CAP, fidgetAt,
     act: (action) => Boolean(live && live.act(action)),
+    whim: (id) => (live ? live.whim(id) : { ok: false, reason: "none" }),
+    setLiveliness: (level) => Boolean(live && live.setLiveliness(level)),
+    liveliness: () => (live ? live.liveliness : null),
+    glance: (look, ms) => Boolean(live && live.glance(look, ms)),
     // The numbers tests and frame checks look at (see sample()), for the dog on screen.
     sample: () => (live ? live.sample() : null),
     gait: { paw, advance, trot, gallop },

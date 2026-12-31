@@ -13,18 +13,22 @@ import { WebSocket } from "ws";
 import { SimulatedChat } from "../controller/chat.ts";
 import { createComposer } from "../controller/composer.ts";
 import { startController } from "../controller/controller.ts";
-import { Library, libraryBucket, pickLibraryTrack, bucketForMusic, type LibraryTrack } from "../controller/library.ts";
+import { libraryBucket, pickLibraryTrack, bucketForMusic, type LibraryTrack } from "../controller/library.ts";
 import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { SettingsStore } from "../controller/settings.ts";
-import { Storage } from "../controller/storage.ts";
-import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
-import { fakeClock, TEST_START } from "./helpers/fake-clock.mts";
+import { openTestLibrary } from "./helpers/library-db.mts";
+import { libraryTrack } from "./helpers/library-fixtures.mjs";
+import { openTestStorage } from "./helpers/pg.mts";
+import { fakeClock } from "./helpers/fake-clock.mts";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
 const HOUR = 3_600_000;
 const MIN = 60_000;
 const NOW = Date.parse("2026-12-16T21:00:00-03:00");
+// The controller starts at a fixed Argentina 13:00, never the real time: in part of the 18:30 to 20:30 slot the radio's
+// own schedule (scene/autopilot.js) is already jazz tranqui, so the library played before the vote and the tests failed.
+const START = Date.parse("2026-12-16T13:00:00-03:00");
 
 const bucket = (n: number, rating: number | null = null, status = "approved") =>
   Array.from({ length: n }, (_, i) => libraryTrack(`cumbia-tranqui-${String(i + 1).padStart(2, "0")}`, { status, rating })) as LibraryTrack[];
@@ -93,7 +97,6 @@ test("the bucket of the music on air: the genre (a style but the first) and the 
 
 // ---- the controller: the block plays the library, or composes below the threshold --------------------------------
 
-
 function listen(port: number): Promise<{ messages: any[]; close: () => void }> {
   return new Promise((resolve) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
@@ -104,7 +107,7 @@ function listen(port: number): Promise<{ messages: any[]; close: () => void }> {
 }
 
 // Jazz in every vibe, `approved` of each approved (120 s long), the rest pending; `named`: each with a name (#501).
-function jazzLibrary(t: { after: (fn: () => void) => void }, approved: number, named = false) {
+async function jazzLibrary(t: { after: (fn: () => void) => void }, approved: number, named = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-onair-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const tracks = ["tranqui", "arriba", "de-noche"].flatMap((vibe) =>
@@ -113,8 +116,7 @@ function jazzLibrary(t: { after: (fn: () => void) => void }, approved: number, n
       ...(named && { name: `Faro ${vibe} número ${"ABCDEFGH"[i]}`.padEnd(40, "o") }),
     })),
   );
-  writeLibrary(dir, tracks);
-  return new Library({ dir });
+  return openTestLibrary(dir, tracks);
 }
 
 function composer(calls: { genre: string; vibe: string }[]) {
@@ -128,11 +130,13 @@ function composer(calls: { genre: string; vibe: string }[]) {
   });
 }
 
+// The tracks are approved while the vote is open (#561): with approved jazz from the start the schedule would play
+// it before any vote. At 21:00 the schedule's lofi is composed until then.
 async function voteJazz(t: { after: (fn: () => void) => void }, approved: number, named = false) {
-  const library = jazzLibrary(t, approved, named);
-  const storage = Storage.open(":memory:");
+  const library = await jazzLibrary(t, 0, named);
+  const storage = await openTestStorage();
   const chat = new SimulatedChat();
-  const clock = fakeClock(TEST_START);
+  const clock = fakeClock(NOW);
   const calls: { genre: string; vibe: string }[] = [];
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
@@ -148,6 +152,7 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   });
   await new Promise((r) => setTimeout(r, 50));
   for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
+  await library.setStatusMany(library.tracks().filter((x) => Number(x.id.slice(-2)) <= approved).map((x) => x.id), "approved");
   await clock.advance(25 * MIN); // the vote closes
   const composedAtClose = calls.length;
   await clock.advance(5 * MIN); // the boundary: block 2 is jazz
@@ -181,7 +186,8 @@ test("C3: a block whose bucket has minApproved approved tracks plays them, cross
   assert.equal(scene.messages.filter((m) => m.type === "track_sheet").length, sheetsBefore, "no sheet meanwhile");
   assert.equal(calls.filter((c) => c.genre === "jazz").length, 0);
   // Each kept in the records as the library's, with its id.
-  const kept = storage.tracks({ pageSize: 50 }).items.filter((x) => x.source === "library");
+  await new Promise((r) => setTimeout(r, 20)); // the records are written in the background
+  const kept = (await storage.tracks({ pageSize: 50 })).items.filter((x) => x.source === "library");
   assert.deepEqual(kept.map((x) => x.libraryId).sort(), [...ids].sort());
   assert.ok(kept.every((x) => x.genre === "jazz" && x.title === first.title));
 
@@ -202,18 +208,22 @@ test("C3: a block whose bucket has minApproved approved tracks plays them, cross
   assert.ok(controller.music());
 });
 
-test("C3: a bucket below minApproved plays composed music as today", async (t) => {
+// #569: the floor is minApproved only while some bucket reaches it; here none does, so the short buckets play.
+test("C3: a bucket below minApproved plays the library when no bucket reaches minApproved (#569's floor)", async (t) => {
   const { scene, calls } = await voteJazz(t, 5);
-  assert.equal(scene.messages.filter((m) => m.type === "library_track").length, 0);
-  assert.ok(calls.some((c) => c.genre === "jazz"), "the composer wrote the jazz block");
-  assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.genre, "jazz");
+  assert.match(scene.messages.filter((m) => m.type === "library_track").at(-1)?.id ?? "", /^jazz-/);
+  assert.equal(calls.filter((c) => c.genre === "jazz").length, 0, "the composer never wrote the jazz block");
 });
 
+// #569: with "Temas ya creados" a vote for a genre the library lacks plays the library's; the music leaves the library
+// when an admin turns to "Compuesta en tiempo real".
 test("C3: a block that leaves the library composes, and no library track follows the old bucket", async (t) => {
-  const { scene, clock, calls, chat } = await voteJazz(t, 6);
+  const { scene, clock, calls, chat, controller } = await voteJazz(t, 6);
   assert.ok(scene.messages.some((m) => m.type === "library_track"));
+  controller.store.update({ library: { source: "live" } });
+  await clock.advance(30 * MIN); // block 3 opens today's vote: the library's one genre is not enough for options
   for (const a of ["@d", "@e", "@f", "@g"]) chat.post(a, "pongan cumbia");
-  await clock.advance(30 * MIN); // the vote closes and the boundary: block 3 is cumbia, which has no library
+  await clock.advance(30 * MIN); // the vote closes and the boundary: block 4 is cumbia, composed
   const boundary = scene.messages.length;
   assert.ok(calls.some((c) => c.genre === "cumbia"), "the composer wrote the cumbia block");
   assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.genre, "cumbia");
@@ -222,9 +232,9 @@ test("C3: a block that leaves the library composes, and no library track follows
 });
 
 test("C3: minApproved is a live setting: lowered to 5, the same bucket plays the library", async (t) => {
-  const library = jazzLibrary(t, 5);
+  const library = await jazzLibrary(t, 5);
   const chat = new SimulatedChat();
-  const clock = fakeClock(TEST_START);
+  const clock = fakeClock(START);
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
   const calls: { genre: string; vibe: string }[] = [];
@@ -324,10 +334,10 @@ test("C3: the scene's library voice fades in over crossfadeSeconds, fades the sh
   }
 });
 
-test("C3: an approved track whose file is gone never counts toward minApproved", (t) => {
-  const library = jazzLibrary(t, 6);
+test("C3: an approved track whose file is gone never counts toward minApproved", async (t) => {
+  const library = await jazzLibrary(t, 6);
   assert.equal(libraryBucket(library, "jazz-tranqui", 6)?.length, 6);
-  fs.rmSync(path.join(library.dir, "jazz-tranqui/jazz-tranqui-01.mp3"));
+  fs.rmSync(path.join(library.dir, `${library.get("jazz-tranqui-01")!.sha256}.mp3`));
   assert.equal(libraryBucket(library, "jazz-tranqui", 6), null, "five playable tracks: the block composes");
   assert.equal(libraryBucket(library, "jazz-tranqui", 5)?.some((x) => x.id === "jazz-tranqui-01"), false);
 });
@@ -389,7 +399,8 @@ test("C4: a named library track goes on air as \"<template> · <name>\", and the
   assert.deepEqual(messages.validate(first), first);
   assert.deepEqual(messages.validate(track), track);
   // The records keep the whole title.
-  const kept = storage.tracks({ pageSize: 5 }).items.find((x) => x.libraryId === first.id);
+  await new Promise((r) => setTimeout(r, 20)); // the records are written in the background
+  const kept = (await storage.tracks({ pageSize: 5 })).items.find((x) => x.libraryId === first.id);
   assert.equal(kept?.title, first.title);
 });
 

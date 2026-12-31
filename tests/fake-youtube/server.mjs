@@ -6,6 +6,7 @@
 // real-looking pagination, pollingIntervalMillis, quota and errors. Tests drive it in-process (startFakeYouTube)
 // or over HTTP under /__fake/ (the E2E suite runs it as its own process:
 // node tests/fake-youtube/server.mjs --port 8195 --grpc-port 8196).
+import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,9 +17,48 @@ import protoLoader from "@grpc/proto-loader";
 const COSTS = { broadcasts: 1, videos: 1, list: 5, insert: 20, stream: 5, streamResponse: 5, liveStreams: 1, broadcastInsert: 50, bind: 50, videoUpdate: 50 };
 const BOT_CHANNEL = "UC-diluxone-fm";
 // The radio's channel is named like the bot (infra/README.md): its replies show in the chat under this name.
-const BOT_NAME = "DiloFM (IA)";
+const BOT_NAME = "Dilo Radio (IA)";
 const RECENT = 20; // what a stream opened without a pageToken sends first: the most recent messages
 const PROTO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "controller", "stream_list.proto");
+// The readings of 2026-12-25 and 2026-12-29, and a GLM file with no flash near the beach (#634, #659).
+const WEATHER_FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "weather");
+const weatherFixture = (name) => JSON.parse(fs.readFileSync(path.join(WEATHER_FIXTURES, name), "utf8"));
+// The weather scenarios POST /__fake/weather selects: the default breezy afternoon (null), the recorded evening of
+// 2026-12-25 at 20:15 with Open-Meteo's default reading saying storm (code 95) or showers (code 80), or the storm of
+// 2026-12-29 at 17:40 under a full sun (#660), with its measured radiation and the lightning satellite down.
+// `reading` and `models` are Open-Meteo's answers, `code` replaces the reading's own, `radiation` is the measured sun
+// (none: an empty series) and `lightningDown` makes the satellite's bucket answer 503.
+const evening = (code) => ({ reading: "open-meteo-2026-12-25-default.json", code, models: "open-meteo-2026-12-25-models.json" });
+const WEATHER_SCENARIOS = {
+  default: null,
+  "2026-12-25-storm": evening(95),
+  "2026-12-25-showers": evening(80),
+  "2026-12-29-storm": {
+    reading: "open-meteo-2026-12-29-default-by-hand.json",
+    models: "open-meteo-2026-12-29-models-by-hand.json",
+    radiation: "radiation-2026-12-29.json",
+    lightningDown: true,
+  },
+};
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+// A recorded radiation as if measured now: its times moved together, so the newest is 20 minutes old to the minute
+// (Argentina's local time, UTC-3, as the answer carries it) and the spacing between them stays.
+function radiationNow(name) {
+  const { hourly } = weatherFixture(name);
+  const ms = hourly.time.map((t) => Date.parse(`${t}:00-03:00`));
+  const shift = Math.floor(Date.now() / 60_000) * 60_000 - 20 * 60_000 - Math.max(...ms);
+  return { hourly: { ...hourly, time: ms.map((t) => new Date(t + shift - 3 * 3_600_000).toISOString().slice(0, 16)) } };
+}
+// A GLM file key ending at `end` (ms), as NOAA's bucket names them.
+function glmKey(end) {
+  const stamp = (t) => {
+    const d = new Date(t);
+    const doy = Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86_400_000) + 1;
+    return { dir: `${d.getUTCFullYear()}/${pad(doy, 3)}/${pad(d.getUTCHours())}`, s: `${d.getUTCFullYear()}${pad(doy, 3)}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}0` };
+  };
+  const e = stamp(end);
+  return `GLM-L2-LCFA/${e.dir}/OR_GLM-L2-LCFA_G19_s${stamp(end - 20_000).s}_e${e.s}_c${e.s}.nc`;
+}
 
 function apiError(res, code, reason, message) {
   res.writeHead(code, { "content-type": "application/json" });
@@ -95,10 +135,11 @@ export function startFakeYouTube(options = {}) {
       streamsPushing: true, // the live key's stream: active and receiving data
       activeChat: "", // the chat viewers write in: the video's liveStreamingDetails.activeLiveChatId
       broadcastChat: null, // what liveBroadcasts.list says in snippet.liveChatId, when it is another (issue #395)
-      viewers: 1, // the video's concurrentViewers
+      viewers: 1, // the video's concurrentViewers; null leaves the figure out, as YouTube sometimes does
       hideActive: false, // the video answers without activeLiveChatId while live
       failures: [], // queued failures: { mode, times, on }
       delays: {}, // how long the answers of an endpoint wait, in ms: { list, broadcasts, videos } (#566)
+      weather: { scenario: "default", forecast: 0, models: 0, glmListings: 0, glmFiles: 0, radiation: 0 }, // #634, #659
     };
     newBroadcast();
   }
@@ -183,7 +224,8 @@ export function startFakeYouTube(options = {}) {
     };
   }
 
-  function addMessage(liveChatId, author, text, channelId) {
+  // `publishedAt` (epoch ms): when the viewer wrote it, for a message YouTube holds before the radio reads it (#587).
+  function addMessage(liveChatId, author, text, channelId, publishedAt) {
     const chat = state.chats.get(liveChatId);
     if (!chat) return null;
     const seq = ++state.seq;
@@ -194,7 +236,7 @@ export function startFakeYouTube(options = {}) {
         type: "textMessageEvent",
         liveChatId,
         authorChannelId: channelId,
-        publishedAt: new Date().toISOString(),
+        publishedAt: new Date(publishedAt ?? Date.now()).toISOString(),
         hasDisplayContent: true,
         displayMessage: text,
         textMessageDetails: { messageText: text },
@@ -213,9 +255,9 @@ export function startFakeYouTube(options = {}) {
     return item;
   }
 
-  function inject(author, text) {
+  function inject(author, text, publishedAt) {
     const name = author.startsWith("@") ? author : `@${author}`;
-    return addMessage(chatId(), name, text, `UC-${name.slice(1).replace(/[^a-z0-9_]/gi, "") || "viewer"}`);
+    return addMessage(chatId(), name, text, `UC-${name.slice(1).replace(/[^a-z0-9_]/gi, "") || "viewer"}`, publishedAt);
   }
 
   // A line typed by the person who owns the radio's channel (the broadcaster), not by the bot.
@@ -224,7 +266,8 @@ export function startFakeYouTube(options = {}) {
   }
 
   // A queued failure for the next matching call: "quota", "unauthorized", "server-error" (list), "invalid-grant"
-  // (token), "stream-unavailable" and "stream-drop" (when a stream opens: "stream-open").
+  // (token), "stream-unavailable" and "stream-drop" (when a stream opens: "stream-open"), "no-answer" (list: never
+  // answers).
   function takeFailure(kind) {
     const f = state.failures[0];
     if (!f || (f.on && f.on !== kind)) return null;
@@ -288,12 +331,57 @@ export function startFakeYouTube(options = {}) {
     }
 
     // ---- Open-Meteo ----------------------------------------------------------------------------------
-    // A fixed breezy afternoon, so the waves a test asks for fit within what the weather allows.
+    // A fixed breezy afternoon, so the waves a test asks for fit within what the weather allows. At 17 °C, under the
+    // beach groups' 18 °C (scene/families.js, #577): no E2E scene gets groups by the season, only when a test asks.
     if (route === "GET /v1/forecast") {
+      const scenario = WEATHER_SCENARIOS[state.weather.scenario];
+      // The 6 forecast models' current 15 minutes (#634): all dry on the default afternoon, else the scenario's.
+      if (url.searchParams.has("models")) {
+        state.weather.models++;
+        if (scenario) return json(res, 200, weatherFixture(scenario.models));
+        const models = url.searchParams.get("models").split(",");
+        return json(res, 200, { minutely_15: Object.fromEntries(models.map((m) => [`precipitation_${m}`, [0]])) });
+      }
+      state.weather.forecast++;
+      if (scenario) {
+        const body = weatherFixture(scenario.reading);
+        if (scenario.code) body.current.weather_code = scenario.code;
+        return json(res, 200, body);
+      }
       return json(res, 200, {
-        current: { temperature_2m: 18, weather_code: 2, cloud_cover: 40, precipitation: 0, rain: 0, showers: 0, snowfall: 0, wind_speed_10m: 25, wind_direction_10m: 90, wind_gusts_10m: 30, visibility: 20000, is_day: 1 },
+        current: { temperature_2m: 17, weather_code: 2, cloud_cover: 40, precipitation: 0, rain: 0, showers: 0, snowfall: 0, wind_speed_10m: 25, wind_direction_10m: 90, wind_gusts_10m: 30, visibility: 20000, is_day: 1 },
         daily: { sunrise: ["2026-10-25T06:20"], sunset: ["2026-10-25T19:45"] },
       });
+    }
+
+    // The satellite radiation (#659): the scenario's own, else an empty series, so no measurement, and the sky is the
+    // forecast's.
+    if (route === "GET /v1/archive") {
+      state.weather.radiation++;
+      const radiation = WEATHER_SCENARIOS[state.weather.scenario]?.radiation;
+      if (radiation) return json(res, 200, radiationNow(radiation));
+      return json(res, 200, { hourly: { time: [], shortwave_radiation: [], terrestrial_radiation: [] } });
+    }
+
+    // ---- NOAA's GOES-19 lightning mapper (#634) ------------------------------------------------------
+    // The bucket's listing names a file ending 20 s and 40 s ago (in the hour asked), and every file is the recorded
+    // one with no flash near the beach: a recent, valid answer with no lightning. Nothing the request sent is echoed
+    // back (only keys the fake builds from the clock), so the listing carries no reflected markup. A scenario with the
+    // satellite down answers 503 to both, counted all the same.
+    if (route === "GET /glm/" && url.searchParams.get("list-type") === "2") {
+      state.weather.glmListings++;
+      if (WEATHER_SCENARIOS[state.weather.scenario]?.lightningDown) return apiError(res, 503, "backendError", "the satellite is down");
+      const prefix = url.searchParams.get("prefix") || "";
+      const now = Date.now();
+      const keys = [now - 40_000, now - 20_000].map(glmKey).filter((k) => k.startsWith(prefix));
+      res.writeHead(200, { "content-type": "application/xml" });
+      return res.end(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><KeyCount>${keys.length}</KeyCount><IsTruncated>false</IsTruncated>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join("")}</ListBucketResult>`);
+    }
+    if (req.method === "GET" && /^\/glm\/GLM-L2-LCFA\/[\w/.-]+\.nc$/.test(url.pathname)) {
+      state.weather.glmFiles++;
+      if (WEATHER_SCENARIOS[state.weather.scenario]?.lightningDown) return apiError(res, 503, "backendError", "the satellite is down");
+      res.writeHead(200, { "content-type": "application/octet-stream" });
+      return res.end(fs.readFileSync(path.join(WEATHER_FIXTURES, "glm-no-flash.nc")));
     }
 
     // ---- YouTube Data API v3 -----------------------------------------------------------------------
@@ -325,7 +413,7 @@ export function startFakeYouTube(options = {}) {
       const ended = state.completed.find((b) => ids.includes(b.id) && b.id !== state.currentId);
       const snippet = (meta) => ({ title: meta.title, description: meta.description, categoryId: meta.categoryId, channelId: BOT_CHANNEL });
       const items = ids.includes(state.currentId)
-        ? [{ kind: "youtube#video", id: state.currentId, snippet: snippet(state.current), liveStreamingDetails: state.live ? { ...(state.hideActive ? {} : { activeLiveChatId: chatId() }), concurrentViewers: String(state.viewers) } : { actualEndTime: new Date().toISOString() } }]
+        ? [{ kind: "youtube#video", id: state.currentId, snippet: snippet(state.current), liveStreamingDetails: state.live ? { ...(state.hideActive ? {} : { activeLiveChatId: chatId() }), ...(state.viewers == null ? {} : { concurrentViewers: String(state.viewers) }) } : { actualEndTime: new Date().toISOString() } }]
         : ended
           ? [{ kind: "youtube#video", id: ended.id, snippet: snippet(ended.meta), liveStreamingDetails: { actualEndTime: ended.endedAt } }]
           : [];
@@ -408,6 +496,7 @@ export function startFakeYouTube(options = {}) {
       }
       if (failure === "server-error") return apiError(res, 503, "backendError");
       if (failure === "quota") return apiError(res, 403, "quotaExceeded", "The request cannot be completed because you have exceeded your quota.");
+      if (failure === "no-answer") return; // the call hangs: no answer until the fake closes (#587)
       const chat = state.chats.get(url.searchParams.get("liveChatId"));
       if (!chat) return apiError(res, 404, "liveChatNotFound");
       if (chat.ended) return apiError(res, 403, "liveChatEnded", "The live chat is no longer live.");
@@ -435,8 +524,9 @@ export function startFakeYouTube(options = {}) {
         return apiError(res, 400, "parseError");
       }
       const s = body && body.snippet;
+      // YouTube's 200-character limit, counted in code points as docs/SPEC.md 4.4 says (the bot's emoji is one).
       const text = s && s.textMessageDetails && s.textMessageDetails.messageText;
-      if (!s || s.type !== "textMessageEvent" || typeof text !== "string" || !text || text.length > 200) return apiError(res, 400, "invalidValue");
+      if (!s || s.type !== "textMessageEvent" || typeof text !== "string" || !text || [...text].length > 200) return apiError(res, 400, "invalidValue");
       const chat = state.chats.get(s.liveChatId);
       if (!chat) return apiError(res, 404, "liveChatNotFound");
       if (chat.ended) return apiError(res, 403, "liveChatEnded");
@@ -454,6 +544,12 @@ export function startFakeYouTube(options = {}) {
     }
     if (route === "GET /__fake/posts") return json(res, 200, state.posts);
     if (route === "GET /__fake/stats") return json(res, 200, stats());
+    if (route === "POST /__fake/weather") {
+      const body = JSON.parse((await readBody(req)) || "{}");
+      if (!Object.hasOwn(WEATHER_SCENARIOS, body.scenario)) return json(res, 400, { error: "unknown scenario" });
+      state.weather.scenario = body.scenario;
+      return json(res, 200, { ...state.weather });
+    }
     if (route === "POST /__fake/fail") {
       const body = JSON.parse((await readBody(req)) || "{}");
       fail(body.mode, body.times, body.on);
@@ -587,11 +683,11 @@ export function startFakeYouTube(options = {}) {
   const held = (on) => (state.delays[on] ? new Promise((r) => setTimeout(r, state.delays[on])) : null);
 
   function fail(mode, times = 1, on) {
-    const defaults = { quota: "list", unauthorized: "list", "server-error": "list", "invalid-grant": "token", "stream-unavailable": "stream-open", "stream-drop": "stream-open" };
+    const defaults = { quota: "list", unauthorized: "list", "server-error": "list", "no-answer": "list", "invalid-grant": "token", "stream-unavailable": "stream-open", "stream-drop": "stream-open" };
     state.failures.push({ mode, times, on: on || defaults[mode] });
   }
   function stats() {
-    return { currentId: state.live ? state.currentId : null, liveChatId: state.live ? chatId() : null, broadcastChatId: state.live ? state.broadcastChat || chatId() : null, viewers: state.viewers, broadcast: state.broadcast, quotaUsed: state.quotaUsed, calls: { ...state.calls }, posts: state.posts.length, streams: streams.size };
+    return { currentId: state.live ? state.currentId : null, liveChatId: state.live ? chatId() : null, broadcastChatId: state.live ? state.broadcastChat || chatId() : null, viewers: state.viewers, broadcast: state.broadcast, quotaUsed: state.quotaUsed, calls: { ...state.calls }, posts: state.posts.length, streams: streams.size, weather: { ...state.weather } };
   }
 
   reset();
@@ -643,6 +739,7 @@ export function startFakeYouTube(options = {}) {
               dropStreams();
               rpc.forceShutdown();
               server.close(r);
+              server.closeAllConnections(); // a call held with "no-answer" too
             }),
         });
       });

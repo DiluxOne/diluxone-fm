@@ -1,0 +1,23 @@
+{
+  "about": "Open-Meteo's default current conditions for Mar de Ajó on 2026-12-29 around 17:39 (Argentina time), written by hand for #659 because the answer itself was not recorded: the storm (code 96), the 84 % cloud cover and the 28 °C are what the radio had, and the rest is what the API gives afterwards for 17:30. The log of 17:39 had 2 mm. The beach was dry under a full sun.",
+  "latitude": -36.731106,
+  "longitude": -56.6929,
+  "timezone": "America/Argentina/Buenos_Aires",
+  "current": {
+    "time": "2026-12-29T17:30",
+    "interval": 900,
+    "temperature_2m": 28,
+    "weather_code": 96,
+    "cloud_cover": 84,
+    "precipitation": 0.88,
+    "rain": 0.3,
+    "showers": 0.58,
+    "snowfall": 0,
+    "wind_speed_10m": 6.6,
+    "wind_direction_10m": 209,
+    "wind_gusts_10m": 50.8,
+    "visibility": 22080,
+    "is_day": 1
+  },
+  "daily": { "time": ["2026-12-29"], "sunrise": ["2026-12-29T05:29"], "sunset": ["2026-12-29T20:08"] }
+}
