@@ -516,12 +516,14 @@ test("C6 (#576): at night the fisherman and catch buttons show people fishing on
   const labels = await page.locator("#kinds button b").allTextContents();
   const fisherman = page.locator("#kinds button").nth(labels.indexOf("Pescador en el muelle"));
   const bite = page.locator("#kinds button").nth(labels.indexOf("Pique en el muelle"));
+  let seen: string[] = []; // Actividad's rows right after it said the fisherman's line
   await sceneStep(page, async () => {
     const before = (await sceneState(page)).pier.count;
     let rows = await activityLines(page);
     await fisherman.click();
     await expect(fisherman).toHaveClass(/busy/);
     await expectActivity(page, /Llega un pescador al muelle/, 5_000, { kind: "fisherman", before: rows });
+    seen = await activityLines(page);
     await expect.poll(async () => (await sceneState(page)).pier.count, { timeout: 5_000 }).toBeGreaterThan(before);
     // The pier shows people fishing: walked out to their spots, the line in the water.
     await expect.poll(async () => (await sceneState(page)).pier.fishing, { timeout: 60_000 }).toBeGreaterThanOrEqual(1);
@@ -531,11 +533,21 @@ test("C6 (#576): at night the fisherman and catch buttons show people fishing on
     await expectActivity(page, /Hay pique en el muelle/, 10_000, { kind: "catch", before: rows });
     const pier = (await sceneState(page)).pier;
     expect(pier.states.some((s: { state: string }) => s.state === "catch" || s.state === "cast")).toBe(true);
-    // "Llega un pescador al muelle" was proven right after its click: Actividad keeps its latest 6 lines only, so after
-    // the walk out to the spot (up to 60 s of beach life) it may have scrolled out, and is not read again here.
   });
-  // The radio's clock back to the real hour.
+  // "Llega un pescador al muelle" was proven right after its click, and is not read again: Actividad keeps its latest 6
+  // rows only. Six other hours of the night set by hand, each a row of its own, push out every row it had then (#646).
   await openTool(page, "Hora y clima");
+  for (const hour of [23, 0, 1, 2, 3, 4]) {
+    await sceneStep(page, async () => {
+      await page.locator("#hour").fill(String(hour));
+      await page.locator("#clock-apply").click();
+      await expectActivity(page, new RegExp(`Reloj: forzado a las ${hour}:00`));
+    });
+  }
+  const last = await activityLines(page);
+  expect(seen.length, "the rows with the fisherman's line").toBeGreaterThan(0);
+  expect(last.filter((row) => seen.includes(row)), "none of the rows from then is left").toEqual([]);
+  // The radio's clock back to the real hour.
   await who.locator('[data-mode="auto"]').click();
   await expect.poll(async () => (await sceneState(page)).clock?.hour, { timeout: 5_000 }).toBeNull();
 });
