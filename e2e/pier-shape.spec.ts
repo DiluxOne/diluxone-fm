@@ -1,9 +1,10 @@
 // The pier's leaning piles (#674) in a real browser: the scene serves the 17 rows drawn one by one, both piles of each
 // leaning outward, and paints the near piles from their kept canvases along that lean, with no error on the page. And
-// the bottom beam (#675) of a row in the sea, from one pile to the other and down to the water that covers it.
+// the bottom beam (#675) of a row in the sea, from one pile to the other and down to the water that covers it. And the
+// whole pier (#676) at midday, at sunset, at night and in the rain, with a screenshot of each for the review.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { openLab, sceneEval } from "./helpers/lab";
+import { openLab, openTool, sceneEval, sceneReading, sceneState, sceneStep, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -99,3 +100,73 @@ test("C2, C3: the bottom beam of the first row in the sea is painted between its
   expect(rough.covered).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
+
+const FRAME = { w: 1280, h: 720 };
+const MOMENTS = [
+  { name: "midday", preset: "dia_soleado", hours: [12], period: "day", rain: false },
+  { name: "sunset", preset: "dia_soleado", hours: [19.5, 20, 20.5, 19], period: "dusk", rain: false },
+  { name: "night", preset: "dia_soleado", hours: [2], period: "night", rain: false },
+  { name: "rain", preset: "llovizna", hours: [12], period: "day", rain: true },
+];
+
+// The weather and the radio's clock by hand, until the scene says so and has finished fading into them.
+async function setMoment({ preset, hours, period, rain }: (typeof MOMENTS)[number]) {
+  await openTool(page, "Hora y clima");
+  await page.locator(`#weather-presets button[data-preset="${preset}"]`).click();
+  await expect.poll(async () => ((await sceneReading(page))?.precipitation?.rain ?? 0) > 0, { timeout: 5_000 }).toBe(rain);
+  await page.locator('[data-who="clock"] [data-mode="manual"]').click();
+  const now = async () => (await sceneState(page))?.pier?.period;
+  for (const hour of hours) {
+    await page.locator("#hour").fill(String(hour));
+    await page.locator("#clock-apply").click();
+    await expect.poll(async () => (await sceneState(page))?.clock?.hour, { timeout: 5_000 }).toBe(hour);
+    try {
+      await expect.poll(now, { timeout: 3_000 }).toBe(period);
+      break;
+    } catch {
+      // the reading's sunset moves dusk: the next hour
+    }
+  }
+  expect(await now(), `one of the hours ${hours.join(", ")} is ${period}`).toBe(period);
+  await page.locator("#lab-scene").scrollIntoViewIfNeeded();
+  await expect(stage(page)).toHaveAttribute("data-weather-settled", "true", { timeout: 60_000 });
+  await expect(stage(page)).toHaveAttribute("data-palette-settled", "true", { timeout: 60_000 });
+}
+
+for (const moment of MOMENTS) {
+  test(`C6: the pier (${moment.name}): the nearest whole pile's lean, its bottom beam and the railing's posts, with a screenshot`, async ({}, testInfo) => {
+    test.setTimeout(180_000);
+    const { shape, shot } = await sceneStep(page, async () => {
+      await setMoment(moment);
+      return {
+        shape: await sceneEval(page, () => (window as any).FM.pier.shape() as any),
+        shot: await page.locator("#lab-scene").screenshot(),
+      };
+    });
+    await testInfo.attach(`pier-${moment.name}.png`, { body: shot, contentType: "image/png" });
+
+    const inFrame = (x0: number, y0: number, x1: number, y1: number) => x0 >= 0 && y0 >= 0 && x1 <= FRAME.w && y1 <= FRAME.h;
+    // The first pile, near to far, seen whole from under its block to its foot.
+    const whole = shape.rows
+      .flatMap((row: any) => row.piles.map((pile: any) => ({ row, pile })))
+      .find(({ pile: { top, foot, width } }: any) => inFrame(Math.min(top[0], foot[0]) - width / 2, top[1], Math.max(top[0], foot[0]) + width / 2, foot[1]));
+    expect(whole, "a whole pile in the frame").toBeTruthy();
+    const { row, pile } = whole;
+    const lean = (Math.atan2((pile.foot[0] - pile.top[0]) * (pile.side === "inner" ? 1 : -1), pile.foot[1] - pile.top[1]) * 180) / Math.PI;
+    expect(Math.abs(lean - 7), `the ${pile.side} pile at ${row.Z} m leans ${lean} degrees`).toBeLessThanOrEqual(0.5);
+
+    // The beam of its row ends at its foot, as thick as the pile is across (half a meter).
+    const end = pile.side === "inner" ? row.beam.to : row.beam.from;
+    expect(end[0], "the beam reaches the pile's foot").toBeCloseTo(pile.foot[0], 6);
+    expect(end[1], "its top is over the foot").toBeLessThan(pile.foot[1]);
+    expect(end[1] + row.beam.thickness, "and its bottom under it").toBeGreaterThan(pile.foot[1]);
+    expect(row.beam.thickness).toBeCloseTo(pile.width, 6);
+    expect(row.beam.to[0] - row.beam.from[0], "it goes from one pile to the other").toBeGreaterThan(pile.width * 4);
+
+    expect(Array.isArray(shape.posts), "the pier says where its railing posts are").toBe(true);
+    const posts = shape.posts.filter(({ x, y, width, height }: any) => inFrame(x - width / 2, y - height, x + width / 2, y));
+    expect(posts.length, "railing posts in the frame").toBeGreaterThanOrEqual(5);
+    expect(posts.some((p: any) => p.lamp), "a lamp post's block among them").toBe(true);
+    expect(errors).toEqual([]);
+  });
+}

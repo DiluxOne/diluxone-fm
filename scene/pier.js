@@ -55,7 +55,7 @@
   const LEAN = Math.tan((7 * Math.PI) / 180); // the piles open outward toward the bottom, like the real ones
   const BLOCK = M.cap.x; // m: the side of the square block on each pile, from its top up to the girder
   const BEAM_LIP = 0.06; // m: the lit edge along the top of the bottom beam
-  const FISH_X = M.inner - 1.0; // where the fisherman walks and stands, a step from the near rail
+  const FISH_X = M.inner - 0.55; // where the people fishing walk and stand, close to the near rail: seen from the beach, any farther back its thick posts hide them
   const REF_Z = 8; // gradients along the pier start here (the part before it is above the frame)
 
   const project = (X, h, Z) => [CX + (X * F) / Z, HZ + ((CAM - h) * F) / Z];
@@ -1382,7 +1382,9 @@
     lampLight, // (Z, lampOn): how much the lamp posts light somebody at Z on the deck, 0..1
     // Every pile drawn one by one, in pixels of the 1280x720 screen, near to far, frozen:
     // { rows: [{ Z, inSea, piles: [{ side: "outer"|"inner", top: [x, y], foot: [x, y], width }], beam: { from: [x, y],
-    // to: [x, y], thickness } }] }; the beam's from and to are on its top edge, at the outer and the inner foot.
+    // to: [x, y], thickness } }], posts: [{ Z, x, y, width, height, lamp }] }; the beam's from and to are on its top edge, at
+    // the outer and the inner foot. posts: the railing's drawn one by one and the block of every lamp post (lamp: true),
+    // each at the middle of its foot on the deck.
     shape: () => SHAPE,
     // The water at each row in the sea in the last frame drawn, near to far, as copies: [{ Z, h, y }], its height over the
     // mean water in meters and the row of the screen the concrete was shown down to. Empty before the first frame.
