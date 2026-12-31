@@ -8,6 +8,7 @@ import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 import { openTool } from "./helpers/lab";
 import { catalog, longestSilence, namesPresetInstruments, newTrackSounded, pageNow, presetInstruments, probe, readSamples, startSampler, watchMusicStates, type Instruments } from "./helpers/music-probe";
+import { CLOCK_WAIT_MS, keepsUp, slowClockReason } from "./helpers/slow-clock.mts";
 
 let stack: Stack;
 let scene: Page;
@@ -16,7 +17,17 @@ let reports: any[];
 
 test.describe.configure({ mode: "serial" });
 
+// The limits below are wall-clock, so nothing is measured until the page's audio clock keeps up with real time. When it
+// never does within CLOCK_WAIT_MS, the reason to skip (the maintainer's answer on #462); null otherwise.
+async function tooSlow(): Promise<string | null> {
+  const from = reports.length;
+  const deadline = Date.now() + CLOCK_WAIT_MS;
+  while (!keepsUp(reports.slice(from)) && Date.now() < deadline) await scene.waitForTimeout(500);
+  return slowClockReason(reports.slice(from));
+}
+
 test.beforeAll(async ({ browser }) => {
+  test.setTimeout(240_000); // the stack, the first load probe (60 s at most) and the clock's wait (60 s at most)
   stack = await startStack("development");
   scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   reports = watchMusicStates(scene);
@@ -26,6 +37,8 @@ test.beforeAll(async ({ browser }) => {
   // The page's first render-load probe (scene/main.js PROBE_FIRST_MS, 30 s after it loads) renders offline on the
   // same CPU: it is done before anything is measured (the next one comes 10 minutes later).
   await expect.poll(() => reports.some((r) => typeof r.load === "number"), { timeout: 60_000 }).toBe(true);
+  const slow = await tooSlow();
+  test.skip(slow !== null, slow ?? "");
   // A watchdog's reload starts the page over: the sampler with it.
   scene.on("load", () => void startSampler(scene.mainFrame()).catch(() => {}));
   lab = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
@@ -235,7 +248,7 @@ test("C3: an Audio quality change rebuilds the music on a new context without th
 // music must sound on its synths, and once the requests go through, the sampled instruments take over with the bus
 // never silent over 1 s. The new page replaces the measured one (one scene at a time on the machine).
 test("C4: with the samples held the music sounds on synths, and once they arrive the sampled instruments take over without a gap over 1 s", async ({ browser }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   await scene.close();
   scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   reports = watchMusicStates(scene);
@@ -249,6 +262,8 @@ test("C4: with the samples held the music sounds on synths, and once they arrive
   scene.on("load", () => void startSampler(scene.mainFrame()).catch(() => {}));
   // The page's first render-load probe (30 s after it loads) is done before anything is measured.
   await expect.poll(() => reports.some((r) => typeof r.load === "number"), { timeout: 60_000 }).toBe(true);
+  const slow = await tooSlow();
+  test.skip(slow !== null, slow ?? "");
   expect(held.length, "the scene asked for its samples").toBeGreaterThan(0);
 
   // Held: the music sounds, every instrument on its synth.

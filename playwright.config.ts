@@ -51,11 +51,12 @@ export default defineConfig({
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
-  // The music engine's spec (#462) measures silences on the browser's audio thread: it runs alone, once every other
-  // spec is done, since a machine busy with the other workers' stacks starves that thread and the page's watchdog
-  // rebuilds or reloads (a clock at half of real time on a 2-core runner).
+  // The music engine's spec (#462) measures silences on the browser's audio thread, which other workers' stacks starve,
+  // so it is the last project: Playwright hands out spec files in this order, and it starts once every other one has
+  // started, next to the last ones still running and then alone. It never depends on "suite": with --shard (ci.yml's 3
+  // parts, #644) a project another one depends on runs whole in one part and not at all in the rest.
   projects: [
     { name: "suite", testIgnore: MUSIC_SPEC },
-    { name: "music", testMatch: MUSIC_SPEC, dependencies: ["suite"] },
+    { name: "music", testMatch: MUSIC_SPEC },
   ],
 });
