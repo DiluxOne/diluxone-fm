@@ -3,6 +3,7 @@
 import { test, expect, type Page } from "./fixtures";
 import { REAL_BRAIN, startStack, until, type Stack } from "./stack";
 import { reloadScene, sceneEval, watchScene } from "./helpers/lab";
+import { SUN_POINTS, sunHidden } from "./helpers/sun-hidden.mts";
 
 let stack: Stack;
 let page: Page;
@@ -181,7 +182,6 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
   await expect.poll(clockHour, { timeout: 2_000 }).toBe(noon);
   await page.locator("#lab-scene").scrollIntoViewIfNeeded();
   await expect(stage()).toHaveAttribute("data-palette-settled", "true", { timeout: 60_000 }); // a 12 s fade
-  const SUN: [number, number] = [560, 96];
   const SKY: [number, number] = [200, 60];
   for (const [id, preset] of Object.entries(presets)) {
     await page.locator("#weather-presets").getByRole("button", { name: preset.label, exact: true }).click();
@@ -195,27 +195,29 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
     // unseen frame.
     // A scene that reloads between the settled state and the sample (its watchdog does under load) paints its sky
     // afresh: the sample counts only when it was taken in the document that said it was settled.
-    let sun: number[] = [];
+    let sun: number[][] = []; // the points of SUN_POINTS, the sun's centre first
     let sky: number[] = [];
     for (let epoch = -1; epoch !== watchScene(page).epoch;) {
       epoch = watchScene(page).epoch;
       await page.locator("#lab-scene").scrollIntoViewIfNeeded();
       await expect(stage()).toHaveAttribute("data-weather-settled", "true", { timeout: 30_000 });
       await expect(stage()).toHaveAttribute("data-palette-settled", "true", { timeout: 30_000 });
-      [sun, sky] = await pixels([SUN, SKY]);
+      [sky, ...sun] = await pixels([SKY, ...SUN_POINTS]);
     }
     if (id === "dia_soleado") {
-      expect(lum(sun), "the sun shines on a clear day").toBeGreaterThan(0.9);
+      expect(lum(sun[0]), "the sun shines on a clear day").toBeGreaterThan(0.9);
       // A drifting cloud can sit on any single pixel, so the sky is blue if the clear parts of it are.
       const open = await pixels([20, 100, 200, 340, 480, 640, 760, 900].map((x) => [x, 30] as [number, number]));
       expect(Math.max(...open.map(sat)), "a blue sky").toBeGreaterThan(0.35);
     }
     if (id === "llovizna" || id === "tormenta" || id === "niebla" || id === "nublado") {
       // The sun's own row, spread across the frame away from the sun: a drifting band or cloud on one pixel cannot
-      // decide it, the row's median does (#454).
+      // decide it, the row's median does (#454), and neither can one on a point of where the sun was: at least 3 of
+      // the 5 look like the row (#646).
       const row = await pixels([40, 160, 280, 400, 720, 840, 960, 1080, 1200].map((x) => [x, 96] as [number, number]));
       const rowLum = median(row.map(lum));
-      expect(Math.abs(lum(sun) - rowLum), `${id}: no sun, the spot where it was looks like the rest of the sky`).toBeLessThan(0.08);
+      const spots = sun.map(lum);
+      expect(sunHidden(spots, rowLum), `${id}: no sun, where it was looks like the rest of the sky (${spots.map((l) => l.toFixed(3)).join(", ")} against ${rowLum.toFixed(3)})`).toBe(true);
       expect(sat(sky), `${id}: a grey sky`).toBeLessThan(0.18);
     }
     if (id === "tormenta") expect(lum(sky), "a storm at noon is dark").toBeLessThan(0.45);
