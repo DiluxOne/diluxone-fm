@@ -1,6 +1,6 @@
 // The piles of the real pier (#674, P1 of #663): round, leaning outward like an A, one frozen geometry in meters behind
 // the drawing, near() and FM.pier.shape(), and the fixed parts kept in canvases made once. And the bottom beam that joins
-// the two piles of each row (#675, P2).
+// the two piles of each row (#675, P2), the railing and the marks of its age (#676, P3).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load } = require("./helpers/scene-sandbox.js");
@@ -350,4 +350,165 @@ test("C3: the water at the piles follows the sea's swell, and water() gives copi
   assert.ok(FM.beach.swell().phase > phase);
   draw(3200, 0.8);
   assert.notEqual(FM.pier.water()[0].h, first[0].h);
+});
+
+// The railing's posts (#676, P3). A tree from before them fails here, on an assertion.
+function railPosts(FM) {
+  const { posts } = FM.pier.shape();
+  assert.ok(posts?.length > 0, "the pier says where its railing posts are");
+  return posts;
+}
+
+// Every polygon filled with a flat color that lets the concrete through: the marks on it. [{ color: { r, g, b, a }, points }]
+function marksIn(calls) {
+  const out = [];
+  let color = null;
+  let path = [];
+  for (const [key, ...args] of calls) {
+    if (key === "set" && args[0] === "fillStyle") color = /^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(args[1]);
+    else if (key === "beginPath") path = [];
+    else if (key === "moveTo" || key === "lineTo") path.push(args);
+    else if (key === "fill" && color) {
+      const [r, g, b, a] = color.slice(1).map(Number);
+      out.push({ color: { r, g, b, a }, points: path });
+    }
+  }
+  return out;
+}
+const isGreen = ({ color: { r, g, b } }) => g > 1.1 * r && g > 1.1 * b;
+const isRust = ({ color: { r, b } }) => r > 1.6 * b;
+
+// The marks that lie on a pile, their points as { u, h }: u across the shaft from its axis, 1 at its edge, and h in meters.
+function marksOn(FM, marks, row, side) {
+  const { top, foot, width } = row.piles.find((p) => p.side === side);
+  const at = ([x, y]) => {
+    const axis = foot[0] + ((top[0] - foot[0]) * (y - foot[1])) / (top[1] - foot[1]);
+    return { u: (x - axis) / (width / 2), h: meters(FM, [x, y], row.Z).h };
+  };
+  const { h: base } = meters(FM, foot, row.Z);
+  return marks
+    .map(({ color, points }) => ({ color, points: points.map(at) }))
+    .filter(({ points }) => points.length && points.every(({ u, h }) => Math.abs(u) <= 1 + 1e-6 && h <= TOP_H + 1e-6 && h >= base - 0.35 - 1e-6));
+}
+
+// From where to where a mark goes across the shaft at height h, null when it is not there.
+function spanAt({ points }, h) {
+  const us = points.flatMap((a, i) => {
+    const b = points[(i + 1) % points.length];
+    if (Math.abs(a.h - h) < 1e-9) return [a.u];
+    return (a.h - h) * (b.h - h) < 0 ? [a.u + ((b.u - a.u) * (h - a.h)) / (b.h - a.h)] : [];
+  });
+  return us.length > 1 ? [Math.min(...us), Math.max(...us)] : null;
+}
+
+test("the railing: whitewashed posts 0.2 m thick every 3 m, a wider block at every lamp, one frozen list", () => {
+  const FM = world();
+  const posts = railPosts(FM);
+  const M = FM.pier.METERS;
+  const frozen = (o) => Object.isFrozen(o) && Object.values(o).every((v) => typeof v !== "object" || v === null || frozen(v));
+  assert.ok(frozen(posts), "nothing in it can be moved");
+  const lamps = [31, 61, 91, 121, 151, 181, 211, 241, FM.pier.END - 1];
+  const single = Array.from({ length: 18 }, (_, i) => 10 + 3 * i);
+  assert.deepEqual([...posts].map((p) => p.Z), [...single, ...lamps.slice(2)], "near to far: every post drawn one by one, then the lamps' blocks");
+  for (const { Z, x, y, width, height, lamp } of posts) {
+    assert.equal(lamp, lamps.includes(Z), `a lamp at ${Z} m`);
+    const wide = lamp ? 0.45 : 0.2;
+    const s = FM.space.FOCAL / Z;
+    assert.ok(Math.abs(width - wide * s) < 1e-9 && Math.abs(height - M.rail * s) < 1e-9, `the post at ${Z} m is ${width / s} by ${height / s} m`);
+    const foot = meters(FM, [x, y], Z);
+    assert.ok(Math.abs(foot.h - M.deck) < 1e-6, `the post at ${Z} m stands on the deck`);
+    assert.ok(Math.abs(foot.X + wide / 2 - M.inner) < 1e-6, `the post at ${Z} m is flush with the deck's edge`);
+  }
+});
+
+test("C5: with the same light, fog and wetness, 100 frames draw the fixed concrete, its posts and its marks once, and drawing it twice gives the same", () => {
+  const run = (options) => {
+    const FM = world(options);
+    railPosts(FM);
+    FM.weather = { current: () => ({ fog: 0.2, wetness: 0.5 }) };
+    return FM;
+  };
+  const frame = (FM, t) => {
+    const { ctx, calls } = recorder();
+    FM.beach.shoreline(t, 0.5);
+    FM.pier.draw(ctx, FM.beach.PALETTES.day, t, 0.5);
+    for (const p of FM.pier.near()) p.draw(ctx);
+    return calls;
+  };
+  const first = fakeDocument();
+  const FM = run({ document: first });
+  const { canvases } = first;
+  for (let i = 0; i < 100; i++) frame(FM, 1000 + i * 100);
+  assert.deepEqual(redrawn(canvases), canvases.map(() => 1), "ten seconds of the same light: every part drawn once");
+
+  // What is kept has the posts, in front of the people fishing: the face toward the camera and the one toward the beach.
+  const { project, METERS: M } = FM.pier;
+  const [back, front] = canvases;
+  const inFront = points(front.calls);
+  for (const { Z, lamp } of railPosts(FM)) {
+    const w = lamp ? 0.45 : 0.2;
+    for (const [X, z] of [[M.inner - w, Z - w / 2], [M.inner, Z - w / 2], [M.inner, Z + w / 2]]) {
+      for (const h of [M.deck, M.deck + M.rail]) assert.ok(hasPoint(inFront, project(X, h, z)), `the corner of the post at ${Z} m: ${X}, ${h}`);
+    }
+  }
+
+  // And the marks of its age: other ones on each pile, the green only on those in the sea and near the water.
+  const { rows } = FM.pier.shape();
+  const near = FM.pier.near();
+  const strips = canvases.slice(2, canvases.length - near.length);
+  const inBack = marksIn(back.calls);
+  const seen = { green: new Set(), rust: new Set() };
+  let greens = 0;
+  const signature = (marks) => JSON.stringify(marks.map(({ points }) => points.map(({ u, h }) => [u.toFixed(3), h.toFixed(3)])));
+  rows.forEach((row) => {
+    const sprite = near.findIndex((p) => p.Z === row.Z);
+    for (const { side } of row.piles) {
+      const kept = side === "inner" && !row.inSea ? (sprite < 0 ? null : marksIn(canvases[canvases.length - near.length + sprite].calls)) : inBack;
+      if (!kept) continue; // out of the frame: not drawn
+      const marks = marksOn(FM, kept, row, side);
+      // From under the block: a far pile seen behind this one has its own, at another height.
+      const rust = marks.filter((m) => isRust(m) && Math.abs(Math.max(...m.points.map(({ h }) => h)) - TOP_H) < 1e-6);
+      assert.ok(rust.length >= 1 && rust.length <= 2, `${rust.length} rust streaks on the ${side} pile at ${row.Z} m`);
+      seen.rust.add(signature(rust));
+      const green = marks.filter(isGreen);
+      greens += green.length;
+      if (!row.inSea) {
+        assert.equal(green.length, 0, `no moss on the sand, at ${row.Z} m`);
+        continue;
+      }
+      assert.ok(green.length >= 1, `moss on the ${side} pile at ${row.Z} m`);
+      const top = Math.max(...green.flatMap(({ points }) => points.map(({ h }) => h)));
+      assert.ok(top >= 0.4 && top <= 0.7, `the moss at ${row.Z} m goes up to ${top} m`);
+      seen.green.add(signature(green));
+      // The marks go on in the strip of the row, at the same place where the two stretches meet.
+      const strip = strips[rows.filter((r) => r.inSea).indexOf(row)];
+      const below = marksOn(FM, marksIn(strip.calls), row, side);
+      assert.ok(below.some(isGreen), `moss down to the water at ${row.Z} m`);
+      const crossing = (list) => list.map((m) => spanAt(m, 0.3)).filter(Boolean);
+      const [a, b] = [crossing(marks), crossing(below)];
+      assert.ok(a.length >= 2, "the moss and the dark foot cross from one stretch to the other");
+      assert.equal(a.length, b.length);
+      a.forEach((span, i) => span.forEach((u, j) => assert.ok(Math.abs(u - b[i][j]) < 1e-6, `no seam at ${row.Z} m: ${span} and ${b[i]}`)));
+    }
+  });
+  assert.equal(inBack.filter(isGreen).length, greens, "no other green behind the people fishing");
+  assert.equal(marksIn(front.calls).filter(isGreen).length, 0, "nor in front");
+  assert.equal(seen.green.size, 28, "the moss is another on each of the 14 rows and 2 sides");
+  assert.equal(seen.rust.size, 14 * 2 + 3 + near.length, "and so is the rust");
+
+  // Another run of the same scene draws the same, call by call, and so does a second draw with no canvas.
+  const second = fakeDocument();
+  frame(run({ document: second }), 1000);
+  assert.equal(JSON.stringify(second.canvases.map((c) => c.calls)), JSON.stringify(canvases.map((c) => c.calls)));
+  const bare = run();
+  bare.beach.shoreline(5000, 0.5); // the sea stands still between the two draws: one and the same moment
+  const draw = () => {
+    const { ctx, calls } = recorder();
+    bare.pier.draw(ctx, bare.beach.PALETTES.day, 5000, 0.5);
+    for (const p of bare.pier.near()) p.draw(ctx);
+    return JSON.stringify(calls);
+  };
+  const once = draw();
+  assert.ok(once.includes("rgba("));
+  assert.equal(draw(), once, "nothing at random in the structure");
 });
