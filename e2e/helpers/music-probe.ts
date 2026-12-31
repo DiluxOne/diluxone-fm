@@ -100,10 +100,11 @@ export function presetInstruments(genre: string, style?: string | null): Instrum
   return { comp: styled.comp ?? own.comp ?? [], lead: styled.lead ?? own.lead ?? [], bass: styled.bass ?? own.bass ?? [] };
 }
 
-// The enabled genres and their styles, in catalog order (presets/genres/index.json).
+// The enabled genres the engine composes and their styles, in catalog order (presets/genres/index.json). A
+// library-only genre (#575) has no instruments and plays only recorded tracks: e2e/library-only-genres.spec.ts.
 export function catalog(): { genres: string[]; styles: Record<string, string[]> } {
   const index = preset("index");
-  return { genres: index.enabled, styles: index.styles || {} };
+  return { genres: index.enabled.filter((g: string) => !preset(g).libraryOnly), styles: index.styles || {} };
 }
 
 // Whether a music_state names the preset's instruments: at least one entry (a track's first bars may be the kit
