@@ -104,11 +104,12 @@
     return {
       target: { ...state.target },
       mode: state.mode,
-      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y },
+      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y, focus: e.focus, ...(e.whim && { whim: e.whim }) },
       friend: FM.life.friend,
       families: FM.life.families,
       visiting: FM.life.visiting,
       density: FM.life.density,
+      turn: FM.life.turn, // whose turn it is on the beach, and whether a visit pauses it (#656): a kind, no names
       sheltering: life.sheltering, // under the umbrella from the rain (#634's E2E)
       clock: { ...state.clock },
       // The people fishing on the pier (#576): how many, and what each is doing (no look, no position).
@@ -318,6 +319,8 @@
       onRebuildRequest();
     } else if (m.type === "audio") {
       onAudioQuality(m.quality);
+    } else if (m.type === "liveliness") {
+      estelita.setLiveliness(m.level); // her next whim comes at the new pace (#556)
     } else if (m.type === "mix") {
       // The volumes an admin set (#529): each ramps over a second, never a jump.
       if (typeof music.setVolume === "function") music.setVolume(m.musicDb);
@@ -365,6 +368,11 @@
     const scene = (s) => ({ waves: t.waves, estelita: t.estelita, time_of_day: t.time_of_day, ...s });
     const tune = (s) => ({ genre: t.genre, ...(t.style && (!s.genre || s.genre === t.genre) && { style: t.style }), vibe: t.vibe, bpm: t.bpm, ...s });
     if (m.command === "estelita_act") FM.estelita.act(m.action);
+    else if (m.command === "estelita_whim") {
+      // A moment of her own, now (#556); in the rain she stays under the umbrella, and the feed says why.
+      const done = FM.estelita.whim(m.whim);
+      if (!done || !done.ok) FM.activity.emit({ kind: "estelita_whim_skipped", whim: m.whim, reason: done && done.reason });
+    }
     else if (m.command === "estelita_state") pinState(m.state);
     else if (m.command === "life") FM.life.trigger(m.kind);
     else if (m.command === "friend_routine") {
@@ -423,7 +431,7 @@
     sendToController({
       type: "scene_state",
       // Her pose right now, so the dev center can say "está durmiendo: la despierto y …" before you click.
-      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still },
+      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still, ...(FM.life && FM.life.sheltering && { sheltering: true }) },
       music: { manual: Boolean(state.manual.music), genre: t.genre, ...playingStyle(), vibe: t.vibe, bpm: t.bpm },
       clock: { forced: state.clock.hour !== null || state.clock.speed !== 1, hour: state.clock.hour, speed: state.clock.speed },
       mode: state.mode,
@@ -655,7 +663,7 @@
 
   // ---- audio -------------------------------------------------------------------------------------------
 
-  // Dev mute toggle: in the panel, inside the simulator's iframe, or while the browser blocks the audio.
+  // Dev mute toggle: in the panel, inside the control center's iframe, or while the browser blocks the audio.
   // On air (autoplay flag, no params) it never shows.
   const muteButton = document.getElementById("mute");
   function syncMute() {
@@ -747,7 +755,7 @@
     const period = periodNow();
     lastPeriod = period;
     const P = FM.skyWeather.adjust(palette(period, now));
-    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
+    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, hour: clock.argentinaHour(), life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());
     beach.draw(ctx, P, t, state.waves, { umbrella: false });

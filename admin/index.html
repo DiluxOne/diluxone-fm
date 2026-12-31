@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DiloFM · centro de control</title>
+  <title>Dilo Radio · centro de control</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -11,7 +11,7 @@
 
   <header class="topbar">
     <button id="menu-toggle" class="btn ghost sm menu-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Menú</button>
-    <div class="brand"><span class="brand-name">Dilo</span> <span class="fm">FM</span><small>Centro de control</small></div>
+    <div class="brand"><span class="brand-name">Dilo</span> <span class="fm">Radio</span><small>Centro de control</small></div>
     <div class="env">
       <nav id="view-switch" class="view-switch" aria-label="Vista" hidden>
         <a href="#/inicio" data-view="admin"><span class="long">Administración</span><span class="short">Admin</span></a>
@@ -65,7 +65,7 @@
         <div class="page-head">
           <div>
             <h1>Monitor</h1>
-            <p class="lead">Lo que sale al aire, una imagen cada 2 segundos tomada de la transmisión misma, y el chat de YouTube tal como llega. Arrastrá la línea del medio para cambiar el tamaño.</p>
+            <p class="lead">Lo que sale al aire, una imagen cada 2 segundos tomada de la transmisión misma, y el chat de YouTube tal como llega. <span class="gutter-hint">Arrastrá la línea del medio para cambiar el tamaño.</span></p>
           </div>
         </div>
         <div id="monitor-split" class="split">
@@ -191,6 +191,45 @@
               <button id="blocks-save" class="btn sm primary" type="button" disabled>Guardar</button>
               <button id="blocks-defaults" class="btn sm" type="button">Valores de fábrica</button>
             </div>
+          </div>
+          <div class="card" id="announcements-card">
+            <!-- The bot's vote announcements in the chat (#518): settings.json announcements, from the next one -->
+            <h2>Avisos en el chat</h2>
+            <p class="muted">El bot avisa en el chat de YouTube cuándo arranca la votación, recuerda cómo votar y dice quién ganó. Salen de estos textos, sin Claude, y cuentan en las respuestas del bot por día; nunca dos mensajes del bot dentro de una pasada, salvo el resultado. Si quedan pocas respuestas en el día, primero va el resultado.</p>
+            <label class="check"><input id="ann-opening-enabled" type="checkbox"> <span><b>Arranca la votación</b></span></label>
+            <div class="field">
+              <label for="ann-opening-text">Texto (usa {opciones} y {cierra})</label>
+              <input id="ann-opening-text" class="input" type="text" maxlength="160">
+            </div>
+            <label class="check"><input id="ann-reminder-enabled" type="checkbox"> <span><b>Recordatorio con el conteo</b></span></label>
+            <div class="form-row">
+              <div class="field">
+                <label for="ann-reminder-every">Cada cuántos minutos (0: nunca)</label>
+                <input id="ann-reminder-every" class="input" type="number" min="0" max="120" step="1">
+              </div>
+              <div class="field">
+                <label for="ann-reminder-last">Último aviso, minutos antes del cierre (0: ninguno)</label>
+                <input id="ann-reminder-last" class="input" type="number" min="0" max="60" step="1">
+              </div>
+            </div>
+            <div class="field">
+              <label for="ann-reminder-text">Texto (usa {faltan}, {conteo} y {opciones})</label>
+              <input id="ann-reminder-text" class="input" type="text" maxlength="160">
+            </div>
+            <label class="check"><input id="ann-result-enabled" type="checkbox"> <span><b>Resultado</b></span></label>
+            <div class="field">
+              <label for="ann-result-text">Texto (usa {genero}, {votos} y {hora})</label>
+              <input id="ann-result-text" class="input" type="text" maxlength="160">
+            </div>
+            <div class="field">
+              <label for="ann-result-tie">Texto si hay empate (usa {genero}, {votos} y {hora})</label>
+              <input id="ann-result-tie" class="input" type="text" maxlength="160">
+            </div>
+            <div class="btn-row">
+              <button id="ann-save" class="btn sm primary" type="button" disabled>Guardar avisos</button>
+              <button id="ann-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+            <p class="muted">Un texto con un link, un artista o promoción no se guarda: el motivo aparece arriba.</p>
           </div>
           <div class="card" id="admin-music-card">
             <h2>Música</h2>
@@ -600,6 +639,21 @@
           <div class="btn-row"><button id="tx-save" class="btn primary" type="button" disabled>Guardar</button> <button id="tx-defaults" class="btn" type="button">Valores de fábrica</button></div>
           <p id="tx-saved" class="muted" aria-live="polite"></p>
         </div>
+        <!-- Estelita alone (#556): settings.json estelita.liveliness, applied live -->
+        <div class="card" id="estelita-liveliness-card">
+          <h2>Estelita sola</h2>
+          <p class="muted">Cuando nadie la visita, Estelita hace cosas por su cuenta: cava, se revuelca, se estira, corre a las gaviotas. Mirar el mar sigue siendo lo que más hace. Se aplica al guardar.</p>
+          <div class="field">
+            <label for="estelita-liveliness">Estelita sola</label>
+            <select id="estelita-liveliness" class="select">
+              <option value="calm">Tranquila: unas 3 cosas por hora</option>
+              <option value="normal">Normal: unas 6 cosas por hora</option>
+              <option value="lively">Animada: unas 10 cosas por hora</option>
+            </select>
+          </div>
+          <div class="btn-row"><button id="estelita-liveliness-save" class="btn primary" type="button" disabled>Guardar</button> <button id="estelita-liveliness-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="estelita-liveliness-saved" class="muted" aria-live="polite"></p>
+        </div>
         <div class="card">
           <h2>Consejos</h2>
           <p class="lead"><span id="tips-sentence">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita.</span> Se configuran en <a href="#/mensajes">Mensajes en pantalla</a>, más abajo.</p>
@@ -831,7 +885,7 @@
         <div id="backlog-body" class="card"></div>
       </section>
 
-      <!-- Sala de escucha: every track that played, its player and its rating (simulator/listening.js) -->
+      <!-- Sala de escucha: every track that played, its player and its rating (admin/listening.js) -->
       <section class="page" data-page="escucha" hidden>
         <div class="page-head">
           <div>
@@ -989,7 +1043,11 @@
         </div>
         <div id="costs-note" class="muted"></div>
         <div id="costs-cards" class="cards"></div>
-        <p class="muted">El presupuesto de Claude, por día y por mes, se pone en <a href="#/claude">Claude</a>.</p>
+        <div class="card" id="costs-budget-card">
+          <h2>Presupuesto</h2>
+          <div id="costs-budget-view" class="section"></div>
+          <p class="muted">El presupuesto de Claude, por día y por mes, se edita junto a su prendido y apagado. <a id="costs-budget-link" href="#/claude">Cambiar el presupuesto en Claude</a></p>
+        </div>
         <div class="card"><h2>Costo por día (US$)</h2><div id="costs-chart" class="columns stacked"></div><div class="legend"><span><i class="k-rounds"></i>Pasadas</span><span><i class="k-composer"></i>Música</span><span><i class="k-infra"></i>Infraestructura</span></div></div>
         <div class="section">
           <h2 id="costs-table-title">Día por día</h2>
@@ -1034,6 +1092,24 @@
           </div>
           <div id="review-table"></div>
         </div>
+        <div class="card" id="prefs-card">
+          <h2>En este navegador</h2>
+          <p class="muted">Solo para este navegador: se guardan acá y no cambian nada de la radio ni de otros navegadores.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="pref-rows">Filas por página</label>
+              <select id="pref-rows" class="select"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select>
+            </div>
+            <div class="field">
+              <label for="pref-toast">Avisos en pantalla</label>
+              <select id="pref-toast" class="select"><option value="3.5">3,5 segundos</option><option value="6">6 segundos</option><option value="10">10 segundos</option></select>
+            </div>
+            <div class="field">
+              <label for="pref-home-refresh">Actualizar Inicio cada</label>
+              <select id="pref-home-refresh" class="select"><option value="30">30 segundos</option><option value="60">1 minuto</option><option value="120">2 minutos</option><option value="300">5 minutos</option></select>
+            </div>
+          </div>
+        </div>
       </section>
     </main>
   </div>
@@ -1042,7 +1118,7 @@
   <main id="lab" class="lab" hidden>
     <h1 class="sr-only">Laboratorio</h1>
     <div id="lab-split" class="split">
-      <div class="video"><iframe id="lab-scene" title="Escena de DiloFM (laboratorio)" allow="autoplay"></iframe></div>
+      <div class="video"><iframe id="lab-scene" title="Escena de Dilo Radio (laboratorio)" allow="autoplay"></iframe></div>
       <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
       <aside class="chat" aria-label="Chat emulado">
         <div class="chat-head">Chat en vivo <span class="muted">emulado</span></div>
@@ -1147,6 +1223,8 @@
         <div id="states" class="chips"></div>
         <h2 class="eyebrow">Acciones <span class="muted heading-note">pasan una vez y ella vuelve a su estado</span></h2>
         <div id="actions" class="actions"></div>
+        <h2 class="eyebrow">Por su cuenta <span class="muted heading-note">lo que hace sola, al azar, cuando nadie la visita; acá, ya</span></h2>
+        <div id="whims" class="actions"></div>
         <h2 class="eyebrow">Visitas <span class="muted heading-note">alguien del público entra con su nombre; de a una, en fila</span></h2>
         <div class="form-row">
           <div class="field name-field"><label for="visit-name">Nombre</label><input id="visit-name" class="input" maxlength="20" placeholder="Rogelio" autocomplete="off"></div>
@@ -1288,6 +1366,7 @@
   <script src="traffic.js"></script>
   <script src="ui.js"></script>
   <script src="api.js"></script>
+  <script src="home-cards.js"></script>
   <script src="settings-form.js"></script>
   <script src="admin.js"></script>
   <script src="strip-preview.js"></script>

@@ -74,7 +74,7 @@
   }
 
   // ---- routing -------------------------------------------------------------------------------------------
-  // Settings cards with unsaved changes (#527, simulator/settings-form.js): leaving asks first. True when the admin
+  // Settings cards with unsaved changes (#527, admin/settings-form.js): leaving asks first. True when the admin
   // stays; confirming throws the drafts away.
   const unsaved = () => (window.FMSettingsForm ? window.FMSettingsForm.unsaved().length > 0 : false);
   function stays() {
@@ -114,7 +114,7 @@
       if ((a.dataset.view === "lab") === lab) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     }
-    document.title = `${TITLES[page]} · DiloFM (${state.dev ? "desarrollo" : "producción"})`;
+    document.title = `${TITLES[page]} · Dilo Radio (${state.dev ? "desarrollo" : "producción"})`;
     if (state.dev) window.FMLab.show(lab);
     if (!lab) window.FMAdmin.show(page);
     closeMenu();

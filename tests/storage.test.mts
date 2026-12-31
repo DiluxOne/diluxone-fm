@@ -65,6 +65,29 @@ test("migrations run once, in order, and a reconnected database keeps its data",
   await b.close();
 });
 
+test("#518: a database at the schema before the announcements (version 9) gets their column and records a pass", async () => {
+  const { openTestDb } = await import("./helpers/pg.mts");
+  const db = await openTestDb();
+  // The database the deployed radio holds: every migration up to #597's settings one.
+  const before = MIGRATIONS.slice(0, 9);
+  await db.exec("CREATE TABLE schema_migrations (version integer PRIMARY KEY, applied_at bigint NOT NULL)");
+  for (const [i, sql] of before.entries()) {
+    await db.exec(sql);
+    await db.query("INSERT INTO schema_migrations (version, applied_at) VALUES ($1, 0)", [i + 1]);
+  }
+  const has = async () => Boolean(await db.one("SELECT 1 FROM information_schema.columns WHERE table_name = 'rounds' AND column_name = 'announcements'"));
+  assert.equal(await has(), false, "version 9 has no announcements column");
+  assert.equal(await migrate(db), MIGRATIONS.length - 9);
+  assert.equal(await has(), true);
+  const s = Storage.fromDb(db);
+  assert.equal(await s.version(), MIGRATIONS.length);
+  const id = await s.recordRound(report({ announcements: { sent: { opening: 1 }, skipped: {}, reasons: {} } } as any));
+  assert.equal((await s.round(id))!.announcements!.sent.opening, 1);
+  // A pass with none, and every older row, reads as null.
+  assert.equal((await s.round(await s.recordRound(report())))!.announcements, null);
+  await s.close();
+});
+
 test("a round is kept as numbers and labels: never chat text, never authors", async () => {
   const s = await openTestStorage();
   const id = await s.recordRound(report());

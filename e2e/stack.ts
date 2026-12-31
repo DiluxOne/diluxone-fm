@@ -25,6 +25,9 @@ const DEFAULT_SETTINGS = {
   blocks: { blockMinutes: 120, passMinutes: 30, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedChannels: [], blockedWords: [] },
+  // The vote announcements (#518) are off unless a spec turns them on (e2e/announcements.spec.ts): the specs that
+  // count the bot's posts or chat lines expect only its replies.
+  announcements: { opening: { enabled: false }, reminder: { enabled: false }, result: { enabled: false } },
   // The default split; reading's paces at 1 s, so the fake's 200 ms interval rules and the stream always costs less
   // than the list (#513): a long spec's chat is never slowed to the real 20 s or 90 s.
   youtube: { marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 1, quietSeconds: 1, emptySeconds: 1 },
@@ -135,6 +138,9 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     FM_WEATHER_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/forecast`,
     // NOAA's lightning mapper, asked only in a storm (#634): the fake's, never the real bucket.
     FM_GLM_BASE: `http://127.0.0.1:${ports.youtube}/glm`,
+    // The measured sun (#659), asked with each reading: the fake's, an empty series unless the scenario has a
+    // radiation of its own (#660), never the real satellite.
+    FM_SATELLITE_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/archive`,
     ...brainEnv,
   };
 
@@ -246,7 +252,7 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     youtube: {
       posts: async () => (await api("GET", `${youtube}/posts`)).data as { text: string; author: string }[],
       stats: async () => (await api("GET", `${youtube}/stats`)).data,
-      // The fake's weather (#634): "default", "2026-12-25-storm" or "2026-12-25-showers".
+      // The fake's weather (#634, #660): "default", "2026-12-25-storm", "2026-12-25-showers" or "2026-12-29-storm".
       weather: (scenario: string) => api("POST", `${youtube}/weather`, { scenario }),
       fail: (mode: string, times = 1, on?: string) => api("POST", `${youtube}/fail`, { mode, times, on }),
       dropStreams: () => api("POST", `${youtube}/drop-streams`),

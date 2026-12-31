@@ -203,7 +203,7 @@ test("the control server serves only the page's own files, and reports health fo
     assert.equal((await get("/")).status, 200);
     assert.equal((await get("/styles.css")).status, 200);
     assert.equal((await get("/app.js")).status, 200);
-    for (const route of ["/package.json", "/../package.json", "/%2e%2e/package.json", "/controller/mode.ts", "/simulator/app.js", "/.env", "/missing.js"]) {
+    for (const route of ["/package.json", "/../package.json", "/%2e%2e/package.json", "/controller/mode.ts", "/admin/app.js", "/.env", "/missing.js"]) {
       assert.equal((await get(route)).status, 404, route);
     }
     const config = JSON.parse((await get("/api/config")).body);
@@ -213,6 +213,8 @@ test("the control server serves only the page's own files, and reports health fo
     // Each genre with its Argentine name and its mood, for the music panel.
     assert.equal(config.catalog.genreLabels.rock, "rock");
     assert.match(config.catalog.genreMoods.cuarteto, /tunga/);
+    // Monitor drops the bot's every prefix, today's and the old ones (#531, LEGACY_BOT_PREFIXES).
+    assert.deepEqual(config.botPrefixes, ["🤖 Dilo Radio (IA): ", "🤖 DiloFM (IA): ", "🤖 DiluxOne FM (IA): "]);
   } finally {
     server.close();
     controller.close();

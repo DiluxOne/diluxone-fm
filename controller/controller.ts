@@ -33,7 +33,9 @@ import sceneClock from "../scene/clock.js";
 import { createDevOverrides } from "./dev-overrides.ts";
 import { bucketForMusic, eligibleGenres, fitToLibrary, libraryBucket, libraryFloor, libraryHealth, type LibraryHealth, libraryPlayable, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay, type Playable } from "./library.ts";
 import { genreValue } from "./decide.ts";
-import { chooseOptions } from "./vote-options.ts";
+import { chooseOptions, optionLabel } from "./vote-options.ts";
+import { Announcer, announcementCounts, voteResult, type AnnouncementKind, type VoteNow } from "./announcements.ts";
+import type { ReplyLimiter } from "./reply.ts";
 import { expirePreDeployBackups } from "./pre-deploy-backups.ts";
 
 export type ControllerOptions = {
@@ -163,6 +165,8 @@ export function logLine(report: RoundReport): string {
     normalized: report.normalized ?? null,
     withheld: report.withheld ?? null,
     errors: report.errors ?? [],
+    // The vote announcements since the previous pass (#518): counts by kind and reason, never their text.
+    ...(report.announcements && { announcements: announcementCounts(report.announcements) }),
     mode: report.mode,
   });
 }
@@ -378,6 +382,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       send({ type: "audio", quality: current.audio });
       send({ type: "autopilot", table: current.autopilot });
       send({ type: "mix", ...current.mix });
+      send({ type: "liveliness", level: current.estelita.liveliness });
       for (const message of runner.snapshot()) send(message);
       if (sheetMessage) send(sheetMessage);
       if (libraryOnAir) send(libraryOnAir.message);
@@ -420,13 +425,25 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     { library: options.library, held: true },
   );
   listening(socket);
+  // The bot's messages (pass replies and vote announcements) share one limiter per stream; lastBotAt is when the
+  // last one went out, on the controller's clock, for the announcements' spacing (#518).
+  let limiter: ReplyLimiter;
+  let lastBotAt = -Infinity;
   function createRunner(): RoundRunner {
+    const replies = createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
+      void options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }).catch(recordsFailed("security")),
+    );
+    limiter = replies;
+    lastBotAt = -Infinity;
     const fresh = new RoundRunner({
       brain: options.brain,
       broadcast: socket.broadcast,
-      reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
-        void options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }).catch(recordsFailed("security")),
-      ),
+      reply: async (text, opts) => {
+        const sent = await replies(text, opts);
+        if (sent && fresh === runner) lastBotAt = clock.now();
+        return sent;
+      },
+      replyRoom: () => replies.remaining(),
       // The Piloto automático table the scene runs on its autopilot (#529), so both sides agree.
       autopilotTable: () => current.autopilot,
       // Ajustes finos (#529): read on each pass, so a change applies at the next one.
@@ -448,7 +465,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
         feed?.security(event);
         events.emit("security", event);
       },
-      // New blocks go by channel; only a message without one (none come from YouTube or the simulator) by name.
+      // New blocks go by channel; only a message without one (none come from YouTube or the control center) by name.
       block: (author, channel) => {
         if (channel) {
           const list = current.moderation.blockedChannels;
@@ -510,6 +527,11 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     // A vote written before the close and read after it changed the closed vote (#587).
     fresh.on("revote", (next: ReturnType<RoundRunner["closeBlock"]> & { changed: boolean }) => {
       if (fresh === runner) revote(next);
+    });
+    // Each vote announcement counts on the day it went, on the announcer's clock (#518); the pass report carries them
+    // for its log and record.
+    fresh.on("announcement", (a: { kind: AnnouncementKind; sent: boolean }) => {
+      if (fresh === runner) options.usage?.announcement(clock.now(), a.kind, a.sent);
     });
     fresh.on("status", (status: string) => {
       if (fresh === runner && status === "autopilot") options.usage?.autopilotEntered(Date.now());
@@ -766,15 +788,46 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
   // when a vote opens, so a change applies from the next one).
   // "Temas ya creados" (#569): the closed vote offers as many options as playable genres, 1 to 3, and the open vote
   // counts only the genres the library plays (in any vibe: the vibe is fitted). With nothing playable, today's vote.
-  function openVote(music: { genre: string; style?: string; vibe: string }) {
+  // `closesAt`: when this vote closes; `afterResult`: it opens right after the result at the same close, so its
+  // opening is not held back by the spacing (#518).
+  function openVote(music: { genre: string; style?: string; vibe: string }, closesAt: number, afterResult = false) {
     const fromLibrary = current.library.source === "library";
     const allowed = fromLibrary ? [...new Set(Object.values(playableNow()).flat().map((v) => v.split("/")[0]))] : [];
     const open = allowed.length ? genres.ORDER.filter((g: string) => allowed.includes(g)) : null;
-    if (current.vote.mode === "open") return runner.openVote(null, open);
-    // "Compuesta en tiempo real" composes what wins: a library-only genre (#575) is never offered there.
-    const eligible = eligibleGenres(options.library, music.vibe, floorNow()).filter((g) => fromLibrary || genres.composable(g));
-    runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered, fromLibrary ? 1 : undefined), open);
+    if (current.vote.mode === "open") runner.openVote(null, open);
+    else {
+      // "Compuesta en tiempo real" composes what wins: a library-only genre (#575) is never offered there.
+      const eligible = eligibleGenres(options.library, music.vibe, floorNow()).filter((g) => fromLibrary || genres.composable(g));
+      runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered, fromLibrary ? 1 : undefined), open);
+    }
+    voteClosesAt = closesAt;
+    // While Claude is off or on autopilot the vote does not choose the music: nothing is announced, and its reminders
+    // wait for Claude to come back during the vote.
+    announcer.opened(closesAt, afterResult, runner.status === "normal");
   }
+
+  // ---- the vote's announcements in the chat (#518): from templates, never a Claude call --------------------------
+  let voteClosesAt = 0;
+  const voteNow = (): VoteNow => {
+    const v = runner.vote({ endsAt: block.endsAt, closesAt: voteClosesAt });
+    const genre = v.fields.find((f) => f.field === "music.genre");
+    return { options: v.options, genres: (genre?.values || []).map((g) => ({ label: g.label, votes: g.votes })), examples: genres.ORDER.map((g: string) => optionLabel(g)) };
+  };
+  const announcer = new Announcer({
+    timers: clock,
+    settings: () => current.announcements,
+    passMinutes: () => current.blocks.passMinutes,
+    lastBotAt: () => lastBotAt,
+    remaining: () => limiter.remaining(),
+    dayCap: () => limiter.dayCap(),
+    vote: voteNow,
+    post: (kind, text) => {
+      const r = runner;
+      void r.announce(kind, text).catch(() => r.announcementSkipped(kind, "post"));
+    },
+    skip: (kind, reason) => runner.announcementSkipped(kind, reason),
+    active: () => runner.status === "normal",
+  });
 
   function scheduleBlock() {
     clock.clearTimeout(blockTimer);
@@ -808,9 +861,13 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
   function finishClose() {
     closing = 0;
     block.closed = true;
+    const normal = runner.status === "normal";
     // The schedule's music when the next block starts (#605), the bucket on air avoided: with no music vote it plays.
     const next = runner.closeBlock(autopilotState(sceneClock.now(block.endsAt).getTime(), playableNow(), runner.music, undefined, current.autopilot).music);
-    openVote(next.music);
+    // The result of the vote that closed, then the next vote's opening (#518). The next block's music starts at this
+    // block's end; nothing waits on the posts.
+    announcer.closed(normal ? voteResult(next.votes.genre || {}, next.music.genre, optionLabel(next.music.genre), block.endsAt) : null);
+    openVote(next.music, block.endsAt + (current.blocks.blockMinutes - current.blocks.closeMinutes) * MINUTE_MS, true);
     voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
     events.emit("block", { ...blockInfo(), next: next.music });
     scheduleBlock();
@@ -990,6 +1047,8 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items, panel: next.screenMessages.panel, order: next.screenMessages.order, size: next.screenMessages.size });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
+    // A new reminder cadence applies to the vote open now (#518); the texts and switches are read at each one.
+    if (JSON.stringify(next.announcements.reminder) !== JSON.stringify(before.announcements.reminder)) announcer.reschedule();
     // The Piloto automático table applies live (#529): the scene runs it whenever it is on its autopilot.
     // The schedule's music (#561) follows the new table too.
     if (JSON.stringify(next.autopilot) !== JSON.stringify(before.autopilot)) {
@@ -1001,6 +1060,8 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     // "Estelita y la playa" (#530) applies live too.
     if (JSON.stringify(next.beach) !== JSON.stringify(before.beach)) socket.broadcast({ type: "beach", ...next.beach });
     if (next.library.source !== before.library.source) switchSource();
+    // How lively Estelita is on her own applies live too (#556): her next whim comes at the new pace.
+    if (next.estelita.liveliness !== before.estelita.liveliness) socket.broadcast({ type: "liveliness", level: next.estelita.liveliness });
     events.emit("settings", next);
   });
 
@@ -1076,7 +1137,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
   if (budget) await checkBudget().catch(recordsFailed("budget"));
   feedSpend().catch(recordsFailed("spend"));
   if (feed) feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
-  openVote(currentMusic());
+  openVote(currentMusic(), block.closesAt);
   schedulePass();
   scheduleBlock();
   checkBrain();
@@ -1191,7 +1252,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       closing = 0;
       stopLibrary();
       block = blockFrom(clock.now(), 1);
-      openVote(currentMusic());
+      openVote(currentMusic(), block.closesAt);
       socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
       socket.broadcast(runner.vote(block));
       checkSchedule(false); // the real clock again: the scene hears the hour's music, and the track below plays it
@@ -1209,6 +1270,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       clock.clearTimeout(timer);
       clock.clearTimeout(blockTimer);
       votes.stop();
+      announcer.stop();
       clearTimeout(trackTimer);
       clearInterval(brainTimer);
       if (unreadableTimer) clearTimeout(unreadableTimer);

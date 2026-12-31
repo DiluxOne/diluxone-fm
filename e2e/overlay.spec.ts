@@ -93,8 +93,8 @@ async function expectFloors() {
 
 test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   await expectFloors();
-  // #430: the pill against the frame's top edge. #435: the logo as far from the top as the pill, "Radio con IA" under
-  // it. #437: the weather line right under the pill, right-aligned with it, smaller and fainter than it.
+  // #430: the pill against the frame's top edge. #435: the logo as far from the top as the pill, "Música y Contenido
+  // con IA" under it (#578). #437: the weather line right under the pill, right-aligned with it, smaller and fainter than it.
   const at = await scene.evaluate(() => {
     const line = document.getElementById("weather-line")!;
     const before = { hidden: line.hidden, text: line.textContent };
@@ -116,7 +116,7 @@ test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   });
   expect(at.live.y, "the pill's top").toBeLessThanOrEqual(20);
   expect(Math.abs(at.logo.y - at.pillTop), "the logo at the pill's distance from the top").toBeLessThanOrEqual(1);
-  expect(at.aiNote.y, "\"Radio con IA\" under the logo").toBeGreaterThanOrEqual(at.logo.bottom);
+  expect(at.aiNote.y, "\"Música y Contenido con IA\" under the logo").toBeGreaterThanOrEqual(at.logo.bottom);
   expect(at.line.y, "the weather line under the pill").toBeGreaterThanOrEqual(at.live.bottom);
   expect(at.line.y - at.live.bottom, "right under the pill").toBeLessThanOrEqual(8);
   expect(Math.abs(at.line.right - at.live.right), "right-aligned with the pill").toBeLessThanOrEqual(1);
@@ -285,10 +285,47 @@ test("the band is one thin line, the panel sits under it, and neither is in rows
   }
 });
 
-test("'Radio con IA' shows at 0.85 opacity or more (C3)", async () => {
+test("'Música y Contenido con IA' shows at 0.85 opacity or more (C3)", async () => {
   const opacity = await scene.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".ai-note")!).opacity));
-  expect(opacity, '"Radio con IA" opacity').toBeGreaterThanOrEqual(0.85);
-  await expect(scene.locator(".ai-note")).toHaveText("Radio con IA");
+  expect(opacity, '"Música y Contenido con IA" opacity').toBeGreaterThanOrEqual(0.85);
+  await expect(scene.locator(".ai-note")).toHaveText("Música y Contenido con IA");
+});
+
+// #578 C1: the logo reads "Dilo" with the "RADIO" badge, the line under it, and nothing else on the overlay overlaps them.
+test("the logo reads Dilo with the RADIO badge, the line under it, and nothing overlaps them (#578 C1)", async () => {
+  await expect(scene.locator(".logo")).toHaveText("Dilo Radio");
+  const at = await scene.evaluate(() => {
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const box = (node: Element) => {
+      const b = node.getBoundingClientRect();
+      return { x: (b.left - stage.left) / scale, y: (b.top - stage.top) / scale, w: b.width / scale, h: b.height / scale };
+    };
+    const badge = document.querySelector(".logo span") as HTMLElement;
+    // The mute button shows only off air; it is measured shown, like the weather line with its longest reading.
+    const mute = document.getElementById("mute")!;
+    const line = document.getElementById("weather-line")!;
+    const before = { mute: mute.hidden, line: line.hidden, text: line.textContent };
+    mute.hidden = false;
+    line.textContent = (window as any).FM.weatherModel.lineText({ temperature: -10, description: "parcialmente nublado" });
+    line.hidden = false;
+    const others = ["#live", "#weather-line", "#mute", "#strip", "#vote"]
+      .map((s) => document.querySelector(s))
+      .filter((n): n is Element => !!n && (n as HTMLElement).offsetParent !== null)
+      .map((n) => ({ name: n.id, ...box(n) }));
+    mute.hidden = before.mute;
+    line.hidden = before.line;
+    line.textContent = before.text;
+    return { badge: badge.innerText, title: document.title, logo: box(document.querySelector(".logo")!), note: box(document.querySelector(".ai-note")!), others };
+  });
+  expect(at.badge, "the badge shows RADIO").toBe("RADIO");
+  expect(at.title).toBe("Dilo Radio");
+  expect(at.note.y, "the line under the logo").toBeGreaterThanOrEqual(at.logo.y + at.logo.h);
+  const overlaps = (a: any, b: any) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  for (const o of at.others) {
+    expect(overlaps(at.logo, o), `${o.name} overlaps the logo`).toBe(false);
+    expect(overlaps(at.note, o), `${o.name} overlaps "Música y Contenido con IA"`).toBe(false);
+  }
 });
 
 // #430: the pill covered the moon. Every position the sun and the moon can take (every palette

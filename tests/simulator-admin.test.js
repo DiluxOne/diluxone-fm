@@ -1,4 +1,4 @@
-// The admin pages (simulator/admin.js) in the real control-center page: each control sends the right request
+// The admin pages (admin/admin.js) in the real control-center page: each control sends the right request
 // (a stubbed fetch records it) and each page shows what comes back.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -26,7 +26,7 @@ const report = (over = {}) => ({ at: 1000, round: 4, skipped: null, mode: "norma
 const option = (p, id, value) => p.$(id).append(Object.assign(p.document.createElement("option"), { value, textContent: value }));
 
 async function open({ routes = {}, state = {}, stored = {} } = {}) {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "home-cards.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
   for (const [key, value] of Object.entries(stored)) p.window.localStorage.setItem(key, value);
   const handlers = {};
   const app = {
@@ -631,6 +631,15 @@ test("Costos: cards, the table by day and by month; Claude: the budget meters an
   p.click(p.$("costs-csv"));
   assert.match(p.downloads.at(-1), /^\/api\/costs\.csv\?from=/);
   await p.show("costos");
+  // Costos shows the budget read-only (#531): the same bars, no input, and a link to Claude's page where it is edited.
+  const view = p.$("costs-budget-card");
+  assert.match(view.textContent, /Claude hoy/);
+  assert.match(view.textContent, /Claude este mes/);
+  assert.match(view.textContent, /US\$ 1,50 de US\$ 2,00/);
+  assert.equal(view.querySelectorAll("input, select, textarea, button").length, 0, "no control to change it");
+  const link = view.querySelector("a");
+  assert.equal(link.getAttribute("href"), "#/claude");
+  assert.match(link.textContent, /Cambiar el presupuesto en Claude/);
   // The budget is Claude's now: its meters and form load with that page.
   await p.show("claude");
   assert.match(p.text("costs-budgets"), /Claude hoy/);
@@ -719,6 +728,64 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   p.app.state.health = null;
   for (const e of ["usage", "state", "settings", "brain", "block"]) p.handlers[e]();
   assert.match(p.text("home-cards"), /Sin escena/);
+});
+
+// The chat card's silence warning is a settings card (#527): Guardar only with changes, Deshacer, the factory value.
+const youtube = (silentWarnHours) => ({ marginUnits: 1000, messagesUnits: 3000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300, silentWarnHours });
+const silenceState = (hours) => ({ settings: { ...settings(), youtube: youtube(hours) }, settingsDefaults: { youtube: youtube(2) } });
+
+test("#531 C3: Inicio's silence warning saves on the one save model, with its factory value and Deshacer", async () => {
+  const p = await open({ state: silenceState(3), routes: { "POST /api/settings": ok() } });
+  await p.show("inicio");
+  const input = p.$("home-silent-hours");
+  assert.equal(input.value, "3");
+  assert.equal(p.$("home-silent-save").disabled, true, "nothing to save yet");
+  const hint = p.$("home-cards").querySelector("[data-factory-for=home-silent-hours]");
+  assert.equal(hint.hidden, false);
+  assert.equal(hint.textContent, "de fábrica: 2");
+  // Out of range: said here, nothing sent, the draft stays.
+  p.type(input, "30");
+  p.click(p.$("home-silent-save"));
+  await settle();
+  assert.match(p.text("toasts"), /Poné entre 0,5 y 24 horas/);
+  assert.equal(p.sent("POST", "/api/settings").length, 0);
+  p.type(input, "1.5");
+  assert.deepEqual([...p.window.FMSettingsForm.unsaved()], ["silence"], "leaving the page asks first");
+  p.click(p.$("home-silent-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { youtube: { silentWarnHours: 1.5 } });
+  const undo = [...p.$("toasts").querySelectorAll("button")].find((b) => b.textContent === "Deshacer");
+  assert.ok(undo, "the toast offers Deshacer");
+  p.click(undo);
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { youtube: { silentWarnHours: 3 } });
+  // "Valores de fábrica" fills the default to review, without saving.
+  const posts = p.sent("POST", "/api/settings").length;
+  p.click(p.$("home-silent-defaults"));
+  assert.equal(input.value, "2");
+  assert.equal(p.$("home-silent-save").disabled, false);
+  assert.equal(p.sent("POST", "/api/settings").length, posts);
+});
+
+test("#531 C3: Inicio goes on updating its cards while the silence warning is being written, focus and draft kept", async () => {
+  const p = await open({ state: silenceState(2) });
+  await p.show("inicio");
+  const input = p.reveal(p.$("home-silent-hours"));
+  input.focus();
+  p.type(input, "4");
+  p.app.state.running = true;
+  p.app.state.health = { sceneConnected: false, chat: { source: "youtube", connected: false } };
+  p.handlers.state();
+  p.handlers.settings();
+  assert.match(p.text("home-cards"), /Sin escena/);
+  assert.match(p.text("home-cards"), /Decidiendo…/);
+  assert.match(p.text("home-cards"), /Desconectado/, "the chat's own card too");
+  assert.equal(p.document.activeElement, input);
+  assert.equal(p.$("home-silent-hours"), input);
+  assert.equal(input.value, "4");
+  const titles = [...p.$("home-cards").querySelectorAll("h2")].map((h) => h.textContent);
+  assert.deepEqual(titles.slice(0, 3), ["Transmisión", "Música", "Chat de YouTube"], "in their order");
+  assert.equal(new Set(titles).size, titles.length, "no card twice");
 });
 
 test("C3: Inicio shows the composer model and the average cost per track today, or — with no track", async () => {
@@ -942,6 +1009,23 @@ test("C4: Inicio shows YouTube's quota, with a warning and the reset time above 
   assert.equal(card(none), undefined, "no card without the YouTube chat");
 });
 
+// #531 C4: the badge says who wrote a bot line, so its text drops the radio's prefix (the current one and the old
+// one, both from the config); a line that is not the bot's is shown untouched, prefix and all.
+test("#531 C4: Monitor drops the radio's prefix from the bot's lines only", async () => {
+  const prefixes = ["🤖 DiloFM (IA): ", "🤖 DiluxOne FM (IA): "];
+  const p = await open({ state: { config: { mode: "development", scenePort: 8081, wsPort: 8082, catalog, botPrefixes: prefixes } } });
+  await p.show("monitor");
+  const text = (li) => li.querySelector(".line").lastChild.textContent;
+  p.handlers.chat({ id: 1, author: "DiloFM (IA)", text: "🤖 DiloFM (IA): hola, chicos", bot: true });
+  p.handlers.chat({ id: 2, author: "Radio", text: "🤖 DiluxOne FM (IA): una vieja", bot: true });
+  p.handlers.chat({ id: 3, author: "@pepe", text: "🤖 DiloFM (IA): no soy la radio" });
+  p.handlers.chat({ id: 4, author: "DiloFM (IA)", text: "sin prefijo", bot: true });
+  const lines = [...p.$("monitor-chat").children];
+  assert.deepEqual(lines.map(text), ["hola, chicos", "una vieja", "🤖 DiloFM (IA): no soy la radio", "sin prefijo"]);
+  assert.deepEqual(lines.map((li) => li.classList.contains("bot")), [true, true, false, true]);
+  assert.equal(lines[0].querySelector(".who-name").textContent, "DiloFM (IA)", "the badge still names the bot");
+});
+
 // How the chat is read (#513): the stream, or list polling every N s, and why, in words and counts only.
 test("C3 (#513): Inicio says how the chat is read, by list every N s because of the quota", async () => {
   const hhmm = (ms) => new Date(ms).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -1124,7 +1208,7 @@ test("Monitor: the read-aloud choice is remembered in this browser, off on the f
 });
 
 test("Monitor: the read-aloud toggle still works with storage blocked", async () => {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "admin.js"], now: NOW });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "home-cards.js", "admin.js"], now: NOW });
   Object.defineProperty(p.window, "localStorage", { get() { throw new Error("blocked"); } });
   const app = { state: { config: { mode: "production", catalog }, settings: settings(), health: { chat: { source: "youtube" } }, reports: [] }, on: () => {}, sceneUrl: () => null, blockLine: () => "", brainLine: () => "" };
   p.window.FMAdmin.init(app);
@@ -1148,7 +1232,7 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
   const tracks = { items: [{ id: 1, at: NOW, time: "", number: 1, title: "Mate en la orilla", genre: "cumbia", vibe: "chill", bpm: 90, style: null, profile: null, source: "procedural", engine: null, model: null, brief: {}, round: null, block: 1, votes: {}, costUsd: 0, rating: null, ratedAt: null }], total: 1, page: 1, pageSize: 25 };
   const config = { mode: "production", scenePort: 8081, wsPort: 8082, catalog, usage: { today: {}, days: [], top: [] }, settings: settings(), brain: { on: true, reason: "schedule" }, block: { number: 1, passMinutes: 5 }, health: { sceneConnected: false, chat: { source: "youtube", connected: true } }, storage: null, screenMessageDefaults: { items: [] }, visits: null };
   const p = openSimulator({
-    scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "listening.js", "admin.js", "live-events.js"],
+    scripts: ["ui.js", "api.js", "settings-form.js", "screen-messages.js", "listening.js", "home-cards.js", "admin.js", "live-events.js"],
     hash: "#/escucha",
     now: NOW,
     routes: { "GET /api/config": config, "GET /api/tracks": tracks, "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} } },
@@ -1164,7 +1248,7 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
   const page = p.document.querySelector('#content > .page[data-page="escucha"]');
   assert.equal(page.hidden, false);
   assert.ok(p.document.body.classList.contains("env-prod"));
-  assert.match(p.document.title, /^Sala de escucha · DiloFM \(producción\)$/);
+  assert.match(p.document.title, /^Sala de escucha · Dilo Radio \(producción\)$/);
   assert.ok(p.sent("GET", "/api/tracks").length >= 1);
   assert.match(page.textContent, /Mate en la orilla/);
   // Nothing of the Laboratorio: the view is gone, the page has no emulation control and calls no dev route.

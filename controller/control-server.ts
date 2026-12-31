@@ -6,6 +6,7 @@
 // It listens on 127.0.0.1 only. Every request goes through the admin guard first (controller/admin-guard.ts):
 // in production the Cloudflare Access JWT, and in both modes security headers, size and rate limits, CSRF
 // protection, and the audit of every change with who made it.
+import { settingsChanges } from "./settings-change.ts";
 import type { EventEmitter } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
@@ -14,7 +15,7 @@ import catalog from "../scene/catalog.js";
 import grouping from "../scene/group-log.js";
 import genres from "../scene/genres.js";
 import type { Controller } from "./controller.ts";
-import { type ChatMessage, hasBotPrefix } from "./chat.ts";
+import { BOT_PREFIX, type ChatMessage, hasBotPrefix, LEGACY_BOT_PREFIXES } from "./chat.ts";
 import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
 import { COSTS_ROUTES, handleCosts, type EngineAccess } from "./costs-api.ts";
 import { ENGINE_DEFAULTS } from "./engine-settings.ts";
@@ -67,16 +68,16 @@ const ACTIVITY = grouping.MAX_LINES; // the Actividad feed's last lines, grouped
 const USAGE_DAYS = 7;
 const TOP_REQUESTS = 10;
 const USAGE_PUSH_MS = 60_000;
-// The page: simulator/index.html at "/", and its scripts and styles by plain file name (no folders, no dots
+// The page: admin/index.html at "/", and its scripts and styles by plain file name (no folders, no dots
 // beyond the extension), so nothing else in the repo can be reached.
-const PAGE_DIR = "simulator";
+const PAGE_DIR = "admin";
 const ASSET = /^\/([a-z][a-z0-9-]*\.(js|css))$/;
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".ogg": "audio/ogg", ".woff2": "font/woff2" };
 // The Listening room plays a track's sheet with the scene's own music engine, in the page: a fixed list of scene
 // files (the engine, Tone.js and the samples of scene/samples/INVENTORY.json), read-only, under /scene/. No
 // folder is served and no path comes from the request.
 const SCENE_ENGINE = ["vendor/Tone.js", "genre-data.js", "genres.js", "catalog.js", "sheet.js", "samples/samples.js", "instruments.js", "multisample.js", "music.js"];
-// Mensajes en pantalla's preview (#530, simulator/strip-preview.js) draws each line with the scene's own strip code,
+// Mensajes en pantalla's preview (#530, admin/strip-preview.js) draws each line with the scene's own strip code,
 // stylesheet and fonts.
 const SCENE_STRIP = ["help.js", "strip-messages.js", "ticker.js", "styles.css", "fonts/Figtree-Variable.woff2", "fonts/BagelFatOne-Regular.woff2"];
 export const SCENE_FILES: ReadonlyMap<string, string> = new Map(
@@ -228,7 +229,7 @@ export function startControlServer(o: ControlServerOptions) {
     ...(o.extraState?.() || {}),
   });
 
-  // A line is the bot's only when it comes from the radio's own channel with the prefix (the old one too): a viewer named "DiloFM (IA)" is a viewer.
+  // A line is the bot's only when it comes from the radio's own channel with the prefix (the old ones too): a viewer named "Dilo Radio (IA)" is a viewer.
   const chatLine = (m: ChatMessage) => {
     const line = markBot(m, o.chat?.botChannel);
     keep(history, line, HISTORY);
@@ -315,6 +316,8 @@ export function startControlServer(o: ControlServerOptions) {
           mode: o.mode,
           scenePort: o.scenePort,
           wsPort: o.wsPort,
+          // Monitor drops them from the bot's lines, whose badge already says who wrote them (#531).
+          botPrefixes: [BOT_PREFIX, ...LEGACY_BOT_PREFIXES],
           ranges: { ...RANGES, bpm: [catalog.BPM_MIN, catalog.BPM_MAX] },
           catalog: {
             estelita: catalog.ESTELITA,
@@ -376,7 +379,7 @@ export function startControlServer(o: ControlServerOptions) {
           return json(503, { error: "No se pudieron guardar los ajustes. Probá de nuevo en un rato.", rev: controller.store.rev() });
         }
         await o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: auditedPatch(patch, before, after) } });
-        await o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
+        await o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch), changes: settingsChanges(patch, before, after) } });
         for (const list of ["blockedAuthors", "blockedChannels", "blockedWords"] as const) {
           const { added, removed } = listChanges(before.moderation[list], after.moderation[list], listKey(list));
           // Handles and channels only as a count; words as they are.

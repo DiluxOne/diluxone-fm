@@ -14,6 +14,7 @@ import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, MUSIC_FIELDS, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, voteResult, type VoteMessage, type VoteResult } from "./block.ts";
 import { fromName } from "./names.ts";
+import { anyCounted, emptyCounts, type AnnouncementCounts, type AnnouncementKind, type SkipReason } from "./announcements.ts";
 import { EstelitaLine, LINE_STATES, LINE_VISITS_MAX, type LineRequest } from "./estelita-line.ts";
 import { CLEAR_CONFIDENCE, OUTDOOR, decide, raining, describe, greetingsVoteNothing, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, genreValue, splitGenre, RESOLVED_FIELDS, type BrainAnswer, type LineItem, type Outcome, type Field, type Resolution, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand, votesSomething } from "./understand.ts";
@@ -122,6 +123,7 @@ export type SceneMessage =
   | { type: "autopilot"; table: AutopilotTable } // the Piloto automático table, to every scene (#529)
   | { type: "mix"; musicDb: number; effectsDb: number } // the music and effects volumes, to every scene (#529)
   | { type: "schedule"; music: Music } // the autopilot's music for the hour as the controller decided it (#561)
+  | { type: "liveliness"; level: "calm" | "normal" | "lively" } // how lively Estelita is on her own, to every scene (#556)
   | ({ type: "beach" } & BeachSettings); // "Estelita y la playa" (#530), to every scene
 
 // The round's asks with the brain's resolutions read into the messages they resolve, every message of the
@@ -188,6 +190,8 @@ export type RoundReport = {
   // What each message was read as, by the pre-classifier and (for the items it got) the brain. Chat text: it lives
   // in memory for the control center's "Lo entendió mal" and is never stored with the round.
   readings?: Reading[];
+  // The vote announcements sent and skipped since the previous report, by kind (and why skipped): counts only (#518).
+  announcements?: AnnouncementCounts;
   mode: SceneStatus;
 };
 
@@ -206,7 +210,11 @@ const OPEN_POLICY: RoundPolicy = { brainOn: true, onScreen: { greetings: true, k
 export type RoundDeps = {
   brain: Brain;
   broadcast: (message: SceneMessage) => void;
-  reply: (text: string) => unknown; // true when the reply really went out (controller/reply.ts)
+  // True when the reply really went out (controller/reply.ts); `announcement`: a vote announcement (#518), outside
+  // the near-repeat check.
+  reply: (text: string, options?: { announcement?: boolean }) => unknown;
+  // The bot's messages left today (the limiter's remaining()), to tell the day's quota from a failed post.
+  replyRoom?: () => number;
   now?: () => number;
   maxPerHour?: number;
   blocked?: ReadonlySet<string>;
@@ -314,6 +322,8 @@ export class RoundRunner extends EventEmitter {
   // The closed vote's result (#515), kept for the scene from closeBlock() until startBlock().
   #closed: { result: VoteResult; decidedAt: number } | null = null;
   #offered: string[][] = [];
+  // The vote announcements since the last report (#518).
+  #announcements: AnnouncementCounts = emptyCounts();
   // #587: a vote counts by when it was written. `closingAt`: the close's time while the close waits for its fresh read
   // of the chat; what was written after it waits in `held` for the next vote. `closedVote`: the closed vote's own
   // tally, options, time and starting state, from closeBlock() until startBlock(), for the votes written before the
@@ -766,7 +776,7 @@ export class RoundRunner extends EventEmitter {
   }
 
   // The greetings' checks: the filter, then on screen the screen line's (one with a link, an artist or a promotion
-  // stays off), and one from an author named like the radio ("DiloFM (IA)", the old "DiluxOne FM (IA)",
+  // stays off), and one from an author named like the radio ("Dilo Radio (IA)", the old "DiloFM (IA)" and "DiluxOne FM (IA)",
   // "Moderador") never goes on screen: it would read as the radio speaking.
   // A viewer already in `greeted` (taken since the last pass) is a `repeat`; the ones accepted join it.
   #checkGreetings(greeting: ChatMessage[], policy: RoundPolicy, greeted: Set<string>): { accepted: ChatMessage[]; dropped: Dropped[] } {
@@ -1201,6 +1211,32 @@ export class RoundRunner extends EventEmitter {
 
   // The bot's reply goes to the chat; when it really went out (the limiter let it through and the post was made), the
   // scene says so in a fixed line (#443). The message has no fields: the reply's text never goes to the scene.
+  // A vote announcement (#518, controller/announcements.ts) through the same path as the replies: the screen line's
+  // checks (no link, artist or promotion) first, then the limiter (the bot's prefix, the daily cap, the sink). True
+  // when it went out; counted either way, for the pass log.
+  async announce(kind: AnnouncementKind, text: string): Promise<boolean> {
+    if (screenTextProblem(text)) {
+      this.announcementSkipped(kind, "text");
+      return false;
+    }
+    // With room left today a refusal is the chat's (the sink skipped or failed the post), not the day's quota.
+    // Without a limiter to ask (no `replyRoom`) nothing says the day ran out: a refusal is the post's.
+    const room = this.#deps.replyRoom?.() ?? Infinity;
+    const sent = (await this.#deps.reply(text, { announcement: true })) === true;
+    if (sent) {
+      this.#announcements.sent[kind]++;
+      this.emit("announcement", { kind, sent: true });
+      this.#deps.broadcast({ type: "chat_replied" });
+    } else this.announcementSkipped(kind, room > 0 ? "post" : "quota");
+    return sent;
+  }
+
+  announcementSkipped(kind: AnnouncementKind, reason: SkipReason): void {
+    this.#announcements.skipped[kind]++;
+    this.#announcements.reasons[reason]++;
+    this.emit("announcement", { kind, sent: false });
+  }
+
   async #replyInChat(text: string): Promise<void> {
     if ((await this.#deps.reply(text)) === true) this.#deps.broadcast({ type: "chat_replied" });
   }
@@ -1308,7 +1344,9 @@ export class RoundRunner extends EventEmitter {
   }
 
   #report(report: Omit<RoundReport, "at" | "mode">): RoundReport {
-    const full = { ...report, at: this.#now(), mode: this.status };
+    const announced = anyCounted(this.#announcements) ? this.#announcements : null;
+    if (announced) this.#announcements = emptyCounts();
+    const full = { ...report, ...(announced && { announcements: announced }), at: this.#now(), mode: this.status };
     this.emit("report", full);
     return full;
   }

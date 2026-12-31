@@ -10,6 +10,7 @@ const BASE = "https://noaa-goes19.s3.amazonaws.com";
 const base = () => (process.env.FM_GLM_BASE || BASE).replace(/\/+$/, "");
 export const BEACH = { latitude: -36.7167, longitude: -56.6833 };
 export const RADIUS_KM = 30;
+export const NEAR_KM = 10;
 export const WINDOW_MS = 15 * 60 * 1000;
 const EARTH_KM = 6371.0088;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -21,7 +22,8 @@ const EPOCH_MS = Date.UTC(2000, 0, 1, 12);
 const OFFSET_SCALE = 0.0003814756;
 const OFFSET_ADD = -5;
 
-export type SatelliteAnswer = { ok: true; flashes: number; newestEnd: number } | { ok: false; reason: "http" | "timeout" | "parse" | "empty" };
+// `flashes` within 30 km and `near` within 10 km, both limits inclusive, in the 15 minutes up to the ask.
+export type SatelliteAnswer = { ok: true; flashes: number; near: number; newestEnd: number } | { ok: false; reason: "http" | "timeout" | "parse" | "empty" };
 export type Flashes = { lat: ArrayLike<number>; lon: ArrayLike<number>; time: ArrayLike<number> };
 export type GlmFile = { key: string; start: number; end: number };
 
@@ -68,13 +70,13 @@ export function distanceKm(lat: number, lon: number): number {
   return 2 * EARTH_KM * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
-// The flashes within 30 km of the beach and within the 15 minutes up to `now`, both limits inclusive.
-export function countFlashes(f: Flashes, now: number): number {
+// The flashes within `radiusKm` of the beach and within the 15 minutes up to `now`, both limits inclusive.
+export function countFlashes(f: Flashes, now: number, radiusKm = RADIUS_KM): number {
   let n = 0;
   for (let i = 0; i < f.lat.length; i++) {
     const t = f.time[i];
     if (!Number.isFinite(t) || t < now - WINDOW_MS || t > now) continue;
-    if (distanceKm(f.lat[i], f.lon[i]) <= RADIUS_KM) n += 1;
+    if (distanceKm(f.lat[i], f.lon[i]) <= radiusKm) n += 1;
   }
   return n;
 }
@@ -103,45 +105,44 @@ async function limitedBody(res: Response): Promise<ArrayBuffer> {
   return body;
 }
 
-// Lightning within 30 km in the 15 minutes up to `now`. Only the files whose end time is inside the window are
-// read, at most 8 at a time; a listing with none is `empty` (the storm stays as Open-Meteo gave it).
-export async function checkSatellite(fetcher: Fetch, now: number, signal?: AbortSignal): Promise<SatelliteAnswer> {
+// Lightning near the beach in the 15 minutes up to `now`. Only the files whose end time is inside the window are
+// read, at most 8 at a time; a listing with none is `empty`. `files` keeps what was read from one ask to the next
+// (#658): a file in it is not downloaded again, one out of the window is forgotten, and each goes in as soon as it is
+// read, so an ask that fails or is cut leaves the next one less to do. The flashes are counted again every time,
+// since the window moves over them.
+export async function checkSatellite(fetcher: Fetch, now: number, signal?: AbortSignal, files: Map<string, Flashes> = new Map()): Promise<SatelliteAnswer> {
   const failed = (e: unknown): SatelliteAnswer => ({ ok: false, reason: signal?.aborted || (e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError" ? "timeout" : "http" });
-  let files: GlmFile[] = [];
+  let listed: GlmFile[] = [];
   try {
     for (const url of listingUrls(now)) {
       const res = await fetcher(url, { signal });
       if (!res.ok) return { ok: false, reason: "http" };
-      files.push(...parseListing(await res.text()));
+      listed.push(...parseListing(await res.text()));
     }
   } catch (e) {
     return failed(e);
   }
-  files = files.filter((f) => f.end >= now - WINDOW_MS && f.end <= now);
-  if (!files.length) return { ok: false, reason: "empty" };
-  const newestEnd = Math.max(...files.map((f) => f.end));
-  let flashes = 0;
-  try {
-    for (let i = 0; i < files.length; i += PARALLEL) {
-      const counts = await Promise.all(
-        files.slice(i, i + PARALLEL).map(async (f) => {
-          const res = await fetcher(`${base()}/${f.key}`, { signal });
-          if (!res.ok) throw new Error(`http ${res.status}`);
-          const body = await limitedBody(res);
-          let parsed: Flashes;
-          try {
-            parsed = readFlashes(body);
-          } catch {
-            throw Object.assign(new Error("parse"), { parse: true });
-          }
-          return countFlashes(parsed, now);
-        }),
-      );
-      flashes += counts.reduce((a, b) => a + b, 0);
+  listed = listed.filter((f) => f.end >= now - WINDOW_MS && f.end <= now);
+  const inWindow = new Set(listed.map((f) => f.key));
+  for (const key of files.keys()) if (!inWindow.has(key)) files.delete(key);
+  if (!listed.length) return { ok: false, reason: "empty" };
+  const read = async ({ key }: GlmFile) => {
+    const res = await fetcher(`${base()}/${key}`, { signal });
+    if (!res.ok) throw new Error(`http ${res.status}`);
+    const body = await limitedBody(res);
+    try {
+      files.set(key, readFlashes(body));
+    } catch {
+      throw Object.assign(new Error("parse"), { parse: true });
     }
+  };
+  const unread = listed.filter((f) => !files.has(f.key));
+  try {
+    for (let i = 0; i < unread.length; i += PARALLEL) await Promise.all(unread.slice(i, i + PARALLEL).map(read));
   } catch (e) {
     if ((e as { parse?: boolean }).parse) return { ok: false, reason: "parse" };
     return failed(e);
   }
-  return { ok: true, flashes, newestEnd };
+  const count = (radiusKm: number) => [...inWindow].reduce((n, key) => n + countFlashes(files.get(key)!, now, radiusKm), 0);
+  return { ok: true, flashes: count(RADIUS_KM), near: count(NEAR_KM), newestEnd: Math.max(...listed.map((f) => f.end)) };
 }

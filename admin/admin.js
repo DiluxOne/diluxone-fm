@@ -16,7 +16,6 @@
   const REASONS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados", harm: "contra Estelita", abuse: "insultos o amenazas", sexual: "sexuales", screen: "saludos con artistas", overflow: "por exceso de mensajes" };
   const SEVERITY = { info: ["Información", "badge info"], warn: ["Aviso", "badge warn"], high: ["Alta", "badge danger"] };
   const CHAT_MAX = 400;
-  const GROUP_VISITS = { greet_group: "Visita en grupo", crowd_greet: "Saludo a la tribuna" };
   const STRIKES = "harm,abuse,sexual,auto_block"; // each one is a strike; `moderation.strikesToBlock` in a day block the author
   const errorText = (err) => `No se pudo cargar: ${err.message}`;
 
@@ -25,130 +24,84 @@
 
   // ---- Inicio --------------------------------------------------------------------------------------------
   let securityToday = null; // { total }, or null when it could not be read
-  // `tech`: the card's "Detalles técnicos" (#526). A card with them is not a link as a whole (a link holds nothing
-  // interactive): its link goes under them.
-  function healthCard(title, value, detail, tone, href, tech) {
+  // Puts `nodes` in `parent` in their order. `kept`, one of them, is never moved once it is there: what is being
+  // written in it keeps its focus while everything around it is redrawn.
+  function redrawAround(parent, nodes, kept) {
+    if (kept.parentNode !== parent) return parent.replaceChildren(...nodes);
+    for (const child of [...parent.childNodes]) if (child !== kept) child.remove();
+    const at = nodes.indexOf(kept);
+    kept.before(...nodes.slice(0, at));
+    kept.after(...nodes.slice(at + 1));
+  }
+  // Inicio's cards say what they say in admin/home-cards.js (#531); here they are only drawn. Every card links to
+  // its page and, in trouble, says what to do. A card with something interactive in it (its "Detalles técnicos", the
+  // chat's silence field) is not a link as a whole (a link holds nothing interactive): its link goes under it.
+  function drawCard(c) {
     const card = el("div", "card");
-    const head = el("div", "card-head");
-    const badge = el("span", `badge ${tone || ""}`);
-    badge.append(el("span", "dot"), document.createTextNode(value));
-    head.append(el("h2", "", title), badge);
-    card.append(head);
-    if (detail) card.append(el("p", "muted", detail));
-    if (tech) {
-      card.append(ui.tech(tech));
-      if (href) {
-        const more = el("a", "", "Ver más");
-        more.href = href;
-        card.append(more);
-      }
+    card.append(...cardParts(c));
+    if (c.tech) {
+      card.append(ui.tech(c.tech), moreLink(c));
       return card;
     }
-    if (!href) return card;
     const a = el("a", "card-link");
-    a.href = href;
+    a.href = c.href;
     a.append(card);
     return a;
   }
-  const MODEL_NAMES = { haiku: "Haiku", sonnet: "Sonnet" };
-  // The music on air (the kiosk's watchdog, controller/music-health.ts): playing, or silent since when, and the
-  // last recovery with its time.
-  // The restart steps (controller/music-health.ts, #414): the browser, then PulseAudio with it, then the whole radio.
-  const RESTART_STEPS = { browser: "reinicio del navegador", audio: "reinicio del audio, el navegador y el stream", stack: "reinicio de toda la radio" };
-  const RECOVERY_LABELS = { replay: "tema nuevo", restart: "reinicio del motor", reload: "recarga de la página", ...RESTART_STEPS };
-  // What goes on air (#359): the level read from the stream's sink, and the last browser restart with its source.
-  const ON_AIR_SILENT_DB = -70; // controller/music-health.ts: below it the air is fully silent, no waves either
-  const RESTART_SOURCES = { page: "la escena dejó de sonar", on_air: "no salía sonido al aire" };
-  const dbText = (db) => `${Math.round(db) < 0 ? "−" : ""}${Math.abs(Math.round(db))} dB`;
-  function musicCard(m) {
-    const recovery = m && m.lastRecovery ? `Última recuperación: ${ui.clockTime(m.lastRecovery.at)} · ${RECOVERY_LABELS[m.lastRecovery.stage] || m.lastRecovery.stage}.` : "Sin recuperaciones.";
-    const air = m && m.onAir && typeof m.onAir.db === "number" ? m.onAir : null;
-    const airLine = air ? `Al aire: ${dbText(air.db)} (${ui.clockTime(air.at)}).` : "Al aire: sin medición.";
-    const restart = m && m.lastRestart ? `Último reinicio: ${ui.clockTime(m.lastRestart.at)} · ${RESTART_SOURCES[m.lastRestart.source] || m.lastRestart.source}${m.lastRestart.step ? ` · ${RESTART_STEPS[m.lastRestart.step] || m.lastRestart.step}` : ""}.` : "Sin reinicios.";
-    // The kiosk's late notes (#370): only while there are any.
-    const lateLine = m && m.lateNotes && m.lateNotes.perMinute > 0 ? ` Notas tarde: ${m.lateNotes.perMinute}/min.` : "";
-    const last = `${airLine} ${restart} ${recovery}${lateLine}`;
-    if (!m || m.state === "unknown") return healthCard("Música", "Sin datos", `La escena del stream todavía no informó su música. ${last}`, "warn", "#/monitor");
-    if (m.state === "silent") return healthCard("Música", `En silencio desde ${ui.clockTime(m.since)}`, last, "danger", "#/seguridad");
-    if (air && air.db < ON_AIR_SILENT_DB) return healthCard("Música", `Sin sonido al aire desde ${ui.clockTime(m.onAirSilentSince || air.at)}`, `La escena dice que suena, pero no sale sonido al stream. ${last}`, "danger", "#/seguridad");
-    return healthCard("Música", "Sonando", last, "ok", "#/monitor");
+  function moreLink(c) {
+    const more = el("a", "", "Ver más");
+    more.href = c.href;
+    return more;
   }
-  // YouTube's quota (controller/youtube.ts, #357): the day's count against Google's limit, the reset (midnight in Los
-  // Angeles) in Argentina time, a warning above 80 % and danger while YouTube refuses for quota.
-  function quotaCard(yt) {
-    const q = yt.quota;
-    const pct = q.perDay > 0 ? Math.round((q.used / q.perDay) * 100) : 0;
-    const used = `${n(q.used)} / ${n(q.perDay)} unidades (${pct} %)`;
-    // The day's spend by share (#513): reading, the replies and the margin nobody spends.
-    const sh = q.shares;
-    const split = sh && sh.reading && sh.messages ? ` Lectura ${n(sh.reading.used)} / ${n(sh.reading.limit)} · respuestas ${n(sh.messages.used)} / ${n(sh.messages.limit)} · margen ${n(sh.margin)} sin tocar.` : "";
-    if (yt.state === "quota-exhausted" && yt.lastError === "readingShareSpent") return healthCard("Cuota de YouTube", "Lectura sin cuota", `${used} · la lectura del chat gastó su parte hasta las ${ui.clockTime(q.resetAt)}; las respuestas siguen con la suya.${split}`, "warn", "#/monitor");
-    if (yt.state === "quota-exhausted") return healthCard("Cuota de YouTube", "Sin cuota", `${used} · sin cuota hasta ${ui.clockTime(q.exhaustedUntil || q.resetAt)}; la radio sigue sonando.${split}`, "danger", "#/monitor");
-    const over = q.used > q.perDay * 0.8;
-    return healthCard("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${ui.clockTime(q.resetAt)}.${split}`, over ? "warn" : "ok", "#/monitor");
-  }
-  // How the chat is read (controller/youtube.ts status().reading, #513): the stream, near real time, or list polling
-  // every N s and why. Counts and fixed words only; a warning while list polling is not by configuration.
-  const READING_WHY = { quota: "por la cuota", "stream-failing": "el stream de YouTube falla y se vuelve a probar solo", configured: "como está configurado en el servidor", cheaper: "con este ritmo del chat cuesta menos que el stream" };
-  // How the chat is (#513), which sets how often the list looks.
-  const PACE_WORDS = { active: " El chat está votando.", quiet: " El chat está tranquilo.", empty: " No hay nadie mirando." };
-  function readingCard(yt) {
-    const r = yt.reading;
-    const pace = PACE_WORDS[r.pace] || "";
-    if (r.transport === "stream") return healthCard("Lectura del chat", "Por stream", `Por stream, casi en tiempo real.${pace}`, "ok", "#/monitor");
-    const every = typeof r.everyMs === "number" && Number.isFinite(r.everyMs) && r.everyMs > 0 ? ` cada ${n(Math.round(r.everyMs / 1000))} s` : "";
-    let detail = `Por lista${every}.`;
-    if (r.reason === "quota") detail = `Por lista${every} por la cuota: el stream vuelve cuando entre (se renueva a las ${ui.clockTime(yt.quota.resetAt)}).`;
-    else if (r.reason === "stream-failing") detail = `Por lista${every}: ${READING_WHY["stream-failing"]}.`;
-    else if (r.reason === "configured") detail = `Por lista${every}, ${READING_WHY.configured}.`;
-    else if (r.reason === "cheaper") detail = `Por lista${every}: ${READING_WHY.cheaper}.`;
-    detail += pace;
-    // The variable is for whoever runs the server: only inside the collapsed "Detalles técnicos".
-    const tech = r.reason === "configured" ? "FM_YOUTUBE_TRANSPORT=list" : null;
-    const fine = r.reason === "configured" || r.reason === "cheaper";
-    return healthCard("Lectura del chat", "Por lista", detail, fine ? "ok" : "warn", "#/monitor", tech);
-  }
-  // The public site's feed (#331): counts only. Off without its settings; retrying while the site does not answer.
-  function feedCard(f) {
-    if (!f) return healthCard("Sitio público", "Apagado", "Falta su configuración en el servidor: la radio no manda nada al sitio.", "", null, "Sin FM_SITE_INGEST_URL o FM_PUBLIC_FEED_TOKEN.");
-    const d = f.dropped;
-    const detail = `${n(f.sent)} mensajes enviados · ${n(f.failed)} envíos fallidos · descartados: ${n(d.invalid)} fuera de la lista permitida, ${n(d.overflow + d.stale)} viejos o de más, ${n(d.refused)} rechazados por el sitio.`;
-    if (f.retryMs > 0) return healthCard("Sitio público", "Reintentando", `${detail} Próximo intento en ${Math.round(f.retryMs / 1000)} s; la radio sigue igual.`, "warn");
-    return healthCard("Sitio público", "Enviando", detail, d.invalid || f.errors ? "warn" : "ok");
-  }
-  // A long silence with viewers (controller/youtube.ts, #395): the chat id was re-resolved; counts only.
-  function silentChatCard(w) {
-    const viewers = Number(w.viewers) || 0;
-    const id = w.replaced ? "El id del chat cambió y ya se lee el nuevo." : "El id del chat era el mismo: revisá el chat en YouTube.";
-    return healthCard("Chat de YouTube sin mensajes", `${w.silentMinutes} min sin mensajes`, `${n(viewers)} ${viewers === 1 ? "espectador" : "espectadores"} mirando desde ${ui.clockTime(w.at)}. ${id}`, "warn", "#/monitor");
-  }
-  // The broadcast recovery (controller/youtube.ts, #412): YouTube ended the broadcast with the stream still pushing.
-  // Ids only, never a stream key, title or description.
-  function broadcastRecoveryCard(r) {
-    const at = ui.clockTime(r.at);
-    if (r.outcome === "created") {
-      const how = r.restarted ? " El auto-inicio no arrancó solo: se reconectó el stream (y el navegador)." : " Arrancó sola con el auto-inicio.";
-      return healthCard("Transmisión de YouTube", "Recreada", `YouTube terminó ${r.previousId}; a las ${at} se creó ${r.newId} con el mismo título, descripción y privacidad.${how}`, "warn", "#/seguridad");
+  function cardParts(c) {
+    const head = el("div", "card-head");
+    const badge = el("span", `badge ${c.tone || ""}`);
+    badge.append(el("span", "dot"), document.createTextNode(c.value));
+    head.append(el("h2", "", c.title), badge);
+    const parts = [head];
+    if (c.detail) parts.push(el("p", "muted", c.detail));
+    if (c.todo) {
+      const todo = el("p", "todo");
+      todo.append(el("span", "todo-label", "Qué hacer: "), document.createTextNode(c.todo));
+      parts.push(todo);
     }
-    if (r.outcome === "refused") return healthCard("Transmisión de YouTube", "No recreada", `YouTube terminó ${r.previousId} (${at}) y ya se había creado una en la última hora: se vuelve a probar pasada la hora. Si no vuelve, creala a mano en YouTube Studio.`, "danger", "#/seguridad");
-    return healthCard("Transmisión de YouTube", "Falló", `A las ${at} se intentó reemplazar ${r.previousId}${r.newId ? ` con ${r.newId}` : ""} y no se completó: revisala en YouTube Studio.`, "danger", "#/seguridad");
+    return parts;
   }
-  // The deploy (infra/deploy.sh, 5 minutes after each run ends, #584): the commit on air and its title, when it went out, the last
-  // run's result and the pin. Only from a valid status file; every text through healthCard's textContent.
-  const DEPLOY_RESULTS = {
-    deployed: ["Desplegado", "ok"],
-    unchanged: ["Sin cambios", "ok"],
-    rolled_back: ["Revertido", "danger"],
-    held: ["Retenido", "warn"],
-  };
-  function deployCard(d) {
-    const [label, tone] = DEPLOY_RESULTS[d.result] || ["—", ""];
-    const parts = [`Al aire: ${d.commit}${d.title ? ` · ${d.title}` : ""}.`];
-    parts.push(d.deployedAt ? `Desplegado ${ui.dateTime(Date.parse(d.deployedAt))}.` : "Puesto a mano, sin despliegue automático todavía.");
-    if (d.refused) parts.push(`${d.refused} no pasó la prueba al aire: se volvió a ${d.commit} y no se reintenta hasta que main cambie.`);
-    if (d.result === "held") parts.push(d.hold ? `Fijado en ${d.hold}: no se despliega main hasta soltarlo.` : "Fijado a mano: no se despliega main hasta soltarlo.");
-    parts.push(`Revisado ${ui.dateTime(Date.parse(d.checkedAt))}.`);
-    return healthCard("Despliegue", label, parts.join(" "), tone, d.result === "rolled_back" ? "#/seguridad" : null, "infra/deploy.sh revisa main 5 minutos después de cada revisión (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");
+  const homeCard = (kind, state) => drawCard(window.FMHomeCards.homeCard(kind, state, ui));
+  // "Avisar si el chat calla (h)" on the chat's card: settings.youtube.silentWarnHours, applied live by the watchdog. A
+  // settings card like the others (#527, setupForms), so its card and form are made once and stay across the redraws.
+  function silenceForm() {
+    const row = el("div");
+    const field = el("div", "field");
+    const label = el("label", "", "Avisar si el chat calla (h)");
+    label.htmlFor = "home-silent-hours";
+    const input = el("input", "input");
+    input.id = "home-silent-hours";
+    Object.assign(input, { type: "number", min: "0.5", max: "24", step: "0.5" });
+    field.append(label, input);
+    const save = el("button", "btn primary", "Guardar");
+    save.id = "home-silent-save";
+    Object.assign(save, { type: "button", disabled: true });
+    const factory = el("button", "btn", "Valores de fábrica");
+    factory.id = "home-silent-defaults";
+    factory.type = "button";
+    const buttons = el("div", "form-row");
+    buttons.append(save, factory);
+    row.append(field, buttons);
+    return { card: el("div", "card"), row, input, save, factory };
+  }
+  const silence = silenceForm();
+  function saveSilence({ silentWarnHours }) {
+    if (silentWarnHours === null || !(silentWarnHours >= 0.5 && silentWarnHours <= 24)) {
+      ui.toast("Poné entre 0,5 y 24 horas.", "bad");
+      return false;
+    }
+    return saveSettings({ youtube: { silentWarnHours } });
+  }
+  function drawChatCard(state) {
+    const c = window.FMHomeCards.homeCard("chat", state, ui);
+    redrawAround(silence.card, [...cardParts(c), silence.row, moreLink(c)], silence.row);
+    return silence.card;
   }
   // "Qué música suena" (#569, controller musicSource): what plays now and, when it composes against "Temas ya
   // creados", why. Every text from these fixed labels or the title on air, through textContent.
@@ -171,50 +124,39 @@
     const cards = [];
     // The emergency door (FM_ALLOW_LOCAL_UNTIL): first, while it is open.
     const door = s.localDoor;
-    if (door && door.until > Date.now()) cards.push(healthCard("Puerta local de emergencia", `Abierta hasta ${ui.dateTime(door.until)}`, "Cualquier proceso de la VM entra sin Cloudflare Access hasta esa hora. Cerrala cuando termines.", "danger", "#/seguridad", "Se cierra sacando FM_ALLOW_LOCAL_UNTIL del servidor."));
+    if (door && door.until > Date.now()) cards.push(homeCard("door", door));
     const h = s.health || { sceneConnected: false, chat: { source: "none", connected: false } };
-    cards.push(healthCard("Transmisión", h.sceneConnected ? "Escena conectada" : "Sin escena", h.sceneConnected ? "La escena recibe las decisiones de Claude." : "Ningún navegador con la escena está conectado al controlador.", h.sceneConnected ? "ok" : "danger", "#/monitor"));
-    cards.push(musicCard(h.music));
+    cards.push(homeCard("stream", { connected: h.sceneConnected }));
+    cards.push(homeCard("music", h.music));
     // Composing against "Temas ya creados" (#569): the reason, as a line of its own.
-    if (h.musicSource && h.musicSource.reason) cards.push(healthCard("Qué música suena", "Compuesta en tiempo real", sourceReason(h.musicSource), "warn", "#/musica"));
+    if (h.musicSource && h.musicSource.reason) cards.push(homeCard("musicSource", h.musicSource));
     // The library's sync (#596): storage the radio cannot reach; it keeps playing what is on its disk. Counts only.
     const sync = h.librarySync;
-    if (sync && sync.storage === "unreachable") cards.push(healthCard("Biblioteca", "Sin acceso al almacenamiento", `Suenan los temas que ya están en la máquina (${sync.verified}); faltan ${sync.missing} por traer.`, "warn", "#/musica"));
-    const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
-    cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
-    if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
-    if (s.youtube && s.youtube.reading && s.youtube.quota) cards.push(readingCard(s.youtube));
-    if (s.youtube && s.youtube.chatWarning) cards.push(silentChatCard(s.youtube.chatWarning));
-    if (s.youtube && s.youtube.broadcastRecovery) cards.push(broadcastRecoveryCard(s.youtube.broadcastRecovery));
+    if (sync && sync.storage === "unreachable") cards.push(homeCard("librarySync", sync));
+    const silentWarnHours = (s.settings.youtube && s.settings.youtube.silentWarnHours) || 2;
+    const chatState = { connected: h.chat.connected, source: h.chat.source, silentWarnHours };
+    cards.push(drawChatCard(chatState));
+    if (s.youtube && s.youtube.quota) cards.push(homeCard("quota", s.youtube));
+    if (s.youtube && s.youtube.reading && s.youtube.quota) cards.push(homeCard("reading", s.youtube));
+    if (s.youtube && s.youtube.chatWarning) cards.push(homeCard("silentChat", s.youtube.chatWarning));
+    if (s.youtube && s.youtube.broadcastRecovery) cards.push(homeCard("broadcast", s.youtube.broadcastRecovery));
     const b = s.brain;
-    const schedule = s.settings.brain.schedule.enabled ? "Con horario." : "Sin horario: prendido todo el día.";
-    cards.push(healthCard("Claude", b && b.on ? "Prendido" : "Apagado", `${app.brainLine(b)}. ${schedule}`, b && b.on ? "ok" : "warn", "#/claude"));
+    cards.push(homeCard("claude", { on: Boolean(b && b.on), line: app.brainLine(b), scheduled: s.settings.brain.schedule.enabled }));
     const mode = (s.sceneState && s.sceneState.mode) || (s.lastReport && s.lastReport.mode) || "normal";
-    cards.push(healthCard("Autopiloto", mode === "autopilot" ? "Activo" : "No", mode === "autopilot" ? "Claude no respondió: Estelita de siesta y la música según la hora." : "Las pasadas llegan bien.", mode === "autopilot" ? "warn" : "ok"));
-    const sec = securityToday;
-    cards.push(healthCard("Alertas de seguridad hoy", sec ? n(sec.total) : "—", "Gravedad alta, desde la medianoche.", sec && sec.total ? "danger" : sec ? "ok" : "", "#/seguridad"));
+    cards.push(homeCard("autopilot", { active: mode === "autopilot" }));
+    cards.push(homeCard("security", securityToday));
     const t = s.usage && s.usage.today;
-    if (t) {
-      const read = t.inputTokens + t.cacheCreationTokens + t.cacheReadTokens;
-      cards.push(healthCard("Consumo hoy", `${n(t.brainCalls)} pasadas`, `${n(read)} tokens leídos · ${n(t.outputTokens)} escritos · equivale a ${usd(t.costUsd)}.`, "info", "#/costos"));
-    }
+    if (t) cards.push(homeCard("usage", t));
     // The composer model and what a track cost today on average (today's composer calls).
     const music = s.settings.music;
-    if (music) {
-      const c = s.usage && s.usage.composerToday;
-      const tracks = (c && c.tracks) || 0;
-      const detail = tracks ? `${usd(c.costUsd / tracks)} por tema en promedio · ${n(tracks)} ${tracks === 1 ? "tema compuesto" : "temas compuestos"} hoy.` : "— por tema: Claude no compuso temas hoy.";
-      cards.push(healthCard("Música hoy", MODEL_NAMES[music.model] || music.model, detail, "info", "#/musica"));
-    }
-    const v = s.visits;
-    if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
-    cards.push(healthCard("Próxima pasada", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), [app.blockLine(s.block), s.lastReport && s.lastReport.round ? `Última: pasada ${s.lastReport.round}.` : "Todavía no hubo pasadas."].filter(Boolean).join(" · "), "", "#/registros"));
-    if ("publicFeed" in h) cards.push(feedCard(h.publicFeed));
-    if (s.deploy) cards.push(deployCard(s.deploy));
-    const db = s.storage;
-    if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/datos"));
+    if (music) cards.push(homeCard("musicToday", { model: music.model, composer: s.usage && s.usage.composerToday }));
+    if (s.visits) cards.push(homeCard("visits", s.visits));
+    cards.push(homeCard("nextPass", { running: s.running, nextAt: s.nextAt, blockLine: app.blockLine(s.block), round: s.lastReport && s.lastReport.round }));
+    if ("publicFeed" in h) cards.push(homeCard("feed", h.publicFeed));
+    if (s.deploy) cards.push(homeCard("deploy", s.deploy));
+    if (s.storage) cards.push(homeCard("storage", s.storage));
 
-    box.replaceChildren(...cards);
+    redrawAround(box, cards, silence.card);
     $("home-updated").textContent = `Actualizado ${ui.clockTime(Date.now(), true)}`;
   }
   // ---- the on-air frame (#392) ---------------------------------------------------------------------------
@@ -334,13 +276,20 @@
 
   // ---- Monitor -------------------------------------------------------------------------------------------
   const seen = new Set();
+  // The badge says who wrote a bot line (#531): its text drops the radio's prefix, which the controller sends in the
+  // config (controller/chat.ts, the current one and the old one), never copied here.
+  function withoutBotPrefix(text) {
+    const prefixes = (app.state.config && app.state.config.botPrefixes) || [];
+    const prefix = prefixes.find((pre) => typeof pre === "string" && pre && text.startsWith(pre));
+    return prefix ? text.slice(prefix.length) : text;
+  }
   function chatLine(m) {
     const li = el("li", m.bot ? "bot" : "");
     const name = m.author; // `bot` comes from the radio's channel plus the prefix, never the name; the owner's own lines show as theirs
     const avatar = el("span", "avatar", name.replace("@", "").slice(0, 1).toUpperCase());
     avatar.style.background = m.bot ? "#2f8a7e" : ui.color(name);
     const line = el("span", "line");
-    line.append(el("span", "who-name", name), document.createTextNode(m.text));
+    line.append(el("span", "who-name", name), document.createTextNode(m.bot ? withoutBotPrefix(m.text) : m.text));
     li.append(avatar, line);
     return li;
   }
@@ -443,8 +392,8 @@
     list.replaceChildren(...draftWindows.map(windowRow));
     if (!draftWindows.length) list.append(el("li", "muted", "Sin franjas: con el horario activado, Claude no se prendería nunca."));
   }
-  // The settings cards (#527): each one shows what is saved unless it has changes of its own (simulator/settings-form.js).
-  const SETTINGS_CARDS = ["source", "schedule", "blocks", "replies", "youtube", "screen", "moderation", "music", "audio", "autopilot", "mix", "tuning"];
+  // The settings cards (#527): each one shows what is saved unless it has changes of its own (admin/settings-form.js).
+  const SETTINGS_CARDS = ["silence", "source", "schedule", "blocks", "announcements", "replies", "youtube", "screen", "moderation", "music", "audio", "autopilot", "mix", "tuning", "estelita"];
   function renderSettings() {
     const { settings: s, brain } = app.state;
     const sw = $("brain-enabled");
@@ -766,6 +715,20 @@
         ? `Hoy rigen ${n(fit)} por día: la parte de las respuestas de la cuota (${n(Number($("yt-messages").value) || 0)} unidades) alcanza para ${n(fit)}. Para más, subila en Cuota de YouTube.`
         : "";
   }
+  // Avisos en el chat (#518): the bot's vote announcements, each kind on or off with its text, and the reminder's
+  // minutes, one card of the one save model (#527).
+  const ANN_FIELDS = [
+    ["ann-opening-enabled", "opening", "enabled"], ["ann-opening-text", "opening", "text"],
+    ["ann-reminder-enabled", "reminder", "enabled"], ["ann-reminder-every", "reminder", "everyMinutes"], ["ann-reminder-last", "reminder", "lastCallMinutes"], ["ann-reminder-text", "reminder", "text"],
+    ["ann-result-enabled", "result", "enabled"], ["ann-result-text", "result", "text"], ["ann-result-tie", "result", "tieText"],
+  ];
+  // The card's values, flat by field ("reminder.everyMinutes"), and back to the settings' sections.
+  const annFlat = (a) => Object.fromEntries(ANN_FIELDS.map(([, kind, key]) => [`${kind}.${key}`, a[kind][key]]));
+  function annSections(v) {
+    const out = { opening: {}, reminder: {}, result: {} };
+    for (const [, kind, key] of ANN_FIELDS) out[kind][key] = v[`${kind}.${key}`];
+    return out;
+  }
   function renderPace() {
     $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
     // When a block or vote setting reaches the air (#529): the time left in the live block.
@@ -829,11 +792,21 @@
     const d = app.state.settingsDefaults;
     return d && d[section] ? pick(d) : null;
   };
+  // How lively Estelita is on her own, in the admin's words.
+  const LIVELINESS_NAMES = { calm: "tranquila", normal: "normal", lively: "animada" };
   // A window as it reads in the hint: "todos los días de 18:00 a 24:00".
   const windowText = (w) => `${w.days.length === 7 ? "todos los días" : w.days.map((d) => ui.DAY_NAMES[d]).join(", ")} de ${w.from} a ${w.to}`;
   // Every settings card of Administración joins the one save model (#527). The immediate actions stay immediate:
   // Claude's switch and its exceptions, the billing account and the blocked channels' table.
   function setupForms() {
+    form.register({
+      id: "silence", root: silence.row, save: silence.save, factory: silence.factory,
+      fields: [{ key: "silentWarnHours", node: silence.input }],
+      saved: settingsOf((s) => (s.youtube ? { silentWarnHours: s.youtube.silentWarnHours } : null)),
+      defaults: defaultsOf("youtube", (d) => ({ silentWarnHours: d.youtube.silentWarnHours })),
+      post: saveSilence,
+      done: "Aviso del chat guardado",
+    });
     form.register({
       id: "schedule", root: $("schedule-card"), save: $("schedule-save"),
       fields: [{ key: "enabled", node: $("schedule-enabled") }],
@@ -848,6 +821,16 @@
       hints: [{ key: "windows", anchor: $("windows"), label: (list) => (list.length ? list.map(windowText).join(" · ") : "sin franjas") }],
       post: (v) => saveSettings({ brain: { schedule: { enabled: v.enabled, windows: v.windows } } }),
       done: "Horario guardado",
+    });
+    // Estelita sola (#556): how lively she is on her own, applied live on save.
+    form.register({
+      id: "estelita", root: $("estelita-liveliness-card"), save: $("estelita-liveliness-save"), status: $("estelita-liveliness-saved"),
+      factory: $("estelita-liveliness-defaults"),
+      fields: [{ key: "liveliness", node: $("estelita-liveliness"), label: (v) => LIVELINESS_NAMES[v] || v }],
+      saved: settingsOf((s) => (s.estelita ? { liveliness: s.estelita.liveliness } : null)),
+      defaults: defaultsOf("estelita", (d) => ({ liveliness: d.estelita.liveliness })),
+      post: (v) => saveSettings({ estelita: { liveliness: v.liveliness } }),
+      done: (v) => `Estelita sola: ${LIVELINESS_NAMES[v.liveliness] || v.liveliness}`,
     });
     form.register({
       id: "source", root: $("music-source-card"), save: $("music-source-save"),
@@ -867,6 +850,15 @@
       post: (v) => saveSettings({ blocks: { blockMinutes: v.blockMinutes, passMinutes: v.passMinutes, closeMinutes: v.closeMinutes }, vote: { mode: v.mode } }),
       onFill: syncBlockOptions,
       done: (v) => `Bloques guardados: rigen desde el próximo bloque. Votación ${v.mode === "closed" ? "cerrada" : "abierta"} desde la próxima.`,
+    });
+    form.register({
+      id: "announcements", root: $("announcements-card"), save: $("ann-save"),
+      fields: ANN_FIELDS.map(([id, kind, key]) => ({ key: `${kind}.${key}`, node: $(id), ...($(id).type === "number" ? { type: "number" } : {}) })),
+      saved: settingsOf((s) => (s.announcements ? annFlat(s.announcements) : null)),
+      defaults: defaultsOf("announcements", (d) => annFlat(d.announcements)),
+      factory: $("ann-defaults"),
+      post: (v) => saveSettings({ announcements: annSections(v) }),
+      done: "Avisos guardados: rigen desde el próximo",
     });
     form.register({
       id: "replies", root: $("replies-card"), save: $("replies-save"),
@@ -1639,20 +1631,26 @@
     );
     ui.table($("costs-table"), { caption: "Costos", columns: COST_COLUMNS, rows: [...rows].sort((a, b2) => (a.date < b2.date ? 1 : -1)), empty: "Sin datos en este período." });
   }
-  // Presupuesto, on the Claude page (#526): over the billable Claude cost of today and of this month.
+  // Presupuesto: edited on the Claude page (#526), shown read-only on Costos (#531). Both draw the same bars over the
+  // billable Claude cost of today and of this month into the container they give; the budgets read come back.
   let budgetSaved = null; // what the server holds, once read
-  async function loadBudgets() {
+  async function fillBudgets(box) {
     let month;
     try {
       month = await api.costs({ from: `${ui.today().slice(0, 7)}-01`, to: ui.today() });
     } catch (err) {
-      $("costs-budgets").replaceChildren(el("p", "muted", errorText(err)));
-      return;
+      box.replaceChildren(el("p", "muted", errorText(err)));
+      return null;
     }
     const b = month.budgets || {};
     const billable = (d) => (d ? d.claude.rounds_usd + d.claude.composer_usd : 0);
     const monthClaude = month.days.reduce((t, d) => t + billable(d), 0);
-    $("costs-budgets").replaceChildren(meter("Claude hoy", billable(month.days.find((d) => d.date === ui.today())), b.daily_usd), meter("Claude este mes", monthClaude, b.monthly_usd));
+    box.replaceChildren(meter("Claude hoy", billable(month.days.find((d) => d.date === ui.today())), b.daily_usd), meter("Claude este mes", monthClaude, b.monthly_usd));
+    return b;
+  }
+  async function loadBudgets() {
+    const b = await fillBudgets($("costs-budgets"));
+    if (!b) return;
     budgetSaved = { daily: b.daily_usd ?? null, monthly: b.monthly_usd ?? null, stop: Boolean(b.stop_brain_at_budget) };
     form.refresh("budget");
   }
@@ -1695,7 +1693,29 @@
       : [["Estado", "—"]];
     for (const [k, v] of rows) dl.append(el("dt", "", k), el("dd", "", v));
   }
+  // "En este navegador" (#531): this browser's preferences, kept in its localStorage, never sent to the server.
+  function setupPrefs() {
+    const fields = [["pref-rows", "rowsPerPage"], ["pref-toast", "toastSeconds"], ["pref-home-refresh", "homeRefreshSeconds"]];
+    const show = () => {
+      const p = ui.prefs();
+      for (const [id, key] of fields) $(id).value = String(p[key]);
+    };
+    for (const [id, key] of fields)
+      $(id).addEventListener("change", () => {
+        ui.setPrefs({ [key]: Number($(id).value) });
+        show();
+        ui.toast("Guardado en este navegador");
+      });
+    show();
+  }
+  // Inicio's refresh of the day's security count, every homeRefreshSeconds; armed again when the preference changes.
+  let homeTimer = null;
+  function armHomeRefresh() {
+    clearInterval(homeTimer);
+    homeTimer = setInterval(() => current === "inicio" && loadSecurityToday().then(renderHome), ui.prefs().homeRefreshSeconds * 1000);
+  }
   function setupConfig() {
+    setupPrefs();
     $("review-export").addEventListener("click", () => api.download(api.reviewsJsonl()));
   }
 
@@ -1799,6 +1819,7 @@
     registros: () => loadRounds(roundsPage),
     resumen: () => (setupStats.started ? loadStats(setupStats.picker.get()) : ((setupStats.started = true), setupStats.picker.init())),
     costos: () => {
+      fillBudgets($("costs-budget-view"));
       if (setupCosts.started) loadCosts();
       else {
         setupCosts.started = true;
@@ -1906,7 +1927,8 @@
       seen.clear();
       if (current) show(current);
     });
-    setInterval(() => current === "inicio" && loadSecurityToday().then(renderHome), 60_000);
+    armHomeRefresh();
+    window.addEventListener("fm-prefs", armHomeRefresh);
     renderSettings();
     renderAudioLoad();
     renderMusicSource();

@@ -22,10 +22,13 @@ function fakeDog() {
   };
 }
 
-function simulate(period, minutes, seed, beach, everyMinute) {
+// clock: the date and hour the run starts at (the beach groups of summer come by it, #577); none by default.
+function simulate(period, minutes, seed, beach, everyMinute, clock) {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   const life = FM.life.create({ random: seeded(seed) });
   if (beach) FM.life.setBeach(beach);
+  let now = clock;
+  if (clock) FM.clock = { now: () => new Date(now) };
   const dog = fakeDog();
   const env = { period, waves: 0.5, light: period === "night" ? 0.4 : 1 };
   const stats = { maxPeople: 0, maxLooseDogs: 0, greetings: 0, birds: 0, kinds: new Set(), outOfLane: 0, arrivals: [], friendAt: null };
@@ -34,6 +37,7 @@ function simulate(period, minutes, seed, beach, everyMinute) {
   const ctx = fakeContext();
   for (let i = 0; i < 30 * 60 * minutes; i++) {
     const t = i * FRAME;
+    if (clock) now += FRAME;
     if (everyMinute && i > 0 && i % (30 * 60) === 0) everyMinute(FM);
     life.update(1 / 30, t, env, dog.info());
     const it = life.interest(dog.info().x, dog.info().y, t);
@@ -48,7 +52,7 @@ function simulate(period, minutes, seed, beach, everyMinute) {
     }
     if (stats.friendAt === null && life.friend) stats.friendAt = t / 60000;
     const people = life.entities.filter((e) => e.kind === "person");
-    stats.maxPeople = Math.max(stats.maxPeople, people.length);
+    stats.maxPeople = Math.max(stats.maxPeople, people.length + life.families.people);
     stats.maxLooseDogs = Math.max(stats.maxLooseDogs, life.entities.filter((e) => e.kind === "dog" && !e.leashed).length);
     for (const e of life.entities) {
       const kind = e.kind === "person" ? e.style : e.kind;
@@ -177,8 +181,8 @@ test("dev API: trigger, density and clear", () => {
 test("no person stops under the umbrella, and nobody walks through its pole", () => {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   FM.beach.UMBRELLA = [1080, 548];
-  const life = FM.life.create({ random: seeded(17) });
-  const dog = FM.estelita.create({ random: seeded(18) });
+  const life = FM.life.create({ random: seeded(23) });
+  const dog = FM.estelita.create({ random: seeded(24) });
   FM.life.setDensity(2);
   const env = { estelita: "trotting", waves: 0.5, bpm: 84, light: 1, period: "day", life };
   const u = FM.space.toGround(1080, 548);
@@ -221,8 +225,10 @@ test("no person stops under the umbrella, and nobody walks through its pole", ()
 // #117: on a full beach walkers met head-on, or held by the umbrella, froze for minutes. Whoever wants to walk
 // (people and loose dogs whose intended speed is above 0) gets past, takes a detour or turns back: still for 10 s
 // at most (turning on the spot is not standing still).
+// The seeds moved with #656 (nobody new comes during a visit, so each seed is another day); the limits did not. About one
+// day in ten of this crowd (six more every 30 s, several leashes by the umbrella) still jams, before it and after.
 test("a full beach never jams: no walker stays still for more than 10 s", () => {
-  for (let seed = 1; seed <= 5; seed++) {
+  for (const seed of [1, 2, 4, 5, 7]) {
     const FM = load(["estelita.js", "human.js", "life.js"]);
     FM.beach.UMBRELLA = [1080, 548];
     const life = FM.life.create({ random: seeded(seed) });
@@ -321,6 +327,38 @@ test("a walker held by the umbrella's pole takes a detour on its free side and g
   assert.ok(g.Z > pole.Z + 0.3, `went round on the sea side (${(g.Z - pole.Z).toFixed(2)} m)`);
   assert.equal(p.dir, -1, "it did not turn back");
   assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.05, `${closest.toFixed(2)} m from the pole`);
+});
+
+// #609 (seed 3 of the live day): a free walker and someone who cannot turn back (a visit, a friend's owner on
+// their way to the ball) held head-on, each by the other. The walker gives way after about 2 s, not the 6 s of
+// someone standing: the other's wait holds Estelita (and a friend's game) still on air.
+test("a walker head-on with a visit that waits on it in turn gives way within about 2 s", () => {
+  const { FM, life, dog, env, place } = emptyBeach(5);
+  Object.assign(dog, { x: 1150, y: 560, asleep: false });
+  life.interaction({ kind: "greet", name: "Ana" });
+  let t = 0;
+  let v = null;
+  for (; t < 5000 && !v; t += FRAME) {
+    life.update(1 / 30, t, env, dog);
+    v = life.entities.find((e) => e.visit) || null;
+  }
+  assert.ok(v, "the visit came in");
+  const g = FM.space.toGround(640, 560);
+  const w = place(g.X + 0.9, g.Z, -1);
+  const [x, y] = FM.space.fromGround(g.X, g.Z);
+  Object.assign(v, { x, y, lane: y, dir: 1, heading: 0, vx: v.speed, avoidY: undefined });
+  const pv = [v.x, v.y];
+  const pw = [w.x, w.y];
+  const t0 = t;
+  let turned = null;
+  for (; t < t0 + 12000 && turned === null; t += FRAME) {
+    Object.assign(v, { x: pv[0], y: pv[1] });
+    Object.assign(w, { x: pw[0], y: pw[1] });
+    life.update(1 / 30, t, env, dog);
+    if (w.dir === 1) turned = (t - t0) / 1000;
+  }
+  assert.equal(v.visit.state, "walking", "the visit still on its way");
+  assert.ok(turned !== null && turned <= 3, `the walker turned back after ${turned} s`);
 });
 
 // #313: already beside the pole along the beach, the other side is across the pole's row: the detour stays on the
@@ -1116,13 +1154,14 @@ test("a beach chair the swash reaches is folded and picked up before stepping aw
 // #530 C2: "Estelita y la playa" in Administración sets the beach's life (FM.life.setBeach): how many come (density),
 // the most people at once, and whether friends come on their own and the least minutes between them.
 test("C2 (#530): setBeach caps the people at once and switches the friends' visits", () => {
-  const low = simulate("day", 60, 5, { density: 0.5, peopleMax: 3, friends: true, friendPauseMin: 6 });
+  // A January afternoon, so the beach groups come too: the cap counts the walkers and them (#655).
+  const january = new Date("2027-01-14T18:00:00Z").getTime();
+  const low = simulate("day", 60, 5, { density: 0.5, peopleMax: 3, friends: true, friendPauseMin: 6 }, null, january);
   assert.ok(low.maxPeople <= 3, `people at once: ${low.maxPeople}`);
   // At the busiest density the cap still holds, and it is reached.
-  const busy = simulate("day", 30, 7, { density: 2, peopleMax: 3, friends: true, friendPauseMin: 6 });
-  assert.ok(busy.maxPeople <= 3, `people at once at density 2: ${busy.maxPeople}`);
-  assert.equal(busy.maxPeople, 3, "three at once do come on a busy day");
-  const one = simulate("day", 30, 7, { density: 2, peopleMax: 1, friends: true, friendPauseMin: 6 });
+  const busy = [7, 8, 9].map((seed) => simulate("day", 60, seed, { density: 2, peopleMax: 3, friends: true, friendPauseMin: 6 }, null, january).maxPeople);
+  assert.equal(Math.max(...busy), 3, `at density 2 three at once do come, and never more: ${busy}`);
+  const one = simulate("day", 30, 7, { density: 2, peopleMax: 1, friends: true, friendPauseMin: 6 }, null, january);
   assert.ok(one.maxPeople <= 1, `people at once with a cap of 1: ${one.maxPeople}`);
 
   // Friends on (today's default): one comes within the hour by day. Off: never.

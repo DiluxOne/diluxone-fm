@@ -2,6 +2,7 @@
 // JSON file (FM_DATA_DIR/settings.json, on the data volume that controller/paths.ts names), are validated on every
 // change, and every change is announced so the controller and the control page apply it at once.
 import { VOTE_MODES, type VoteMode } from "./vote-options.ts";
+import { ANNOUNCEMENT_DEFAULTS, ANNOUNCEMENT_KINDS, validateAnnouncements, type AnnouncementSettings } from "./announcements.ts";
 import { EventEmitter } from "node:events";
 import type { Db } from "./store/db.ts";
 import type { BroadcastPrivacy, YouTubeLive } from "./youtube.ts";
@@ -16,6 +17,8 @@ import sceneGenres from "../scene/genres.js";
 import { REPLY_DEFAULTS, REPLY_KEYS, replyTextErrors, retiredReplies, withCurrentReplies, type ReplyTexts } from "./reply-texts.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
 
+export const LIVELINESS = ["calm", "normal", "lively"] as const;
+export type Liveliness = (typeof LIVELINESS)[number];
 // The autopilot's table (#529, scene/autopilot.js): music slots by Argentina time and the waves per time of day.
 export type AutopilotSlot = { from: string; to: string; genres: string[]; vibe: "chill" | "upbeat" | "night" };
 export type AutopilotTable = { slots: AutopilotSlot[]; waves: { dawn: number; day: number; dusk: number; night: number } };
@@ -75,6 +78,11 @@ export type Settings = {
   // The block's music vote (#486): "closed" offers three numbered options among the genres the library plays (open
   // with fewer than 3), "open" takes any genre of the catalog; applied from the next vote that opens.
   vote: { mode: VoteMode };
+  // How lively Estelita is on her own (#556, scene/whims.js): about 3, 6 or 10 moments of her own an hour; applied live.
+  estelita: { liveliness: Liveliness };
+  // The bot's vote announcements in the chat (#518, controller/announcements.ts): each kind on or off and its template,
+  // and how often the reminder goes; read at each announcement, so a change applies to the next one.
+  announcements: AnnouncementSettings;
   // What the scene plays on its own while Claude is off or failing (#529, scene/autopilot.js): applied live, sent to the scene.
   autopilot: AutopilotTable;
   // Claude's "Ajustes finos" (#529): the classifier's confidence under which a message goes to Claude, Claude's wait
@@ -92,7 +100,10 @@ export type Settings = {
   // Since #597 also the channel a broadcast must belong to ("" for any), the privacy of a recreated broadcast ("copy"
   // keeps the previous one's), the quota per day (null until an admin saves one: YT_QUOTA_PER_DAY, else 10,000) and the
   // broadcast recovery's times in minutes, read at every check (controller/youtube.ts).
+  // Since #531 also silentWarnHours: live with viewers and no message for that long, the chat id is re-resolved once
+  // and Inicio warns; read on every check, so a saved value applies live.
   youtube: {
+    silentWarnHours: number;
     marginUnits: number; messagesUnits: number; activeSeconds: number; quietSeconds: number; emptySeconds: number;
     channelId: string; privacy: BroadcastPrivacy; quotaPerDay: number | null;
     recoverAfterMin: number; recoverCheckMin: number; recoverIdleMaxMin: number; recreateMinIntervalMin: number;
@@ -133,6 +144,8 @@ export type SettingsPatch = {
   audio?: Partial<AudioQuality>;
   library?: Partial<Settings["library"]>;
   vote?: Partial<Settings["vote"]>;
+  estelita?: Partial<Settings["estelita"]>;
+  announcements?: { [K in keyof AnnouncementSettings]?: Partial<AnnouncementSettings[K]> };
   autopilot?: AutopilotTable;
   tuning?: Partial<Settings["tuning"]>;
   mix?: Partial<Settings["mix"]>;
@@ -151,13 +164,15 @@ export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], 
 export const REVIEW_DAYS = [1, 30] as const;
 // A backup keeps the last 30 − backupsKept days of security events (controller/storage.ts), so at most 29 copies.
 export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], crossfadeSeconds: [0, 15] } as const;
+export const SILENT_WARN_HOURS = [0.5, 24] as const;
 // Ajustes finos (#529): [min, max, whole]; their defaults are the constants they replace (decide.ts CLEAR_CONFIDENCE and
 // HOLD_MINUTES, round.ts BRAIN_TIMEOUT_MS, autopilot.ts FAILURES_TO_AUTOPILOT).
 export const TUNING_RANGES = { clearConfidence: [0.5, 0.95, false], brainTimeoutSeconds: [5, 60, true], failuresToAutopilot: [1, 10, true], holdMinutes: [0, 30, true] } as const;
 // The volumes (#529): at most +6 dB, so the limiter and the soft clipper keep the peaks under −1 dBFS.
 export const MIX_RANGES = { musicDb: [-24, 6], effectsDb: [-24, 6] } as const;
-// "Estelita y la playa" (#530): seconds between Estelita's activities, the life density (0 nobody, 1 normal, 2 busy),
-// people at once, and minutes between friends' visits. scene/messages.js and scene/life.js keep the same ranges.
+// "Estelita y la playa" (#530): seconds between Estelita's activities, the life density (0 nobody, 1 normal, 2 half the
+// calm between two happenings), people at once (walkers and beach groups), and minutes between friends' visits.
+// scene/messages.js and scene/life.js keep the same ranges.
 export const BEACH_RANGES = { estelitaEverySec: [60, 900], lifeDensity: [0, 2], peopleMax: [1, 4], friendPauseMin: [3, 60] } as const;
 export const BEACH_KEYS = ["estelitaEverySec", "lifeDensity", "peopleMax", "friends", "friendPauseMin"] as const;
 // Where the music comes from (#569): the library's approved tracks, or composed in real time.
@@ -180,7 +195,7 @@ export const AUDIO_KBPS = [96, 128, 160, 192] as const;
 const TRANSMISSION_KEYS = ["resolution", "confirm1080", "videoKbps", "audioKbps", "keyframeSeconds", "streamKey"];
 // The watchdogs' timings (#597): REBUILD_GRACE_MS in seconds, the ladder's interval and its reset in minutes.
 export const WATCHDOG_RANGES = { rebuildGraceSec: [15, 180], ladderEveryMin: [5, 60], recoveredMin: [5, 60] } as const;
-const YOUTUBE_KEYS = [...Object.keys(YOUTUBE_RANGES), ...Object.keys(YOUTUBE_RECOVERY_RANGES), "channelId", "privacy", "quotaPerDay"];
+const YOUTUBE_KEYS = [...Object.keys(YOUTUBE_RANGES), ...Object.keys(YOUTUBE_RECOVERY_RANGES), "channelId", "privacy", "quotaPerDay", "silentWarnHours"];
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
@@ -211,12 +226,15 @@ export const DEFAULTS: Settings = Object.freeze({
   audio: { ...AUDIO_DEFAULTS },
   library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4, source: "library" },
   vote: { mode: "closed" },
+  estelita: { liveliness: "normal" },
+  announcements: JSON.parse(JSON.stringify(ANNOUNCEMENT_DEFAULTS)),
   autopilot: AUTOPILOT_DEFAULTS,
   tuning: { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 },
   mix: { musicDb: 0, effectsDb: 0 },
   // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
-  beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 },
+  beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 3, friends: true, friendPauseMin: 6 },
   youtube: {
+    silentWarnHours: 2,
     marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300,
     channelId: "", privacy: "copy", quotaPerDay: null,
     recoverAfterMin: 6, recoverCheckMin: 2, recoverIdleMaxMin: 30, recreateMinIntervalMin: 60,
@@ -268,6 +286,14 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
   if (p.library) Object.assign(out.library, pick(p.library, [...Object.keys(LIBRARY_RANGES), "source"]));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
+  if (p.estelita) Object.assign(out.estelita, pick(p.estelita, ["liveliness"]));
+  // Each kind merges key by key (a change sends only what it changes); unknown keys are left behind.
+  if (p.announcements) {
+    for (const kind of ANNOUNCEMENT_KINDS) {
+      const part = (p.announcements as Record<string, unknown>)[kind];
+      if (part && typeof part === "object" && !Array.isArray(part)) Object.assign(out.announcements[kind], pick(part, Object.keys(DEFAULTS.announcements[kind])));
+    }
+  }
   if (p.autopilot !== undefined) out.autopilot = p.autopilot; // replaced whole, and checked whole
   if (p.tuning) Object.assign(out.tuning, p.tuning); // an unknown key stays, for validateSettings to refuse
   if (p.mix) Object.assign(out.mix, p.mix);
@@ -286,7 +312,7 @@ const isInt = (v: unknown, [min, max]: readonly number[]) => Number.isInteger(v)
 const isBool = (v: unknown) => typeof v === "boolean";
 const isWordList = (v: unknown, max: number) =>
   Array.isArray(v) && v.length <= BLOCKED_MAX && v.every((w) => typeof w === "string" && w.trim().length > 0 && w.length <= max);
-// A channel id as YouTube sends it (UC + 22 characters) or the simulator's emulated one: no spaces around, no control characters.
+// A channel id as YouTube sends it (UC + 22 characters) or the control center's emulated one: no spaces around, no control characters.
 const isChannel = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= CHANNEL_MAX && v.trim() === v && !/\p{Cc}/u.test(v);
 const isDates = (v: unknown, keyMax: number) =>
   Boolean(v) && typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length <= BLOCKED_MAX &&
@@ -446,8 +472,14 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   for (const key of Object.keys(LIBRARY_RANGES) as (keyof typeof LIBRARY_RANGES)[]) {
     if (!isInt(library[key], LIBRARY_RANGES[key])) errors.push(`library.${key}: an integer from ${LIBRARY_RANGES[key][0]} to ${LIBRARY_RANGES[key][1]}`);
   }
+  const hours = s.youtube?.silentWarnHours;
+  if (typeof hours !== "number" || !Number.isFinite(hours) || hours < SILENT_WARN_HOURS[0] || hours > SILENT_WARN_HOURS[1]) {
+    errors.push(`youtube.silentWarnHours: hours from ${SILENT_WARN_HOURS[0]} to ${SILENT_WARN_HOURS[1]}`);
+  }
   if (!LIBRARY_SOURCES.includes(library.source)) errors.push(`library.source: ${LIBRARY_SOURCES.join(" or ")}`);
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
+  if (!(LIVELINESS as readonly string[]).includes(s.estelita?.liveliness)) errors.push(`estelita.liveliness: ${LIVELINESS.join(", ")}`);
+  errors.push(...validateAnnouncements(s.announcements));
   // The autopilot plays a genre's own preset: only the enabled genres, never a style.
   errors.push(...sceneAutopilot.tableErrors(s.autopilot, sceneGenres.ORDER));
   errors.push(...rangeErrors("tuning", s.tuning, TUNING_RANGES));

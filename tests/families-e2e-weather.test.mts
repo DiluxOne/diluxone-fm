@@ -21,6 +21,6 @@ test("the fake's weather brings no beach groups in any month, so the E2E suite d
     // 15:00 in Argentina (UTC−3), the busiest hour for groups.
     const date = new Date(Date.UTC(2027, month, 14, 18, 0, 0));
     const plan = FM.families.groupPlan(date, null, weather, "day");
-    assert.equal(plan.maxGroups, 0, `month ${month + 1}: the fake's ${current.temperature_2m} °C brings groups`);
+    assert.equal(plan.may, false, `month ${month + 1}: the fake's ${current.temperature_2m} °C brings groups`);
   }
 });

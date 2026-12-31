@@ -73,7 +73,7 @@ test("C1: people fishing do not move in step: their states and what they do diff
   FM.pier.draw(fakeContext(), { ...FM.beach.PALETTES.night }, 1000, 0.5);
 });
 
-test("C2: a scene that loads at 02:00 in Argentina, clear: the first frame already shows 2 or more fishing, each with a rod and a lantern", () => {
+test("C2: a scene that loads at 02:00 in Argentina, clear: the first frame already shows 2 or more fishing, each with a rod and no lantern", () => {
   const at = new Date("2026-12-20T05:00:00Z"); // 02:00 in Argentina (UTC−3)
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Argentina/Buenos_Aires", hour: "numeric", hourCycle: "h23" }).format(at));
   assert.equal(hour, 2);
@@ -93,17 +93,17 @@ test("C2: a scene that loads at 02:00 in Argentina, clear: the first frame alrea
     for (const s of fishing) {
       const d = drawn.find((x) => x.id === s.id);
       assert.ok(d && d.rod, `fisherman ${s.id} has a rod drawn`);
-      assert.ok(d && d.lantern, `fisherman ${s.id} has a lantern drawn`);
+      assert.deepEqual(Object.keys(d).sort(), ["id", "rod"], `fisherman ${s.id} carries no lantern (#662)`);
     }
   }
 });
 
-test("C2: by day nobody carries a lit lantern, and nobody arriving later is placed: they walk in", () => {
+test("C2: by day everyone has a rod and no lantern, and nobody arriving later is placed: they walk in", () => {
   const { FM, life } = world(6);
   const env = { period: "day", hour: 13, waves: 0.4, light: 1, weather: CLEAR };
   life.update(1 / 30, 0, env, dog);
   FM.pier.draw(fakeContext(), { ...FM.beach.PALETTES.day }, 0, 0.4);
-  assert.ok(FM.pier.fishermen.drawn.every((d) => d.rod && !d.lantern));
+  assert.ok(FM.pier.fishermen.drawn.every((d) => d.rod && !("lantern" in d)));
   const first = new Set(FM.pier.fishermen.states().map((s) => s.id));
   life.trigger("fisherman");
   life.update(1 / 30, 1000, env, dog);
