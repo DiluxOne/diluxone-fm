@@ -57,6 +57,10 @@ export function createDevOverrides() {
     clear() {
       held.clear();
     },
+    // Whether a kind is held now (#619: Estelita's line starts no state while her state is pinned).
+    holds(kind: HeldKind): boolean {
+      return held.has(kind);
+    },
     // The held messages in the fixed order, copies so no caller can change what is held.
     replay(): HeldMessage[] {
       return HELD_KINDS.flatMap((kind) => {

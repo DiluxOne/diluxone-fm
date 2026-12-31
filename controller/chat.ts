@@ -1,19 +1,19 @@
 // Where chat messages come from and where the bot's replies go. YouTube plugs in here later
-// (liveChatMessages.streamList / insert, docs/SPEC.md 4.4); for now the simulator does.
+// (liveChatMessages.streamList / insert, docs/SPEC.md 4.4); for now the control center does.
 import { EventEmitter } from "node:events";
 
 // How the bot's replies are named wherever the radio shows them: "(IA)" is part of the AI disclosure.
-export const BOT_NAME = "DiloFM (IA)";
+export const BOT_NAME = "Dilo Radio (IA)";
 // Every reply the bot posts starts with this: YouTube shows the streaming channel's name on the bot's lines, which
 // may be a person's, so the prefix is what tells viewers the AI wrote it.
 export const BOT_PREFIX = `🤖 ${BOT_NAME}: `;
 // YouTube's limit for a chat message, in characters (counted here in code points, the emoji being one).
 export const REPLY_MAX = 200;
 
-// The prefix from before the radio was renamed DiloFM (#421): recognised on the radio's own lines (the control center's
-// marking, the YouTube echo drop, the near-repeat check), never written.
-export const LEGACY_BOT_PREFIX = "🤖 DiluxOne FM (IA): ";
-const PREFIXES = [BOT_PREFIX, LEGACY_BOT_PREFIX];
+// The prefixes from before the radio was renamed Dilo Radio (#578) and, earlier, DiloFM (#421): recognised on the
+// radio's own lines (the control center's marking, the YouTube echo drop, the near-repeat check), never written.
+export const LEGACY_BOT_PREFIXES: readonly string[] = Object.freeze(["🤖 DiloFM (IA): ", "🤖 DiluxOne FM (IA): "]);
+const PREFIXES = [BOT_PREFIX, ...LEGACY_BOT_PREFIXES];
 
 export function hasBotPrefix(text: string): boolean {
   return PREFIXES.some((p) => text.startsWith(p));
@@ -41,12 +41,12 @@ export function withBotPrefix(text: string, max = REPLY_MAX): string {
   const kept = cut > 0 ? body.slice(0, cut).join("").trimEnd() : body.slice(0, room).join("");
   return BOT_PREFIX + kept;
 }
-// The simulator's channel for the bot: a viewer's emulated one is `sim-` plus their name, so a viewer called "bot"
+// The control center's channel for the bot: a viewer's emulated one is `sim-` plus their name, so a viewer called "bot"
 // never gets this one.
 export const SIM_BOT_CHANNEL = "sim:bot";
 
 // `author` is the display name, only for what is shown (replies, the screen): it is neither unique nor fixed.
-// `channel` is the viewer's stable id (YouTube's `authorDetails.channelId`, an emulated one in the simulator), the
+// `channel` is the viewer's stable id (YouTube's `authorDetails.channelId`, an emulated one in the control center), the
 // only key for who someone is: votes, strikes and blocks.
 export type ChatMessage = {
   id: string;
@@ -70,11 +70,20 @@ export interface ChatSource {
   // Calls onMessage for every new chat message until stop().
   start(onMessage: (message: ChatMessage) => void): void;
   stop(): void;
+  // One fresh read right before the block's vote closes (#587): resolves once what it brought in was delivered, and
+  // never rejects. Without it the close goes on at once.
+  readNow?(): Promise<void>;
+  // True when each message's `at` is when the viewer wrote it (YouTube's publishedAt), not when it was read: the
+  // vote then counts it by that time (#587).
+  readonly publishedTimes?: boolean;
 }
 
 export interface ChatSink {
   // false when the reply was not posted (no live chat, no quota, an error); anything else means it went out.
   send(text: string): Promise<boolean | void> | boolean | void;
+  // The posts the sink can still pay for today and in a whole day (YouTube: the messages' share, #513), when it knows;
+  // the bot's daily room is the lower of this and repliesPerDay (#518).
+  room?(): { left: number; perDay: number };
 }
 
 // Production until YouTube is plugged in: no messages arrive, and replies only go to the log.
@@ -99,7 +108,7 @@ export class PendingYouTubeChat extends EventEmitter implements ChatSource, Chat
   }
 }
 
-// A chat that lives in memory: the simulator page posts viewer messages into it and reads the
+// A chat that lives in memory: the control center's page posts viewer messages into it and reads the
 // bot's replies back from its events ("message" and "reply").
 export class SimulatedChat extends EventEmitter implements ChatSource, ChatSink {
   #onMessage: ((message: ChatMessage) => void) | null = null;

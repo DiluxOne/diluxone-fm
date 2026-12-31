@@ -1,4 +1,4 @@
-// DiloFM's public page: the sections in five tabs below the live numbers (#477, after #417). One panel shows at a
+// Dilo Radio's public page: the sections in five tabs below the live numbers (#477, after #417). One panel shows at a
 // time; the others only carry `hidden`, so site.js keeps painting them live. The chosen tab is the URL hash (a panel
 // id, or an older section's id, which opens the tab that now holds it and scrolls to it, as the live numbers' "Ver
 // más" links do, #491); anything else opens "how".

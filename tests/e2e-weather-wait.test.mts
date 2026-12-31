@@ -32,11 +32,13 @@ test("the Hora y clima test waits on the palette's and the weather's settled sta
   assert.match(loop, /data-weather-settled/);
 });
 
-test("the Hora y clima test compares the sun's spot with the median of its own row, never one sky pixel", () => {
+test("the Hora y clima test compares the sun's five spots with the median of their row, never one pixel with another", () => {
   const text = body();
   // A drifting band or cloud on one pixel cannot decide it: several points on y 96, spread across the frame.
   assert.match(text, /median\(/, "it takes the median of the sun's row");
   assert.match(text, /\[\s*x\s*,\s*96\s*\]/, "the row's points sit on y 96, the sun's row");
-  assert.match(text, /Math\.abs\(lum\(sun\) - rowLum\)/, "the sun is compared with the row's median");
-  assert.doesNotMatch(text, /Math\.abs\(lum\(sun\) - lum\(sky\)\)/, "never with a single sky pixel");
+  // Nor one on a single point of where the sun was (#646): the five of e2e/helpers/sun-hidden.mts decide.
+  assert.match(text, /pixels\(\[SKY, \.\.\.SUN_POINTS\]\)/, "the sun's five points are sampled");
+  assert.match(text, /const spots = sun\.map\(lum\);\s*expect\(sunHidden\(spots, rowLum\)/, "all five are compared with the row's median");
+  assert.doesNotMatch(text, /Math\.abs\(lum\(sun/, "never one point on its own");
 });

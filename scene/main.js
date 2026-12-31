@@ -13,6 +13,8 @@
   const TRACK_MINUTES = 5;
 
   const state = {
+    // The Piloto automático table the controller sent (#529); null runs today's schedule (autopilot.js DEFAULT_TABLE).
+    autopilotTable: null,
     target: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto", genre: "bossa", vibe: "chill", bpm: 84 },
     waves: 0.5,
     bpm: 84,
@@ -24,6 +26,7 @@
     trackEndsAt: 0,
     controllerTracks: false, // the controller's composer is sending the sheets
     roundSeen: false, // before the first round the controller composes for the autopilot's hour, so the scene plays it
+    scheduleMusic: null, // the controller's music for the hour (#561), while connected; null: the scene's own schedule
     history: [], // summaries of the last sheets, so a new one does not repeat them
     controllerSheet: null, // the controller's last sheet that played ({ sheet, number }), for an engine restart
     // Dev center only: a state or music chosen "a mano" holds until "auto"; null means rounds and autopilot decide.
@@ -95,16 +98,24 @@
 
   // Development only (the controller's hello says so): what the scene is doing right now, read-only, for the E2E
   // contract suite and anyone poking at the dev center. Production never defines it.
+  let lastPeriod = null; // the period of the day as of the last frame
   function debugState() {
     const e = estelita.info();
     return {
       target: { ...state.target },
       mode: state.mode,
-      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y },
+      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y, focus: e.focus, ...(e.whim && { whim: e.whim }) },
       friend: FM.life.friend,
+      families: FM.life.families,
       visiting: FM.life.visiting,
       density: FM.life.density,
+      turn: FM.life.turn, // whose turn it is on the beach, and whether a visit pauses it (#656): a kind, no names
+      sheltering: life.sheltering, // under the umbrella from the rain (#634's E2E)
       clock: { ...state.clock },
+      // The people fishing on the pier (#576): how many, and what each is doing (no look, no position).
+      pier: FM.pier && FM.pier.fishermen ? { period: lastPeriod, count: FM.pier.fishermen.count(), fishing: FM.pier.fishermen.fishing(), states: FM.pier.fishermen.states().map((s) => ({ state: s.state, act: s.act, leaving: s.leaving })) } : null,
+      track: { ...state.track },
+      library: state.library ? { ...state.library } : null, // the library track on air (#561), its id alone
     };
   }
   function exposeDebug() {
@@ -237,9 +248,17 @@
     return state.autopilotEnabled && (!state.connected || state.mode === "autopilot" || state.mode === "off" || !state.roundSeen);
   }
 
+  // The hour's proposal: waves and Estelita from the local schedule, and the music the controller decided for the
+  // hour while connected (#561: the genre the library plays), else the scene's own schedule.
+  function scheduleProposal() {
+    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now(), state.estelitaEverySec), undefined, undefined, state.autopilotTable);
+    if (state.connected && state.scheduleMusic) proposal.music = { ...state.scheduleMusic };
+    return proposal;
+  }
+
   function runAutopilot() {
     if (!autopilotActive()) return;
-    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now()));
+    const proposal = scheduleProposal();
     const key = JSON.stringify(proposal);
     if (key === state.lastAutopilot) return;
     state.lastAutopilot = key;
@@ -252,8 +271,13 @@
       applyExternal(m);
       overlay.round(m.screen);
       mirror({ round: String(m.round) });
+    } else if (m.type === "schedule") {
+      state.scheduleMusic = m.music;
+      runAutopilot();
     } else if (m.type === "greetings") {
       overlay.greetings(m.items);
+      // A greeting to Estelita (#514) has her react: the controller marks only the bubbles new in this message.
+      if (m.items.some((g) => g.toEstelita)) estelita.greeted();
     } else if (m.type === "track") {
       setTrack(m.number, m.title);
     } else if (m.type === "library_track") {
@@ -279,7 +303,11 @@
       syncCursor();
       reportControl();
     } else if (m.type === "messages") {
-      overlay.messages(m.items, Date.now(), { panel: m.panel, order: m.order });
+      overlay.messages(m.items, Date.now(), { panel: m.panel, order: m.order, size: m.size });
+    } else if (m.type === "beach") {
+      // "Estelita y la playa" (#530): the beach's life, and how often Estelita changes activity on autopilot.
+      state.estelitaEverySec = m.estelitaEverySec;
+      FM.life.setBeach({ density: m.lifeDensity, peopleMax: m.peopleMax, friends: m.friends, friendPauseMin: m.friendPauseMin });
     } else if (m.type === "status") {
       state.mode = m.mode;
       state.lastAutopilot = "";
@@ -296,12 +324,31 @@
       overlay.vote(m);
     } else if (m.type === "block") {
       overlay.block(m.endsAt);
+    } else if (m.type === "estelita") {
+      // A state her line started (#619): her state alone, so the scene's autopilot and the music on air go on.
+      const t = state.target;
+      applyExternal({ scene: { ...(state.external.scene || { waves: t.waves, time_of_day: t.time_of_day }), estelita: m.state } });
+    } else if (m.type === "estelita_outing") {
+      // The chat took her out in the rain (#618): a state of the catalog only, anything else is ignored.
+      if (FM.life.outing) FM.life.outing(m.state);
     } else if (m.type === "chat_replied") {
       overlay.reply();
     } else if (m.type === "music_rebuild") {
       onRebuildRequest();
     } else if (m.type === "audio") {
       onAudioQuality(m.quality);
+    } else if (m.type === "liveliness") {
+      estelita.setLiveliness(m.level); // her next whim comes at the new pace (#556)
+    } else if (m.type === "mix") {
+      // The volumes an admin set (#529): each ramps over a second, never a jump.
+      if (typeof music.setVolume === "function") music.setVolume(m.musicDb);
+      if (typeof sfx.setVolume === "function") sfx.setVolume(m.effectsDb);
+    } else if (m.type === "autopilot") {
+      // A table that is not one keeps the last good one (or today's): a bad message never stops the music.
+      if (autopilot.validTable(m.table)) {
+        state.autopilotTable = m.table;
+        runAutopilot();
+      }
     } else if (m.type === "next_pass") {
       mirror({ nextPass: String(m.seconds) });
     } else if (m.type === "dev") {
@@ -315,6 +362,7 @@
     state.connected = connected;
     state.lastAutopilot = "";
     state.roundSeen = false;
+    state.scheduleMusic = null;
     if (!connected) state.controllerTracks = false;
     if (!connected) overlay.nap(false);
     panel.sync();
@@ -338,6 +386,11 @@
     const scene = (s) => ({ waves: t.waves, estelita: t.estelita, time_of_day: t.time_of_day, ...s });
     const tune = (s) => ({ genre: t.genre, ...(t.style && (!s.genre || s.genre === t.genre) && { style: t.style }), vibe: t.vibe, bpm: t.bpm, ...s });
     if (m.command === "estelita_act") FM.estelita.act(m.action);
+    else if (m.command === "estelita_whim") {
+      // A moment of her own, now (#556); in the rain she stays under the umbrella, and the feed says why.
+      const done = FM.estelita.whim(m.whim);
+      if (!done || !done.ok) FM.activity.emit({ kind: "estelita_whim_skipped", whim: m.whim, reason: done && done.reason });
+    }
     else if (m.command === "estelita_state") pinState(m.state);
     else if (m.command === "life") FM.life.trigger(m.kind);
     else if (m.command === "friend_routine") {
@@ -396,7 +449,7 @@
     sendToController({
       type: "scene_state",
       // Her pose right now, so the dev center can say "está durmiendo: la despierto y …" before you click.
-      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still },
+      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still, ...(FM.life && FM.life.sheltering && { sheltering: true }) },
       music: { manual: Boolean(state.manual.music), genre: t.genre, ...playingStyle(), vibe: t.vibe, bpm: t.bpm },
       clock: { forced: state.clock.hour !== null || state.clock.speed !== 1, hour: state.clock.hour, speed: state.clock.speed },
       mode: state.mode,
@@ -414,7 +467,7 @@
   function freshStream() {
     clock.setFake(null);
     FM.life.clear();
-    FM.life.setDensity(1);
+    FM.life.setDensity(null); // back to the saved density (#530)
     overlay.greetings([]);
     overlay.screen("");
     overlay.nap(false);
@@ -424,7 +477,7 @@
     state.manual = { estelita: null, music: null };
     state.roundSeen = false;
     state.clock = { hour: null, speed: 1 };
-    applyExternal(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now())));
+    applyExternal(scheduleProposal());
     state.track = { number: 0, title: "" };
     nextLocalTrack();
     overlay.tick(Date.now());
@@ -656,7 +709,7 @@
 
   // ---- audio -------------------------------------------------------------------------------------------
 
-  // Dev mute toggle: in the panel, inside the simulator's iframe, or while the browser blocks the audio.
+  // Dev mute toggle: in the panel, inside the control center's iframe, or while the browser blocks the audio.
   // On air (autoplay flag, no params) it never shows.
   const muteButton = document.getElementById("mute");
   function syncMute() {
@@ -746,8 +799,9 @@
 
     FM.skyWeather.update(dt, t);
     const period = periodNow();
+    lastPeriod = period;
     const P = FM.skyWeather.adjust(palette(period, now));
-    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
+    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, hour: clock.argentinaHour(), life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());
     beach.draw(ctx, P, t, state.waves, { umbrella: false });

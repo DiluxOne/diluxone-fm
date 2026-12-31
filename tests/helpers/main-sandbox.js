@@ -129,7 +129,7 @@ function mainSandbox(options = {}) {
   };
   FM.autopilot = {
     proposal: record("autopilot.proposal", () => JSON.parse(JSON.stringify(proposal))),
-    currentBlock: () => "block",
+    currentBlock: record("autopilot.currentBlock", () => "block"),
   };
   FM.director = {
     watchdog: (o) => ((watchdog.options = o), { hold: record("watchdog.hold"), check: record("watchdog.check", () => (watchdog.silent === true ? "replay" : watchdog.silent)) }),
@@ -173,6 +173,7 @@ function mainSandbox(options = {}) {
     interaction: record("life.interaction"),
     trigger: record("life.trigger"),
     setDensity: record("life.setDensity"),
+    setBeach: record("life.setBeach"),
     clear: record("life.clear"),
     friend: null,
     visiting: null,
@@ -186,8 +187,10 @@ function mainSandbox(options = {}) {
       update: record("estelita.update"),
       draw: record("estelita.draw"),
       drawShadow: record("estelita.drawShadow"),
+      setLiveliness: record("estelita.setLiveliness", () => true),
     }),
     act: record("estelita.act"),
+    whim: record("estelita.whim", () => ({ ok: true })),
   };
   FM.music = {
     create: () => ({

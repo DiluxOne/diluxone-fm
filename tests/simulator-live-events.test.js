@@ -1,4 +1,4 @@
-// The control center's one live event stream (simulator/live-events.js, #457): every page of the control center open
+// The control center's one live event stream (admin/live-events.js, #457): every page of the control center open
 // in the browser shares one EventSource. One page leads (the Web Locks API), holds the stream and relays every event
 // to the others over a BroadcastChannel; when it closes another takes over. Without locks or BroadcastChannel each
 // page opens its own stream, as before. Several pages are several jsdom windows sharing a fake browser: its locks,
@@ -178,7 +178,7 @@ test("C2: without locks or BroadcastChannel each page opens its own stream, one 
 test("C2: the control center's scripts all listen through the shared stream", () => {
   const fs = require("node:fs");
   const path = require("node:path");
-  const dir = path.join(__dirname, "..", "simulator");
+  const dir = path.join(__dirname, "..", "admin");
   for (const file of ["app.js", "music-controls.js", "engine-controls.js"]) {
     const source = fs.readFileSync(path.join(dir, file), "utf8");
     assert.doesNotMatch(source, /new EventSource\(/, `${file} opens no stream of its own`);

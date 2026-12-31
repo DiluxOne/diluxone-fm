@@ -21,6 +21,7 @@
   const MOODS = { play: ["yip"], night: ["soft"] };
   const BARK = { sets: ["single", "double"], weights: { single: 3, double: 1 }, steps: [-1, -0.5, 0, 0.5, 1], gainDb: 2, cutoff: 5000, far: 3000 };
   const MASTER_DB = -13; // under the music
+  const EFFECTS_RANGE = [-24, 6]; // the admin's effects volume (controller/settings.ts MIX_RANGES)
   // level ≤ 1 keeps the thunder at or under the bus; the cutoffs stay well under 5 kHz (nothing harsh).
   const THUNDER = { level: 0.85, cutoff: 900, tail: 250, length: [2.5, 6] };
 
@@ -35,6 +36,8 @@
     let loading = false;
     let last = null; // the take and pitch step of the last bark
     let out = null;
+    // The effects volume (#529, the controller's `mix.effectsDb`, −24 to +6 dB) on top of MASTER_DB, ramped over 1 s.
+    let effectsDb = 0;
 
     function load() {
       const Tone = root.Tone;
@@ -55,7 +58,7 @@
     }
     // The bus under the music, made once the first sound plays.
     function bus(Tone) {
-      if (!out) out = new Tone.Volume(MASTER_DB).toDestination();
+      if (!out) out = new Tone.Volume(MASTER_DB + effectsDb).toDestination();
       return out;
     }
     function ready() {
@@ -86,6 +89,13 @@
     }
 
     return {
+      // The effects volume in dB (#529): barks and thunder together, ramped so it never jumps.
+      setVolume(db) {
+        if (typeof db !== "number" || !Number.isFinite(db)) return;
+        effectsDb = Math.max(EFFECTS_RANGE[0], Math.min(EFFECTS_RANGE[1], db));
+        if (out) out.volume.rampTo(MASTER_DB + effectsDb, 1);
+      },
+      volume: () => effectsDb,
       // kind: one of VOICES; pan -1..1; distance 0 (here) .. 1 (far down the beach); mood: "play" (the yip),
       // "night" (the soft one), else a single or a double bark.
       bark(kind, opts) {
@@ -137,5 +147,5 @@
     };
   }
 
-  FM.sfx = { create, VOICES, MOODS, BARK, THUNDER };
+  FM.sfx = { create, VOICES, MOODS, BARK, THUNDER, MASTER_DB };
 })(typeof self !== "undefined" ? self : this);

@@ -290,3 +290,44 @@ test("C6: Registros' Lo entendió mal saves a case from a recent round, listed i
   expect((await stack.get("/api/review")).data.items).toHaveLength(before - 1);
   expect(errors).toEqual([]);
 });
+
+// #531 C6: rows per page, the toasts' length and Inicio's refresh are this browser's own preferences, chosen in Datos
+// y retención and kept in its localStorage, never sent to the server; with 50 rows a page, Seguridad shows 50.
+test("#531 C6: rows per page set to 50 in Datos y retención make Seguridad show 50 rows in this browser", async ({ page }) => {
+  const errors = consoleErrors(page);
+  const posts: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST") posts.push(new URL(r.url()).pathname);
+  });
+  const datos = await open(page, "datos");
+  const card = datos.locator("#prefs-card");
+  await expect(card.getByRole("heading", { name: "En este navegador" })).toBeVisible();
+  await expect(card.getByLabel("Filas por página")).toHaveValue("25");
+  await card.getByLabel("Filas por página").selectOption("50");
+  await expect(page.locator("#toasts")).toContainText("Guardado en este navegador");
+  await card.getByLabel("Avisos en pantalla").selectOption("6");
+  await card.getByLabel("Actualizar Inicio cada").selectOption("120");
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("fm.prefs"))) ?? "null")).toEqual({ rowsPerPage: 50, toastSeconds: 6, homeRefreshSeconds: 120 });
+  expect(posts, "the preferences never reach the server").toEqual([]);
+
+  // The last 28 days hold more than 50 events (the seed's 57 and the admin's own).
+  const section = await open(page, "seguridad");
+  const rows = section.locator("#security-table tbody tr");
+  const lastMonth = async () => {
+    await section.locator("#sec-from").fill(day(27));
+    await section.locator("#sec-to").fill(day(0));
+    await section.locator("#sec-apply").click();
+  };
+  await lastMonth();
+  await expect(rows).toHaveCount(50);
+  expect(Number((await section.locator("#security-count").textContent())?.replace(/\D/g, ""))).toBeGreaterThan(50);
+  // Kept after a reload, in this browser.
+  await page.reload();
+  await lastMonth();
+  await expect(rows).toHaveCount(50);
+  const again = await open(page, "datos");
+  await expect(again.locator("#pref-rows")).toHaveValue("50");
+  await expect(again.locator("#pref-toast")).toHaveValue("6");
+  await expect(again.locator("#pref-home-refresh")).toHaveValue("120");
+  expect(errors).toEqual([]);
+});

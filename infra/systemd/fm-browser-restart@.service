@@ -1,0 +1,14 @@
+# Restarts station %i's browser, then its stream, when its on-air watchdog asks (fm-browser-restart@.path, #347, #599):
+# a browser restart alone sends ffmpeg's PulseAudio timestamps backward and the live stutters until the stream restarts
+# too, so this restarts both (fm-stream@ is After= fm-browser@). The page's own recoveries never get here.
+# It names only %i's units, runs one fixed command and never reads the trigger file, so diluxone gains no other power
+# and still has no sudo. At most 2 starts every 15 minutes, per station.
+[Unit]
+Description=DiloFM %i: restart for the music watchdog (browser)
+StartLimitIntervalSec=900
+StartLimitBurst=2
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart fm-browser@%i.service fm-stream@%i.service
+NoNewPrivileges=yes

@@ -78,7 +78,7 @@ files.sort((a, b) => a.lines - b.lines || b.total - a.total);
 const fmt = (n) => `${n.toFixed(1).padStart(5)}%`;
 console.log("lines   branches  file");
 for (const f of files) console.log(`${fmt(f.lines)}  ${fmt(f.branches)}  ${f.file}`);
-// Per folder (controller/, scene/, simulator/), so one area's progress is not lost in the grand total.
+// Per folder (controller/, scene/, admin/), so one area's progress is not lost in the grand total.
 const folders = {};
 for (const f of files) {
   const dir = f.file.split("/")[0];
