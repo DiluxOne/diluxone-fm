@@ -43,7 +43,7 @@ export default defineConfig({
   timeout: realBrain ? 300_000 : 90_000,
   expect: { timeout: realBrain ? 60_000 : 20_000 },
   retries: process.env.CI ? 1 : 0,
-  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
+  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }], ["./e2e/helpers/others-running.ts"]],
   outputDir: e2eOutputDir(rootWritable),
   use: {
     browserName: "chromium",
@@ -52,8 +52,8 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   // The music engine's spec (#462) measures silences on the browser's audio thread, which other workers' stacks starve,
-  // so it is the last project: Playwright hands out spec files in this order, and it starts once every other one has
-  // started, next to the last ones still running and then alone. It never depends on "suite": with --shard (ci.yml's 3
+  // so it is the last project: Playwright hands out spec files in this order, and it waits for the ones still
+  // running to end before it starts its stack (e2e/helpers/others-running.ts). It never depends on "suite": with --shard (ci.yml's 3
   // parts, #644) a project another one depends on runs whole in one part and not at all in the rest.
   projects: [
     { name: "suite", testIgnore: MUSIC_SPEC },

@@ -9,6 +9,10 @@ import { startStack, type Stack } from "./stack";
 import { openTool } from "./helpers/lab";
 import { catalog, longestSilence, namesPresetInstruments, newTrackSounded, pageNow, presetInstruments, probe, readSamples, startSampler, watchMusicStates, type Instruments } from "./helpers/music-probe";
 import { CLOCK_WAIT_MS, keepsUp, slowClockReason } from "./helpers/slow-clock.mts";
+import { othersLeft } from "./helpers/others-running";
+
+// How long it waits for the run's other tests to end before it measures anyway (the clock's own wait comes after).
+const OTHERS_WAIT_MS = 10 * 60_000;
 
 let stack: Stack;
 let scene: Page;
@@ -27,7 +31,10 @@ async function tooSlow(): Promise<string | null> {
 }
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(240_000); // the stack, the first load probe (60 s at most) and the clock's wait (60 s at most)
+  // The other workers' last specs, then the stack, the first load probe and the clock's wait (60 s at most each).
+  test.setTimeout(OTHERS_WAIT_MS + 240_000);
+  const alone = Date.now() + OTHERS_WAIT_MS;
+  while (othersLeft() > 0 && Date.now() < alone) await new Promise((r) => setTimeout(r, 1_000));
   stack = await startStack("development");
   scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   reports = watchMusicStates(scene);
