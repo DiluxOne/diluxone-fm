@@ -11763,6 +11763,7 @@
     {
       "glob": "scripts/test-select.mjs",
       "unit": [
+        "tests/changed-coverage.test.mts",
         "tests/ci-verdict.test.mts",
         "tests/test-map.test.mts",
         "tests/test-selection.test.mts"

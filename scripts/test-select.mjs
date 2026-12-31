@@ -159,17 +159,23 @@ function nameStatusPaths(out) {
 export function parseChangedLines(diff) {
   const lines = {};
   let file = null;
+  let body = 0; // the hunk's lines still to come: they are content, whatever they look like
   for (const line of diff.split("\n")) {
+    if (body > 0) {
+      if (!line.startsWith("\\")) body--;
+      continue;
+    }
     if (line.startsWith("+++ ")) {
       const name = line.slice(4);
       file = name === "/dev/null" ? null : name.replace(/^b\//, "");
       continue;
     }
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
-    if (hunk && file) {
-      const start = Number(hunk[1]);
-      const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
-      if (count) (lines[file] ??= []).push(...Array.from({ length: count }, (_, k) => start + k));
+    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (hunk) {
+      const start = Number(hunk[2]);
+      const count = Number(hunk[3] ?? 1);
+      body = Number(hunk[1] ?? 1) + count;
+      if (file && count) (lines[file] ??= []).push(...Array.from({ length: count }, (_, k) => start + k));
     }
   }
   return lines;
@@ -180,7 +186,7 @@ export async function changeSince(cwd, base, { worktree = false } = {}) {
   const range = worktree ? [base] : [base, "HEAD"];
   const names = await git(cwd, ["diff", "--name-status", "-z", "-M", ...range, "--"]);
   const paths = nameStatusPaths(names);
-  const diff = await git(cwd, ["diff", "-U0", "--no-color", "--no-ext-diff", "-M", ...range, "--"]);
+  const diff = await git(cwd, ["-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", ...range, "--"]);
   const changedLines = parseChangedLines(diff);
   if (worktree) {
     const untracked = (await git(cwd, ["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean);

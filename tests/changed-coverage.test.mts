@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { changedCoverage, parseLcov } from "../scripts/changed-coverage.mjs";
+import { changeSince, parseChangedLines } from "../scripts/test-select.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const target = JSON.parse(fs.readFileSync(path.join(ROOT, "coverage.config.json"), "utf8")).target;
@@ -79,4 +80,27 @@ test("C7: coverage-report.mjs --scope changed passes saying no test ran when the
   const bad = spawnSync(process.execPath, [path.join(ROOT, "scripts/coverage-report.mjs"), "--scope", "changed"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(bad.status, 1, "the changed scope needs the selection");
   assert.match(bad.stderr, /--selection/);
+});
+
+test("C7: a changed line that looks like a diff header stays a line, and a path outside ASCII keeps its name", async () => {
+  const diff = ["--- a/scene/a.js", "+++ b/scene/a.js", "@@ -2 +2,2 @@", "-x", "+++ counter;", "+y", "@@ -9,0 +11 @@", "+z", ""].join("\n");
+  assert.deepEqual(parseChangedLines(diff), { "scene/a.js": [2, 3, 11] });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "changed-lines-"));
+  try {
+    const git = (...args: string[]) => {
+      const r = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    git("init", "-q");
+    for (const [k, v] of [["user.email", "t@example.invalid"], ["user.name", "t"], ["commit.gpgsign", "false"], ["diff.mnemonicPrefix", "true"]]) git("config", k, v);
+    fs.writeFileSync(path.join(dir, "ñandú.js"), "a\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "a");
+    fs.writeFileSync(path.join(dir, "ñandú.js"), "a\nb\n");
+    const change = await changeSince(dir, git("rev-parse", "HEAD"), { worktree: true });
+    assert.deepEqual(change, { paths: ["ñandú.js"], changedLines: { "ñandú.js": [2] } });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
