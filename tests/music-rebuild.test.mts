@@ -175,8 +175,9 @@ test("C3: a rebuild makes a new audio context at the scene's rate, plays the she
   assert.notEqual(second.rawContext, first.rawContext, "a new audio context, not the same one wrapped again");
   // #462: the old room plays on until the new one's first bar, and fades out over it.
   assert.notEqual(first.rawContext.state, "closed", "the old one still plays while the new one comes in");
-  // The new track's bar line (at most a bar and a half away), its first bar and the margin: about 6 s at 96 bpm.
-  t.mock.timers.tick(10_000);
+  // The new track's bar line (at most a bar and a half away), its first bar and the margin, about 6 s at 96 bpm, and
+  // the wait for the old clock's fade, which these mocked seconds do not move: stepped, so each check comes.
+  for (let ms = 0; ms < 12_000; ms += 250) t.mock.timers.tick(250);
   await new Promise((r) => setImmediate(r));
   // Its close() settles on the audio thread: up to 2 s of real time.
   for (const until = Date.now() + 2000; Date.now() < until && first.rawContext.state !== "closed"; ) await new Promise((r) => setImmediate(r));
@@ -190,6 +191,57 @@ test("C3: a rebuild makes a new audio context at the scene's rate, plays the she
   // Disposed (its ticker and its audio closed), so the test process can end.
   Tone.setContext(new Tone.OfflineContext(2, 0.1, 24000), true);
 });
+
+// The old track's fade is scheduled on its own context's clock, which lags real time in the very case the watchdogs
+// rebuild for (#462): the old room is closed once that clock reaches the fade's end, and a stopped one never holds it.
+for (const { rate, name } of [{ rate: 0.7, name: "a slow clock ends its fade" }, { rate: 0, name: "a stopped clock is not waited for" }]) {
+  test(`C3 (#462): the room a rebuild replaced is not cut mid-fade: ${name}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    const { Tone, FM } = require("./helpers/web-audio.js");
+    require("../scene/samples/samples.js");
+    require("../scene/instruments.js");
+    require("../scene/genres.js");
+    require("../scene/sheet.js");
+    require("../scene/music.js");
+    const sheet = FM.sheet.generate({ genre: "cumbia", vibe: "upbeat", bpm: 96, minutes: 2, seed: 7 });
+    const music = FM.music.create();
+    await music.start();
+    music.set({ genre: "cumbia", vibe: "upbeat", bpm: 96 });
+    music.playSheet(sheet);
+    const old = Tone.getContext();
+    let elapsed = 0; // the page's seconds, moved with the mocked timers
+    const base = old.now();
+    old.now = () => base + elapsed * rate;
+    let fadeEnds = 0;
+    const ramp = Tone.Param.prototype.linearRampTo;
+    Tone.Param.prototype.linearRampTo = function (value: number, seconds: number, at: number) {
+      if (this.context === old && value === 0) fadeEnds = Math.max(fadeEnds, at + seconds);
+      return ramp.call(this, value, seconds, at);
+    };
+    t.after(() => {
+      Tone.Param.prototype.linearRampTo = ramp;
+      Tone.setContext(new Tone.OfflineContext(2, 0.1, 24000), true);
+    });
+    let closed: { clock: number; elapsed: number } | null = null;
+    const dispose = old.dispose.bind(old);
+    old.dispose = () => {
+      closed ??= { clock: old.now(), elapsed };
+      return dispose();
+    };
+    const rebuilt = music.rebuild(sheet);
+    t.mock.timers.tick(500);
+    await rebuilt;
+    assert.ok(fadeEnds > base, "the old track fades out on its own clock");
+    for (let i = 0; i < 200 && !closed; i++) {
+      elapsed += 0.1;
+      t.mock.timers.tick(100);
+    }
+    assert.ok(closed, "the old room is closed");
+    const at = closed as { clock: number; elapsed: number };
+    if (rate > 0) assert.ok(at.clock >= fadeEnds, `closed at ${at.clock} on its clock, its fade ends at ${fadeEnds}`);
+    assert.ok(at.elapsed <= fadeEnds - base + 4.2, `closed ${at.elapsed} s after the rebuild at most 4 s past the fade`);
+  });
+}
 
 test("C3: a rebuild forgets the old context's late notes, so they never come back once the new clock reaches their times", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });

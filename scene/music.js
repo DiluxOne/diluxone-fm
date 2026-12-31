@@ -1169,6 +1169,8 @@
     // The room a rebuild replaced (#462): its context, its graph, its tracks and its library voice, playing until
     // the new room comes in, then faded out and closed. One at a time: a rebuild during a handover closes the last.
     let handover = null;
+    const HANDOVER_CHECK = 0.25;
+    const HANDOVER_LATE_MAX = 3;
     function closeRoom(room) {
       if (!room) return;
       if (handover === room) handover = null;
@@ -1187,10 +1189,19 @@
       }
     }
     // The old room keeps playing for `after` seconds (until the new one's first bar), then fades out over `fade`.
+    // The fade runs on the old context's clock, which may lag real time (what the watchdogs rebuild for): the room is
+    // closed once that clock is past it, and at most HANDOVER_LATE_MAX seconds late, so a stopped one never holds it.
     function handOver(room, after, fade) {
+      const faded = room.context.now() + after + fade;
       for (const e of room.engines) e.fadeOutAndDispose(fade, room.context.now() + after);
       if (room.lib) fadeOutVoice(room.lib, fade, after);
-      room.timer = setTimeout(() => closeRoom(room), (after + fade + 0.5) * 1000);
+      let waited = 0;
+      const close = () => {
+        if (room.context.now() >= faded || waited >= HANDOVER_LATE_MAX) return closeRoom(room);
+        waited += HANDOVER_CHECK;
+        room.timer = setTimeout(close, HANDOVER_CHECK * 1000);
+      };
+      room.timer = setTimeout(close, (after + fade + 0.5) * 1000);
     }
 
     // The watchdogs' first step (#428, scene/director.js and the controller's music_rebuild), and a new Audio

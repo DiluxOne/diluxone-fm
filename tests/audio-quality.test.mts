@@ -195,7 +195,9 @@ test("a new quality rebuilds the music on a new audio context at its rate; the s
   assert.equal(second.rawContext.sampleRate, 24000);
   // #462: the old room plays on until the new track comes in, fades out over its first bar, and is then closed.
   assert.notEqual(first.rawContext.state, "closed", "the old one plays while the new one comes in");
-  t.mock.timers.tick(10_000);
+  // The new track's bar line (at most a bar and a half away), its first bar and the margin, about 6 s at 96 bpm, and
+  // the wait for the old clock's fade, which these mocked seconds do not move: stepped, so each check comes.
+  for (let ms = 0; ms < 12_000; ms += 250) t.mock.timers.tick(250);
   for (const until = Date.now() + 2000; Date.now() < until && first.rawContext.state !== "closed"; ) await new Promise((r) => setImmediate(r));
   assert.equal(first.rawContext.state, "closed", "the old one is closed once the new one came in");
   assert.equal(music.current(), sheet, "the same sheet plays on");
