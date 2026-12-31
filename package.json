@@ -13,8 +13,11 @@
     "vendor": "node scripts/vendor.js",
     "library:import": "node scripts/library-import.mjs",
     "data:export": "node scripts/data-export.mjs",
+    "data:backup": "node scripts/data-backup.mjs",
     "data:import": "node scripts/data-import.mjs",
+    "data:migrate-sqlite": "node scripts/data-migrate-sqlite.mjs",
     "library:name": "node scripts/library-name.mjs",
+    "library:migrate": "node scripts/library-migrate.mjs",
     "test": "node --test --test-concurrency=4 \"tests/**/*.test.{js,mts}\" && node --test --test-concurrency=1 tests/music-render-cost.test.cjs tests/music-render-load.test.cjs",
     "e2e": "playwright test",
     "dev": "node controller/simulate.ts",
@@ -29,18 +32,24 @@
     "e2e:selected": "node scripts/run-selected.mjs --suite e2e .test-selection/selection.json"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@azure/identity": "^4.14.1",
+    "@azure/storage-blob": "^12.34.0",
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
-    "ajv": "^8.20.0",
-    "better-sqlite3": "^13.2.0",
-    "ws": "^8.23.2"
+    "ajv": "^8.21.0",
+    "jsfive": "^0.4.2",
+    "pg": "^8.23.1",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@playwright/test": "1.66.0",
+    "@electric-sql/pglite": "0.6.4",
+    "@electric-sql/pglite-socket": "0.3.5",
+    "@playwright/test": "1.66.1",
+    "@types/pg": "^8.23.1",
     "jsdom": "^31.3.0",
-    "monocart-coverage-reports": "3.3.1",
+    "monocart-coverage-reports": "3.3.3",
     "node-web-audio-api": "2.3.0",
     "tone": "15.1.22"
   }

@@ -42,9 +42,17 @@ function frameFile(t: { after: (fn: () => void) => void }) {
   return path.join(dir, "frame.jpg");
 }
 
+// Writes the frame stamped with the process's clock, as fm-stream's file is on the machine whose clock the controller
+// reads: a test run with its clock moved (tests/helpers/shift-clock.mjs, #566) still sees a frame written now.
+function writeFrame(file: string, bytes: Buffer) {
+  fs.writeFileSync(file, bytes);
+  const now = new Date();
+  fs.utimesSync(file, now, now);
+}
+
 test("C1: a frame written now is served by GET /api/monitor/frame as the configured file's bytes, live and at most 10 s old", async (t) => {
   const file = frameFile(t);
-  fs.writeFileSync(file, JPEG);
+  writeFrame(file, JPEG);
   const s = await server(t, file);
 
   const status = await s.get("/api/monitor/frame-status");
@@ -80,7 +88,7 @@ test("C1: a frame rewritten later is the one served, with its new time", async (
   assert.equal(before.state, "live");
   assert.ok(before.ageMs >= 7_000, `ageMs ${before.ageMs}`);
   const next = Buffer.concat([JPEG, Buffer.from("next")]);
-  fs.writeFileSync(file, next);
+  writeFrame(file, next);
   const after = JSON.parse((await s.get("/api/monitor/frame-status")).body.toString("utf8"));
   assert.ok(after.at > before.at, "a newer frame");
   assert.ok(after.ageMs < before.ageMs);

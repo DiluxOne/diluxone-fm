@@ -11,3 +11,6 @@ coverage/
 ux-review/
 .test-selection/
 junit/
+radio.env
+db.env
+tunnel.env

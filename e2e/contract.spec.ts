@@ -3,7 +3,7 @@
 // (scene/main.js), inside Laboratorio's scene iframe.
 import { test, expect, type Page, type FrameLocator } from "@playwright/test";
 import { startStack, type Stack } from "./stack";
-import { resetStream, sceneEval, watchScene } from "./helpers/lab";
+import { resetStream, sceneEval, sceneStep, watchScene } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -52,15 +52,30 @@ test("FM.debug.state() exists in development and is read-only data", async () =>
 });
 
 test("#132: a friend's 'pelea cara a cara' wakes Estelita up and they play", async () => {
-  await putToSleep();
-  // Laboratorio · Estelita y visitas · "pelea cara a cara" sends this.
-  await dev({ command: "estelita_state", state: "auto" });
-  await dev({ command: "friend_routine", routine: "wrestle" });
-  // The friend comes and starts the routine… (off its leash once another loose dog has passed, #368)
-  await expect.poll(async () => (await state()).friend?.routine, { timeout: 60_000, intervals: [500] }).toBe("wrestle");
-  // …and Estelita must be awake for it, within a few seconds.
-  await expect.poll(async () => (await state()).estelita.asleep, { timeout: 10_000, intervals: [500] }).toBe(false);
+  // A scene that reloads in the middle (its music watchdog does under load) loses the friend with its document, and
+  // a routine is a one-shot command: the step starts over on the new one. Its waits take up to 70 s, so the test has
+  // room for one restart; muted (held across a reload, #465) so the music watchdog of a loaded runner stays quiet.
+  test.setTimeout(240_000);
+  await dev({ command: "mute", muted: true });
+  try {
+    await friendWakesHer();
+  } finally {
+    await dev({ command: "mute", muted: false });
+  }
 });
+
+async function friendWakesHer() {
+  await sceneStep(page, async () => {
+    await putToSleep();
+    // Laboratorio · Estelita y visitas · "pelea cara a cara" sends this.
+    await dev({ command: "estelita_state", state: "auto" });
+    await dev({ command: "friend_routine", routine: "wrestle" });
+    // The friend comes and starts the routine… (off its leash once another loose dog has passed, #368)
+    await expect.poll(async () => (await state()).friend?.routine, { timeout: 60_000, intervals: [500] }).toBe("wrestle");
+    // …and Estelita must be awake for it, within a few seconds.
+    await expect.poll(async () => (await state()).estelita.asleep, { timeout: 10_000, intervals: [500] }).toBe(false);
+  });
+}
 
 // ---- The contract table ---------------------------------------------------------------------------------------
 // One stack, many checks: every Laboratorio control (what the page's buttons send to /api/dev and friends) and
@@ -111,7 +126,7 @@ test.describe("Laboratorio controls", () => {
       ["seagulls", /gaviotas/], ["shorebirds", /chorlitos/], ["dog", /perro/], ["person", /alguien|persona/i], ["person_greets", /saludar/],
       ["jogger", /alguien|persona/i], ["leash", /con su perro/], ["mate", /alguien|persona/i], ["chair", /alguien|persona/i], ["fisherman", /pescador/],
     ];
-    // At night the fisherman is not on the pier by himself (at dawn he is, and asking again says nothing new).
+    // At night people fish on the pier by themselves (#576); the fisherman button still brings one more, announced.
     await dev({ command: "clock", hour: 22, speed: 1 });
     await expect.poll(async () => (await state()).clock.hour !== null, POLL).toBe(true);
     for (const [kind, line] of kinds) {
@@ -253,10 +268,18 @@ test.describe("Chat requests", () => {
     });
   }
 
+  // A lone speed vote is no music vote: the schedule takes the next block (#605). With the vibe on air voted too, the
+  // music stays and the speed moves it.
   test("request: faster and slower move the tempo the right way", async () => {
-    await say("más rápido");
+    const VIBE_WORDS: Record<string, string> = { chill: "tranqui", upbeat: "arriba", night: "de noche" };
+    const withVibe = async (speed: string) => {
+      await resetStream(page, stack);
+      const vibe = VIBE_WORDS[(await target()).vibe];
+      await say(`algo ${vibe} y ${speed}`);
+    };
+    await withVibe("más rápido");
     const fast = (await target()).bpm;
-    await say("más lento");
+    await withVibe("más lento");
     expect((await target()).bpm).toBeLessThan(fast);
   });
 

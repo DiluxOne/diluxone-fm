@@ -74,3 +74,13 @@ test("spawns the command, feeds the input on stdin and times out", async () => {
   assert.equal(t.ok, false);
   if (!t.ok) assert.match(t.error, /timeout/);
 });
+
+test("#562 C3: the round prompt invites, never lists the options to someone who only greeted, and has no order", async () => {
+  const fs = await import("node:fs");
+  const prompt = fs.readFileSync(path.join(root, "prompts/round.md"), "utf8");
+  assert.doesNotMatch(prompt, /Para la próxima: escribí/);
+  assert.match(prompt, /never list the options to someone who only greeted/i);
+  assert.match(prompt, /answer the person first, then invite/i);
+  assert.match(prompt, /never (as )?an order/i);
+  assert.match(prompt, /their vote counts/i);
+});

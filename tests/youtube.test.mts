@@ -21,6 +21,7 @@ async function connect(fake: Fake, extra: Record<string, unknown> = {}) {
     maxBackoffMs: 100,
     idlePollMs: 50,
     quotaPerDay: 1_000_000, // the fake's polling interval rules, not the daily pacing
+    paces: { activeMs: 0, quietMs: 0, emptyMs: 0 }, // YouTube's interval rules, not the chat's pace (#513)
     log: () => {},
     ...extra,
   });
@@ -47,17 +48,20 @@ test("Pacific day and the time until YouTube's quota reset", () => {
 
 test("the quota budget paces polling so the day's list calls fit after the replies", () => {
   let now = Date.parse("2026-10-24T07:00:00Z"); // midnight in Los Angeles: a full day ahead
-  const budget = new QuotaBudget(10_000, () => now);
-  // 400 replies × 20 = 8,000 reserved; 2,000 left = 400 list calls in 24 h = one every 216 s.
-  assert.equal(Math.round(budget.pollDelay(1000, 400) / 1000), 216);
+  // No margin and a messages' share as large as the reserve (#513): reading's free units are what the reserve leaves.
+  const budget = new QuotaBudget(10_000, () => now, () => ({ marginUnits: 0, messagesUnits: 8_000 }));
+  // A 1-minute pass leaves 1,440 passes, more than the cap (issue #513): 400 replies × 20 = 8,000 reserved;
+  // 2,000 left = 400 list calls in 24 h = one every 216 s.
+  const pass = 60_000;
+  assert.equal(Math.round(budget.pollDelay(1000, 400, pass) / 1000), 216);
   // With a bigger quota from Google, YouTube's own interval rules.
-  assert.equal(new QuotaBudget(1_000_000, () => now).pollDelay(1000, 400), 1000);
+  assert.equal(new QuotaBudget(1_000_000, () => now).pollDelay(1000, 400, pass), 1000);
   budget.spend(1990);
   // 10 units left after the reserve: two calls for the rest of the day.
-  assert.equal(Math.round(budget.pollDelay(1000, 400) / 3600_000), 12);
+  assert.equal(Math.round(budget.pollDelay(1000, 400, pass) / 3600_000), 12);
   budget.spend(10);
   // Nothing left but the reserve: wait for the reset.
-  assert.equal(budget.pollDelay(1000, 400), msUntilPacificMidnight(now));
+  assert.equal(budget.pollDelay(1000, 400, pass), msUntilPacificMidnight(now));
   now += 24 * 3600_000;
   assert.equal(budget.remaining(), 10_000);
 });
@@ -75,7 +79,7 @@ test("reads new messages in order across pages, skipping the backlog and its own
     const replies: any[] = [];
     chat.on("reply", (m) => replies.push(m));
     await chat.send("Ganaron las olas, @viewer1.");
-    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiloFM (IA): Ganaron las olas, @viewer1."]);
+    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 Dilo Radio (IA): Ganaron las olas, @viewer1."]);
     // The reply carries the broadcast's channel, the one the control center tells the bot by; viewers carry their own.
     assert.ok(chat.botChannel);
     assert.equal(replies[0].channel, chat.botChannel);
@@ -83,7 +87,7 @@ test("reads new messages in order across pages, skipping the backlog and its own
     fake.inject("@viewer13", "que duerma estelita");
     await until(() => got.length === 13);
     await new Promise((r) => setTimeout(r, 100));
-    assert.ok(!got.some((m) => m.author === "DiloFM (IA)"), "its own reply must not come back as a request");
+    assert.ok(!got.some((m) => m.author === "Dilo Radio (IA)"), "its own reply must not come back as a request");
   } finally {
     chat.stop();
     await fake.close();
@@ -118,8 +122,8 @@ test("every reply posted to YouTube starts with the bot's prefix, and so does th
     const replies: any[] = [];
     chat.on("reply", (m) => replies.push(m));
     await chat.send("Ganaron las olas.");
-    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiloFM (IA): Ganaron las olas."]);
-    assert.equal(replies[0].text, "🤖 DiloFM (IA): Ganaron las olas.");
+    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 Dilo Radio (IA): Ganaron las olas."]);
+    assert.equal(replies[0].text, "🤖 Dilo Radio (IA): Ganaron las olas.");
   } finally {
     chat.stop();
     await fake.close();
@@ -131,8 +135,8 @@ test("a SimulatedChat reply starts with the bot's prefix too", () => {
   const replies: any[] = [];
   sim.on("reply", (m) => replies.push(m));
   sim.send("Ganaron las olas.");
-  assert.equal(replies[0].text, "🤖 DiloFM (IA): Ganaron las olas.");
-  assert.equal(BOT_PREFIX, "🤖 DiloFM (IA): ");
+  assert.equal(replies[0].text, "🤖 Dilo Radio (IA): Ganaron las olas.");
+  assert.equal(BOT_PREFIX, "🤖 Dilo Radio (IA): ");
 });
 
 test("a reply too long for the prefix is cut at a word boundary and still starts with it", async () => {
@@ -236,11 +240,12 @@ test("when the broadcast ends it waits and picks up the next one", async () => {
 
 test("replies are skipped, not sent, when there is no live chat or no quota for them", async () => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 20, quotaPerDay: 30 });
-  const { chat } = await connect(fake, { quotaPerDay: 30, replyReserve: 0 });
+  // One reply's 20 units are the messages' share (#513), the other 10 reading's.
+  const { chat } = await connect(fake, { quotaPerDay: 30, replyReserve: 0, quotaShares: { marginUnits: 0, messagesUnits: 20 } });
   try {
     await chat.send("primera");
     await chat.send("segunda"); // 1 + 5n + 20 already spent: no room for another 20
-    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiloFM (IA): primera"]);
+    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 Dilo Radio (IA): primera"]);
   } finally {
     chat.stop();
     await fake.close();

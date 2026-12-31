@@ -3,27 +3,39 @@
 (function (root) {
   const FM = (root.FM = root.FM || {});
 
-  // A palette that fades into each new period over fadeMs (smoothstep), from wherever the last fade had got to.
-  // The first call starts already faded in. Returns palette(name, now).
+  // A palette that fades into each new key (a fixed time of day, or "auto") over fadeMs (smoothstep), from wherever
+  // the last fade had got to. `target` is the palette the key draws now (#558: "auto" moves every minute with the
+  // real sun); without it, PALETTES[key]. The first call starts already faded in. Returns palette(key, now, target).
   function paletteFader({ PALETTES, mixPalette, fadeMs }) {
-    const f = { from: null, to: null, start: 0 };
-    function palette(name, now) {
+    const f = { from: null, to: null, goal: null, start: 0, last: null };
+    function palette(key, now, target) {
+      const goal = target || PALETTES[key];
       if (!f.to) {
-        f.to = name;
-        f.from = PALETTES[name];
+        f.to = key;
+        f.from = goal;
         f.start = now - fadeMs;
       }
+      // The same key follows its moving target; the frame that sees a new key still paints toward the old one.
+      if (key === f.to) f.goal = goal;
       const k = Math.min(1, (now - f.start) / fadeMs);
-      const current = mixPalette(f.from, PALETTES[f.to], k * k * (3 - 2 * k));
-      if (name !== f.to) {
+      const current = mixPalette(f.from, f.goal, k * k * (3 - 2 * k));
+      if (key !== f.to) {
         f.from = current;
-        f.to = name;
+        f.to = key;
+        f.goal = goal;
         f.start = now;
       }
+      f.last = current;
       return current;
     }
-    // Whether the current period's fade is done at `now`: timed by the clock, so it ends at fadeMs however few frames
-    // were painted. True before any period too (development mirrors it on the stage for the E2E tests, #454).
+    // A jump of the clock under the same key (the dev center's fake clock): fade from what was drawn last.
+    palette.restart = (now) => {
+      if (!f.last) return;
+      f.from = f.last;
+      f.start = now;
+    };
+    // Whether the current fade is done at `now`: timed by the clock, so it ends at fadeMs however few frames
+    // were painted. True before any key too (development mirrors it on the stage for the E2E tests, #454).
     palette.settled = (now) => !f.to || now - f.start >= fadeMs;
     return palette;
   }
@@ -57,5 +69,5 @@
     return out;
   }
 
-  FM.frameMath = { paletteFader, guards, skyDiscs };
+  FM.frameMath = { paletteFader, guards, skyDiscs, SUN_R };
 })(typeof self !== "undefined" ? self : this);

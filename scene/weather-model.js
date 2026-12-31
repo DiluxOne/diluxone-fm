@@ -39,6 +39,113 @@
     return "night";
   }
 
+  // The palettes of the times of day (sky, sea and sand colours, the light, the stars, and `sun`/`moon` as
+  // [x, y, opacity]). `blue` is the sunless twilight before the dawn (#558). scene/beach.js draws them.
+  const PALETTES = {
+    blue: {
+      skyTop: "#1b2c5a", skyBottom: "#4c6491", sea: "#1d3a4f", seaNear: "#36546a",
+      foam: "#d9e3ee", wetSand: "#776c62", sand: "#a19175", dune: "#978669", grass: "#4b5838",
+      sun: [930, 326, 0], moon: [990, 118, 0.55], stars: 0.45, glow: "#f0e6ee", light: 0.5,
+    },
+    dawn: {
+      skyTop: "#5b6fa8", skyBottom: "#f7c49a", sea: "#46677e", seaNear: "#7d9aa0",
+      foam: "#fff3e6", wetSand: "#b9a080", sand: "#e6cca2", dune: "#dcc094", grass: "#80884e",
+      sun: [930, 268, 1], moon: [990, 118, 0], stars: 0.15, glow: "#ffd9a8", light: 0.85,
+    },
+    day: {
+      skyTop: "#4f9bd3", skyBottom: "#cfe8f2", sea: "#2f6f7a", seaNear: "#5f9c98",
+      foam: "#ffffff", wetSand: "#bba27a", sand: "#ead3a6", dune: "#e2c592", grass: "#7a8c46",
+      sun: [560, 96, 1], moon: [1010, 196, 0], stars: 0, glow: "#fff6d8", light: 1,
+    },
+    dusk: {
+      skyTop: "#3a3f78", skyBottom: "#f2a07a", sea: "#3a4f69", seaNear: "#6f7684",
+      foam: "#ffe9de", wetSand: "#9f8670", sand: "#cfae86", dune: "#c7a57c", grass: "#62693c",
+      sun: [560, 96, 0], moon: [1010, 196, 0.55], stars: 0.25, glow: "#ffd2b8", light: 0.7,
+    },
+    night: {
+      skyTop: "#081430", skyBottom: "#22365c", sea: "#122633", seaNear: "#20384a",
+      foam: "#c9d8e6", wetSand: "#4f4a45", sand: "#6e6555", dune: "#655c4c", grass: "#3a4530",
+      sun: [930, 268, 0], moon: [990, 118, 1], stars: 1, glow: "#e8eefc", light: 0.42,
+    },
+  };
+
+  function mixHex(a, b, k) {
+    const x = parseInt(a.slice(1), 16);
+    const y = parseInt(b.slice(1), 16);
+    let out = "#";
+    for (const shift of [16, 8, 0]) {
+      const u = (x >> shift) & 255;
+      const v = (y >> shift) & 255;
+      out += Math.round(u + (v - u) * k).toString(16).padStart(2, "0");
+    }
+    return out;
+  }
+  // Two palettes mixed at k (0 is a, 1 is b): colours channel by channel, numbers and [x, y, opacity] linearly.
+  function mixPalette(a, b, k) {
+    const out = {};
+    for (const key of Object.keys(a)) {
+      const va = a[key];
+      const vb = b[key];
+      if (typeof va === "string") out[key] = mixHex(va, vb, k);
+      else if (Array.isArray(va)) out[key] = va.map((v, i) => v + (vb[i] - v) * k);
+      else out[key] = va + (vb - va) * k;
+    }
+    return out;
+  }
+
+  // The light of the real day (#558), from the hour and the day's sunrise and sunset: keyframes in minutes from
+  // the sunrise and the sunset, mixed by smoothstep, so every minute is a small step. Night until 70 min before
+  // the sunrise, the sunless blue twilight at -35, the dawn's colours (warm only low in the sky) at the sunrise,
+  // the day 2 h later; the evening mirrors it: the day's colours turn to the dusk's over the last 2 h before the
+  // sunset and to the night's 70 min after it.
+  // The sun: never before the sunrise. Then it comes out of the sea at x 930 (its centre one radius under the
+  // horizon), shows over 5 min and climbs to its day position in 3 h; the coast faces east, so in the evening it
+  // never sets in the sea: it fades out in place over the last 2 h (it goes down behind the beach), and goes back
+  // unseen over the night.
+  const SUN_RISE_FROM = [930, 292 + 34]; // HORIZON + the disc's radius (scene/beach.js)
+  const SUN_DAY = PALETTES.day.sun;
+  const RISE_SHOW_MIN = 5;
+  const RISE_CLIMB_MIN = 180;
+  const smoothstep = (k) => k * k * (3 - 2 * k);
+  function keyframes(r, s) {
+    return [
+      [r - 70, "night"], [r - 35, "blue"], [r, "dawn"], [r + 120, "day"],
+      [s - 120, "day"], [s, "dusk"], [s + 70, "night"],
+    ];
+  }
+  function sunAt(m, r, s) {
+    if (m < r || m >= s) {
+      // Out of sight all night, it goes back from where it faded to where it will rise, a pixel a minute at most.
+      const k = smoothstep(clamp01((m >= s ? m - s : m + 1440 - s) / (r + 1440 - s)));
+      return [0, 1].map((i) => SUN_DAY[i] + (SUN_RISE_FROM[i] - SUN_DAY[i]) * k).concat(0);
+    }
+    const k = clamp01((m - r) / RISE_CLIMB_MIN);
+    const x = SUN_RISE_FROM[0] + (SUN_DAY[0] - SUN_RISE_FROM[0]) * smoothstep(k);
+    const y = SUN_RISE_FROM[1] + (SUN_DAY[1] - SUN_RISE_FROM[1]) * (1 - Math.pow(1 - k, 3));
+    const shown = clamp01((m - r) / RISE_SHOW_MIN);
+    const setting = m > s - 120 ? 1 - smoothstep(clamp01((m - (s - 120)) / 120)) : 1;
+    return [x, y, Math.min(shown, setting)];
+  }
+  function daylightAt(h, sun) {
+    const { sunrise, sunset } = sunHours(sun);
+    const m = ((((Number.isFinite(h) ? h : 0) % 24) + 24) % 24) * 60;
+    const r = sunrise * 60;
+    const s = sunset * 60;
+    const keys = keyframes(r, s);
+    let P = PALETTES.night;
+    for (let i = 0; i < keys.length - 1; i++) {
+      const [a, from] = keys[i];
+      const [b, to] = keys[i + 1];
+      if (m >= a && m < b) {
+        P = mixPalette(PALETTES[from], PALETTES[to], b > a ? smoothstep((m - a) / (b - a)) : 1);
+        break;
+      }
+    }
+    const out = mixPalette(P, P, 0); // a fresh copy: the palettes stay untouched
+    out.sun = sunAt(m, r, s);
+    return out;
+  }
+
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
   const num = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v : d);
   const STORM_CODES = [95, 96, 99];
@@ -137,5 +244,5 @@
     return `${w.temperature} °C · ${w.description} · Clima: Open-Meteo.com`;
   }
 
-  return { lineText, moonPhase, periodAt, sunHours, hours, visuals, wavesRange, clampWaves, validate, PRESETS };
+  return { lineText, moonPhase, periodAt, daylightAt, mixPalette, PALETTES, sunHours, hours, visuals, wavesRange, clampWaves, validate, PRESETS };
 });

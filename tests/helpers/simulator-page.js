@@ -1,4 +1,4 @@
-// The control center's real page (simulator/index.html) in jsdom, with the simulator scripts run as the browser
+// The control center's real page (admin/index.html) in jsdom, with the admin/ scripts run as the browser
 // runs them (plain scripts on `window`). The real file path is kept so coverage counts the files. fetch and
 // EventSource are fakes the test drives; timers can be a manual clock.
 const fs = require("node:fs");
@@ -6,7 +6,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
 
-const DIR = path.join(__dirname, "..", "..", "simulator");
+const DIR = path.join(__dirname, "..", "..", "admin");
 
 class FakeEventSource {
   static all = [];
@@ -24,8 +24,12 @@ class FakeEventSource {
 function makeFetch(routes, calls) {
   return async (url, init = {}) => {
     const method = init.method || "GET";
-    const body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ method, url, body });
+    const sentBody = init.body ? JSON.parse(init.body) : undefined;
+    // A settings save carries the revision it read (#597): kept apart as `rev`, so `body` is the card's section alone.
+    const settingsSave = method === "POST" && url.split("?")[0] === "/api/settings" && sentBody && typeof sentBody === "object";
+    const { rev, ...section } = settingsSave ? sentBody : {};
+    const body = settingsSave ? section : sentBody;
+    calls.push(settingsSave ? { method, url, body, rev } : { method, url, body });
     const handler = routes[`${method} ${url.split("?")[0]}`];
     if (handler === undefined) return { ok: false, status: 404, json: async () => ({ error: "no route" }) };
     const out = typeof handler === "function" ? handler(url, init, body) : handler;

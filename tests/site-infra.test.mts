@@ -139,7 +139,7 @@ function live(t: test.TestContext) {
   assert.equal(s.run("site/create-site.sh", [], { env: ENV }).status, 0);
   s.setState((st: any) => {
     st.sitePages = {
-      [`https://${HOST}/`]: { status: 200, body: "<h1>El sitio de DiluxOne FM está en camino</h1>" },
+      [`https://${HOST}/`]: { status: 200, body: "<title>Dilo Radio · Música y Contenido con IA</title>" },
       [`https://${HOST}/healthz`]: { status: 200, body: '{"ok":true}' },
     };
   });
@@ -151,7 +151,7 @@ test("verify.sh passes on the live app: HTTPS only, WebSockets, Node 26, always 
   const s = live(t);
   const r = s.run("site/verify.sh", [], { env: ENV });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  for (const what of ["HTTPS only", "WebSockets", "Node 26", "always on", "certificate", "placeholder", "healthz"]) {
+  for (const what of ["HTTPS only", "WebSockets", "Node 26", "always on", "certificate", "Dilo Radio page", "healthz"]) {
     assert.match(r.stdout, new RegExp(`^ok: .*${what}`, "mi"), what);
   }
   assert.doesNotMatch(r.stdout, /^FAIL/m);
@@ -167,10 +167,10 @@ test("verify.sh fails on each thing the site lacks (C2)", (t) => {
     ["no certificate", (st) => (st.webappCerts = []), /^FAIL: .*certificate/m],
     ["expiring certificate", (st) => (st.webappCerts[0].expirationDate = new Date(Date.now() + 3 * 86400e3).toISOString()), /^FAIL: .*certificate/m],
     ["not SNI", (st) => (st.webapps[APP].hostnames.find((h: any) => h.name === HOST).sslState = "Disabled"), /^FAIL: .*certificate/m],
-    ["page down", (st) => (st.sitePages[`https://${HOST}/`].status = 503), /^FAIL: .*placeholder/m],
-    ["not the placeholder", (st) => (st.sitePages[`https://${HOST}/`].body = "Hello"), /^FAIL: .*placeholder/m],
+    ["page down", (st) => (st.sitePages[`https://${HOST}/`].status = 503), /^FAIL: .*Dilo Radio page/m],
+    ["not the radio's page", (st) => (st.sitePages[`https://${HOST}/`].body = "Hello"), /^FAIL: .*Dilo Radio page/m],
     ["health down", (st) => (st.sitePages[`https://${HOST}/healthz`].status = 500), /^FAIL: .*healthz/m],
-    ["no DNS", (st) => (st.sitePages = { [`https://other.example/`]: { status: 200, body: "" } }), /^FAIL: .*placeholder/m],
+    ["no DNS", (st) => (st.sitePages = { [`https://other.example/`]: { status: 200, body: "" } }), /^FAIL: .*Dilo Radio page/m],
   ];
   for (const [name, breakIt, expected] of cases) {
     const s = live(t);

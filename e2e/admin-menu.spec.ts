@@ -22,13 +22,14 @@ test.afterEach(async ({}, testInfo) => {
 
 const GROUPS = ["Inicio", "Monitor", "Al aire", "Música", "Chat", "Claude", "Reportes", "Datos y retención"];
 
-// Every control of Administración before the regroup (index.html at 617fee9), by the group that holds it now.
+// Every control of Administración before the regroup (index.html at 617fee9), by the group that holds it now, and the
+// "Guardar" the cards that saved on change got (#527).
 const CONTROLS: Record<string, string[]> = {
   Inicio: ["#home-cards", "#home-preview"],
   Monitor: ["#monitor-chat-speak", "#monitor-local"],
-  "Al aire": ["[data-screen=greetings]", "[data-screen=kind]", "[data-screen=dedications]", "#sm-add", "#sm-save", "#sm-reset"],
+  "Al aire": ["[data-screen=greetings]", "[data-screen=kind]", "[data-screen=dedications]", "#screen-save", "#sm-add", "#sm-save", "#sm-reset"],
   Música: [
-    "#block-minutes", "#pass-minutes", "#close-minutes", "#vote-mode",
+    "#block-minutes", "#pass-minutes", "#close-minutes", "#vote-mode", "#blocks-save",
     "#admin-music-creativity", "#admin-music-repetition", "#admin-music-complexity", "#admin-music-model",
     "#admin-music-repertoire-mode", "#admin-music-repertoire-share", "#admin-music-repertoire-min-rating", "#admin-music-repertoire-window", "#admin-music-save",
     "#admin-audio-sampleRate", "#admin-audio-reverb", "#admin-audio-oversample", "#admin-audio-shaperPoints", "#admin-audio-plucked", "#admin-audio-maxPolyphony", "#admin-audio-save", "#admin-audio-defaults",
@@ -36,7 +37,7 @@ const CONTROLS: Record<string, string[]> = {
     "[data-library-filter=pending]", "[data-library-filter=approved]", "[data-library-filter=discarded]", "[data-library-filter=all]",
     "[data-library-bulk=approve]", "[data-library-bulk=discard]", "[data-library-bulk=pending]",
   ],
-  Chat: ["#replies-per-day", "#moderation-save", "#blocked-authors", "#blocked-words"],
+  Chat: ["#replies-per-day", "#replies-save", "#moderation-save", "#blocked-expiry", "#blocked-words"],
   Claude: [
     "#brain-enabled", "[data-override=on][data-hours='1']", "[data-override=on][data-hours='3']", "[data-override=off][data-hours='1']", "[data-override=off][data-hours='8']", "#override-clear",
     "#schedule-enabled", "#window-add", "#schedule-save",
@@ -101,6 +102,39 @@ test("C1: in production the menu has its groups in order, and walking every grou
   }
   await page.waitForLoadState("networkidle");
   expect(errors).toEqual([]);
+});
+
+// #578 C5: every page of the control center, in both modes, has its title and brand say Dilo Radio: "Dilo" with the
+// badge that shows "RADIO", and "<page> · Dilo Radio (producción|desarrollo)" as the tab's title.
+async function expectBrand(page: Page, base: string, mode: "producción" | "desarrollo") {
+  await page.goto(`${base}/#/inicio`);
+  await expect(page.locator(".brand .brand-name")).toHaveText("Dilo");
+  await expect(page.locator(".brand .fm")).toHaveText("Radio");
+  expect(await page.locator(".brand .fm").evaluate((n) => (n as HTMLElement).innerText), "the badge shows RADIO").toBe("RADIO");
+  const routes = await page.locator("#sidebar a[data-page]").evaluateAll((links) => links.map((a) => a.getAttribute("data-page") || ""));
+  expect(routes.length).toBeGreaterThan(5);
+  for (const route of routes) {
+    await page.locator(`#sidebar a[data-page="${route}"]`).click();
+    await expect(page.locator(`section.page[data-page="${route}"]`)).toBeVisible();
+    await expect(page, route).toHaveTitle(new RegExp(` · Dilo Radio \\(${mode}\\)$`));
+  }
+  expect(await page.evaluate(() => document.title + " " + document.body.innerText)).not.toMatch(/DiloFM|DiluxOne FM/);
+}
+
+test("#578 C5: in production every page's title and the brand say Dilo Radio", async ({ page }) => {
+  test.setTimeout(120_000);
+  await expectBrand(page, stack.controlUrl, "producción");
+});
+
+test("#578 C5: in development every page's title, the brand and the lab's scene frame say Dilo Radio", async ({ page }) => {
+  test.setTimeout(180_000);
+  const dev = await startStack("development");
+  try {
+    await expectBrand(page, dev.controlUrl, "desarrollo");
+    await expect(page.locator("#lab-scene")).toHaveAttribute("title", "Escena de Dilo Radio (laboratorio)");
+  } finally {
+    await dev.stop();
+  }
 });
 
 test("C2: each old route opens the page that now holds its control", async ({ page }) => {

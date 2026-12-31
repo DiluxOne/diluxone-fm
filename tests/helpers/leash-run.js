@@ -1,5 +1,6 @@
 // The leash harness of tests/life.test.js and its split stress runs (tests/life-leash-*.test.js, #407): a busy beach
-// at max density for three minutes, measuring every leash frame by frame.
+// for three minutes, measuring every leash frame by frame. All its traffic is asked for by hand (density 0): the beach
+// alone brings one happening at a time (#655), far less than this.
 const { load, seeded } = require("./scene-sandbox.js");
 
 const FRAME = 1000 / 30;
@@ -12,7 +13,7 @@ function leashRun(seed, estelita, bodies) {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   const life = FM.life.create({ random: seeded(seed) });
   const dog = FM.estelita.create({ random: seeded(seed + 1) });
-  FM.life.setDensity(2);
+  FM.life.setDensity(0);
   const env = { estelita, waves: 0.5, bpm: 84, light: 1, period: "day", life };
   let longest = 0;
   let worst = 0;
@@ -25,9 +26,15 @@ function leashRun(seed, estelita, bodies) {
   for (let i = 0; i < 30 * 60 * 3; i++) {
     const t = i * FRAME;
     if (i % (30 * 15) === 0) for (const k of ["leash", "leash", "dog", "person"]) FM.life.trigger(k);
+    if (i % (30 * 30) === 30 * 8) for (const k of ["mate", "dog", "seagulls"]) FM.life.trigger(k);
+    if (i % (30 * 30) === 30 * 23) for (const k of ["jogger", "person_greets", "shorebirds"]) FM.life.trigger(k);
     if (i === 30 * 60) FM.life.trigger("friend");
     dog.update(1 / 30, t, env);
+    const resets = life.stuck;
     life.update(1 / 30, t, env, dog.info());
+    // A frame where the watchdog moved someone held a minute (a person and their dog put at a free spot) is a reset,
+    // not the leash: its jump is not measured as a pull (#609).
+    const reset = life.stuck !== resets;
     const now = new Map();
     for (const d of life.entities) {
       if (d.kind !== "dog" || !d.leashed || !d.owner) continue;
@@ -37,7 +44,7 @@ function leashRun(seed, estelita, bodies) {
       leashed++;
       longest = Math.max(longest, length);
       const last = before.get(d);
-      if (last && last.taut) {
+      if (last && last.taut && !reset) {
         taut++;
         back = Math.max(back, (last.X - a.X) * d.dir);
       }

@@ -1,4 +1,5 @@
 // End-to-end suite (npm run e2e): the whole radio on an emulated YouTube stream. See e2e/README.md.
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { defineConfig } from "@playwright/test";
@@ -11,6 +12,24 @@ export function e2eWorkers(env: Record<string, string | undefined>, cores: numbe
   const asked = Number(env.FM_E2E_WORKERS);
   if (Number.isInteger(asked) && asked > 0) return asked;
   return Math.min(4, Math.max(2, Math.floor((cores * 3) / 4)));
+}
+
+// Where Playwright writes its own output (traces, screenshots): test-results/ at the root, which CI uploads, unless
+// the root cannot be written, as under the Test first check, whose user may write only build/
+// (DiluxOne/.github scripts/repro-run.sh): then build/test-results, so the spec runs instead of breaking with EACCES.
+export function e2eOutputDir(rootWritable: () => boolean): string {
+  let writable = false;
+  try {
+    writable = rootWritable();
+  } catch {
+    writable = false;
+  }
+  return writable ? "test-results" : path.join("build", "test-results");
+}
+
+function rootWritable(): boolean {
+  fs.accessSync(".", fs.constants.W_OK);
+  return true;
 }
 
 export default defineConfig({
@@ -28,7 +47,7 @@ export default defineConfig({
     ["html", { open: "never", outputFolder: "playwright-report" }],
     ...(process.env.FM_JUNIT_DIR ? [["junit", { outputFile: path.join(process.env.FM_JUNIT_DIR, "e2e.xml") }] as ["junit", { outputFile: string }]] : []),
   ],
-  outputDir: "test-results",
+  outputDir: e2eOutputDir(rootWritable),
   use: {
     browserName: "chromium",
     launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] },

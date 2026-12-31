@@ -23,6 +23,7 @@ function chatFor(fake: Fake, extra: Record<string, unknown> = {}) {
     maxBackoffMs: 100,
     idlePollMs: 50,
     quotaPerDay: 1_000_000,
+    paces: { activeMs: 0, quietMs: 0, emptyMs: 0 }, // YouTube's interval rules, not the chat's pace (#513)
     log: () => {},
     ...extra,
   });
@@ -32,7 +33,7 @@ function chatFor(fake: Fake, extra: Record<string, unknown> = {}) {
 // a test that fails, on the code before #395 too, fails on its assertion and never leaves a server open. The controls
 // it uses (splitting the broadcast's chat id from the video's, switching the active id, the viewer count) go with the
 // fake's videos.list route: their absence fails an assertion.
-type Controls = "splitBroadcastChat" | "switchActiveChat" | "setViewers" | "hideActiveChat";
+type Controls = "splitBroadcastChat" | "switchActiveChat" | "setViewers" | "hideActiveChat" | "delay";
 
 async function setup(t: { after: (fn: () => Promise<void> | void) => void }, controls: Controls[] = [], fakeOptions: Record<string, unknown> = {}) {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 20, ...fakeOptions });
@@ -190,6 +191,22 @@ test("C3: the watchdog says when the id was unchanged, and stays quiet with no v
   assert.ok(lines.some((l) => /^youtube: no chat messages for \d+ min with 5 viewers; chat id re-resolved \(unchanged\)$/.test(l)));
 });
 
+// #531: the silence limit is read on every check (the control center's "Avisar si el chat calla"), so a value saved
+// from Inicio applies with no restart.
+test("#531 C3: silentWarnMs as a function is read again on every check", LIMIT, async (t) => {
+  const { fake, make } = await setup(t, ["setViewers"]);
+  fake.setViewers(2);
+  let limit = 3_600_000;
+  const chat = make({ transport: "list", chatCheckMs: 200, silentWarnMs: () => limit });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(chat.status().chatWarning, null, "an hour's limit: no warning yet");
+  limit = 200;
+  await settle(() => chat.status().chatWarning !== null, 3000);
+  assert.equal(chat.status().chatWarning?.viewers, 2, "the new limit applies at the next check");
+});
+
 test("C2: a check that finds the video without an active chat looks the broadcast up again", LIMIT, async (t) => {
   const { fake, make } = await setup(t);
   const chat = make({ transport: "list", chatCheckMs: 200 });
@@ -202,6 +219,44 @@ test("C2: a check that finds the video without an active chat looks the broadcas
   await settle(() => chat.status().state === "live" && chat.status().liveChatId === active);
   assert.equal(chat.status().liveChatId, active, "the new broadcast's chat");
   assert.equal(fake.stats().calls.broadcasts, 2, "one lookup for it");
+});
+
+// #566: on a loaded machine a read is still waiting on liveChatMessages.list when the check forgets the chat; that
+// read ends at once and its tick looked the broadcast up again while the first lookup was still waiting. Slowed
+// answers make the overlap happen every time.
+test("C3: a check that finds the video without an active chat looks the broadcast up again, with answers slowed as on a loaded machine", LIMIT, async (t) => {
+  const { fake, make } = await setup(t, ["delay"]);
+  const chat = make({ transport: "list", chatCheckMs: 200 });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  fake.delay(150, "list");
+  fake.delay(150, "broadcasts");
+  await new Promise((r) => setTimeout(r, 50)); // a slow read is in flight
+  fake.startBroadcast();
+  const active = fake.stats().liveChatId;
+  await settle(() => chat.status().state === "live" && chat.status().liveChatId === active, 5000);
+  assert.equal(chat.status().liveChatId, active, "the new broadcast's chat");
+  await new Promise((r) => setTimeout(r, 400)); // a second lookup, if any, has arrived by now
+  assert.equal(fake.stats().calls.broadcasts, 2, "one lookup for it");
+});
+
+// C4: counted from the new broadcast on, with every answer slow, the video lookups too.
+test("C4: a new broadcast while the old chat is still readable is looked up once when the check does not find the old video", LIMIT, async (t) => {
+  const { fake, make } = await setup(t, ["delay"]);
+  const chat = make({ transport: "list", chatCheckMs: 200 });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  fake.delay(150, "list");
+  fake.delay(150, "broadcasts");
+  fake.delay(60, "videos");
+  await new Promise((r) => setTimeout(r, 50)); // a slow read is in flight
+  const before = fake.stats().calls.broadcasts;
+  fake.startBroadcast();
+  const active = fake.stats().liveChatId;
+  await settle(() => chat.status().state === "live" && chat.status().liveChatId === active, 5000);
+  assert.equal(chat.status().liveChatId, active, "the new broadcast's chat");
+  await new Promise((r) => setTimeout(r, 400)); // a second lookup, if any, has arrived by now
+  assert.equal(fake.stats().calls.broadcasts - before, 1, "one lookup for it");
 });
 
 test("C1: a failing videos.list at the lookup falls back to the broadcast's chat id", LIMIT, async (t) => {
@@ -249,4 +304,39 @@ test("C2: a video that never has an active chat keeps the broadcast's id, with n
   assert.equal(chat.status().liveChatId, id, "the broadcast's id stays");
   assert.equal(fake.stats().calls.broadcasts, 1, "no lookup again for it");
   assert.ok(!lines.some((l) => l.includes("no active chat")), "not dropped");
+});
+
+test("C2: a slow lookup is never run twice at once when the check and a read tick both find the chat gone", LIMIT, async (t) => {
+  // The check forgets the chat while a read is still out; the tick after that read must wait for the lookup the
+  // check started, not run its own (each lookup is liveBroadcasts.list, 100 units).
+  const { fake, make } = await setup(t);
+  const realFetch = globalThis.fetch;
+  let slowLookup = false;
+  let reads = 0;
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/liveChat/messages") && (init?.method ?? "GET") === "GET") {
+      reads++;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    const res = await realFetch(input, init);
+    // The answer comes back late (the fake has already counted the call).
+    if (slowLookup && url.includes("/liveBroadcasts")) await new Promise((r) => setTimeout(r, 1500));
+    return res;
+  }) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+  const chat = make({ transport: "list", chatCheckMs: 100 });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  // A new broadcast while a read is out: the check (every 100 ms) finds the old video gone before the read ends.
+  const before = reads;
+  await until(() => reads > before, 5000, "a read out");
+  slowLookup = true;
+  fake.startBroadcast();
+  const active = fake.stats().liveChatId;
+  await settle(() => chat.status().state === "live" && chat.status().liveChatId === active, 8000);
+  assert.equal(chat.status().liveChatId, active, "the new broadcast's chat");
+  assert.equal(fake.stats().calls.broadcasts, 2, "one lookup for it");
 });
