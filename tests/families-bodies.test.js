@@ -994,6 +994,127 @@ test("C5: whoever walks, waves, pets or crouches does none of it, and a greeting
   }
 });
 
+// ---- C6: nothing jumps ------------------------------------------------------------------------------------------------
+
+const LIMIT = 0.12; // of the height, a frame, as the throw's own test (#553)
+// Judges every joint of each member against the frame before: { fastest, what they did, by whom } so far.
+function pacer() {
+  const seen = { fastest: 0, what: "", moves: new Set() };
+  const last = new Map();
+  return {
+    seen,
+    see(who, joints, move, label) {
+      const [was, before] = last.get(who) || [];
+      last.set(who, [joints, move]);
+      seen.moves.add(move);
+      if (!was) return;
+      for (const [name, points] of Object.entries(joints)) {
+        for (const [side, p] of Object.entries(points)) {
+          const d = gap(p, was[name][side]);
+          if (d > seen.fastest) Object.assign(seen, { fastest: d, what: `${label}: ${name} ${side} went ${d.toFixed(3)} H in a frame, ${before} to ${move}` });
+        }
+      }
+    },
+  };
+}
+
+for (const [activity, mode] of [["ball", "throw"], ["ball", "kick"], ["sea"], ["sand"]]) {
+  test(`C6: over whole stays no joint of anyone goes over 0.12 H in a frame (${mode || activity})`, () => {
+    const { seen, see } = pacer();
+    for (let from = 1, i = 0; i < 20; i++) {
+      const w = game(() => true, { activity, ...(mode && { mode }), from, before: i });
+      from = w.seed + 1;
+      const { g } = w;
+      // Only the pose is measured: nothing is painted.
+      for (const m of g.members) m.human.draw = (_, o) => { m.drawn = { o }; };
+      g.stay = 35000;
+      if (i % 2) Object.assign(w.dog, { x: 700, y: 545, asleep: false });
+      for (let frame = 0; frame < 6000 && w.frame(); frame++) {
+        // She goes to whoever waits for her; and in a stay out of five a visit comes by, twice.
+        if (w.state.state === "waiting") w.dog.x = g.members[0].x - 40 * g.meet.side;
+        const at = w.t - g.settledAt;
+        const { y } = g.members[0];
+        w.ctx = i % 5 === 4 && w.state.state === activity && ((at > 12000 && at < 20000) || (at > 26000 && at < 28000)) ? { visiting: true, busy: true, visitors: [{ x: 1200, y }, { x: 20, y }] } : {};
+        for (const m of g.members) see(m, jointsOf(m), m.wave > 0 ? "a greeting" : m.pet > 0.05 ? "petting" : m.move, `seed ${w.seed}, frame ${frame}, ${w.state.state}`);
+      }
+      assert.ok(!w.state, `seed ${w.seed}: they left`);
+    }
+    assert.ok(seen.fastest < LIMIT, seen.what);
+    const own = { throw: ["throw", "catch", "miss", "kick"], kick: ["kick", "stop"], sea: ["wade", "splash", "jump", "float"], sand: ["dig"] }[mode || activity];
+    for (const move of [...own, ...(mode ? ["ready"] : []), "rest", ...GESTURES, "a greeting", "petting", null]) assert.ok(seen.moves.has(move), `${move} was measured`);
+  });
+}
+
+test("C6: from any move to any other, whole or cut halfway, no joint goes over 0.12 H in a frame", () => {
+  const MS = { rest: 900, ready: 900, catch: 700, miss: 700, kick: 800, stop: 1100, dig: 2400, wade: 700, splash: 1500, jump: 700, float: 4000 };
+  const { seen, see } = pacer();
+  const FM = load(["estelita.js", "human.js", "body-moves.js"], { random: seeded(9) });
+  const { MOVES } = FM.bodyMoves;
+  for (let seed = 1; seed <= 6; seed++) {
+    const child = seed % 2 === 0;
+    const look = FM.human.randomLook(seeded(seed), false, false, { beach: true, child });
+    const man = FM.human.create(look);
+    const foot = { f: 0.13, l: 0, h: 0.02 };
+    const at = { kick: foot, stop: foot, miss: { f: 0.2, l: 0, h: [0.6, 0.8, 1][seed % 3] }, dig: { f: 0.3, l: 0, h: 0.1 }, wade: { f: 0, l: 0, h: 0.5 }, splash: { f: 0, l: 0, h: [0.2, 0.35, 0.65][seed % 3] } };
+    for (const first of MOVES) {
+      for (const second of [...MOVES, null]) {
+        for (const share of [1, 0.5]) {
+          const mover = FM.bodyMoves.create({ seed: seed * 31, child, shoulders: look.shoulders });
+          const who = {};
+          let [t, crouch] = [seed * 777, 0];
+          const run = (move, part) => {
+            // A child's quickest underarm throw in a group takes 840 ms; one is never cut into by another move.
+            const throwPlan = move === "throw" ? FM.human.throwPlan(seeded(seed), { distM: 3, child }) : null;
+            if (child && throwPlan) throwPlan.durMs = Math.max(throwPlan.durMs, 840);
+            const frames = (throwPlan ? throwPlan.durMs : MS[move] || (move ? 1200 : 800)) / FRAME;
+            for (let i = 0; i <= frames * (throwPlan ? 1 : part); i++) {
+              t += FRAME;
+              const k = Math.min(1, i / frames);
+              crouch += Math.max(-2 * DT, Math.min(2 * DT, ((move === "dig" ? 1 : 0) - crouch) * (1 - Math.exp(-DT * 3))));
+              const body = mover.step(DT, { move, k, t, at: at[move] || null, crouch });
+              const joints = man.joints({ heading: 0.4, crouch, body, throwPlan, throwK: throwPlan ? k : 0 });
+              const shares = Object.fromEntries(Object.entries(joints).map(([name, p]) => [name, Array.isArray(p) ? { 0: p.map((v) => v / look.H) } : { 1: p[1].map((v) => v / look.H), "-1": p[-1].map((v) => v / look.H) }]));
+              see(who, shares, move, `seed ${seed}, ${first} to ${second}${share < 1 ? " (cut)" : ""}`);
+            }
+          };
+          run(null, 0.3);
+          run(first, share);
+          if (first === "dig" && second !== "dig") run(null, 1); // nobody does anything else before they are up
+          if (second === "throw" && first !== "throw") run("rest", 1); // and a throw comes after holding the ball a while
+          run(second, 1);
+          run(null, 1);
+        }
+      }
+    }
+  }
+  assert.ok(seen.fastest < LIMIT, seen.what);
+  assert.deepEqual([...seen.moves].filter(Boolean).sort(), [...MOVES].sort());
+});
+
+test("C6: a child's throws, near and far, keep the arm under 0.12 H a frame", () => {
+  const { seen, see } = pacer();
+  let far = 0;
+  for (let from = 1, i = 0; i < 6; i++) {
+    // The longest pass of a group: from the child at one end of the line to the grown-up at the other.
+    const w = game((g) => g.members.length === 4 && g.members.filter((m) => m.child).length === 2, { from, before: i });
+    from = w.seed + 1;
+    const { g } = w;
+    const child = g.members.find((m) => m.child);
+    const to = g.members.find((m) => !m.child && !m.wards);
+    for (let n = 0; n < 12; n++) {
+      w.until("the ball in a hand", (s) => s.ball && s.ball.state === "held" && !s.members.some((m) => m.move === "throw"), 6000, false);
+      g.ball = { state: "held", by: child.id, since: w.t };
+      w.until("whom it goes to", () => g.ball.to, 300);
+      g.ball.to = to.id;
+      w.until("the child's throw", (s) => doing(stateOf(w, child)) === "throw", 300);
+      if (child.throw.plan.style === "overarm") far++;
+      for (const s of sampled(w, child, (me) => me.move === "throw")) see(`${i} ${n}`, s.joints, "throw", `seed ${w.seed}, throw ${n}`);
+    }
+  }
+  assert.ok(far > 3, `${far} long ones`);
+  assert.ok(seen.fastest < LIMIT, seen.what);
+});
+
 // ---- the contracts ---------------------------------------------------------------------------------------------------
 
 test("FM.bodyMoves.create: a seeded body that eases from move to move, under 0.12 H a frame", () => {

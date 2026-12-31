@@ -97,6 +97,7 @@
   // it goes to (the game's own pace, as before the wind-up), and only once the thrower faces them within FACING rad.
   const RELEASE_MS = 1200;
   const FACING = 0.5;
+  const CHILD_THROW_MS = { underarm: 840, overarm: 1360 }; // a child's quickest: the arm keeps under 0.12 H a frame
   // A catch, or a miss, from the hands starting up to the ball drawn in; it arrives at FM.bodyMoves.CONTACT of it.
   const REACH_MS = 700;
   // A kick (#669): whom it goes to is chosen CHOOSE_MS after the ball got to the foot, and the ball leaves at least
@@ -132,6 +133,10 @@
   const GESTURE_MS = [1000, 1600];
   const GESTURE_GAP_MS = 1000;
   const LET_GO_S = 0.5; // a greeting's arm goes up once the rest has let go of it
+  const ARM_DOWN_S = 0.3; // how long a greeting still goes on once they leave
+  const WAVE_SPEED = 1.6; // per second, at most: that arm, all the way up or down
+  const ON_FOOT = 0.3; // crouching no more than this, someone may walk
+  const CROUCH_SPEED = 2; // per second, at most: from standing to crouching, or up
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -311,7 +316,7 @@
         stance: null, walkedAt: 0, small: null, lastSmall: null, waited: 0, due: 0,
       };
       const seed = Math.imul(m.id, 2654435761);
-      m.mover = FM.bodyMoves.create({ seed, child });
+      m.mover = FM.bodyMoves.create({ seed, child, shoulders: look.shoulders });
       m.phase = FM.bodyMoves.stream(seed)(); // where in a dig's cycle they are: two of them never dig in step
       m.own = FM.bodyMoves.stream(~seed); // which small gesture, and when
       m.due = between(m.own, DUE_MS);
@@ -386,9 +391,10 @@
 
     // One step toward (X, Z) at speed (m/s): a child keeps near an adult of theirs, nobody steps on Estelita, goes
     // through the piles or the umbrella's pole, or stands in front of her; the step never exceeds MAX_STEP_MS. Whoever
-    // floats stays where they are until they are up. Returns true once there.
+    // floats, or is down on their knees, stays where they are until they are up. Returns true once there.
     function stepTo(m, g, X, Z, speed, dt, env, dog) {
       if (lying(m) > FM.bodyMoves.UPRIGHT || (m.act && m.act.kind === "float")) return false; // on their back: up first
+      if (m.crouch > ON_FOOT && Math.hypot(X - m.X, Z - m.Z) > 0.05) return false;
       let tx = X;
       let tz = Math.max(Z, ZMIN());
       let sp = speed;
@@ -463,6 +469,11 @@
     function turnTo(m, heading, dt, rate = 6) {
       const err = Math.atan2(Math.sin(heading - m.heading), Math.cos(heading - m.heading));
       m.heading += clamp(err, -rate * dt, rate * dt);
+    }
+
+    // Crouching down (1) or getting up (0), at a rate per second, slower at both ends of it.
+    function crouchTo(m, to, dt, rate) {
+      m.crouch += clamp((to - m.crouch) * (1 - Math.exp(-dt * rate)), -CROUCH_SPEED * dt, CROUCH_SPEED * dt);
     }
 
     // Facing a point on the ground (a turn on the spot).
@@ -700,6 +711,7 @@
       if (offLine(m, to) > FACING) return;
       const own = FM.bodyMoves.stream(Math.imul(m.id, 2654435761) ^ Math.imul(m.throws + 1, 40503));
       const plan = FM.human.throwPlan(own, { distM: dist(m, to), child: m.child });
+      if (m.child) plan.durMs = Math.max(plan.durMs, CHILD_THROW_MS[plan.style]);
       if (age < RELEASE_MS - plan.release * plan.durMs) return;
       m.throws++;
       m.throw = { plan, k: 0, released: false };
@@ -778,7 +790,7 @@
         const now = doing || waiting(g, m, t, elapsed);
         if (doing) m.stance = m.small = null; // cut: it is still due
         m.move = now.move;
-        m.body = m.mover.step(elapsed, { k: 0, at: null, ...now, t });
+        m.body = m.mover.step(elapsed, { k: 0, at: null, ...now, t, crouch: m.crouch });
         // Lying back, their feet leave the bottom: the body comes up to the surface as it lies down.
         const up = lying(m);
         if (up > 0) {
@@ -813,7 +825,7 @@
     // How someone with nothing to do stands (#671): ready for the ball at their spot of the game, at rest anywhere else;
     // null while they walk, greet, pet or crouch, when the figure's own pose shows.
     function stanceOf(g, m, t) {
-      const greeting = m.gesture && t / 1000 < m.gesture.start + m.gesture.duration;
+      const greeting = m.wave > 0 || (m.gesture && t / 1000 < m.gesture.start + m.gesture.duration);
       if (t - m.walkedAt < STILL_MS || greeting || m.pet > 0.02 || m.crouch > 0.02) return null;
       return g.state === "ball" && !m.aside && !holds(g, m) ? "ready" : "rest";
     }
@@ -985,7 +997,7 @@
           walk(m, g, spot.X, Math.max(spot.Z, Math.min(at, Zof(worstFoam(env)) + 0.05)), SPEED.walk, dt, env, dog);
           if (!receding && foam > m.y - 14 && t - m.play.since > 800) m.play = { state: "flee", since: t };
           else if (t - m.play.since > 12000) m.play = { state: "flee", since: t };
-          m.crouch = lerp(m.crouch, 0, 1 - Math.exp(-dt * 6));
+          crouchTo(m, 0, dt, 6);
         } else if (m.play && m.play.state === "flee") {
           // Up the beach and aside, never into the walkers' free way (#654).
           const aside = (i % 2 ? 1 : -1) * 0.6;
@@ -994,13 +1006,13 @@
             m.play = null;
             m.nextPlay = t + 15000 + rnd() * 20000;
           }
-          m.crouch = lerp(m.crouch, 0, 1 - Math.exp(-dt * 6));
+          crouchTo(m, 0, dt, 6);
         } else {
           const there = walk(m, g, spot.X, spot.Z, SPEED.walk, dt, env, dog);
           if (there) face(m, g.castleAt.X, g.castleAt.Z, dt);
-          m.crouch = lerp(m.crouch, there ? 1 : 0, 1 - Math.exp(-dt * 3));
-          m.digging = there && m.crouch > 0.8;
-          if (m.digging) g.castle = Math.min(1, g.castle + dt / 120);
+          crouchTo(m, there ? 1 : 0, dt, 3);
+          m.digging = there; // both hands from the start, down to the sand with them
+          if (there && m.crouch > 0.8) g.castle = Math.min(1, g.castle + dt / 120);
         }
       });
       for (const m of adults(g)) {
@@ -1013,11 +1025,11 @@
             m.help = rnd() < 0.4 ? t + 6000 + rnd() * 6000 : 0;
             m.nextHelp = t + 15000 + rnd() * 15000;
           }
-          const helping = there && t < (m.help || 0);
+          const helping = there && !m.small && t < (m.help || 0); // once a small gesture is over
           const look = helping ? g.castleAt : c;
           if (there) face(m, look.X, look.Z, dt);
-          m.crouch = lerp(m.crouch, helping ? 1 : 0, 1 - Math.exp(-dt * 3));
-          m.digging = helping && m.crouch > 0.8;
+          crouchTo(m, helping ? 1 : 0, dt, 3);
+          m.digging = helping;
         } else {
           const i = g.members.indexOf(m);
           walk(m, g, g.camp.X + SLOTS[i][0], g.camp.Z + SLOTS[i][1], SPEED.walk, dt, env, dog);
@@ -1096,7 +1108,7 @@
           break;
         case "gather": {
           const all = toCamp(g, dt, env, dog, g.wet ? SPEED.run * 0.8 : SPEED.walk);
-          for (const m of g.members) m.crouch = lerp(m.crouch, 0, 1 - Math.exp(-dt * 5));
+          for (const m of g.members) crouchTo(m, 0, dt, 5);
           // One group greets her at a time: the next one waits, gathered, for its turn (a while at most).
           const turn = !groups.some((o) => o !== g && (o.state === "greet" || o.state === "waiting" || o.state === "petting"));
           if ((all && (turn || !g.greets)) || t - g.since > GATHER_MS) {
@@ -1135,7 +1147,7 @@
         }
         case "petting": {
           const lead = g.members[0];
-          lead.crouch = lerp(lead.crouch, 1, 1 - Math.exp(-dt * 5));
+          crouchTo(lead, 1, dt, 5);
           lead.pet = lerp(lead.pet, 1, 1 - Math.exp(-dt * 5));
           for (const m of g.members.slice(1)) gesture(m, t);
           if (t - g.since > PET_MS || ctx.busy) {
@@ -1168,8 +1180,11 @@
           }
           const side = g.out;
           for (const m of g.members) {
-            m.crouch = lerp(m.crouch, 0, 1 - Math.exp(-dt * 5));
+            crouchTo(m, 0, dt, 5);
             m.pet = lerp(m.pet, 0, 1 - Math.exp(-dt * 5));
+            // Whoever still waves takes the arm down first.
+            if (m.gesture) m.gesture.duration = Math.min(m.gesture.duration, g.since / 1000 - m.gesture.start + ARM_DOWN_S);
+            if (m.wave > 0) continue;
             const ppm = FM.space.ppm(m.y);
             const X = (side === 1 ? W + OFF_PX + 40 - FM.space.CENTER_X : -OFF_PX - 40 - FM.space.CENTER_X) / ppm;
             walk(m, g, X, m.Z, g.wet ? SPEED.run * 0.8 : SPEED.walk, dt, env, dog);
@@ -1223,7 +1238,8 @@
         // A visit planned or on: whoever stands in its way, or next to her, steps aside and stays there until it ends.
         makeWay(g, dt, t, env, dog, c);
         for (const m of g.members) {
-          if (m.gesture) m.wave = FM.human.gestureAt(m.gesture, t / 1000).amount; // to its end, on their way out too
+          // A greeting's arm goes up and comes down with no haste, wherever the group is by then.
+          if (m.gesture) m.wave += clamp(FM.human.gestureAt(m.gesture, t / 1000).amount - m.wave, -WAVE_SPEED * dt, WAVE_SPEED * dt);
           // However many steps the frame took, they never cover more than MAX_STEP_MS: nobody jumps.
           const d = Math.hypot(m.X - m.fromX, m.Z - m.fromZ);
           const cap = MAX_STEP_MS * dt;
