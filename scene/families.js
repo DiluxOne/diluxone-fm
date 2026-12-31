@@ -823,10 +823,10 @@
     const holds = (g, m) => Boolean(g.ball) && g.ball.by === m.id && (g.ball.state === "held" || g.ball.state === "foot" || g.ball.kind === "drop" || g.ball.kind === "up");
 
     // How someone with nothing to do stands (#671): ready for the ball at their spot of the game, at rest anywhere else;
-    // null while they walk, greet, pet or crouch, when the figure's own pose shows.
+    // null while they walk, greet, pet or crouch, when the figure's own pose shows, and until they are up from floating.
     function stanceOf(g, m, t) {
       const greeting = m.wave > 0 || (m.gesture && t / 1000 < m.gesture.start + m.gesture.duration);
-      if (t - m.walkedAt < STILL_MS || greeting || m.pet > 0.02 || m.crouch > 0.02) return null;
+      if (t - m.walkedAt < STILL_MS || greeting || m.pet > 0.02 || m.crouch > 0.02 || lying(m) > FM.bodyMoves.UPRIGHT) return null;
       return g.state === "ball" && !m.aside && !holds(g, m) ? "ready" : "rest";
     }
 

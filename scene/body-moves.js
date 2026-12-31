@@ -4,12 +4,12 @@
 // is caught or missed (#668); the castle is dug, and the sea waded, splashed, jumped and floated in (#670). Whoever has
 // nothing to do rests or, in a game, waits ready, and now and then does a small gesture (#671, GESTURES).
 //
-// - create({ seed, child, shoulders }) gives someone's own body: step(dt, { move, k, t, at, both, side, crouch }) moves it a frame toward the
-//   move's pose and returns it. move: one of MOVES (another one, or none, is standing); k: 0..1 of the move; t: the time
-//   in ms; at: the point that matters to it, { f, l, h } in shares of H from the ground under them, or null; both: a kick
-//   or a stop whose ball goes between their own hands and foot (the flick up, the drop to the foot), optional; side: the
-//   hand that does a small gesture, 1 or -1 (each one's own with none), for whoever holds something in the other;
-//   crouch: how far down the figure is (0..1), 0 with none. shoulders: how broad theirs are (their look's), 1 with none.
+// - create({ seed, child, shoulders }) gives someone's own body: step(dt, { move, k, t, at, both, side, crouch }) moves it
+//   a frame toward the move's pose and returns it. move: one of MOVES (another one, or none, is standing); k: 0..1 of the
+//   move; t: the time in ms; at: the point that matters to it, { f, l, h } in shares of H from the ground under them, or
+//   null. Optional: both, a kick or a stop whose ball goes between their own hands and foot (the flick up, the drop to the
+//   foot); side, the hand that does a small gesture, 1 or -1 (each one's own with none), for whoever holds something in the
+//   other; crouch, how far down the figure is (0..1); shoulders, how broad theirs are (their look's, 1 with none).
 //   A dig's k is the phase of its cycle, a wade's how far up the arms are; a rest and a ready go by t alone.
 // - goal(move, { child, k, t, at, own, both, side }) is the pose the body goes to, before any easing.
 //
@@ -40,8 +40,8 @@
   const UPRIGHT = 0.02; // lying this little (of 1), someone is up
 
   // Where a hand's shoulder is, in shares of H, for a trunk that leans or lies (as scene/human.js poses it): up along it
-  // from the hips, and to its side. A hand on its way goes round it, SHOULDER_R away at least (or as near as the pose it goes to has it),
-  // never past it: there the elbow would flip over.
+  // from the hips, and to its side. A hand on its way goes round it, SHOULDER_R away at least (or as near as the pose it
+  // goes to has it), never past it: there the elbow would flip over.
   const HIPS = [0.498, 0.07]; // over the ground, standing and lying
   const CROUCHED = [-0.12, 0.27]; // the hips of someone crouching: back, and their height
   const SHOULDER_L = 0.112; // times the breadth of their shoulders (a look's)
