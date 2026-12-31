@@ -3,6 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import config from "../playwright.config.ts";
 
 const load = async () => (await import("../e2e/helpers/slow-clock.mts").catch(() => null)) as typeof import("../e2e/helpers/slow-clock.mts") | null;
@@ -37,4 +39,21 @@ test("#462: the music spec is the last project, and no project depends on anothe
     assert.equal(music.test(`e2e/${file}`), file === "music.spec.ts", `music: ${file}`);
     assert.equal(suite.test(`e2e/${file}`), file === "music.spec.ts", `left out of suite: ${file}`);
   }
+});
+
+// The "Test first" check reads a spec's report and takes a skipped case as a test that did not run, so the spec never
+// passes there while it carries one: the ten-minute run is not declared at all unless it is asked for.
+test("#462: the ten-minute run is part of the music spec only with FM_E2E_LONG=1", () => {
+  const listed = (long: string | undefined) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, FM_E2E_LONG: long };
+    if (long === undefined) delete env.FM_E2E_LONG;
+    // Playwright's own process: none of the coverage or the test runner's variables.
+    for (const name of ["NODE_V8_COVERAGE", "NODE_TEST_CONTEXT"]) delete env[name];
+    const root = fileURLToPath(new URL("..", import.meta.url));
+    const run = spawnSync(process.execPath, ["node_modules/@playwright/test/cli.js", "test", "e2e/music.spec.ts", "--list", "--reporter=list"], { cwd: root, env, encoding: "utf8", timeout: 50_000 });
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+    return [...run.stdout.matchAll(/ › (C\d): /g)].map((m) => m[1]);
+  };
+  assert.deepEqual(listed(undefined), ["C1", "C2", "C3", "C4"]);
+  assert.deepEqual(listed("1"), ["C1", "C2", "C3", "C4", "C5"]);
 });

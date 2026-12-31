@@ -106,4 +106,4 @@ By default the brain is `e2e/bin/claude`, a deterministic stand-in placed first 
 
 `FM_E2E_REAL_BRAIN=1 npm run e2e` uses the real `claude` with your logged-in subscription instead. Scenarios that need a deterministic answer are skipped, and timeouts are longer.
 
-`FM_E2E_LONG=1 npm run e2e -- e2e/music.spec.ts` also runs the music's ten-minute test (#462, C5: the autopilot's music never silent over 2 s), skipped otherwise so the E2E job keeps its length; a nightly run would set it.
+`FM_E2E_LONG=1 npm run e2e -- e2e/music.spec.ts` also runs the music's ten-minute test (#462, C5: the autopilot's music never silent over 2 s). Without it that test is not declared, so the E2E job keeps its length and the report shows no skipped case for it; a nightly run would set it.
