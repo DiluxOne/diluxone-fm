@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { mapGaps, SOURCE_DIRS } from "../scripts/build-test-map.mjs";
+import { deriveEntries, mapGaps, SOURCE_DIRS, testReach } from "../scripts/build-test-map.mjs";
+import { selectTests } from "../scripts/test-select.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const map = JSON.parse(fs.readFileSync(path.join(ROOT, "test-map.json"), "utf8"));
@@ -13,7 +14,8 @@ const files: string[] = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, enc
 const exists = (f: string) => fs.existsSync(path.join(ROOT, f));
 
 test("C3: every tracked file of the seven folders is in the map, and every test it names exists", () => {
-  assert.deepEqual(SOURCE_DIRS, ["controller", "scene", "simulator", "site", "schema", "prompts", "presets"]);
+  assert.deepEqual(SOURCE_DIRS, ["controller", "scene", "admin", "site", "schema", "prompts", "presets"]);
+  for (const d of SOURCE_DIRS) assert.ok(files.some((f) => f.startsWith(`${d}/`)), `${d}/ is a folder of the repository`);
   assert.ok(files.filter((f) => SOURCE_DIRS.includes(f.split("/")[0])).length > 300, "the folders' files are read");
   assert.deepEqual(mapGaps(map, files, exists), []);
 });
@@ -32,4 +34,44 @@ test("C3: a file of the folders missing from the map, or a test the map names th
   assert.deepEqual(mapGaps(smoke, files, exists), ["smoke names tests/ghost.test.js, which does not exist"]);
   const silent = { ...map, entries: [{ glob: "scene/fonts/x.woff2", unit: [], e2e: [] }, ...map.entries] };
   assert.match(mapGaps(silent, files, exists).join("\n"), /scene\/fonts\/x\.woff2: an entry with no test says why/);
+});
+
+test("a test that names another test file in a string reads it as text, and does not load what that test loads", () => {
+  const sources: Record<string, string> = {
+    "tests/meta.test.mts": 'const spec = "e2e/a.spec.ts";\nimport "../scripts/run.mjs";\n',
+    "e2e/a.spec.ts": 'import "./helpers/page.ts";\n',
+    "e2e/helpers/page.ts": 'const css = "../../scene/a.css";\n',
+    "scripts/run.mjs": "",
+    "scene/a.css": "",
+  };
+  const reach = testReach(Object.keys(sources), { readFile: (f: string) => sources[f] });
+  assert.deepEqual([...reach.get("tests/meta.test.mts")!].sort(), ["scripts/run.mjs"]);
+  assert.deepEqual([...reach.get("e2e/a.spec.ts")!].sort(), ["e2e/helpers/page.ts", "scene/a.css"]);
+});
+
+test("a hand entry with unit tests owns its files, and one with E2E specs only adds them to what is derived", () => {
+  const sources: Record<string, string> = {
+    "tests/dog.test.js": 'require("../scene/dog.js");\nconst css = "../scene/a.css";\n',
+    "scene/dog.js": "",
+    "scene/a.css": "",
+  };
+  const opts = { readFile: (f: string) => sources[f] ?? "" };
+  const adds = { glob: "scene/dog.js", unit: [], e2e: ["e2e/dog.spec.ts"], hand: true };
+  const owns = { glob: "scene/*.css", unit: ["tests/type.test.js"], e2e: [], hand: true };
+  assert.deepEqual(deriveEntries(Object.keys(sources), [adds, owns], opts), [{ glob: "scene/dog.js", unit: ["tests/dog.test.js"], e2e: [] }]);
+});
+
+test("a change to what the scene draws runs the specs that watch it draw", () => {
+  for (const [file, spec] of [
+    ["scene/estelita.js", "e2e/lab-estelita.spec.ts"],
+    ["scene/families.js", "e2e/families-bodies.spec.ts"],
+    ["scene/pier-crowd.js", "e2e/pier.spec.ts"],
+    ["scene/music.js", "e2e/listening.spec.ts"],
+    ["controller/weather-check.ts", "e2e/weather-check.spec.ts"],
+    ["site/live.mjs", "e2e/site-live.spec.ts"],
+  ]) {
+    const sel = selectTests([file], map);
+    assert.ok(sel.e2e.includes(spec), `${file} runs ${spec}`);
+    assert.ok(sel.unit.length > map.smoke.unit.length, `${file} keeps its derived unit tests`);
+  }
 });

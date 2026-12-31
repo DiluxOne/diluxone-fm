@@ -7,9 +7,11 @@
 // through the static imports of the source files themselves (controller/round.ts loads what it imports; for a unit
 // test only: an E2E spec drives the whole stack, so it takes only what the test side names). The E2E specs
 // also come from e2e/flows.json: a flow's titles name the specs that drive it, and its key names the file that renders
-// it (route:/control: → simulator/, overlay: → scene/, site: → site/public/). Entries marked "hand": true (CSS,
-// generated files and assets by glob) are kept as written, and own the files they match when they name a test. Documentation (*.md, the prompts aside) maps to no test; a file of the seven folders no test loads gets an entry with no test and its why. Test files map to themselves
-// in the selector, so they get no entry.
+// it (route:/control: → admin/, overlay: → scene/, site: → site/public/). Entries marked "hand": true (CSS, generated
+// files and assets by glob) are kept as written: one that names unit tests owns the files it matches; one that names
+// only E2E specs adds them to the derived entry (a spec that watches the file's drawing or its flow without naming it).
+// Documentation (*.md, the prompts aside) maps to no test; a file of the seven folders no test loads gets an entry with
+// no test and its why. Test files map to themselves in the selector, so they get no entry.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -18,7 +20,7 @@ import { E2E_SPEC, UNIT_TEST, globRegExp, mapProblems } from "./test-select.mjs"
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAP = path.join(ROOT, "test-map.json");
-export const SOURCE_DIRS = ["controller", "scene", "simulator", "site", "schema", "prompts", "presets"];
+export const SOURCE_DIRS = ["controller", "scene", "admin", "site", "schema", "prompts", "presets"];
 const CODE = /\.(js|mjs|cjs|ts|mts)$/;
 const TEST_SIDE = /^(tests|e2e)\//;
 
@@ -69,7 +71,10 @@ function namedIn(file, text, files, byBase) {
   return found;
 }
 
-// Each test → every tracked file it loads.
+const isTest = (f) => UNIT_TEST.test(f) || E2E_SPEC.test(f);
+
+// Each test → every tracked file it loads. A test file named in a string is read as text, never loaded, so what that
+// one loads is not followed.
 export function testReach(files, { readFile = read } = {}) {
   const set = new Set(files);
   const byBase = new Map();
@@ -83,13 +88,13 @@ export function testReach(files, { readFile = read } = {}) {
     if (!edges.has(f)) {
       const text = CODE.test(f) || TEST_SIDE.test(f) ? readFile(f) : "";
       const out = CODE.test(f) ? importsOf(f, text, set) : new Set();
-      if (TEST_SIDE.test(f) && /\.(js|mjs|cjs|ts|mts|json)$/.test(f)) for (const n of namedIn(f, text, set, byBase)) out.add(n);
+      if (TEST_SIDE.test(f) && /\.(js|mjs|cjs|ts|mts|json)$/.test(f)) for (const n of namedIn(f, text, set, byBase)) if (!isTest(n)) out.add(n);
       edges.set(f, out);
     }
     return edges.get(f);
   };
   const reach = new Map();
-  for (const t of files.filter((f) => UNIT_TEST.test(f) || E2E_SPEC.test(f))) {
+  for (const t of files.filter(isTest)) {
     const seen = new Set([t]);
     const todo = [t];
     // An E2E spec drives the whole stack, so following the source's own imports would give every spec every file:
@@ -111,7 +116,7 @@ export function flowSpecs(files, { readFile = read } = {}) {
   const flows = JSON.parse(readFile("e2e/flows.json") || "{}").flows ?? {};
   const specs = files.filter((f) => E2E_SPEC.test(f)).map((f) => ({ f, text: readFile(f) }));
   const holders = (dir) => files.filter((f) => f.startsWith(dir) && /\.(js|mjs|html)$/.test(f)).map((f) => ({ f, text: readFile(f) }));
-  const simulator = holders("simulator/");
+  const admin = holders("admin/");
   const scene = holders("scene/").filter((x) => !x.f.startsWith("scene/vendor/"));
   const site = holders("site/public/");
   const out = new Map();
@@ -128,11 +133,11 @@ export function flowSpecs(files, { readFile = read } = {}) {
     const control = /^control:(?:[^:]+:)?(.+)$/.exec(key);
     const overlay = /^overlay:(?:#(.+)|canvas:([^:]+):)/.exec(key);
     const siteKey = /^site:#(.+)$/.exec(key);
-    if (route) { where = simulator; needle = route[1].split("/")[0]; }
+    if (route) { where = admin; needle = route[1].split("/")[0]; }
     else if (overlay?.[2]) { where = scene.filter((x) => x.f === `scene/${overlay[2]}` || x.f === overlay[2]); needle = ""; }
     else if (overlay) { where = scene; needle = overlay[1]; }
     else if (siteKey) { where = site; needle = siteKey[1]; }
-    else if (control) { where = simulator; needle = control[1].replace(/^\[|\]$/g, "").replace(/^"|"$/g, ""); }
+    else if (control) { where = admin; needle = control[1].replace(/^\[|\]$/g, "").replace(/^"|"$/g, ""); }
     else continue;
     const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     // An element's id as the page writes it (id="strip", "#strip", getElementById("strip")), not a word in a comment.
@@ -153,7 +158,7 @@ const isDoc = (f) => f.endsWith(".md") && !f.startsWith("prompts/");
 export function deriveEntries(files, hand, opts = {}) {
   const reach = testReach(files, opts);
   const flows = flowSpecs(files, opts);
-  const handRes = hand.filter((e) => e.unit.length || e.e2e.length).map((e) => globRegExp(e.glob));
+  const handRes = hand.filter((e) => e.unit.length).map((e) => globRegExp(e.glob));
   const byFile = new Map();
   const add = (f, t) => {
     if (!byFile.has(f)) byFile.set(f, { unit: new Set(), e2e: new Set() });
@@ -163,7 +168,7 @@ export function deriveEntries(files, hand, opts = {}) {
   for (const [f, specs] of flows) for (const s of specs) add(f, s);
   const entries = [];
   for (const f of [...files].sort()) {
-    if (UNIT_TEST.test(f) || E2E_SPEC.test(f) || isDoc(f)) continue;
+    if (isTest(f) || isDoc(f)) continue;
     if (handRes.some((re) => re.test(f))) continue;
     const hit = byFile.get(f);
     if (hit && (hit.unit.size || hit.e2e.size)) {

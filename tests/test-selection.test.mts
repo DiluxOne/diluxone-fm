@@ -14,7 +14,7 @@ test("C1: a change to the bottom band's text size runs the band's, the type scal
   const sel = selectTests(["scene/styles.css", "scene/type-scale.js"], map);
   assert.equal(sel.all, false, "every path is mapped");
   const tests = chosen(sel);
-  for (const t of ["tests/type-scale.test.js", "tests/strip-layout.test.js", "e2e/strip.spec.ts"]) {
+  for (const t of ["tests/type-scale.test.js", "tests/strip-layout.test.js", "e2e/strip.spec.ts", "e2e/band-fit.spec.ts"]) {
     assert.ok(tests.includes(t), `the band's and the type scale's ${t}`);
   }
   for (const t of [...map.smoke.unit, ...map.smoke.e2e]) assert.ok(tests.includes(t), `the smoke set's ${t}`);
