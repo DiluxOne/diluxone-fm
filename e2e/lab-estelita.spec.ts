@@ -35,23 +35,24 @@ const ACTIONS: Record<string, [string, string]> = {
   zoomies: ["corre como loca", "corre como loca"],
   wander: ["sale a pasear", "sale a pasear"],
 };
-// The line each life kind brings to the beach.
-const LIFE: Record<string, [string, RegExp]> = {
-  seagulls: ["Gaviotas", /Aterrizan gaviotas/],
-  shorebirds: ["Chorlitos", /Llegan chorlitos/],
-  dog: ["Un perro suelto", /Pasa un perro suelto/],
-  person: ["Alguien caminando", /Pasa alguien caminando/],
-  person_greets: ["Alguien que saluda a Estelita", /Viene alguien a saludar a Estelita/],
-  jogger: ["Alguien corriendo", /Pasa alguien corriendo/],
-  leash: ["Alguien con su perro", /Pasa alguien con su perro/],
-  mate: ["Alguien con el mate", /Pasa alguien con el mate/],
-  chair: ["Alguien con reposera", /Pasa alguien con reposera/],
-  fisherman: ["Pescador en el muelle", /Llega un pescador al muelle/],
-  catch: ["Pique en el muelle", /Hay pique en el muelle|Llega un pescador al muelle/],
+// The line each life kind brings to the beach, and the kind of line it is, whose summary holds it once it folds with
+// others (scene/group-log.js); the friend's line has none.
+const LIFE: Record<string, [string, RegExp, string?]> = {
+  seagulls: ["Gaviotas", /Aterrizan gaviotas/, "birds"],
+  shorebirds: ["Chorlitos", /Llegan chorlitos/, "birds"],
+  dog: ["Un perro suelto", /Pasa un perro suelto/, "dog"],
+  person: ["Alguien caminando", /Pasa alguien caminando/, "person"],
+  person_greets: ["Alguien que saluda a Estelita", /Viene alguien a saludar a Estelita/, "person"],
+  jogger: ["Alguien corriendo", /Pasa alguien corriendo/, "person"],
+  leash: ["Alguien con su perro", /Pasa alguien con su perro/, "person"],
+  mate: ["Alguien con el mate", /Pasa alguien con el mate/, "person"],
+  chair: ["Alguien con reposera", /Pasa alguien con reposera/, "person"],
+  fisherman: ["Pescador en el muelle", /Llega un pescador al muelle/, "fisherman"],
+  catch: ["Pique en el muelle", /Hay pique en el muelle|Llega un pescador al muelle/, "catch"],
   friend: ["Un amigo para Estelita", /Llega .+ a jugar con Estelita/],
-  family_sea: ["Una familia al mar", /Llega una familia a la playa/],
-  family_ball: ["Pelota en la orilla", /Llega una familia a la playa/],
-  family_sand: ["Chicos en la arena", /Llega una familia a la playa/],
+  family_sea: ["Una familia al mar", /Llega una familia a la playa/, "family"],
+  family_ball: ["Pelota en la orilla", /Llega una familia a la playa/, "family"],
+  family_sand: ["Chicos en la arena", /Llega una familia a la playa/, "family"],
 };
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -126,13 +127,14 @@ test("C1: each life kind shows its busy label and its Actividad line within 5 s;
   // In the dev center's order (scene/dev.js LIFE_KINDS); the label turns to "Entrando…" while busy.
   const kinds = page.locator("#kinds button");
   await expect(kinds).toHaveCount(Object.keys(LIFE).length);
-  for (const [i, [label, line]] of Object.values(LIFE).entries()) {
+  for (const [i, [label, line, kind]] of Object.values(LIFE).entries()) {
     const button = kinds.nth(i);
     await expect(button.locator("b")).toHaveText(label);
     await sceneStep(page, async () => {
+      const before = await activityLines(page);
       await button.click();
       await expect(button).toHaveClass(/busy/);
-      await expectActivity(page, line);
+      await expectActivity(page, line, 5_000, { kind, before });
     });
   }
   // Nobody walks by on their own, then a lot.
@@ -514,24 +516,38 @@ test("C6 (#576): at night the fisherman and catch buttons show people fishing on
   const labels = await page.locator("#kinds button b").allTextContents();
   const fisherman = page.locator("#kinds button").nth(labels.indexOf("Pescador en el muelle"));
   const bite = page.locator("#kinds button").nth(labels.indexOf("Pique en el muelle"));
+  let seen: string[] = []; // Actividad's rows right after it said the fisherman's line
   await sceneStep(page, async () => {
     const before = (await sceneState(page)).pier.count;
+    let rows = await activityLines(page);
     await fisherman.click();
     await expect(fisherman).toHaveClass(/busy/);
-    await expectActivity(page, /Llega un pescador al muelle/);
+    await expectActivity(page, /Llega un pescador al muelle/, 5_000, { kind: "fisherman", before: rows });
+    seen = await activityLines(page);
     await expect.poll(async () => (await sceneState(page)).pier.count, { timeout: 5_000 }).toBeGreaterThan(before);
     // The pier shows people fishing: walked out to their spots, the line in the water.
     await expect.poll(async () => (await sceneState(page)).pier.fishing, { timeout: 60_000 }).toBeGreaterThanOrEqual(1);
+    rows = await activityLines(page);
     await bite.click();
     await expect(bite).toHaveClass(/busy/);
-    await expectActivity(page, /Hay pique en el muelle/, 10_000);
+    await expectActivity(page, /Hay pique en el muelle/, 10_000, { kind: "catch", before: rows });
     const pier = (await sceneState(page)).pier;
     expect(pier.states.some((s: { state: string }) => s.state === "catch" || s.state === "cast")).toBe(true);
-    // "Llega un pescador al muelle" was proven right after its click: Actividad keeps its latest 6 lines only, so after
-    // the walk out to the spot (up to 60 s of beach life) it may have scrolled out, and is not read again here.
   });
-  // The radio's clock back to the real hour.
+  // "Llega un pescador al muelle" was proven right after its click, and is not read again: Actividad keeps its latest 6
+  // rows only. Six other hours of the night set by hand, each a row of its own, push out every row it had then (#646).
   await openTool(page, "Hora y clima");
+  for (const hour of [23, 0, 1, 2, 3, 4]) {
+    await sceneStep(page, async () => {
+      await page.locator("#hour").fill(String(hour));
+      await page.locator("#clock-apply").click();
+      await expectActivity(page, new RegExp(`Reloj: forzado a las ${hour}:00`));
+    });
+  }
+  const last = await activityLines(page);
+  expect(seen.length, "the rows with the fisherman's line").toBeGreaterThan(0);
+  expect(last.filter((row) => seen.includes(row)), "none of the rows from then is left").toEqual([]);
+  // The radio's clock back to the real hour.
   await who.locator('[data-mode="auto"]').click();
   await expect.poll(async () => (await sceneState(page)).clock?.hour, { timeout: 5_000 }).toBeNull();
 });
