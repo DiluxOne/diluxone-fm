@@ -1,5 +1,6 @@
 // The piles of the real pier (#674, P1 of #663): round, leaning outward like an A, one frozen geometry in meters behind
-// the drawing, near() and FM.pier.shape(), and the fixed parts kept in canvases made once.
+// the drawing, near() and FM.pier.shape(), and the fixed parts kept in canvases made once. And the bottom beam that joins
+// the two piles of each row (#675, P2).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load } = require("./helpers/scene-sandbox.js");
@@ -139,13 +140,17 @@ test("the fixed parts are kept: canvases made once, redrawn only when the light 
   };
   const first = frame(day, 1000);
   const { canvases } = document;
-  assert.equal(canvases.length, 2 + near.length, "behind and in front of the people fishing, and one for each near pile");
+  const inSea = FM.pier.shape().rows.filter((row) => row.inSea).length;
+  assert.equal(canvases.length, 2 + inSea + near.length, "behind and in front of the people fishing, and one for each row in the sea and each near pile");
   assert.deepEqual(redrawn(canvases), canvases.map(() => 1));
   // Each near pile is copied from its own canvas, inside the frame, and its shaft is not drawn again.
   const copies = first.filter(([key]) => key === "drawImage");
   assert.equal(copies.length, canvases.length);
   assert.equal(new Set(copies.map(([, canvas]) => canvas)).size, canvases.length);
-  for (const [, canvas, x, y] of copies) assert.ok(x >= 0 && y >= 0 && x + canvas.width <= 1280 && y + canvas.height <= 720);
+  for (const [, canvas, ...at] of copies) {
+    const [x, y] = at.length > 2 ? at.slice(4) : at; // a part copied down to a row says from where, then to where
+    assert.ok(x >= 0 && y >= 0 && x + canvas.width <= 1280 && y + canvas.height <= 720);
+  }
   frame(day, 60000);
   assert.deepEqual(redrawn(canvases), canvases.map(() => 1), "the same light: nothing is redrawn");
   frame(night, 60100);
@@ -154,7 +159,7 @@ test("the fixed parts are kept: canvases made once, redrawn only when the light 
   assert.deepEqual(redrawn(canvases), canvases.map(() => 2), "not twice within half a second");
   frame(day, 60700);
   assert.deepEqual(redrawn(canvases), canvases.map(() => 3));
-  assert.equal(canvases.length, 2 + near.length, "no canvas is made again");
+  assert.equal(canvases.length, 2 + inSea + near.length, "no canvas is made again");
 });
 
 test("with no canvas the same parts are drawn directly, and the same moment draws the same", () => {
@@ -193,4 +198,65 @@ test("the piles are round, with a block on top up to the girder, and the far one
   const footX = X + TOP_H * Math.tan((LEAN * Math.PI) / 180);
   assert.ok(hasPoint(all, project(X, TOP_H, END)));
   assert.ok(hasPoint(all, project(footX, 0, END)));
+});
+
+// The rows with their bottom beam. A tree from before it fails here, on an assertion.
+function beamRows(FM) {
+  const { rows } = FM.pier.shape();
+  assert.ok(rows.every((row) => row.beam), "every row has its bottom beam");
+  return rows;
+}
+
+test("C2: the bottom beam joins the two feet of each row, 0.15 m above the mean water in the sea and almost buried on the sand", () => {
+  const FM = world();
+  const rows = beamRows(FM);
+  assert.equal(rows.length, 17);
+  for (const { Z, inSea, piles, beam } of rows) {
+    assert.ok(Object.isFrozen(beam) && Object.isFrozen(beam.from) && Object.isFrozen(beam.to), "nothing in it can be moved");
+    assert.ok(Math.abs(beam.thickness - (0.5 * FM.space.FOCAL) / Z) < 1e-9, "half a meter thick");
+    assert.equal(beam.from[0], piles[0].foot[0], `the beam at ${Z} m starts at the outer foot`);
+    assert.equal(beam.to[0], piles[1].foot[0], `the beam at ${Z} m ends at the inner foot`);
+    const from = meters(FM, beam.from, Z);
+    const to = meters(FM, beam.to, Z);
+    if (inSea) {
+      for (const end of [from, to]) assert.ok(Math.abs(end.h - 0.15) < 1e-6, `its top at ${Z} m is ${end.h} m above the mean water`);
+      continue;
+    }
+    // On the sand it is seen at both feet, and nowhere more than 0.1 m above the ground, the dune's included.
+    for (let i = 0; i <= 200; i++) {
+      const X = from.X + ((to.X - from.X) * i) / 200;
+      const above = from.h + ((to.h - from.h) * i) / 200 - FM.beach.heightAt(X, Z);
+      assert.ok(above <= 0.1, `the beam at ${Z} m is ${above} m above the sand at ${X}`);
+      if (i % 200 === 0) assert.ok(above > 0, `the beam at ${Z} m is buried at its foot`);
+    }
+  }
+});
+
+test("C2: the beam is painted from foot to foot in each kept part, and it is no obstacle", () => {
+  const document = fakeDocument();
+  const FM = world({ document });
+  const rows = beamRows(FM);
+  const near = FM.pier.near();
+  const { ctx } = recorder();
+  FM.pier.draw(ctx, FM.beach.PALETTES.day, 1000, 0.5);
+  // A part's canvas, found by its corners: the beam's are in one canvas only.
+  const holding = (corners) => document.canvases.filter((c) => corners.every((p) => hasPoint(points(c.calls), p)));
+  for (const { Z, beam } of rows.filter((row) => row.inSea)) {
+    const down = ([x, y]) => [x, y + beam.thickness];
+    const kept = holding([beam.from, beam.to, down(beam.to), down(beam.from)]);
+    assert.equal(kept.length, 1, `the beam at ${Z} m, whole, in the strip of its row`);
+    const [{ calls, width, height }] = kept;
+    const [, dx, dy] = calls.find(([key]) => key === "translate");
+    for (const [x, y] of [beam.from, down(beam.to)]) assert.ok(x + dx >= 0 && y + dy >= 0 && x + dx <= width && y + dy <= height, `the beam at ${Z} m fits its strip`);
+    // Both piles stand over its ends.
+    assert.equal(calls.filter(([key]) => key === "ellipse").length, 2);
+  }
+  // On the sand it is in the kept part of the near pile it reaches, and the footprints are the piles' alone.
+  assert.equal(near.length, 2);
+  for (const p of near) {
+    const { beam, piles } = rows.find((row) => row.Z === p.Z);
+    assert.equal(holding([beam.to]).length, 1, `the beam at ${p.Z} m`);
+    assert.deepEqual([p.x, p.y, p.r], [...FM.pier.project(p.X, 0, p.Z), 0.375]);
+    assert.equal(p.x, piles[1].foot[0], "at the inner foot, as with no beam");
+  }
 });

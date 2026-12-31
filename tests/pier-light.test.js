@@ -48,8 +48,9 @@ function paint({ FM, canvases }, hour) {
   return [ctx, ...canvases.map((c) => c.ctx)].flatMap((c) => c.ops);
 }
 
-// The canvases the pier keeps for itself: the layers behind and in front of the people, and one for each near pile.
-const own = ({ FM }) => 2 + FM.pier.near().length;
+// The canvases the pier keeps for itself: the layers behind and in front of the people, one for each row of piles in the
+// sea and one for each near pile.
+const own = ({ FM }) => 2 + FM.pier.shape().rows.filter((row) => row.inSea).length + FM.pier.near().length;
 
 const halos = (ops) => ops.filter((o) => o.fillStyle && o.fillStyle.kind === "radial").map((o) => o.fillStyle.coords.slice(0, 2).map(Math.round).join(","));
 
