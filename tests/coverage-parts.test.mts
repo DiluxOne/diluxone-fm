@@ -11,10 +11,10 @@ import { spawnSync } from "node:child_process";
 const ROOT = path.join(import.meta.dirname, "..");
 const SCRIPT = path.join(ROOT, "scripts", "unit-tests.mjs");
 
-// Without the outer runner's own coverage and context.
+// Without the outer runner's own context, and with its coverage emptied: left out, Node would pass it on to the child.
 function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const { NODE_TEST_CONTEXT: _, NODE_V8_COVERAGE: _c, ...rest } = process.env;
-  return { ...rest, ...extra };
+  const { NODE_TEST_CONTEXT: _, ...rest } = process.env;
+  return { ...rest, NODE_V8_COVERAGE: "", ...extra };
 }
 
 // A repository of its own with one source, two tests that each call one of its two functions, and no target.

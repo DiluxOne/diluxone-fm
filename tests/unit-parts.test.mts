@@ -24,11 +24,11 @@ const everyFile = () =>
     .filter((f) => /\.test\.[cm]?[jt]s$/.test(f) && !f.includes("/node_modules/"))
     .sort();
 
-// Without the outer runner's NODE_TEST_CONTEXT a run started here is one of its own, and without NODE_V8_COVERAGE it
-// adds nothing to the coverage.
+// Without the outer runner's NODE_TEST_CONTEXT a run started here is one of its own, and with an empty NODE_V8_COVERAGE
+// it adds nothing to the coverage, nor a marker of a part: left out, Node would pass its own on to the child.
 function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const { NODE_TEST_CONTEXT: _, NODE_V8_COVERAGE: _c, ...rest } = process.env;
-  return { ...rest, ...extra };
+  const { NODE_TEST_CONTEXT: _, ...rest } = process.env;
+  return { ...rest, NODE_V8_COVERAGE: "", ...extra };
 }
 
 // What `npm test -- <args>` would run: its `test` script with --list, which runs nothing.
