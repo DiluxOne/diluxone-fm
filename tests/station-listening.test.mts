@@ -1,7 +1,8 @@
 // What a production station listens on (#598): controller/control.ts itself, started as the radio's units start it with
 // the admin's address set, and the listening sockets of its process and its children read from the kernel. Only the
 // scene and the scene's socket, on 127.0.0.1; the control center's page is not served on any of them, and the
-// emergency door opens nothing.
+// emergency door opens nothing. A station with no FM_ADMIN_URL keeps its control center, on 127.0.0.1 behind its guard,
+// and says so in its log; half a configuration starts neither.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -33,6 +34,7 @@ function listening(pid: number): { address: string; port: number }[] {
     .map((c) => ({ address: c[1].split(":")[0], port: parseInt(c[1].split(":")[1], 16) }));
 }
 const LOOPBACK = "0100007F"; // 127.0.0.1
+const STARTED = /on the air|control center \(production\)/; // the last line of a start, with the admin elsewhere or here
 
 // The process needs its ports before it starts: again on fresh ones when another test file took one meanwhile (#503).
 const aStation = (t: Ctx, extra: Record<string, string>) => retryOnTakenPort((ports: number[]) => startStation(t, extra, ports), 3, 4);
@@ -60,7 +62,7 @@ async function startStation(t: Ctx, extra: Record<string, string>, [scene, ws, c
     await database.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  const up = new Promise<void>((r) => child.stdout!.on("data", () => /on the air/.test(said) && r()));
+  const up = new Promise<void>((r) => child.stdout!.on("data", () => STARTED.test(said) && r()));
   await Promise.race([up, exited, new Promise((r) => setTimeout(r, 30_000))]);
   if (/EADDRINUSE/.test(said)) throw new Error("EADDRINUSE");
   return { child, exited, ports: { scene, ws, control, nobody }, said: () => said };
@@ -94,8 +96,37 @@ test("C6: a production station with its admin elsewhere listens on 127.0.0.1 onl
   assert.doesNotMatch(s.said(), /emergency door is open/);
 });
 
-test("C6: a bad address for the admin stops the station before anything listens", async (t) => {
-  const s = await aStation(t, { FM_ADMIN_URL: "http://admin.example.com", FM_ADMIN_AUDIENCE: "api://dilo-admin" });
-  assert.equal(await s.exited, 1);
-  assert.match(s.said(), /FM_ADMIN_URL/);
+test("C6: a station with no FM_ADMIN_URL keeps its control center, on 127.0.0.1 behind its guard, and its log says so", { skip: process.platform !== "linux" && "reads /proc" }, async (t) => {
+  const s = await aStation(t, { FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "someone@example.com" });
+  await until("the station", () => STARTED.test(s.said()), s.said);
+  await until("the three ports", () => listening(s.child.pid!).length >= 3, s.said);
+
+  const open = listening(s.child.pid!);
+  assert.deepEqual([...new Set(open.map((l) => l.address))], [LOOPBACK], JSON.stringify(open));
+  assert.deepEqual(open.map((l) => l.port).sort((a, b) => a - b), [s.ports.scene, s.ports.ws, s.ports.control].sort((a, b) => a - b));
+  const page = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${s.ports.control}/`, { headers });
+  const stranger = await page({});
+  await stranger.body?.cancel();
+  assert.equal(stranger.status, 403, "its guard is today's");
+  const admin = await page({ "tailscale-user-login": "someone@example.com" });
+  assert.equal(admin.status, 200);
+  assert.match(await admin.text(), /<html/);
+
+  const lines = s.said().split("\n").filter((l) => /admin is still local/.test(l));
+  assert.equal(lines.length, 1, s.said());
+  assert.doesNotMatch(lines[0], /\d+\.\d+\.\d+\.\d+|localhost|https?:|wss?:|:\d+|@|tailscale|cloudflare|entra/i, "no address and no identity in the line");
 });
+
+// Never the control center in silence instead: with a complete identity at hand, it stops all the same.
+for (const [what, half, missing] of [
+  ["an address that is not wss://", { FM_ADMIN_URL: "http://admin.example.com", FM_ADMIN_AUDIENCE: "api://dilo-admin" }, /FM_ADMIN_URL must be a bare wss:\/\/ origin/],
+  ["no FM_ADMIN_AUDIENCE", { FM_ADMIN_URL: "wss://admin.example.com" }, /FM_ADMIN_URL needs FM_ADMIN_AUDIENCE/],
+] as [string, Record<string, string>, RegExp][]) {
+  test(`C6: half a configuration of the admin (${what}) stops the station before anything listens, naming what is missing`, async (t) => {
+    const s = await aStation(t, { ...half, FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "someone@example.com" });
+    assert.equal(await s.exited, 1);
+    assert.match(s.said(), missing);
+    assert.doesNotMatch(s.said(), /control center \(production\)|admin is still local|on the air/);
+    for (const port of [s.ports.scene, s.ports.ws, s.ports.control]) await assert.rejects(fetch(`http://127.0.0.1:${port}/`), "nothing was left listening");
+  });
+}

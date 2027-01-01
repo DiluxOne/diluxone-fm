@@ -3,7 +3,7 @@
 // summary. No emulation and no scene commands. The chat is YouTube's (controller/youtube.ts) when its credentials
 // are set, and a placeholder that receives nothing otherwise.
 // With FM_ADMIN_URL set the admin runs on its own somewhere else (#598, controller/admin-server.ts): this process serves
-// no control center and connects to that one instead (controller/station-link.ts).
+// no control center and connects to that one instead (controller/station-link.ts). Without it the control center is here.
 // It listens on 127.0.0.1 only; on the VM it is reached through Cloudflare Tunnel + Access, and on the home target
 // through `tailscale serve` (FM_ADMIN_IDENTITY=tailscale, infra/README.md), and behind App Service Authentication
 // through Entra ID (FM_ADMIN_IDENTITY=entra).
@@ -72,6 +72,8 @@ try {
   console.error((err as Error).message);
   process.exit(1);
 }
+// Which of the two this station is, with no address or identity in the line.
+if (!adminLink) console.log("the admin is still local: this station serves its own control center (FM_ADMIN_URL is not set)");
 
 // Where it runs (FM_TARGET, from provision.sh --home's drop-in): the home target starts with zero infra rates.
 let target: Target;

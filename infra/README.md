@@ -515,6 +515,13 @@ FM_ADMIN_URL=wss://<the admin's host>
 FM_ADMIN_AUDIENCE=api://<the admin's client id>
 ```
 
+Each station is in one of two cases, and its log says which at start:
+
+- **With `FM_ADMIN_URL`**: no control page, no route and no emergency door on the station, only the scene's two ports on `127.0.0.1` and the link out.
+- **Without it** (the VM, the home target and the container as they are today): the station serves its own control center on `127.0.0.1` behind its identity source, and the log says "the admin is still local". Nothing changes until you set the variable.
+
+Half a configuration is refused: `FM_ADMIN_URL` without `FM_ADMIN_AUDIENCE`, or with an address that is not a bare `wss://` origin (no path, no user, no slash at the end), stops the start naming what is missing. The station never serves the page instead.
+
 **Moving a station**, once its settings are in the database (it started at least once since #597: an admin that starts first on an empty database writes the defaults, and the old `settings.json` would no longer be imported):
 
 1. Start the admin and sign in: every page loads, and the top bar says the station is not connected.
