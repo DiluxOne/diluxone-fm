@@ -30,3 +30,34 @@ The radio SHALL read a request with another dog, one or several, as a `play_frie
 - **WHEN** a viewer writes "vi otro perro en la playa"
 - **THEN** the message is no visit
 - **TEST** tests/interactions.test.mts::bringing a dog friend: recognized, its own short line, never a group or a crowd
+
+#### Scenario: Several little dogs
+- **WHEN** a viewer writes "que juegue con otros perritos"
+- **THEN** the message passes the filter and starts a `play_friend` visit, with no call to Claude and no vote
+- **TEST** tests/estelita-line.test.mts::C4 (#697): "que juegue con otros perritos" passes the filter and starts a play_friend visit within 5 s, with no call to Claude and no vote
+
+### Requirement: A message about breeding dogs is dropped
+The filter SHALL drop as `sexual` a message that uses "perritos" about breeding, also when the same message asks her to play with "otros perritos": only the phrase "con otros perritos" after an order to play is let through.
+
+#### Scenario: Breeding, alone or next to the request to play
+- **WHEN** a viewer writes "que la crucen para tener perritos" or "que juegue con otros perritos y tenga perritos"
+- **THEN** the message is dropped as `sexual`
+- **TEST** tests/interactions.test.mts::C5 (#697): messages about breeding with "perritos" are still dropped, next to the phrase that asks to play too
+
+### Requirement: The radio suggests only what it reads and grants
+The factory tips, the factory "how to take part" lines, the template replies to what can be asked, the prompt's example answer and the public page SHALL NOT offer a change of speed, of the hour or of the sky. The tips, the lines and the replies SHALL offer asking Estelita to play with the ball, to run and to play with another dog, in words the radio reads as that request.
+
+#### Scenario: The factory tips and lines
+- **WHEN** the factory tips and "how to take part" lines are listed
+- **THEN** none asks for a speed, an hour or a sky
+- **TEST** tests/suggestions.test.mts::C1 (#697): no factory tip or how-to line offers a change of speed, of the hour or of the sky
+
+#### Scenario: A suggested phrase written in the chat
+- **WHEN** a viewer writes the phrase a tip or a line gives for playing with another dog
+- **THEN** a `play_friend` visit starts
+- **TEST** tests/suggestions.test.mts::C2 (#697): a factory tip and a how-to line ask Estelita to play with another dog, in words the radio reads as that
+
+#### Scenario: The bot's prompt and the public page
+- **WHEN** what they suggest asking for is read
+- **THEN** neither offers "más rápido" or "más lento"
+- **TEST** tests/suggestions.test.mts::C3 (#697): what the bot's prompt and the public page suggest asking for holds no change of speed
