@@ -618,6 +618,12 @@
       });
     }
 
+    // Did a step from `from` ({ x, y } on screen) take p into the space a crouching person keeps (#609)? A walker
+    // stops at its edge: running up to it, a jogger slowed too late and ran 0.8 m on into it (#554).
+    function intoSpace(p, from) {
+      return entities.some((c) => c !== p && keeps(c) && !(keeps(p) && goesFirst(p, c)) && FM.bodySpace.inKeep(c, p) && !FM.bodySpace.inKeep(c, { kind: p.kind, x: from.x, y: from.y, heading: p.heading, crouch: p.crouch }));
+    }
+
     function radius(e) {
       if (e.kind === "person") return e.sit > 0.5 ? FM.space.FOOTPRINT.personSitting : e.crouch > 0.3 ? FM.space.FOOTPRINT.personCrouching : FM.space.FOOTPRINT.person;
       return e.breed.withers * 0.7;
@@ -835,6 +841,15 @@
           need = Math.max(need, half + B.HALF_X.person + B.LEAN_M + B.MARGIN_M + 0.1, B.BEHIND_M + 0.15);
           needZ = Math.max(rr + o.r + 0.2, (e.kind === "person" ? B.DEPTH_M / 2 : rr) + B.DEPTH_M / 2 + B.MARGIN_M + 0.05);
         }
+        // Round her while a beach group camps (#654), a passer-by keeps to the groups' free way across: with her in the
+        // middle of it, they pass her a little closer, never touching her, rather than out of it among the group (#554).
+        const strip = her && passing && swerves ? campWay : null;
+        if (strip) {
+          // The room beside her on the side already taken, else on the wider one.
+          const [near, far] = [g.Z - strip.z0, strip.z1 - g.Z];
+          const room = e.swerve && e.swerve.id === o.id ? (e.swerve.side > 0 ? far : near) : Math.max(near, far);
+          needZ = clamp(room - 0.08, Math.min(needZ, rr + o.r), needZ);
+        }
         const headOn = o.walker && o.dir === -e.dir;
         const closing = Math.max(0.05, pace + (headOn ? (o.vx || 0) * FM.estelita.UNIT_M : 0));
         const reach = need + 2.2 + (turns ? closing * tr.lookAhead + tr.margin : 0);
@@ -855,7 +870,11 @@
           // with more room otherwise), else the other.
           const first = headOn ? (e.dir === 1 ? nearer : farther) : Math.abs(nearer - me.Z) <= Math.abs(farther - me.Z) ? nearer : farther;
           const lanes = [first, first === nearer ? farther : nearer];
-          if (e.swerve && e.swerve.id === o.id) lanes.unshift(e.swerve.Z);
+          // Whoever it goes round may have moved since: a lane that no longer clears them is taken afresh on the same
+          // side. Two walkers met head-on, each on a lane a hand too near the other's row, stood for good (#554).
+          if (seen) lanes.unshift(Math.abs(e.swerve.Z - g.Z) >= needZ ? e.swerve.Z : e.swerve.side > 0 ? farther : nearer);
+          // The ones inside the groups' free way first (a stable sort); with none of them free, any, as without a group.
+          if (strip) lanes.sort((a, b) => (a < strip.z0 || a > strip.z1) - (b < strip.z0 || b > strip.z1));
           const X1 = g.X + e.dir * need;
           lane = lanes.find((Z) => Z >= zLo && Z <= zHi && laneFree(e, Z, me.X, X1, bodies, o) && (!pair || laneFree(pair, Z, dogG.X, X1, bodies, o))) ?? null;
         }
@@ -880,7 +899,9 @@
             // A dog on the leash keeps to its person's side of her: the other way, the rope would go round her.
             const sides = [nearer, farther].sort((a, b) => Math.abs(a - me.Z) - Math.abs(b - me.Z));
             const lead = e.leashed && e.owner ? FM.space.toGround(e.owner.x, e.owner.y).Z : null;
-            shiftZ = clamp(lead === null ? sides[0] : lead >= g.Z ? farther : nearer, zLo, zHi);
+            // Stopped by the pole or a pile, a dog on the leash goes round that first: sent round her from there, it
+            // never left the pole and held its person at the rope's end (#554).
+            if (!(e.leashed && heldBy === "static" && slow < HELD)) shiftZ = clamp(lead === null ? sides[0] : lead >= g.Z ? farther : nearer, zLo, zHi);
             k = Math.max(k, HER_CREEP);
           } else if (headOn) shiftZ = clamp(e.dir === 1 ? nearer : farther, zLo, zHi);
           else if (o.static && e.detour) shiftZ = e.detour.Z;
@@ -1069,6 +1090,7 @@
       const pet = e.kind === "person" ? dogOf(e) : null;
       const by = e.heldWhat ? e.heldWhat.id : null;
       if (by === "estelita") return true;
+      if (by === "crowd") return false; // the people round her hold it: it turns back after its wait, its dog beside her or not
       if (!e.free && by !== null && by !== undefined && !(pet && by === pet.id)) return false;
       return Boolean(pet && pet.heldWhat && pet.heldWhat.id === "estelita");
     }
@@ -1435,6 +1457,7 @@
     let frameBodies = []; // everyone's footprint this frame, computed once
     let herCrowd = []; // the people within CROWD_M of her this frame (#609)
     let herSoon = []; // the people within CROWD_M + CROWD_SOON_M of her this frame (#554)
+    let campWay = null; // the beach groups' free way across this frame (#654), null with no group on the beach
     let piles = new Set(); // pairs of bodies piled on one spot, pushed apart in steps until they no longer touch
     let lastDog = null;
     let lastEnv = null; // the beach's env as of the last update (her interests read the weather from it) // Estelita as of the last update (for the ball in her mouth)
@@ -1600,6 +1623,7 @@
       frameBodies = obstacles();
       herCrowd = crowdOf(dogInfo);
       herSoon = crowdOf(dogInfo, FM.bodySpace.CROWD_M + CROWD_SOON_M);
+      campWay = families && families.groups.length ? families.freeLane() : null;
       lastDog = dogInfo;
       lastEnv = env;
 
@@ -2002,8 +2026,11 @@
       p.vx = lerp(p.vx, speed, 1 - Math.exp(-dt * 3));
       if (speed === 0 && p.vx < 8) p.vx = 0; // come to a full stop
       const from = FM.space.toGround(p.x, p.y);
-      if (passer) walkHeading(p, dog, p.vx * aligned * aligned, dt); // only ever where the body faces
-      else p.x = leashX(p, dog, p.x + p.dir * p.vx * aligned * aligned * dt * s);
+      if (passer) {
+        const at = { x: p.x, y: p.y };
+        walkHeading(p, dog, p.vx * aligned * aligned, dt); // only ever where the body faces
+        if (intoSpace(p, at)) Object.assign(p, at, { vx: 0 });
+      } else p.x = leashX(p, dog, p.x + p.dir * p.vx * aligned * aligned * dt * s);
       p.lane += Math.sin(t / 4000 + p.drift) * dt * 2 * clamp(p.vx / p.speed, 0, 1); // wanders only while walking
       if (dog && ropeOf(p, dog) > LEASH_M - 0.2) p.lane = lerp(p.lane, dog.y - 8, 1 - Math.exp(-dt * 2)); // taut: toward the dog's row
       p.lane = clamp(p.lane, dryLine(env) + 6, LANE_BOTTOM);

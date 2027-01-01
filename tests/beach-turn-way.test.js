@@ -132,6 +132,56 @@ test("C4: past a group with its castle and a ball game, a walker crosses the who
   }
 });
 
+// #554 with #654: a walker goes round Estelita turning toward a lane, and with a group camped that lane is inside the
+// groups' free way, with her in the middle of it (the closest pass) as on either side: never out of it among the group,
+// never through her, and without stopping.
+for (const kind of ["person", "jogger", "person_toward"]) {
+  test(`#554: with the groups camped and Estelita in their free way, a walker (${kind}) goes round her inside it`, () => {
+    for (const [seed, at] of [[2, 0.5], [6, 0.5], [9, 0.5], [12, 0.5], [3, 0.25], [4, 0.75]]) {
+      const label = `seed ${seed}, her at ${at} of the way`;
+      const b = beach(seed);
+      const { FM } = b;
+      b.dog.x = 700;
+      FM.life.trigger("family_sand");
+      b.run(0.1);
+      FM.life.trigger("family_ball");
+      const camped = b.run(240, () => {
+        const st = b.life.families;
+        const sand = st.groups.find((g) => g.activity === "sand");
+        const ball = st.groups.find((g) => g.activity === "ball");
+        return Boolean(sand && sand.castle > 0.3 && ball && ball.ball);
+      });
+      const way = freeLane(b);
+      assert.ok(camped && way, `${label}: two groups camped with a free way past them`);
+      const X = FM.space.toGround(700, 590).X;
+      const [x, y] = FM.space.fromGround(X, way.z0 + (way.z1 - way.z0) * at);
+      Object.assign(b.dog, { x, y });
+      const before = new Set(walkers(b).map((e) => e.id));
+      FM.life.trigger(kind);
+      b.run(0.1);
+      const me = walkers(b).find((e) => !before.has(e.id));
+      assert.ok(me, `${label}: the walker came in`);
+      const her = ground(FM, b.dog);
+      let out = 0;
+      let gap = Infinity;
+      let still = 0;
+      let last = null;
+      const gone = b.run(90, () => !b.life.entities.includes(me), () => {
+        const g = ground(FM, me);
+        const lane = freeLane(b);
+        if (lane && me.x > 0 && me.x < W) out = Math.max(out, lane.z0 - g.Z, g.Z - lane.z1);
+        gap = Math.min(gap, Math.hypot(g.X - her.X, g.Z - her.Z) - FM.space.FOOTPRINT.person - b.dog.r);
+        if (last && Math.hypot(g.X - last.X, g.Z - last.Z) * 30 < STILL_MS) still += 1 / 30;
+        last = g;
+      });
+      assert.ok(gone && !me.turnedBack, `${label}: the walker never crossed`);
+      assert.ok(out <= 0.02, `${label}: the walker went ${out.toFixed(2)} m out of the free way`);
+      assert.ok(gap >= -0.02, `${label}: the walker went ${(-gap).toFixed(2)} m into her`);
+      assert.ok(still <= 1, `${label}: the walker stood still ${still.toFixed(1)} s`);
+    }
+  });
+}
+
 test("C5: with no free way across, a walker due does not come in and gives up within 20 s, and one already in turns back and leaves", () => {
   for (const seed of [1, 2, 3, 4, 5]) {
     const b = beach(seed);

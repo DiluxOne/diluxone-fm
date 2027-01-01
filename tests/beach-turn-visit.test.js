@@ -288,6 +288,19 @@ test("C6: another state does not pause the turn, and a Laboratorio button brings
   assert.equal(others(c).length, 1, "the person came in on the next frame");
 });
 
+// #554: the Laboratorio's "Alguien hacia Estelita" is one more of its buttons: outside the turn, which never brings it.
+test("#554: person_toward comes at once, leaves the turn as it was, and the planner has no such kind", () => {
+  const b = beach(4);
+  b.run(5);
+  const before = { ...b.life.turn };
+  assert.equal(before.on, null, "a calm");
+  assert.equal(b.FM.life.trigger("person_toward"), true);
+  b.step();
+  assert.equal(others(b).length, 1, "the person came in on the next frame");
+  assert.deepEqual({ ...b.life.turn }, before, "the turn did not notice");
+  assert.ok(!b.FM.beachTurn.KINDS.includes("person_toward"), "the planner never brings it");
+});
+
 test("the turn as the debug view shows it: who is on, whether it is paused and until when the calm lasts", () => {
   const b = beach(3);
   assert.equal(b.life.turn, null, "no turn before the first frame");

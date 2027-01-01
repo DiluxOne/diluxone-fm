@@ -440,7 +440,7 @@ test("C6: Alguien hacia Estelita walks at her on her row, curves round her aslee
     expect(shots.beside, "level with her once").toBe(true);
     expect(besideGap, "beside her, off her row: it went round her").toBeGreaterThan(0.4);
     expect(turned, "its body turned toward the lane round her").toBeGreaterThan(5 * Math.PI / 180);
-    // The beach back to its normal density: at 0 nobody comes, and the pier sends everyone home (#576's test next).
+    // The beach back to its normal density: at 0 nobody comes, and the pier sends everyone home (#576's test, later).
     await page.locator("#density").fill("1");
     await expect.poll(async () => (await sceneState(page)).density, { timeout: 5_000 }).toBe(1);
   });
