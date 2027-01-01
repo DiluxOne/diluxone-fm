@@ -1,5 +1,5 @@
-// CI runs the unit tests and the end-to-end suite as two jobs at the same time (issue #483), the end-to-end suite in 3
-// parallel parts (#644), the coverage job merges every raw coverage, and the check names branch protection expects keep
+// CI runs the unit tests and the end-to-end suite as two jobs at the same time (issue #483), the unit tests in 4 parallel
+// parts (#695) and the end-to-end suite in 3 (#644), the coverage job merges every raw coverage, and the check names branch protection expects keep
 // reporting. Runs of different pull requests, merge groups and main go at the same time (#644).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -36,6 +36,13 @@ function job(name: string): string {
   return block;
 }
 
+// The unit job's step that runs the tests: `npm test` with its part's --part (scripts/unit-tests.mjs).
+const UNIT_RUN = /\brun: npm test -- --part="\$PART"\s*\n/;
+
+function unitRun(block: string): string | undefined {
+  return steps(block).find((s) => UNIT_RUN.test(s));
+}
+
 // The e2e job's step that runs the suite: `npm run e2e`, alone or with its part's --shard.
 const E2E_RUN = /\brun: npm run e2e(?: -- --shard="\$SHARD")?\s*\n/;
 
@@ -66,8 +73,8 @@ test("unit and e2e are separate jobs with no needs between them (C1)", () => {
 
 test("unit runs npm test with Node's coverage and not the e2e suite (C1)", () => {
   const unit = job("unit");
-  const run = steps(unit).find((s) => /\n?\s*run: npm test\s*\n/.test(s));
-  assert.ok(run, "unit runs npm test");
+  const run = unitRun(unit);
+  assert.ok(run, "unit runs npm test, one part of it");
   assert.match(run, /NODE_V8_COVERAGE: coverage\/raw\/node/);
   assert.doesNotMatch(unit, /npm run e2e|playwright/);
 });
@@ -79,13 +86,13 @@ test("e2e installs Chromium and runs npm run e2e with coverage (C1)", () => {
   assert.ok(run, "e2e runs npm run e2e");
   assert.match(run, /COVERAGE: "1"/);
   assert.match(run, /NODE_V8_COVERAGE: coverage\/raw\/node/);
-  assert.doesNotMatch(e2e, /run: npm test/);
+  assert.doesNotMatch(e2e, /run: npm test\b/);
 });
 
 test("each suite uploads its raw coverage under its own name, e2e also the Playwright report (C1)", () => {
-  const unitUpload = uploadStep(job("unit"), "coverage-raw-unit");
+  const unitUpload = uploadStep(job("unit"), "coverage-raw-unit-\\$\\{\\{ matrix\\.shard \\}\\}");
   const e2eUpload = uploadStep(job("e2e"), "coverage-raw-e2e-\\$\\{\\{ matrix\\.shard \\}\\}");
-  assert.ok(unitUpload, "unit uploads coverage-raw-unit");
+  assert.ok(unitUpload, "each unit part uploads coverage-raw-unit-<part>");
   assert.ok(e2eUpload, "each e2e part uploads coverage-raw-e2e-<part>");
   for (const step of [unitUpload, e2eUpload]) {
     assert.match(step, /path: coverage\/raw\/\s*\n/);
@@ -125,8 +132,9 @@ test("every job has a timeout of at most 30 minutes (C2)", () => {
   }
 });
 
-test("npm test and npm run e2e each run once, whole (e2e as its parts), with nothing skipped (C2)", () => {
-  assert.equal(ci.match(/\brun: npm test\s*\n/g)?.length, 1, "npm test runs once");
+test("npm test and npm run e2e each run once, whole, as their parts, with nothing skipped (C2)", () => {
+  assert.equal(ci.match(/\brun: npm test\b/g)?.length, 1, "npm test is one step (its parts are a matrix)");
+  assert.ok(unitRun(job("unit")), "and it is the unit job's");
   assert.equal(ci.match(new RegExp(E2E_RUN.source, "g"))?.length, 1, "npm run e2e is one step (its parts are a matrix)");
   assert.doesNotMatch(ci, /--grep|--test-name-pattern|--test-skip-pattern|continue-on-error|\bskip\b/);
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -167,7 +175,7 @@ test("#495 C1: unit installs the PipeWire client library node-web-audio-api 2.3.
   assert.match(pkg.devDependencies["node-web-audio-api"], /^\^?2\.3\.\d+$/, "node-web-audio-api is 2.3.x");
   const unitSteps = steps(job("unit"));
   const install = unitSteps.findIndex((s) => /\brun: .*apt-get install\b.*\blibpipewire-0\.3-0(t64)?\b/.test(s));
-  const run = unitSteps.findIndex((s) => /\n?\s*run: npm test\s*\n/.test(s));
+  const run = unitSteps.findIndex((s) => UNIT_RUN.test(s));
   assert.ok(install >= 0, "unit installs libpipewire-0.3-0 through apt-get");
   assert.ok(install < run, "the library is installed before npm test");
   const step = unitSteps[install];
@@ -493,7 +501,59 @@ test("#644 C3: altered copies of ci.yml whose parts miss or repeat a spec fail t
   }
 });
 
-// Every artifact this workflow uploads, each e2e part's names filled for its shard (#644 C4).
+// The unit job's parts (#695): the --part value each matrix entry passes to `npm test`.
+function unitPartsOf(text: string): string[] {
+  const unit = jobs(text).get("unit") ?? "";
+  const list = unit.match(/\n    strategy:\s*\n(?:      .*\n)*?      matrix:\s*\n        shard:\s*\[([^\]]*)\]\s*\n/)?.[1];
+  const template = key(unitRun(unit) ?? "", "PART");
+  if (!list || !template) return [];
+  return list.split(",").map((v) => String(fill(template, { matrix: { shard: Number(v.trim()) } })));
+}
+
+// What keeps the unit tests from running whole, in at least two parts at once, each to its end.
+function unitPartProblems(text: string): string[] {
+  const unit = jobs(text).get("unit") ?? "";
+  const parts = unitPartsOf(text);
+  if (parts.length < 2) return [`${parts.length} parts, not at least 2`];
+  const problems: string[] = [];
+  const whole = parts.map((_, i) => `${i + 1}/${parts.length}`);
+  if ([...parts].sort().join() !== whole.sort().join()) problems.push(`the parts are not 1 to ${parts.length} of ${parts.length} once each: ${parts.join(", ")}`);
+  if (!/\n      fail-fast: false\s*\n/.test(unit)) problems.push("a part that fails cancels the others");
+  if (/\n\s+(max-parallel|exclude|include):/.test(unit)) problems.push("the matrix holds parts back, or leaves some out");
+  if (/continue-on-error|--test-name-pattern|--test-skip-pattern|--test-only/.test(unit)) problems.push("a part filters the tests, or passes when they fail");
+  return problems;
+}
+
+test("#695 C1: the unit tests run in parts at the same time that together are the whole suite, and a failed part does not cancel the others", () => {
+  assert.deepEqual(unitPartProblems(ci), []);
+  assert.deepEqual(unitPartsOf(ci), ["1/4", "2/4", "3/4", "4/4"]);
+  const run = unitRun(job("unit"))!;
+  assert.match(run, /\n\s*PART: \$\{\{ matrix\.shard \}\}\/4\s*\n/, "the part reaches the shell through env");
+  assert.doesNotMatch(run.match(/run: .*/)![0], /\$\{\{/, "no expression in the shell");
+  assert.match(job("unit"), /\n    timeout-minutes: 30\s*\n/, "a part keeps the 30 minutes");
+});
+
+test("#695 C1: altered copies of ci.yml whose parts miss or repeat a test file, or stop one another, fail the check", () => {
+  const list = "        shard: [1, 2, 3, 4]\n";
+  assert.ok(ci.includes(list), "the copies alter the real line");
+  const unit = job("unit");
+  const altered: Record<string, string> = {
+    "a part missing": ci.replace(list, "        shard: [1, 2, 4]\n"),
+    "a part twice": ci.replace(list, "        shard: [1, 2, 2, 4]\n"),
+    "another total": ci.replace("${{ matrix.shard }}/4", "${{ matrix.shard }}/5"),
+    "one part": ci.replace(list, "        shard: [1]\n").replace("${{ matrix.shard }}/4", "${{ matrix.shard }}/1"),
+    "no --part": ci.replace(' -- --part="$PART"', ""),
+    "fail-fast": ci.replace(unit, unit.replace("fail-fast: false", "fail-fast: true")),
+    "one at a time": ci.replace(unit, unit.replace("      fail-fast: false\n", "      fail-fast: false\n      max-parallel: 1\n")),
+    "a part that may fail": ci.replace(unit, unit.replace("    strategy:\n", "    continue-on-error: true\n    strategy:\n")),
+  };
+  for (const [name, text] of Object.entries(altered)) {
+    assert.notEqual(text, ci, `${name}: the copy differs`);
+    assert.ok(unitPartProblems(text).length > 0, `${name}: the check fails it`);
+  }
+});
+
+// Every artifact this workflow uploads, each part's names filled for its shard (#644 C4).
 function artifactsOf(text: string): { job: string; name: string; path: string }[] {
   const found: { job: string; name: string; path: string }[] = [];
   for (const [name, block] of jobs(text)) {
@@ -521,23 +581,25 @@ function artifactProblems(text: string): string[] {
   if (!pattern || !/merge-multiple: true/.test(download)) return [...problems, "coverage does not download by pattern, merged"];
   const glob = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
   const raw = all.filter((a) => a.path.startsWith("coverage/raw/"));
-  const parts = raw.filter((a) => a.job === "e2e");
-  if (parts.length !== 3) problems.push(`${parts.length} e2e raw coverages, not one per part`);
-  if (!raw.some((a) => a.job === "unit")) problems.push("unit keeps no raw coverage");
+  for (const [suite, parts] of [["unit", unitPartsOf(text)], ["e2e", shardsOf(text)]] as const) {
+    const kept = raw.filter((a) => a.job === suite).length;
+    if (!kept || kept !== parts.length) problems.push(`${kept} ${suite} raw coverages, not one per part`);
+  }
   for (const a of raw) if (!glob.test(a.name)) problems.push(`coverage does not download ${a.name}`);
   for (const a of all) if (!a.path.startsWith("coverage/raw/") && glob.test(a.name)) problems.push(`coverage would merge ${a.name}`);
   return problems;
 }
 
-test("#644 C4: every e2e part's artifacts have names of their own, and coverage downloads every raw coverage", () => {
+test("#644 C4, #695 C4: every part's artifacts have names of their own, and coverage downloads every raw coverage", () => {
   assert.deepEqual(artifactProblems(ci), []);
   const raw = artifactsOf(ci).filter((a) => a.path.startsWith("coverage/raw/")).map((a) => a.name).sort();
-  assert.deepEqual(raw, ["coverage-raw-e2e-1", "coverage-raw-e2e-2", "coverage-raw-e2e-3", "coverage-raw-unit"]);
+  assert.deepEqual(raw, ["coverage-raw-e2e-1", "coverage-raw-e2e-2", "coverage-raw-e2e-3", "coverage-raw-unit-1", "coverage-raw-unit-2", "coverage-raw-unit-3", "coverage-raw-unit-4"]);
 });
 
 test("#644 C4: altered copies of ci.yml with one name for every part or a narrower download fail the check", () => {
   const altered: Record<string, string> = {
     "one raw coverage name": ci.replace("name: coverage-raw-e2e-${{ matrix.shard }}", "name: coverage-raw-e2e"),
+    "one unit raw coverage name": ci.replace("name: coverage-raw-unit-${{ matrix.shard }}", "name: coverage-raw-unit"),
     "one report name": ci.replace("name: playwright-report-e2e-${{ matrix.shard }}", "name: playwright-report"),
     "a narrower download": ci.replace("pattern: coverage-raw-*", "pattern: coverage-raw-e2e-*"),
   };
