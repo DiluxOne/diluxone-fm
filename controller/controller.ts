@@ -386,6 +386,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       send({ type: "schedule", music: scheduleMusic() });
       send({ type: "messages", items: current.screenMessages.items, panel: current.screenMessages.panel, order: current.screenMessages.order, size: current.screenMessages.size });
       send({ type: "beach", ...current.beach });
+      send({ type: "banner", ...current.holidayBanner });
       send({ type: "audio", quality: current.audio });
       send({ type: "autopilot", table: current.autopilot });
       send({ type: "mix", ...current.mix });
@@ -1070,6 +1071,8 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     if (JSON.stringify(next.mix) !== JSON.stringify(before.mix)) socket.broadcast({ type: "mix", ...next.mix });
     // "Estelita y la playa" (#530) applies live too.
     if (JSON.stringify(next.beach) !== JSON.stringify(before.beach)) socket.broadcast({ type: "beach", ...next.beach });
+    // The holiday banner too (#691), whole, on or off: the scene decides by its own clock which days it shows.
+    if (JSON.stringify(next.holidayBanner) !== JSON.stringify(before.holidayBanner)) socket.broadcast({ type: "banner", ...next.holidayBanner });
     if (next.library.source !== before.library.source) switchSource();
     // How lively Estelita is on her own applies live too (#556): her next whim comes at the new pace.
     if (next.estelita.liveliness !== before.estelita.liveliness) socket.broadcast({ type: "liveliness", level: next.estelita.liveliness });

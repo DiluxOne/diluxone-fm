@@ -1,9 +1,13 @@
 // The holiday banner's setting (#691): `holidayBanner` in the station's settings, saved with POST /api/settings. What is
-// refused and in which words, how Seguridad names a change, and how saved settings load.
+// refused and in which words, how Seguridad names a change, how saved settings load and what each scene gets.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { WebSocket } from "ws";
 import messages from "../scene/messages.js";
 import rules from "../scene/holiday-banner.js";
+import { SimulatedChat } from "../controller/chat.ts";
+import { startController } from "../controller/controller.ts";
 import type { HolidayBanner } from "../controller/holiday-banner.ts";
 import { settingsChangeText } from "../controller/settings-change.ts";
 import { DEFAULTS, factoryDefaults, mergeSettings, SettingsStore } from "../controller/settings.ts";
@@ -139,4 +143,57 @@ test("C7: a saved banner that is no longer valid loads off, and every other sett
   const { store, lines } = await startWith(good);
   assert.deepEqual(store.get().holidayBanner, SAVED, "a valid one stays");
   assert.deepEqual(lines, []);
+});
+
+// A scene on the controller's socket: every message it gets, and a wait for one of a type.
+async function scene(port: number) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  const got: any[] = [];
+  ws.on("message", (data) => got.push(JSON.parse(String(data))));
+  await once(ws, "open");
+  return {
+    got,
+    banners: () => got.filter((m) => m.type === "banner"),
+    // The messages of a connection or a change go out in order, so the one waited for closes what came before it.
+    async until(type: string, count = 1) {
+      for (let i = 0; i < 500 && got.filter((m) => m.type === type).length < count; i++) await new Promise((r) => setTimeout(r, 10));
+      assert.ok(got.filter((m) => m.type === type).length >= count, `${count} ${type}`);
+    },
+    async close() {
+      ws.close();
+      await once(ws, "close");
+    },
+  };
+}
+
+test("C8: a scene that connects again gets the whole banner again, and each change once", async (t) => {
+  const chat = new SimulatedChat();
+  const settings = new SettingsStore();
+  const controller = await startController({ chat, sink: chat, settings, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: 0, weather: false, log: () => {} });
+  t.after(() => controller.close());
+
+  const first = await scene(controller.wsPort());
+  await first.until("vote"); // the last message of a connection
+  assert.equal(first.got[0].type, "hello", "hello stays first");
+  assert.deepEqual(first.banners(), [{ type: "banner", ...rules.defaults() }], "off, sent as it is");
+
+  settings.update({ holidayBanner: SAVED as HolidayBanner });
+  await first.until("banner", 2);
+  const onAir = { type: "banner", ...SAVED };
+  assert.deepEqual(first.banners()[1], onAir);
+  assert.deepEqual(messages.validate(first.banners()[1]), onAir, "the scene takes it");
+  // Another setting, and the same banner saved again, send nothing about it.
+  settings.update({ holidayBanner: { ...SAVED } as HolidayBanner });
+  settings.update({ estelita: { liveliness: "lively" } });
+  await first.until("liveliness", 2);
+  assert.equal(first.banners().length, 2);
+  await first.close();
+
+  const second = await scene(controller.wsPort());
+  await second.until("vote");
+  assert.deepEqual(second.banners(), [onAir], "the same texts and color after the connection was lost");
+  settings.update({ holidayBanner: { enabled: false } });
+  await second.until("banner", 2);
+  assert.deepEqual(second.banners()[1], { ...onAir, enabled: false }, "turned off live");
+  await second.close();
 });
