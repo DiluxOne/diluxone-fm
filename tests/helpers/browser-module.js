@@ -8,7 +8,9 @@ function loadBrowser(files, globals = {}) {
   const context = { Math, Date, JSON, Number, String, Boolean, Array, Object, Map, Set, console, ...globals };
   if (!("self" in globals)) context.self = context; // `self: undefined` loads it the old way, on `this`
   vm.createContext(context);
-  for (const file of files) {
+  // scene/beach.js reads the palettes of scene/weather-model.js, loaded before it as in index.html.
+  const list = files.includes("beach.js") && !files.includes("weather-model.js") ? files.flatMap((f) => (f === "beach.js" ? ["weather-model.js", f] : [f])) : files;
+  for (const file of list) {
     const filename = path.join(__dirname, "..", "..", "scene", file);
     vm.runInContext(fs.readFileSync(filename, "utf8"), context, { filename });
   }

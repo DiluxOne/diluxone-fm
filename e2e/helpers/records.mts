@@ -10,6 +10,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import { Storage } from "../../controller/storage.ts";
 import { argentinaDate, emptyDay } from "../../controller/usage.ts";
+import { todayTimes } from "./seed-times.mts";
 
 const DAY = 86_400_000;
 const [command, dataDir, ...rest] = process.argv.slice(2);
@@ -35,9 +36,8 @@ if (command === "seed") {
     await storage.dailyStore().save(day);
   }
 } else if (command === "tables") {
-  // Long tables for the layout specs: Pedidos sin cubrir and Configuración's saved cases.
-  for (let i = 0; i < Number(rest[0]); i++) {
-    const at = Date.now() - i * 60_000;
+  // Long tables for the layout specs: Pedidos sin cubrir and Configuración's saved cases, all of today.
+  for (const [i, at] of todayTimes(Number(rest[0]), Date.now()).entries()) {
     await storage.recordUncovered({ at, uncovered: [{ kind: i % 2 ? "artist" : "genre", name: `pedido largo número ${i} con varias palabras`, mapped_to: "bossa", votes: i + 1, example: `poné algo ${i}` }] });
     await storage.addReview({ at, text: `un mensaje que la radio entendió mal, el número ${i}, con bastantes palabras`, understood: { intents: ["chatter"] }, expected: { intents: ["music"], music: { genre: "bossa" } } });
   }

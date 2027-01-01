@@ -202,6 +202,8 @@ export type LibraryOptions = {
   db: Db;
   station: string;
   sync?: LibrarySync; // one that only checks local files, by default
+  // false in the admin's process (#598): no file is brought for an approval, only the one being listened to.
+  background?: boolean;
   log?: (line: string) => void;
   now?: () => number;
 };
@@ -220,8 +222,11 @@ export class Library {
   #log: (line: string) => void;
   #now: () => number;
   #timer: NodeJS.Timeout | null = null;
+  #background: boolean;
+  #changed = new Set<() => void>();
 
   private constructor(o: LibraryOptions) {
+    this.#background = o.background ?? true;
     this.dir = path.resolve(o.dir);
     this.station = o.station;
     this.db = o.db;
@@ -253,9 +258,14 @@ export class Library {
     return this.sync.kick();
   }
 
-  // The reload and the sync on their timers (the controller).
+  // Told after every write of this process (an approval, a rating, a name): the admin tells the station (#598).
+  onChange(fn: () => void): void {
+    this.#changed.add(fn);
+  }
+
+  // The reload and the sync on their timers (the controller); without the background, the reload alone.
   start(): void {
-    this.sync.start();
+    if (this.#background) this.sync.start();
     if (this.#timer) return;
     this.#timer = setInterval(() => void this.reload(), RELOAD_EVERY_MS);
     this.#timer.unref();
@@ -288,13 +298,14 @@ export class Library {
       return change(repo, await repo.view(this.station));
     });
     await this.reload();
+    for (const fn of this.#changed) fn();
     return out;
   }
 
   // What an approval does on this disk: the newly approved files checked now (so they may play at once), and the
   // sync kicked for what is not here (within a minute, the timer otherwise).
   async #approved(tracks: LibraryTrack[]): Promise<void> {
-    if (!tracks.length) return;
+    if (!tracks.length || !this.#background) return;
     for (const t of tracks) await this.sync.verify(t);
     void this.sync.kick();
   }
@@ -738,14 +749,14 @@ export function libraryDir(env: Record<string, string | undefined>, root = path.
 // The controller's library: the station's view loaded from the database, its approved local files checked, then its
 // reload and its sync on their timers (the downloads in the background: until a file is here and checked, its track
 // does not play). A database that cannot be read leaves the radio on composed music, logged with the reason.
-export async function openLibrary(o: { dir: string; db: Db; station: string; blobs?: BlobStore | null; log?: (line: string) => void }): Promise<Library | undefined> {
+export async function openLibrary(o: { dir: string; db: Db; station: string; blobs?: BlobStore | null; background?: boolean; log?: (line: string) => void }): Promise<Library | undefined> {
   const log = o.log ?? console.log;
   try {
     const sync = new LibrarySync({ dir: o.dir, blobs: o.blobs ?? null, log });
-    const library = await Library.open({ dir: o.dir, db: o.db, station: o.station, sync, log });
+    const library = await Library.open({ dir: o.dir, db: o.db, station: o.station, sync, background: o.background, log });
     // The local files of what the station approved are checked before the radio starts, so its first block can play
     // them; what is missing is brought by the sync, in the background, from the storage.
-    for (const t of library.tracks()) if (t.status === "approved") await sync.verify(t);
+    if (o.background !== false) for (const t of library.tracks()) if (t.status === "approved") await sync.verify(t);
     library.start();
     return library;
   } catch (err) {

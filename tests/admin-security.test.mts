@@ -129,6 +129,11 @@ test("production: no Access token, no entry; a valid one gets in and its email s
     assert.ok(audit.some((a) => a.action === "login" && a.actor === "pablo@example.com"));
     const types = (await p.storage.security.page({}, NOW)).items.map((e) => e.type);
     for (const t of ["admin_login", "admin_settings", "admin_block_added"]) assert.ok(types.includes(t), t);
+    // Seguridad's "Qué pasó" names each setting with its old and new value (#531), lists as counts, never a handle.
+    const change = (await p.storage.security.page({ type: "admin_settings" }, NOW)).items[0];
+    assert.equal(change.message, "Bloque de música (min): 30 → 45; Nombres bloqueados: 0 → 1; Palabras bloqueadas: 0 → 1");
+    assert.equal(change.excerpt, null, "the excerpt stays for chat text");
+    assert.deepEqual(change.details.sections, ["blocks", "moderation"]);
 
     const added = (await p.storage.security.page({ type: "admin_block_added" }, NOW)).items;
     assert.deepEqual(added.map((e) => e.details).sort((x, y) => x.list.localeCompare(y.list)), [{ list: "blockedAuthors", count: 1 }, { list: "blockedWords", items: ["feo"] }]);
@@ -498,7 +503,9 @@ test("C3 #392: production: the monitor frame and its status refuse without a val
   const MARK = "on-air-picture-bytes";
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(MARK), Buffer.from([0xff, 0xd9])]);
   fs.writeFileSync(file, jpeg);
-  // The guard's clock is the test's fixed NOW; the frame's age is read against the real clock.
+  // The guard's clock is the test's fixed NOW; the frame's age is read against the process's clock, which stamps it
+  // (a run with its clock moved, tests/helpers/shift-clock.mjs, #566, still sees a frame written now).
+  fs.utimesSync(file, new Date(), new Date());
   const p = await production({ onAirFrame: file });
   try {
     const stranger = { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" };

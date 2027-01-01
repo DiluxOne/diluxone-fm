@@ -173,7 +173,8 @@ test("C2: a rating button posts the rating and the list reloads; pressing the ch
   await settle();
   const group = row(p, 0).querySelector(".rating");
   assert.equal(group.getAttribute("role"), "group");
-  assert.equal(group.getAttribute("aria-label"), 'Puntaje de "Mate en la orilla"');
+  assert.equal(group.getAttribute("aria-label"), "Sin puntaje");
+  assert.equal(group.getAttribute("title"), 'Puntaje de "Mate en la orilla"');
   p.click(group.querySelector('[data-rating="4"]'));
   await settle();
   assert.deepEqual(p.sent("POST", "/api/tracks/rate").map((c) => c.body), [{ id: 7, rating: 4 }]);
@@ -183,6 +184,26 @@ test("C2: a rating button posts the rating and the list reloads; pressing the ch
   await settle();
   assert.deepEqual(p.sent("POST", "/api/tracks/rate")[1].body, { id: 7, rating: null });
   assert.equal(row(p, 0).querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "false");
+});
+
+// #531 C5: a score shows as filled stars up to it and empty ones after, the group named "4 de 5"; each star keeps
+// "Ponerle N de 5", the chosen one says pressing it again clears it.
+test("#531 C5: a track rated 4 shows 4 filled stars, the group named \"4 de 5\"", async () => {
+  const p = open({ "GET /api/tracks": { items: [track({ rating: 4 }), track({ id: 8, title: "Sin nota", rating: null })], total: 2, page: 1, pageSize: 25 } });
+  p.window.FMListening.load(1);
+  await settle();
+  const group = row(p, 0).querySelector(".rating");
+  assert.equal(group.getAttribute("role"), "group");
+  assert.equal(group.getAttribute("aria-label"), "4 de 5");
+  const stars = [...group.querySelectorAll("button")];
+  assert.deepEqual(stars.map((b) => b.textContent), ["★", "★", "★", "★", "☆"]);
+  assert.deepEqual(stars.map((b) => b.classList.contains("filled")), [true, true, true, true, false]);
+  assert.deepEqual(stars.map((b) => b.getAttribute("aria-label")), [1, 2, 3, 4, 5].map((n) => `Ponerle ${n} de 5`));
+  assert.equal(stars[3].getAttribute("aria-pressed"), "true");
+  assert.equal(stars[3].title, "Tocá de nuevo para borrar el puntaje");
+  const none = row(p, 1).querySelector(".rating");
+  assert.equal(none.getAttribute("aria-label"), "Sin puntaje");
+  assert.deepEqual([...none.querySelectorAll("button")].map((b) => b.textContent), ["☆", "☆", "☆", "☆", "☆"]);
 });
 
 test("C2: a refused rating changes nothing on the page", async () => {
@@ -296,7 +317,8 @@ test("the demos' ratings: each demo shows its stars, a click posts it with its g
   await settle();
   const item = (key) => p.$("listening-demos").querySelector(`[data-demo="${key}"]`).closest("li");
   const group = item("cumbia/villera").querySelector(".rating");
-  assert.equal(group.getAttribute("aria-label"), "Puntaje de la demo de Cumbia villera");
+  assert.equal(group.getAttribute("aria-label"), "4 de 5");
+  assert.equal(group.getAttribute("title"), "Puntaje de la demo de Cumbia villera");
   assert.equal(group.querySelectorAll("[data-rating]").length, 5);
   assert.equal(group.querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "true");
   assert.equal(item("zamba").querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "false");

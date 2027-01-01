@@ -118,7 +118,9 @@ test("C6: the engine's rebuild replays the library track from its start on the n
     await new Promise((r) => setImmediate(r));
     assert.equal(audios.length, 2, "a new element for the same track");
     assert.equal(audios[1].src, url);
-    assert.equal(audios[0].paused, true, "the old one stopped");
+    assert.equal(audios[0].paused, false, "the old one plays on while the new one comes in (#462)");
+    t.mock.timers.tick(1_100);
+    assert.equal(audios[0].paused, true, "the old one stopped once it faded out");
     assert.equal(audios[0].src, "");
     assert.equal(audios[1].paused, false);
     assert.deepEqual(music.current(), { kind: "library", id: LIB.id, title: LIB.title });

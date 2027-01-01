@@ -12,7 +12,8 @@
 // A beach group's game (scene/families.js, #577) adds a foot as an anchor (footAnchor: the ball on the sand just ahead
 // of the feet) and the state "rolling" (on the sand or the water, slowing to a stop), and throws from a hand to a
 // hand with toss: the ball is then always in a hand ("held"), at a foot ("foot"), rolling, or on an arc ("flying")
-// with its shadow. Fetch keeps its own states as they were.
+// with its shadow. retarget moves the end of one under way, so a pass meets the hands that wait for it (#668). Fetch
+// keeps its own states as they were.
 //
 // Pure: create/step/pose take plain data (the dog's info() and the person's entity) and return plain data.
 (function (root) {
@@ -21,12 +22,15 @@
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
   const R_M = 0.034; // a tennis ball is 6.7 cm across
-  const APEX_M = 1.6; // how far above the straight line a throw rises
+  const APEX_M = 1.6; // how far above the straight line a throw rises (without the hand's movement)
+  const APEX_RANGE_M = [0.2, 2.6]; // a throw from a moving hand rises within these (#553)
+  const FIRST_FRAME_PX = 34; // ... and never so steeply that it covers more than this in its first frame (30 fps)
   const DROP_MS = 380;
   const MAX_THROW_M = 10; // a strong casual throw, on the ground from the thrower's feet
   const TOUCH_PX = 4; // two anchors this close on screen touch: the ball may go from one to the other
   const DROP_REACH_M = 0.2; // a dropped ball lands under the mouth, at most this much toward the person's feet
   const FEET_M = 0.35; // ... and never closer to their feet than this: in front of them, where a crouched hand reaches
+  const NEAR_M = 0.9; // ... nor farther than this (a tired dog lets it go a little short of them), within that reach
 
   const radius = (row) => Math.max(2, R_M * FM.space.ppm(row));
 
@@ -85,13 +89,55 @@
     return { X: lerp(start.X, aim.X, lo), Z: lerp(start.Z, aim.Z, lo) };
   }
 
-  // Thrown from the hand to a spot on the sand.
-  function release(person, target, t, by) {
+  // Thrown from the hand to a spot on the sand. `launch` ({ x, y }, optional): the hand's movement on screen over
+  // the last frame; with it the arc rises as much as makes the ball's first movement on screen point the way the
+  // hand moves (#553), so it leaves the hand without a sudden change of direction. Without it, the fixed arc.
+  function release(person, target, t, by, launch) {
     const hand = handAnchor(person);
     const from = FM.space.toGround(hand.x, person.y);
     const h0 = Math.max(0, (person.y - hand.y) / FM.space.ppm(person.y) - R_M);
     const dist = Math.hypot(target.X - from.X, target.Z - from.Z);
-    return { state: "flying", since: t, by, X0: from.X, Z0: from.Z, X: target.X, Z: target.Z, h0, dur: (0.9 + 0.1 * dist / 4) * 1000 };
+    const ball = { state: "flying", since: t, by, X0: from.X, Z0: from.Z, X: target.X, Z: target.Z, h0, dur: (0.9 + 0.1 * dist / 4) * 1000 };
+    if (launch && Math.hypot(launch.x, launch.y) > 1e-6) ball.apex = apexFor(ball, launch);
+    return ball;
+  }
+
+  // The arc's height whose first movement on screen rises as steeply as the hand's (`launch`), by bisection: the
+  // higher the arc, the steeper the ball leaves. Its sideways way is the target's.
+  function apexFor(ball, launch) {
+    const rise = (v) => Math.atan2(-v[1], Math.abs(v[0]));
+    const want = rise([launch.x, launch.y]);
+    const at = (k, apex) => {
+      const [x, row] = FM.space.fromGround(lerp(ball.X0, ball.X, k), lerp(ball.Z0, ball.Z, k));
+      return [x, row - (lerp(ball.h0, 0, k) + 4 * apex * k * (1 - k)) * FM.space.ppm(row)];
+    };
+    const k = 1e-3;
+    const first = (apex) => {
+      const a = at(0, apex);
+      const b = at(k, apex);
+      return rise([b[0] - a[0], b[1] - a[1]]);
+    };
+    let [lo, hi] = APEX_RANGE_M;
+    const frame = (apex) => {
+      const a = at(0, apex);
+      const b = at(1000 / 30 / ball.dur, apex);
+      return Math.hypot(b[0] - a[0], b[1] - a[1]);
+    };
+    if (frame(hi) > FIRST_FRAME_PX) {
+      let top = hi;
+      for (let i = 0; i < 30; i++) {
+        const mid = (lo + top) / 2;
+        if (frame(mid) > FIRST_FRAME_PX) top = mid;
+        else hi = mid;
+      }
+      if (frame(hi) > FIRST_FRAME_PX) hi = lo;
+    }
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      if (first(mid) < want) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
   }
 
   // Thrown from one point to another on an arc: from and to are { X, Z, h } (ground meters, and the height of the
@@ -107,6 +153,25 @@
   function roll(from, to, t, by, speed) {
     const d = Math.hypot(to.X - from.X, to.Z - from.Z);
     return { state: "rolling", since: t, by, X0: from.X, Z0: from.Z, X: to.X, Z: to.Z, dur: Math.max(250, ((1.6 * d) / Math.max(0.1, speed || 2)) * 1000) };
+  }
+
+  // Moves the end of a toss (end { X, Z, h }) or a roll (end { X, Z }) under way at t: it goes on from where it is drawn
+  // now, for the time it has left, to arrive there (#668: a hand that moves while the ball flies to it). The start of its
+  // line moves, not the time gone by (since and dur stay). A ball that has arrived, any other state or an end that is not
+  // a number is left as it was.
+  function retarget(ball, end, t) {
+    const k = clamp((t - ball.since) / ball.dur, 0, 1);
+    const flying = ball.state === "flying";
+    if (!(flying || ball.state === "rolling") || !end || !(k < 1)) return ball;
+    if (!(flying ? [end.X, end.Z, end.h] : [end.X, end.Z]).every(Number.isFinite)) return ball;
+    const e = flying ? k : 1 - (1 - k) * (1 - k); // as pose moves it along its line
+    const from = (a, b, to) => (lerp(a, b, e) - to * e) / (1 - e);
+    const out = { ...ball, X0: from(ball.X0, ball.X, end.X), Z0: from(ball.Z0, ball.Z, end.Z), X: end.X, Z: end.Z };
+    if (flying) {
+      out.h1 = Math.max(0, end.h);
+      out.h0 = from(ball.h0, ball.h1 || 0, out.h1);
+    }
+    return out;
   }
 
   const touching = (a, b) => Boolean(a && b) && Math.hypot(a.x - b.x, a.y - b.y) <= TOUCH_PX;
@@ -128,7 +193,7 @@
     const m = FM.space.toGround(mouth.x, mouth.row);
     const me = FM.space.toGround(person.x, person.y);
     const d = Math.hypot(m.X - me.X, m.Z - me.Z) || 1;
-    const k = Math.max(FEET_M, d - DROP_REACH_M) / d; // from their feet, toward the mouth
+    const k = clamp(d - DROP_REACH_M, FEET_M, NEAR_M) / d; // from their feet, toward the mouth
     const X = lerp(me.X, m.X, k);
     const Z = lerp(me.Z, m.Z, k);
     const h0 = Math.max(0, (mouth.row - mouth.y) / FM.space.ppm(mouth.row) - R_M);
@@ -158,7 +223,8 @@
       case "flying":
       case "drop": {
         const k = clamp(age / ball.dur, 0, 1);
-        const apex = ball.apex !== undefined ? ball.apex : ball.state === "flying" ? APEX_M : 0.15;
+        // The drop never rises like a throw: a thrown ball keeps its arc's height through the game (#553).
+        const apex = ball.state !== "flying" ? 0.15 : ball.apex !== undefined ? ball.apex : APEX_M;
         return onSand(lerp(ball.X0, ball.X, k), lerp(ball.Z0, ball.Z, k), lerp(ball.h0, ball.h1 || 0, k) + 4 * apex * k * (1 - k));
       }
       case "ground":
@@ -198,5 +264,5 @@
     FM.human.drawBall(ctx, q.x, q.y, q.r, tint);
   }
 
-  FM.ball = { mouthAnchor, handAnchor, footAnchor, touching, toss, roll, aimThrow, release, take, drop, lift, step, pose, paint, groundOf, DROP_MS, R_M, TOUCH_PX, MAX_THROW_M };
+  FM.ball = { mouthAnchor, handAnchor, footAnchor, touching, toss, roll, retarget, aimThrow, release, take, drop, lift, step, pose, paint, groundOf, DROP_MS, R_M, TOUCH_PX, MAX_THROW_M, APEX_RANGE_M };
 })(typeof self !== "undefined" ? self : this);

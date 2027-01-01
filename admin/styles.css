@@ -310,7 +310,8 @@ table.data tbody tr.clickable:hover td, table.data tbody tr.clickable:has(.row-o
 table.data tbody tr:has(.row-open:focus-visible) { box-shadow: inset 0 0 0 2px var(--warn); }
 /* The row's "Ver detalle" button looks like the cell's text; its focus shows on the whole row. */
 .row-open { all: unset; cursor: pointer; }
-.row-open:focus-visible { box-shadow: none; }
+/* "Ver detalle" keeps its own ring (#531): the row's inset shadow no longer shows once rows stack below 1200 px. */
+.row-open:focus-visible { box-shadow: none; outline: 2px solid var(--warn); outline-offset: 2px; border-radius: 2px; }
 .empty { padding: var(--s6); text-align: center; color: var(--text-3); }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; color: var(--text-3); font-size: var(--fs-sm); }
 .pager .btn { color: var(--text); }
@@ -377,6 +378,7 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 @media (max-width: 900px) {
   .split { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
   .gutter { display: none; }
+  .gutter-hint { display: none; } /* no divider, no hint to drag it (#531) */
 }
 
 /* The scene at 16:9 and the read-only chat. */
@@ -426,6 +428,11 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 .brand .fm { background: var(--accent); padding: 0 6px 2px; border-radius: 5px; margin-left: 2px; text-transform: uppercase; }
 .brand small { font-weight: 500; color: var(--text-3); margin-left: var(--s2); font-size: var(--fs-sm); }
 .env { margin-left: auto; display: flex; align-items: center; gap: var(--s3); }
+/* The station the page looks at (#598): its id is cut before the top bar grows. */
+.station-tag { max-width: 260px; min-width: 0; }
+.station-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.station-link { white-space: nowrap; }
+.station-note { margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border: 1px solid var(--warn); border-radius: var(--r2); color: var(--text); }
 .env-tag { padding: var(--s1) var(--s3); border-radius: var(--r1); font-weight: 800; letter-spacing: 0.08em; font-size: var(--fs-md); }
 .env-prod .env-tag { background: #c8353c; color: #fff; } /* a darker red so white text reads (5.2:1) */
 .env-dev .env-tag { background: var(--warn); color: #111; }
@@ -588,6 +595,8 @@ details.card > summary { cursor: pointer; list-style: revert; }
   .view-switch .long { display: none; }
   .view-switch .short { display: inline; }
   .env-tag { font-size: var(--fs-xs); letter-spacing: 0.04em; padding: var(--s1) var(--s2); }
+  .station-tag { max-width: 110px; }
+  .station-tag .station-link { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .content, .lab { padding-left: var(--s3); padding-right: var(--s3); }
 }
 
@@ -640,6 +649,11 @@ details.tech code { font-size: inherit; }
 #admin-audio-card .select, #vote-mode { max-width: 100%; }
 .field > .note { margin: var(--s1) 0 0; font-size: var(--fs-sm); }
 
+/* Inicio's cards (#531): what to do when a card is in trouble, and the chat's silence field. */
+.health .todo { margin: var(--s2) 0 0; }
+.health .todo-label { font-weight: 600; }
+.health .form-row { gap: var(--s2); margin-top: var(--s2); }
+.health .card > a { display: inline-block; margin-top: var(--s2); }
 /* Mensajes en pantalla's preview (#530): the scene's bottom band, scaled to the card's width. */
 .sm-preview-wrap { margin: var(--s2) 0; }
 .sm-preview { display: block; position: relative; overflow: hidden; width: 100%; max-width: 640px; height: 75px; border-radius: 8px; background: #000; pointer-events: none; }

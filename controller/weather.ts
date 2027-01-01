@@ -9,7 +9,7 @@ const weatherModel = require("../scene/weather-model.js");
 const URL_BASE = "https://api.open-meteo.com/v1/forecast";
 // The E2E stack points this at its fake, so the waves a test expects do not depend on the real wind.
 const urlBase = () => process.env.FM_WEATHER_API_BASE || URL_BASE;
-const MAR_DE_AJO = { latitude: -36.7167, longitude: -56.6833 };
+export const MAR_DE_AJO = { latitude: -36.7167, longitude: -56.6833 };
 const EVERY_MS = 10 * 60 * 1000;
 // The E2E stack polls its fake faster (FM_WEATHER_EVERY_MS), read only next to FM_WEATHER_API_BASE: production keeps
 // its 10 minutes.
@@ -42,12 +42,55 @@ export function describeWeather(code: number): string | null {
   return CODES.find(([codes]) => codes.includes(code))?.[1] ?? null;
 }
 
+const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+// What the check of each reading (controller/weather-check.ts, #634) turns a reading into: rain with no storm, or a
+// dry sky.
+export const isStorm = (code: number) => [95, 96, 99].includes(code);
+
+// The reading's own rain, showers and snow, to 2 decimals.
+export function precipitationMm(w: Weather): number {
+  const p = w.precipitation;
+  return p ? Math.round((p.rain + p.showers + p.snow) * 100) / 100 : 0;
+}
+
+// The sky with no rain, by the reading's cloud cover (none: overcast).
+export function cloudCode(cloud: number | undefined): number {
+  if (!isNumber(cloud)) return 3;
+  if (cloud < 20) return 0;
+  if (cloud < 45) return 1;
+  if (cloud < 80) return 2;
+  return 3;
+}
+
+// Rain with no storm: "nieve", "chaparrones", "lluvia" or "llovizna", in that order, with that description's own code.
+export function rainy(reading: Weather, mm: number): Weather {
+  const p = reading.precipitation;
+  if (p && p.snow > 0) return { ...reading, code: 71, description: describeWeather(71)!, precipitation: { rain: 0, showers: 0, snow: mm } };
+  if (p && p.showers > 0) return { ...reading, code: 80, description: describeWeather(80)!, precipitation: { rain: 0, showers: mm, snow: 0 } };
+  const code = mm >= 0.5 ? 61 : 51;
+  return { ...reading, code, description: describeWeather(code)!, precipitation: { rain: mm, showers: 0, snow: 0 } };
+}
+
+export function dry(reading: Weather): Weather {
+  const code = cloudCode(reading.cloud);
+  return { ...reading, code, description: describeWeather(code)!, precipitation: { rain: 0, showers: 0, snow: 0 } };
+}
+
+// A storm nobody confirmed (#658): the reading's own rain, or its sky by cloud cover when it carries none. Any other
+// reading is left as it came.
+export function withoutStorm(reading: Weather): Weather {
+  if (!isStorm(reading.code)) return reading;
+  const mm = precipitationMm(reading);
+  return mm > 0 ? rainy(reading, mm) : dry(reading);
+}
+
 const CURRENT = [
   "temperature_2m", "weather_code", "cloud_cover", "precipitation", "rain", "showers", "snowfall",
   "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "visibility", "is_day",
 ].join(",");
 
-const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const num = (v: unknown): number | undefined => (isNumber(v) ? v : undefined);
 // "2026-10-25T05:49" (already Argentina time) → "05:49".
 const localTime = (iso: unknown): string | undefined => (typeof iso === "string" && /T\d{2}:\d{2}/.test(iso) ? iso.slice(11, 16) : undefined);
 
@@ -93,7 +136,7 @@ export async function fetchWeather(fetcher: Fetch = fetch, at: Date = new Date()
 
 // Polls the weather and broadcasts each reading; a failed poll keeps the last one on screen. `check` (the
 // controller's controller/weather-check.ts, #634) checks each reading before it goes out; until it answers, what
-// is on air stays, and a check that fails leaves the reading as Open-Meteo gave it.
+// is on air stays, and a check that fails leaves the reading as Open-Meteo gave it, but never a storm (#658).
 export function startWeather(
   broadcast: (message: Weather) => void,
   options: { fetch?: Fetch; everyMs?: number; check?: (reading: Weather) => Promise<Weather> } = {},
@@ -102,7 +145,14 @@ export function startWeather(
   async function poll() {
     const fetched = await fetchWeather(options.fetch);
     if (!fetched) return;
-    const reading = options.check ? await options.check(fetched).catch(() => fetched) : fetched;
+    let reading = fetched;
+    if (options.check) {
+      try {
+        reading = await options.check(fetched);
+      } catch {
+        reading = withoutStorm(fetched);
+      }
+    }
     last = reading;
     broadcast(reading);
   }

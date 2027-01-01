@@ -207,28 +207,28 @@ test("C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of
   let section = await open(page, "al-aire");
   await expect(section.locator("#beach-estelita")).toHaveValue("2.5");
   await expect(section.locator("#beach-density")).toHaveValue("1");
-  await expect(section.locator("#beach-people")).toHaveValue("2");
+  await expect(section.locator("#beach-people")).toHaveValue("3");
   await expect(section.locator("#beach-friends")).toBeChecked();
   await expect(section.locator("#beach-pause")).toHaveValue("6");
   await expect(section.locator("#tips-sentence")).toContainText("Cada unos 3 minutos");
 
   await section.locator("#beach-estelita").fill("5");
   await section.locator("#beach-density").selectOption("0.5");
-  await section.locator("#beach-people").fill("3");
+  await section.locator("#beach-people").fill("2");
   await section.locator("#beach-pause").fill("20");
   await expect(section.locator("#beach-saved")).toHaveText("Hay cambios sin guardar.");
   await section.locator("#beach-friends").uncheck();
   await expect(section.locator("#beach-pause")).toBeDisabled();
   await section.locator("#beach-save").click();
   await expect(section.locator("#beach-saved")).toContainText("Guardado");
-  const saved = { estelitaEverySec: 300, lifeDensity: 0.5, peopleMax: 3, friends: false, friendPauseMin: 20 };
+  const saved = { estelitaEverySec: 300, lifeDensity: 0.5, peopleMax: 2, friends: false, friendPauseMin: 20 };
   expect((await settings(stack)).beach).toEqual(saved);
   await expect.poll(() => heard.filter((m) => m.type === "beach").at(-1)).toEqual({ type: "beach", ...saved });
 
   section = await reload(page, "al-aire");
   await expect(section.locator("#beach-estelita")).toHaveValue("5");
   await expect(section.locator("#beach-density")).toHaveValue("0.5");
-  await expect(section.locator("#beach-people")).toHaveValue("3");
+  await expect(section.locator("#beach-people")).toHaveValue("2");
   await expect(section.locator("#beach-friends")).not.toBeChecked();
   await expect(section.locator("#beach-pause")).toHaveValue("20");
   await expectAudited(page, "beach");
@@ -236,10 +236,10 @@ test("C2 (#530): Estelita y la playa saves, reaches the scene and refuses out-of
   // defaults without saving.
   section = await open(page, "al-aire");
   await expect(section.locator("#beach-save")).toBeDisabled();
-  await expect(section.locator('[data-factory-for="beach-people"]')).toHaveText("de fábrica: 2");
+  await expect(section.locator('[data-factory-for="beach-people"]')).toHaveText("de fábrica: 3");
   await expect(section.locator('[data-factory-for="beach-estelitaEverySec"]')).toHaveText("de fábrica: 2.5 minutos");
   await section.locator("#beach-defaults").click();
-  await expect(section.locator("#beach-people")).toHaveValue("2");
+  await expect(section.locator("#beach-people")).toHaveValue("3");
   await expect(section.locator("#beach-pause")).toBeEnabled();
   await expect(section.locator("#beach-save")).toBeEnabled();
   expect((await settings(stack)).beach).toEqual(saved);
@@ -612,6 +612,60 @@ test("C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequ
     await section.locator('#sm-panel [data-moment="moved"] [data-field="moment-sec"]').fill("4");
     await refused(page, () => section.locator("#sm-save").click(), /screenMessages\.panel\.moved\.sec: whole seconds from 5 to 300/);
     expect(frames.length).toBe(sent);
+  } finally {
+    await scene.close();
+  }
+});
+
+test("C4 (#556): Al aire sets how lively Estelita is on her own, live on the scene, kept after a reload and audited", async ({ page, browser }) => {
+  const errors = consoleErrors(page);
+  const scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const frames: any[] = [];
+  scene.on("websocket", (ws) => ws.on("framereceived", (f) => {
+    try {
+      const m = JSON.parse(String(f.payload));
+      if (m.type === "liveliness") frames.push(m);
+    } catch {}
+  }));
+  try {
+    await scene.goto(stack.sceneUrl);
+    await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
+    await expect.poll(() => frames.length).toBeGreaterThan(0);
+    expect(frames.at(-1)).toEqual({ type: "liveliness", level: "normal" });
+    await expect.poll(() => scene.evaluate(() => (window as any).FM.estelita.liveliness())).toBe("normal");
+
+    let section = await open(page, "al-aire");
+    const select = section.locator("#estelita-liveliness");
+    await expect(select).toHaveValue("normal");
+    // One save model (#527): nothing is saved until "Guardar", which is enabled only while the card has changes.
+    const save = section.locator("#estelita-liveliness-save");
+    await expect(save).toBeDisabled();
+    for (const [level, said] of [["calm", "tranquila"], ["lively", "animada"]]) {
+      const sentBefore = frames.length;
+      await select.selectOption(level);
+      await expect(save).toBeEnabled();
+      await expect(section.locator("#estelita-liveliness-saved")).toHaveText("Hay cambios sin guardar.");
+      expect(frames.length).toBe(sentBefore);
+      await save.click();
+      await expect(toast(page)).toContainText(`Estelita sola: ${said}`);
+      await expect(save).toBeDisabled();
+      await expect(section.locator("#estelita-liveliness-saved")).toContainText("Guardado");
+      await expect.poll(async () => (await settings(stack)).estelita.liveliness).toBe(level);
+      // On the scene at once: the same socket, no reload.
+      await expect.poll(() => frames.at(-1).level).toBe(level);
+      await expect.poll(() => scene.evaluate(() => (window as any).FM.estelita.liveliness())).toBe(level);
+    }
+    section = await reload(page, "al-aire");
+    await expect(section.locator("#estelita-liveliness")).toHaveValue("lively");
+    await expect(section.locator('[data-factory-for="estelita-liveliness"]')).toHaveText("de fábrica: normal");
+    await expectAudited(page, "estelita");
+    // "Valores de fábrica" fills the default without saving it.
+    section = await open(page, "al-aire");
+    await section.locator("#estelita-liveliness-defaults").click();
+    await expect(section.locator("#estelita-liveliness")).toHaveValue("normal");
+    await expect(section.locator("#estelita-liveliness-save")).toBeEnabled();
+    expect((await settings(stack)).estelita.liveliness).toBe("lively");
+    expect(errors).toEqual([]);
   } finally {
     await scene.close();
   }

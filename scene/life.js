@@ -1,6 +1,9 @@
 // Life on the beach: gulls, sanderlings running with the foam, other dogs, people walking by, people fishing on
-// the pier day and night. Everything is random (who, when, which side, how long), capped so the beach is never
-// cluttered, kept above the overlay cards, and quieter at night.
+// the pier day and night. Everything is random (who, when, which side, how long), kept above the overlay cards, and
+// quieter at night. People, dogs, Estelita's friend and the beach groups come one happening at a time, with a calm
+// between two (#655): scene/beach-turn.js says when and which kind, and this file who may come and how. The birds and
+// those fishing on the pier keep their own times. Viewers' visits, a friend asked for and the dev API are outside that
+// turn: they come at once, and a visit (or that friend) pauses it until it is over (#656).
 //
 // Estelita and the beach talk through two calls: life.interest(x, y) tells her what is worth looking at
 // (someone waiting to greet her, a dog, a bird), and life.update(..., dog) lets people and birds react to her.
@@ -24,11 +27,12 @@
 //   "fisherman" brings one more to the pier; "catch" gives someone fishing a bite. "person_toward" (development
 //   only, #554) is a walker on Estelita's own row, to watch them meet.
 // - FM.life.trigger("interaction", { kind, name }): a viewer's visit, kind one of FM.life.VISITS.
-// - FM.life.setDensity(d): Laboratorio's override, 0 (nobody comes) .. 1 (normal) .. 2 (twice as often, one more dog
-//   and bird group at a time); null hands the beach back to the saved density.
+// - FM.life.setDensity(d): Laboratorio's override, 0 (nobody comes) .. 1 (normal) .. 2 (half the calm between two
+//   happenings, one more flock at a time); null hands the beach back to the saved density.
 // - FM.life.setBeach({ density, peopleMax, friends, friendPauseMin }): "Estelita y la playa" (#530): the saved density,
-//   the most people at once (1 to 4, a hard cap whatever the density), whether friends come on their own, and the
-//   least minutes between them (3 to 60; 6 is today's, and the other periods scale with it). Values are clamped.
+//   the most people at once (1 to 4, walkers and beach groups, whatever the density), whether friends come on their
+//   own, and the least minutes between them (3 to 60; 6 is today's, and the other periods scale with it). Values are
+//   clamped.
 // - FM.life.clear(): everyone leaves the beach at once.
 (function (root) {
   const FM = (root.FM = root.FM || {});
@@ -52,21 +56,26 @@
   const WEDGED_M = 0.5;
   const BIRD_DRAWN = { gulls: 28, sanderlings: 15 }; // height of the bird drawings, in their own units
 
-  // Seconds between arrivals, per kind and time of day. null: never.
+  // Seconds between the birds' arrivals, per kind and time of day (null: never), and the flocks at a time. Everyone
+  // else comes when scene/beach-turn.js says (#655).
   const RATES = {
-    dawn: { person: [35, 80], dog: [90, 200], gulls: [40, 90], sanderlings: [40, 90] },
-    day: { person: [22, 65], dog: [55, 140], gulls: [30, 80], sanderlings: [45, 110] },
-    dusk: { person: [30, 80], dog: [80, 170], gulls: [60, 140], sanderlings: [90, 200] },
-    night: { person: [150, 320], dog: [240, 480], gulls: null, sanderlings: null },
+    dawn: { gulls: [40, 90], sanderlings: [40, 90] },
+    day: { gulls: [30, 80], sanderlings: [45, 110] },
+    dusk: { gulls: [60, 140], sanderlings: [90, 200] },
+    night: { gulls: null, sanderlings: null },
   };
-  const CAPS = { person: 2, dog: 1, gulls: 1, sanderlings: 1 };
+  const CAPS = { gulls: 1, sanderlings: 1 };
+  // The turn runs at the beach's density times these: few people at night, and almost nobody in the rain (#655).
+  const NIGHT_DENSITY = 0.2;
+  const RAIN_DENSITY = 1 / 6;
+  const GREET_EVERY_MS = 50000; // the least time between two passers-by who stop to greet her
   const LEASH_M = 1.8; // a leash, in meters
   const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_toward", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "catch", "friend", "family_sea", "family_ball", "family_sand"];
   // Minutes between friends who come to play on their own; never at night. The saved pause (#530) scales them: at
   // BEACH.friendPauseMin they are these, at twice it twice these.
   const FRIEND_MINUTES = { dawn: [12, 25], day: [6, 14], dusk: [10, 20], night: null };
-  // "Estelita y la playa" (#530): the defaults are today's beach, and the ranges Administración allows.
-  const BEACH = { density: 1, peopleMax: CAPS.person, friends: true, friendPauseMin: 6 };
+  // "Estelita y la playa" (#530): the defaults, equal to the controller's, and the ranges Administración allows.
+  const BEACH = { density: 1, peopleMax: 3, friends: true, friendPauseMin: 6 };
   const BEACH_RANGES = { density: [0, 2], peopleMax: [1, 4], friendPauseMin: [3, 60] };
   const VISITS = ["greet", "play", "treat", "pet"];
   const GROUP_MAX = 4;
@@ -77,6 +86,8 @@
   const ARC = [[1.6, 0.3], [2.3, -0.9], [3.4, 0.4], [4.1, -1.1]];
   const VISITS_WAITING = 3; // the scene's own short line; the controller keeps the long one
   const THROWS = 3;
+  const AIM_MS = 1500; // a thrower still turning to the landing spot after this turns the rest quicker (#553)
+  const AIM_OFF = (20 * Math.PI) / 180; // ... and winds up once standing and facing it this closely
   const PICK_REACH_M = 0.5; // how far from their feet a crouched person's hand reaches a ball on the sand
   // Held still (giveWay's speed factor under HELD): a detour round a static obstacle after DETOUR_MS, and
   // turning back after GIVE_UP_MS (SHADE_GIVE_UP_MS under the umbrella).
@@ -151,6 +162,12 @@
   const PILE_M = 0.1;
   const STEP_INTO_M = 0.03; // m a sidestep on the spot may graze someone (separate() keeps that gap anyway)
   const CROWD_SOON_M = 0.6; // m outside CROWD_M: a walker this close to her counts toward the crowd for the others
+  // A free way past the beach groups (#654, scene/families.js freeLane): a walker held by a group's body or castle
+  // stands still FAMILY_GIVE_UP_MS at most before it takes the detour, and then turns back; with no free way across
+  // it turns back at once. A walker due with no free way waits out of frame LANE_WAIT_MS at most for one, then gives
+  // up without coming in.
+  const FAMILY_GIVE_UP_MS = 2000;
+  const LANE_WAIT_MS = 20000;
   const PILE_EDGE_PX = 180; // by the pier, left of this x on screen there is little room: nobody meets her there
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
@@ -304,6 +321,9 @@
     let override = null; // Laboratorio's density (dev only), null when released
     const beach = { ...BEACH }; // the saved "Estelita y la playa" (#530)
     const pending = [];
+    let turn = null; // whose turn it is (scene/beach-turn.js, #655), made on the first frame; without it nobody comes
+    let turnPaused = false; // a visit has the beach: the turn waits for it (#656)
+    const laneWait = []; // the walkers due with no free way past the beach groups (#654): { id, kind, since } each
     const visits = []; // viewers waiting for their visit
     let ball = null; // the ball of a game of fetch (scene/ball.js), when it is not in a hand
     let ballT = 0; // the clock as of the last update (the ball's pose reads it)
@@ -312,7 +332,7 @@
     let friend = null; // a dog friend playing with her (scene/friends.js)
     let pendingFriend = null; // what the dev center asked for the next "friend" trigger
     const announce = opts.announce || null;
-    // Groups who spend a while at the beach in summer (scene/families.js, #577), apart from the walkers' CAPS.
+    // Groups who spend a while at the beach in summer (scene/families.js, #577).
     const families = FM.families ? FM.families.create({ random: rnd, report }) : null;
 
     function laneY(t, env, x, near, random = rnd) {
@@ -331,12 +351,15 @@
 
     // ---- spawning -------------------------------------------------------------------------------------
 
-    // toward (the dev center's person_toward, #554): a walker on her own row, with no redraw away from her.
-    function spawnPerson(t, env, dogInfo, forced, greets, toward) {
+    // Someone walks in: `forced` is their style (else a passer-by's, drawn), `greets` whether they stop for her, and
+    // `id` the one they were given while they waited for a free way. `toward` (the dev center's person_toward, #554): on
+    // her own row, with no redraw away from her, inside the groups' free way all the same. Returns the ids of who came
+    // (their dog too).
+    function spawnPerson(t, env, dogInfo, forced, greets, id = nextId++, toward = false) {
       const dir = rnd() < 0.5 ? 1 : -1;
       const night = env.period === "night";
       const r = rnd();
-      const style = forced || (r < 0.18 && !night ? "jog" : r < 0.38 ? "leash" : r < 0.5 && !night ? "mate" : r < 0.6 && env.period !== "night" ? "chair" : "walk");
+      const style = forced || (night ? "walk" : r < 0.22 ? "jog" : r < 0.37 ? "mate" : r < 0.5 ? "chair" : "walk");
       const x = dir === 1 ? -70 : W + 70;
       const ms = style === "jog" ? JOG_MS : WALK_MS;
       // Never on a lane through where Estelita lies, when another is free: up to LANE_DRAWS draws, then the free
@@ -347,12 +370,22 @@
       if (onHer) lane = dryRow(env, dogInfo.y);
       let redraw = null;
       for (let i = 1; !onHer && i < LANE_DRAWS && throughHer(lane, style === "leash", dogInfo); i++) {
-        redraw = redraw || gestureRandom({ id: nextId }, t);
+        redraw = redraw || gestureRandom({ id }, t);
         lane = dryRow(env, laneY(t, env, 640, style === "jog", redraw));
       }
       if (!onHer && throughHer(lane, style === "leash", dogInfo)) lane = freeRow(env, lane, style === "leash", dogInfo);
+      // Past the beach groups, inside their free way across (#654): the row of it nearest the one drawn, clear of her
+      // when one is.
+      const way = wayRows(env, style === "leash");
+      if (way && (lane < way[0] || lane > way[1])) {
+        let best = clamp(lane, way[0], way[1]);
+        if (throughHer(best, style === "leash", dogInfo)) {
+          for (let row = way[0]; row <= way[1]; row += 2) if (!throughHer(row, style === "leash", dogInfo) && (throughHer(best, style === "leash", dogInfo) || Math.abs(row - lane) < Math.abs(best - lane))) best = row;
+        }
+        lane = best;
+      }
       const person = {
-        kind: "person", id: nextId++, x, y: 0, lane, dir, style,
+        kind: "person", id, x, y: 0, lane, dir, style,
         speed: units((ms[0] + rnd() * (ms[1] - ms[0])) * (raining(weatherOf(env)) ? 1.45 : 1)), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
         // Cold or wet: long sleeves and long pants (randomLook's night dress).
         human: FM.human.create(FM.human.randomLook(rnd, night || cold(weatherOf(env)) || raining(weatherOf(env)), raining(weatherOf(env)))),
@@ -363,11 +396,30 @@
       person.vx = person.speed;
       person.y = person.lane;
       person.x = entryX(dir, person.y, FM.space.FOOTPRINT.person);
-      const canGreet = !dogInfo.asleep && style !== "jog" && t - lastGreet > 50000 && !entities.some((e) => e.greet || e.visit);
-      if (greets === true || (greets === undefined && canGreet && rnd() < 0.42)) person.greet = { state: "walking", stopGap: 90 + rnd() * 80, since: 0 };
+      if (greets) person.greet = { state: "walking", stopGap: 90 + rnd() * 80, since: 0 };
       entities.push(person);
       report({ kind: "person", style, dir, greets: Boolean(person.greet) });
-      if (style === "leash") entities.push(makeDog(t, env, { owner: person }));
+      if (style !== "leash") return [person.id];
+      const dog = makeDog(t, env, { owner: person });
+      entities.push(dog);
+      return [person.id, dog.id];
+    }
+
+    // Is there no free way across the beach past its groups (#654)? Only with a group on the beach.
+    function noWay() {
+      return Boolean(families) && families.groups.length > 0 && !families.freeLane();
+    }
+
+    // The rows of the beach groups' free way across (#654, families.freeLane) a walker's footprint fits in, its dog's
+    // on the leash a row nearer the camera too, on dry sand: [top, bottom], or null with no group on the beach or no way.
+    function wayRows(env, leash) {
+      if (!families || !families.groups.length) return null;
+      const way = families.freeLane();
+      if (!way) return null;
+      const r = FM.space.FOOTPRINT.person + 0.05;
+      const top = Math.max(FM.space.fromGround(0, way.z1 - r)[1], dryLine(env) + 6);
+      const bottom = Math.min(FM.space.fromGround(0, way.z0 + r)[1] - (leash ? 8 : 0), LANE_BOTTOM);
+      return top <= bottom ? [top, bottom] : null;
     }
 
     // Does a walker's lane at row y (and its leashed dog's, a row nearer the camera) run within a footprint of
@@ -403,9 +455,7 @@
         report({ kind: "visit", visit: item.kind, name: crowdText(crowd), phase: "arriving" });
         return;
       }
-      const dir = visitSide(dogInfo, item.kind === "greet_group" ? ARC[Math.min(item.people.length, ARC.length) - 1][0] + 0.3 : 1.9);
-      const foam = FM.beach.shoreline(t, env.waves, dogInfo.x);
-      const lane = dryRow(env, clamp(dogInfo.y - 4, foam + 20, LANE_BOTTOM));
+      const { dir, lane } = visitEntry(item, t, env, dogInfo);
       if (item.kind === "greet_group") {
         group = { members: [], state: "walking", since: t, turn: 0, turnSince: 0 };
         item.people.slice(0, GROUP_MAX).forEach((who, i) => {
@@ -431,9 +481,7 @@
         temperament: f.temperament, plan: f.plan,
       });
       friend.startedAt = t;
-      const dir = visitSide(dogInfo, 3.6);
-      const foam = FM.beach.shoreline(t, env.waves, dogInfo.x);
-      const lane = dryRow(env, clamp(dogInfo.y + 12, foam + 24, LANE_BOTTOM));
+      const { dir, lane } = visitEntry({ kind: "play_friend" }, t, env, dogInfo);
       const owner = makeVisitor({ kind: "greet", name: item && item.name ? item.name : "" }, dir, lane, t);
       delete owner.visit;
       owner.style = "leash";
@@ -444,6 +492,17 @@
       friend.owner = owner;
       friend.dog = dog;
       report({ kind: "friend", phase: "arriving", name: friend.name, breed: friend.breedKey, temperament: friend.temperament });
+      return [owner.id, dog.id];
+    }
+
+    // Where a visit comes in: the way they walk (dir) and the row (lane). The one place it is computed, so the way the
+    // beach groups clear (familyContext, #656) is the way the visitor takes; it draws nothing at random.
+    function visitEntry(item, t, env, dogInfo) {
+      const friendly = item.kind === "play_friend"; // with their dog: they stop further from her, a row nearer the camera
+      const reach = friendly ? 3.6 : item.kind === "greet_group" ? ARC[Math.min(item.people.length, ARC.length) - 1][0] + 0.3 : 1.9;
+      const foam = FM.beach.shoreline(t, env.waves, dogInfo.x);
+      const lane = dryRow(env, clamp(dogInfo.y + (friendly ? 12 : -4), foam + (friendly ? 24 : 20), LANE_BOTTOM));
+      return { dir: visitSide(dogInfo, reach), lane };
     }
 
     // They come in from the side nearer Estelita, unless they would stand under the umbrella's pole.
@@ -487,8 +546,9 @@
     }
 
     // Off-screen start for someone arriving from one side: further out if that spot is taken.
+    const outside = (dir) => (dir === 1 ? -80 : W + 80);
     function entryX(dir, y, r) {
-      let x = dir === 1 ? -80 : W + 80;
+      let x = outside(dir);
       for (let i = 0; i < 12; i++) {
         const g = FM.space.toGround(x, y);
         const taken = entities.some((e) => {
@@ -824,6 +884,9 @@
             k = Math.max(k, HER_CREEP);
           } else if (headOn) shiftZ = clamp(e.dir === 1 ? nearer : farther, zLo, zHi);
           else if (o.static && e.detour) shiftZ = e.detour.Z;
+          // A loose dog already level with the pole or a pile (closer along the beach than the room it needs) goes
+          // round on the side it is on: sent to the other one, a dog running along the foam went through it (#674).
+          else if (o.static && e.kind === "dog" && !e.owner && ahead < need) shiftZ = side >= 0 ? nearer : farther;
           // A dog on the leash goes round the pole or the piles on its person's side: the other way, the rope
           // would wrap round it and hold them both. A big dog with no room on that side (its person passed between
           // the pole and the band's edge, where it does not fit) takes the other: held there, it stood for good.
@@ -946,6 +1009,24 @@
         return false;
       }
       e.herSince = null;
+      // Held by a beach group's body or castle (#654): with no free way across, a free walker turns back at once (once
+      // only); else it stands FAMILY_GIVE_UP_MS at most, takes the detour, and held again so long, turns back.
+      if (free && e.kind === "person" && byGroup(e)) {
+        if (!e.wayTurned && noWay()) {
+          e.wayTurned = true;
+          turnBack(e, t);
+          return true;
+        }
+        if (held <= FAMILY_GIVE_UP_MS) return false;
+        if (!e.groupDetour && e.heldWhat) {
+          e.groupDetour = true;
+          e.detour = detourPast(e, e.heldWhat, env, t);
+          e.blockedSince = t;
+          return false;
+        }
+        turnBack(e, t);
+        return true;
+      }
       if (held <= giveUpAfter(e)) return false;
       if (free) {
         turnBack(e, t);
@@ -967,6 +1048,17 @@
         if (near) turnBack(near, t);
       }
       return false;
+    }
+
+    // Is a beach group's body (a member or a castle) still ahead of a walker on its way, in the frame (#654)?
+    function groupAhead(e) {
+      if (!families || !families.groups.length) return false;
+      return families.bodies().some((b) => (b.x - e.x) * e.dir > 0 && b.x > 0 && b.x < W);
+    }
+
+    // Is it a beach group (a member or a castle, scene/families.js) that holds it (#654)?
+    function byGroup(e) {
+      return Boolean(e.heldWhat) && typeof e.heldWhat.id === "string" && e.heldWhat.id.startsWith("family:");
     }
 
     // Is it Estelita that holds it, or its dog on the leash? One that cannot turn back (a visit, a friend's owner)
@@ -1230,7 +1322,7 @@
 
     function schedule(kind, t, env) {
       const r = RATES[env.period] && RATES[env.period][kind];
-      const wet = raining(weatherOf(env)) ? 6 : 1; // in the rain almost nobody comes
+      const wet = raining(weatherOf(env)) ? 6 : 1; // in the rain almost no bird comes
       next[kind] = r && density > 0 ? t + ((r[0] + rnd() * (r[1] - r[0])) * 1000 * wet) / density : t + 60000;
     }
 
@@ -1240,7 +1332,7 @@
         else if (kind === "shorebirds") spawnBirds("sanderlings", t, env, dogInfo);
         else if (kind === "dog") entities.push(makeDog(t, env));
         else if (kind === "person") spawnPerson(t, env, dogInfo, "walk", false);
-        else if (kind === "person_toward") spawnPerson(t, env, dogInfo, "walk", false, true);
+        else if (kind === "person_toward") spawnPerson(t, env, dogInfo, "walk", false, undefined, true);
         else if (kind === "person_greets") {
           lastGreet = -1e9;
           spawnPerson(t, env, dogInfo, "walk", true);
@@ -1249,9 +1341,93 @@
         else if (kind === "fisherman") forceFisherman(t, env);
         else if (kind === "catch") forceCatch(t, env);
         else if (kind === "friend" && !friend) spawnFriend(pendingFriend || { friend: {} }, t, env, dogInfo);
-        else if (kind.startsWith("family_") && families) families.spawn(kind.slice(7), t, env, dogInfo, familyContext(env, dogInfo));
+        else if (kind.startsWith("family_") && families) families.spawn(t, env, dogInfo, familyContext(t, env, dogInfo), kind.slice(7), true);
       }
       pending.length = 0;
+    }
+
+    // ---- whose turn it is (scene/beach-turn.js, #655) --------------------------------------------------
+
+    // The friends who come on their own: the minutes between them in this period, or null (switched off, or at night).
+    function friendMinutes(env) {
+      const base = beach.friends ? FRIEND_MINUTES[env.period] : null;
+      return base && base.map((m) => (m * beach.friendPauseMin) / BEACH.friendPauseMin);
+    }
+
+    // Is the beach a visit's (#656)? One in the line, the whole audience, a visitor until they are out of the frame, or
+    // a friend asked for (the turn's own friend is a happening like any other). Read from what is there on every
+    // frame, never kept as a count, so whatever ends the visit ends this too.
+    const visited = () => Boolean(visits.length || crowd || (friend && !friend.ofTurn) || entities.some((e) => e.visit));
+
+    // The kinds of happening that may come now.
+    function allowedKinds(t, env, dogInfo, ctx) {
+      const wet = raining(weatherOf(env));
+      const out = ["passer", "walker_dog"];
+      if (!dogInfo.asleep && t - lastGreet > GREET_EVERY_MS && !entities.some((e) => e.greet || e.visit)) out.push("greeter");
+      // One loose dog at a time, a friend's dog included (#368).
+      const loose = count("dog") > 0;
+      if (!friend && !loose) {
+        // Nor does it come with no free way past the beach groups (#654): it does not wait for one as people do.
+        if (!noWay()) out.push("loose_dog");
+        if (friendMinutes(env) && t > next.friend && !wet && !visited() && env.estelita !== "sleeping" && !dogInfo.asleep) out.push("friend");
+      }
+      if (families && !families.groups.length && FM.families.groupPlan(ctx.date, null, ctx.weather, env.period).may) out.push("group");
+      return out;
+    }
+
+    // Brings a kind in: the ids of who came, or null when it cannot come now (a group with no spot for its towel).
+    function bring(kind, t, env, dogInfo, ctx) {
+      if (kind === "loose_dog") {
+        const dog = makeDog(t, env);
+        entities.push(dog);
+        return [dog.id];
+      }
+      if (kind === "friend") {
+        next.friend = undefined; // the pause to the next one runs from now
+        const ids = spawnFriend(null, t, env, dogInfo);
+        friend.ofTurn = true;
+        return ids;
+      }
+      if (kind === "group") {
+        const g = families.spawn(t, env, dogInfo, ctx, null, false, { maxPeople: beach.peopleMax });
+        return g && [groupId(g)];
+      }
+      // With no free way past the beach groups, the walker waits out of frame for one (#654).
+      if (noWay()) {
+        const id = nextId++;
+        laneWait.push({ id, kind, since: t });
+        return [id];
+      }
+      return spawnWalker(kind, t, env, dogInfo);
+    }
+
+    const spawnWalker = (kind, t, env, dogInfo, id) => spawnPerson(t, env, dogInfo, kind === "walker_dog" ? "leash" : kind === "greeter" ? "walk" : null, kind === "greeter", id);
+    const groupId = (g) => `group:${g.id}`;
+
+    // Is any of these still on the beach (or waiting out of frame to come in)?
+    const stillHere = (ids) => ids.some((id) => laneWait.some((w) => w.id === id) || entities.some((e) => e.id === id) || Boolean(families && families.groups.some((g) => groupId(g) === id)));
+
+    function takeTurn(t, env, dogInfo) {
+      // A visit has the beach: nobody else is due until it is over, and then after a fresh calm (#656). The turn still
+      // ticks, so whoever was already there leaves.
+      if (visited() !== turnPaused) {
+        turnPaused = !turnPaused;
+        if (turnPaused) turn.pause(t);
+        else turn.resume(t);
+      }
+      const ctx = familyContext(t, env, dogInfo);
+      const busy = density * (env.period === "night" ? NIGHT_DENSITY : 1) * (raining(weatherOf(env)) ? RAIN_DENSITY : 1);
+      let allowed = allowedKinds(t, env, dogInfo, ctx);
+      for (;;) {
+        const { due, kind } = turn.tick(t, { allowed, density: busy, inFrame: stillHere });
+        if (!due) return;
+        const ids = bring(kind, t, env, dogInfo, ctx);
+        if (ids) {
+          turn.start(kind, ids, t);
+          return;
+        }
+        allowed = allowed.filter((k) => k !== kind); // it cannot come now: another kind, in this same frame
+      }
     }
 
     // ---- update ---------------------------------------------------------------------------------------
@@ -1323,9 +1499,11 @@
     }
 
     // What the beach groups need from the rest of the beach: the scene's date (FM.clock, so the dev center's forced
-    // hour applies) and weather, the density, whether a visit, the whole audience or a friend is with her (busy),
-    // who is next to her, and the viewers on their way to her. A visit never waits on them (update, as before).
-    function familyContext(env, dogInfo) {
+    // hour applies) and weather, whether a visit, the whole audience or a friend is with her (busy), who is next to
+    // her, and the way to leave free (visitors, #656): the viewers on their way to her, where the next in the line comes
+    // in, the audience's spot and the owner of a friend asked for while they arrive; visiting until the visit is over.
+    // A visit never waits on them (update, as before).
+    function familyContext(t, env, dogInfo) {
       const near = [];
       const visitors = [];
       for (const e of entities) {
@@ -1333,13 +1511,21 @@
         if (e.visit && e.visit.state !== "leaving") visitors.push({ x: e.x, y: e.y });
         if (dogInfo && Number.isFinite(dogInfo.x) && ground(e, dogInfo) < 2.5) near.push({ x: e.x, y: e.y });
       }
+      const busy = Boolean(crowd || friend || group || visitors.length || visits.length);
+      const first = visits[0];
+      if (crowd || (first && first.kind === "crowd_greet")) visitors.push({ x: crowdSpot()[0], y: crowdSpot()[1] });
+      if (first && first.kind !== "crowd_greet") {
+        const { dir, lane } = visitEntry(first, t, env, dogInfo);
+        visitors.push({ x: outside(dir), y: lane, coming: true });
+      }
+      if (friend && !friend.ofTurn && friend.phase === "arriving") visitors.push({ x: friend.owner.x, y: friend.owner.y });
       return {
         date: FM.clock && FM.clock.now ? FM.clock.now() : null,
         weather: weatherOf(env),
-        density,
-        busy: Boolean(crowd || friend || group || visitors.length || visits.length),
+        busy,
         near,
         visitors,
+        visiting: visited(),
       };
     }
 
@@ -1376,38 +1562,41 @@
         friend.byState = true;
       }
       if (friend) friend.holding = env.estelita === "playing_with_friend";
-      // A friend now and then, by day, while she is awake and the beach is free, and the friends' visits are on.
-      const base = beach.friends ? FRIEND_MINUTES[env.period] : null;
-      const minutes = base && base.map((m) => (m * beach.friendPauseMin) / BEACH.friendPauseMin);
+      // The pause to the next friend who comes on their own; once it is over, one may come (allowedKinds).
+      const minutes = friendMinutes(env);
       if (next.friend === undefined || (!minutes && !friend)) next.friend = t + (minutes ? (minutes[0] + rnd() * (minutes[1] - minutes[0])) * 60000 : 600000);
-      if (t > next.friend && !friend) {
-        next.friend = undefined;
-        const free = !visits.length && !entities.some((e) => e.visit) && !crowd && density > 0 && env.estelita !== "sleeping" && !dogInfo.asleep && count("person") < beach.peopleMax && count("dog") < CAPS.dog;
-        if (minutes && free && !wet) spawnFriend(null, t, env, dogInfo);
-      }
       if (group) updateGroup(t, dogInfo);
       if (crowd) updateCrowd(t, dogInfo);
       ballT = t;
       if (ball) updateBall(dt, t, dogInfo);
-      for (const kind of ["person", "dog", "gulls", "sanderlings"]) {
+      // The turn draws from a stream of its own, so the beach's other chances do not move with it (#655).
+      if (!turn && FM.beachTurn) {
+        const half = () => Math.floor(rnd() * 65536);
+        turn = FM.beachTurn.create({ random: streamOf(half() * 65536 + half()) });
+      }
+      if (turn) takeTurn(t, env, dogInfo);
+      for (const kind of ["gulls", "sanderlings"]) {
         if (next[kind] === undefined) {
           // First arrivals come soon, but not all at once.
-          next[kind] = t + (kind === "person" ? 6000 : kind === "gulls" ? 12000 : kind === "sanderlings" ? 20000 : 30000) * (0.5 + rnd());
+          next[kind] = t + (kind === "gulls" ? 12000 : 20000) * (0.5 + rnd());
           continue;
         }
         if (t < next[kind]) continue;
         schedule(kind, t, env);
-        // People at once are the saved cap whatever the density (#530); the busiest density adds a dog and a flock.
-        const cap = kind === "person" ? beach.peopleMax : CAPS[kind] + (density > 1.5 ? 1 : 0);
-        if (!RATES[env.period][kind] || density <= 0 || count(kind) >= cap) continue;
-        if (kind === "dog" && friend) continue; // no other loose dog comes while a friend's dog is here (#368)
-        if (kind === "person") spawnPerson(t, env, dogInfo);
-        else if (kind === "dog") entities.push(makeDog(t, env));
-        else spawnBirds(kind, t, env, dogInfo);
+        // The busiest density adds a flock.
+        if (!RATES[env.period][kind] || density <= 0 || count(kind) >= CAPS[kind] + (density > 1.5 ? 1 : 0)) continue;
+        spawnBirds(kind, t, env, dogInfo);
       }
 
       updatePier(dt, t, env);
-      if (families) families.update(dt, t, env, dogInfo, familyContext(env, dogInfo));
+      if (families) families.update(dt, t, env, dogInfo, familyContext(t, env, dogInfo));
+      // The walkers waiting out of frame (#654): the first comes in once there is a free way and no visit has the
+      // beach (#656), and whoever waited LANE_WAIT_MS gives up without coming in.
+      while (laneWait.length && t - laneWait[0].since > LANE_WAIT_MS) laneWait.shift();
+      if (laneWait.length && !noWay() && !visited()) {
+        const { id, kind } = laneWait.shift();
+        spawnWalker(kind, t, env, dogInfo, id);
+      }
       frameBodies = obstacles();
       herCrowd = crowdOf(dogInfo);
       herSoon = crowdOf(dogInfo, FM.bodySpace.CROWD_M + CROWD_SOON_M);
@@ -1763,6 +1952,12 @@
         k = giveWay(p, dt, t, env, dogInfo, withHer);
         // Visits and a friend's owner on their way in never turn back: held, they wait for her where they are.
         p.free = (!p.visit || p.visit.state === "leaving") && !p.friendSession;
+        // No free way past the beach groups and one of them still ahead (#654): a free walker turns back and leaves.
+        // Once only: between two groups, it never turns to and fro.
+        if (p.free && !p.wayTurned && !(t - p.turnedAt < GIVE_UP_MS) && groupAhead(p) && noWay()) {
+          p.wayTurned = true;
+          turnBack(p, t);
+        }
         speed = holdOn(p, k, t, env, p.free) ? 0 : speed * k;
         if (!p.free && t - (p.blockedSince ?? t) > GIVE_UP_MS && p.x > 80 && p.x < W - 80 && !underShade(p)) {
           if (p.visit && p.visit.state === "walking") {
@@ -1922,14 +2117,37 @@
           if ((v.given && t - v.given > 3500) || elapsed > 14000) go("bye");
         } else if (elapsed > (v.kind === "pet" ? 9000 : v.kind === "play" ? 3500 : 7000)) go("bye");
       } else if (v.state === "throw") {
-        // Wind up and throw past her, along the beach.
-        p.throwK = Math.min(1, elapsed / 900);
-        if (p.ball && p.throwK > 0.62) {
+        // Throw past her, along the beach, with the whole body (#553): the landing spot and the plan first (the
+        // style from its distance, the person's own timing); then they aim (back on their feet and turned to the
+        // spot), then the swing, the ball leaving the hand at the plan's release with the hand's movement.
+        if (!v.plan) {
+          v.target = throwTarget(p, env, dogInfo);
+          v.plan = FM.human.throwPlan(gestureRandom(p, t), { distM: Math.hypot(v.target.X - me.X, v.target.Z - me.Z) });
+          v.step = "aim";
+          v.stepSince = t;
+        }
+        const [tx, ty] = FM.space.fromGround(v.target.X, v.target.Z);
+        p.face = Math.atan2((ty - p.y) / FM.estelita.K, tx - p.x);
+        if (v.step === "aim") {
+          const off = Math.abs(Math.atan2(Math.sin(p.face - p.heading), Math.cos(p.face - p.heading)));
+          const waited = t - v.stepSince;
+          // Still turning after a while: the rest of the turn, quicker (still smooth); never a wait for ever.
+          if (waited > AIM_MS) steer(p, p.face, 6, dt);
+          if ((p.crouch < 0.05 && off < AIM_OFF) || waited > AIM_MS * 2) {
+            v.step = "swing";
+            v.stepSince = t;
+          }
+        }
+        p.throwPlan = v.plan;
+        p.throwK = v.step === "swing" ? Math.min(1, (t - v.stepSince) / v.plan.durMs) : 0;
+        if (p.ball && p.throwK >= v.plan.release) {
           p.ball = false;
-          throwBall(p, t, env, dogInfo);
+          throwBall(p, t, v.target);
         }
         if (p.throwK >= 1) {
           p.throwK = 0;
+          p.throwPlan = null;
+          v.plan = v.target = v.step = null;
           go("fetch");
         }
       } else if (v.state === "fetch") {
@@ -2145,16 +2363,21 @@
       return [W / 2, LANE_BOTTOM - 8];
     }
 
-    // The ball leaves the hand toward a spot a few meters past Estelita, on the sand: on screen, on dry sand
-    // above the overlay cards, within a person's throw (scene/ball.js aimThrow).
-    function throwBall(p, t, env, dogInfo) {
+    // Where the ball will land: a few meters past Estelita, on the sand: on screen, on dry sand above the overlay
+    // cards, within a person's throw (scene/ball.js aimThrow).
+    function throwTarget(p, env, dogInfo) {
       const me = FM.space.toGround(p.x, p.y);
       const her = FM.space.toGround(dogInfo.x, dogInfo.y);
       const way = Math.sign(her.X - me.X) || p.dir;
       const X = her.X + way * (2 + rnd() * 2);
       const Z = clamp(her.Z + (rnd() - 0.5) * 3, 1, 1e3);
-      const target = FM.ball.aimThrow(me, { X, Z }, throwBounds(env));
-      ball = FM.ball.release(p, target, t, p.id); // leaves the hand where it is on screen
+      return FM.ball.aimThrow(me, { X, Z }, throwBounds(env));
+    }
+
+    // The ball leaves the hand where it is on screen, moving on the way the hand moved over the last frame.
+    function throwBall(p, t, target) {
+      const launch = p.hand && p.handPrev ? { x: p.hand[0] - p.handPrev[0], y: p.hand[1] - p.handPrev[1] } : null;
+      ball = FM.ball.release(p, target, t, p.id, launch);
       if (sfx && sfx.whoosh) sfx.whoosh();
     }
 
@@ -2193,7 +2416,9 @@
       p.pickAdj = adj;
       p.reachingFor = p.crouch > 0.97 ? [at.x, at.y] : null; // where the hand is going (scene/ball.js, before it is drawn)
       const u = (at.x + adj[0] - p.x) / s;
-      const h = (at.sy - at.y) / s;
+      // Its height above the sand under their feet (raised by the dune by `lift`): counted from the flat row, the dune
+      // under them would read as height and push the reach that far ahead of the ball, out of the hand's reach (#553).
+      const h = (at.sy - lift - at.y) / s;
       const z = ((at.y + adj[1] - (p.y - lift)) / s + h) / FM.estelita.K;
       const c = Math.cos(p.heading);
       const sn = Math.sin(p.heading);
@@ -2214,6 +2439,8 @@
       const base = { kind: "visit", id: p.id, person: p.id, x: p.x, y: p.y, wake: true, gait: "trot" };
       if (v.state === "leaving") return null;
       if (v.state === "walking") return { ...base, spot: [x, y], still: "sit" };
+      // The wind-up (#553): ready, she looks at the ball in their hand until it leaves.
+      if (v.state === "throw" && p.ball && p.hand) return { ...base, id: "ball", x: p.hand[0], y: p.hand[1], spot: greetSpot(p), still: "alert" };
       if (v.state === "throw" || v.state === "fetch" || v.state === "pickup" || v.state === "collect") {
         if (ball && (ball.state === "flying" || (ball.state === "ground" && v.state === "fetch"))) {
           // Run to where it lands (the spot on the sand under it while it flies), and pick it up with her mouth.
@@ -2778,12 +3005,15 @@
         chairInHand: chair ? chair.inHand : undefined, chairOpen: chair ? chair.open : undefined,
         heading: p.heading, lookTurn: p.lookTurn || 0, light: env.light, crouch: p.crouch, wave: p.wave, gesture: p.gesture || p.lastGesture || null, sit: p.sit, pet: p.pet,
         waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash" && (!p.friendSession || p.friendState !== "standing"), dogNear: p.dogNear,
-        offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, clap: p.clap || 0,
+        offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, throwPlan: p.throwPlan || null, clap: p.clap || 0,
         reach: p.touch ? p.touch.local : null, pick: p.pickK > 0.01 && p.pickAt ? p.pickAt : null, pickK: p.pickK || 0,
       });
       ctx.restore();
       const hand = p.human.hand;
-      if (hand) p.hand = [p.x + hand[0] * s, p.y - lift + hand[1] * s];
+      if (hand) {
+        p.handPrev = p.hand; // where it was a frame ago: its movement goes with a thrown ball
+        p.hand = [p.x + hand[0] * s, p.y - lift + hand[1] * s];
+      }
       // The dog is loose: the leash stays in the owner's hand, hanging in a loose loop.
       if (p.leash && p.leash.held && !p.leash.onDog && p.hand) {
         const [hx, hy] = p.hand;
@@ -2989,6 +3219,32 @@
       ctx.stroke();
     }
 
+    // What Estelita may go to on a whim (#556): the nearest gull on the sand and someone passing by (screen px).
+    function sights(x, y) {
+      let gull = null;
+      let person = null;
+      let bg = Infinity;
+      let bp = Infinity;
+      for (const e of entities) {
+        if (e.kind === "gulls") {
+          for (const b of e.birds) {
+            const d = Math.abs(b.x - x) + Math.abs(b.y - y) * 2;
+            if (b.state === "ground" && d < bg && b.x > 60 && b.x < W - 60) {
+              gull = [b.x, b.y];
+              bg = d;
+            }
+          }
+        } else if (e.kind === "person" && !e.visit && !e.greet && e.x > 40 && e.x < W - 40) {
+          const d = Math.abs(e.x - x);
+          if (d < bp) {
+            person = [e.x, e.y];
+            bp = d;
+          }
+        }
+      }
+      return { gull, person };
+    }
+
     // Where the drawn bodies are (#609), read-only, for the dev center's checks and the tests: no names.
     function bodies() {
       const out = [];
@@ -3001,7 +3257,20 @@
     }
 
     const api = {
-      update, draw, interest, nearestPasser, obstacles, entities, bodies,
+      update, draw, interest, nearestPasser, obstacles, entities, sights, bodies,
+      // The beach groups' free way across (scene/families.js freeLane, #654): { z0, z1 } in ground Z, or null.
+      freeLane: () => (families ? families.freeLane() : null),
+      // The beach's turn (scene/beach-turn.js) as plain data: the kind on the beach or null, whether a visit pauses it
+      // (#656) and until when the calm lasts (ms; null outside a calm, Infinity at density 0). Null before the first frame.
+      get turn() {
+        if (!turn) return null;
+        const { on, calmUntil } = turn.state();
+        return { on: on ? on.kind : null, paused: turnPaused, calmUntil };
+      },
+      // Walkers due that wait out of frame for a free way across (#654), a count.
+      get waitingWalkers() {
+        return laneWait.length;
+      },
       // How many the watchdog freed since the page loaded (a count; the scene reports it to the controller).
       get stuck() {
         return stuck;
@@ -3062,7 +3331,9 @@
         if (crowd) return { kind: "crowd_greet", names: crowd.names, count: crowd.count, state: crowd.state, text: crowdText(crowd) };
         if (group) return { kind: "greet_group", names: group.members.map((p) => p.visit.name), state: group.state, turn: group.turn };
         const e = entities.find((x) => x.visit);
-        return e ? { kind: e.visit.kind, name: e.visit.name, state: e.visit.state, throws: e.visit.throws, hood: e.human.look.hat === "hood" } : null;
+        if (!e) return null;
+        const v = e.visit;
+        return { kind: v.kind, name: v.name, state: v.state, throws: v.throws, hood: e.human.look.hat === "hood", step: v.step || null, style: v.plan ? v.plan.style : null, throwK: e.throwK || 0 };
       },
       get ball() {
         if (!ball) return null;
@@ -3119,6 +3390,7 @@
         crowd = null;
         friend = null;
         if (families) families.clear();
+        laneWait.length = 0;
         Object.assign(outing, { open: false, max: OUTING_MAX_MS, storm: false, restUntil: 0, reason: null, state: null });
         outingAsk = null;
         if (FM.pier) FM.pier.fishermen.clear();
@@ -3130,7 +3402,6 @@
       if (d === density) return;
       density = d;
       for (const kind of Object.keys(next)) if (kind !== "friend") delete next[kind];
-      if (families) families.reschedule();
     }
     live = api;
     return api;
@@ -3152,11 +3423,19 @@
     get friend() {
       return live ? live.friend : null;
     },
+    // The fetch ball when it is not in a hand ({ state, x, y, shadowY, r }), for the dev center.
+    get ball() {
+      return live ? live.ball : null;
+    },
     // The drawn bodies on the beach (#609): [{ id, kind, x, y, heading, crouch, sit, walking }], no names.
     bodies: () => (live ? live.bodies() : []),
     // The beach groups on the beach right now (scene/families.js), for the dev center and the tests.
     get families() {
       return live ? live.families : null;
+    },
+    // Whose turn it is on the beach ({ on, paused, calmUntil }), for the dev center's debug view and the tests (#656).
+    get turn() {
+      return live ? live.turn : null;
     },
     // How many walkers and dogs the watchdog freed since the page loaded (#368).
     get stuck() {

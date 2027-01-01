@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { openSimulator, settle } = require("./helpers/simulator-page");
 
-const BEACH = { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 };
+const BEACH = { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 3, friends: true, friendPauseMin: 6 };
 
 function open(post = (body) => ({ settings: { beach: { ...BEACH, ...body.beach } } })) {
   const p = openSimulator({ scripts: ["ui.js", "api.js", "settings-form.js", "beach-settings.js"], routes: { "POST /api/settings": (u, i, body) => post(body) } });
@@ -20,7 +20,7 @@ test("the card shows the saved beach, in minutes and plain words", () => {
   assert.equal(p.$("beach-density").value, "1");
   assert.equal(p.$("beach-density").selectedOptions[0].textContent, "Normal");
   assert.equal(p.$("beach-density").options.length, 9);
-  assert.equal(p.$("beach-people").value, "2");
+  assert.equal(p.$("beach-people").value, "3");
   assert.equal(p.$("beach-friends").checked, true);
   assert.equal(p.$("beach-pause").value, "6");
   assert.equal(p.$("beach-pause").disabled, false);
@@ -35,7 +35,7 @@ test("editing marks unsaved changes, Guardar sends the beach in the settings' un
   assert.equal(p.$("beach-save").disabled, false);
   p.$("beach-density").value = "0.5";
   p.fire(p.$("beach-density"), "change");
-  p.type(p.$("beach-people"), "3");
+  p.type(p.$("beach-people"), "2");
   p.$("beach-friends").checked = false;
   p.fire(p.$("beach-friends"), "change");
   assert.equal(p.$("beach-pause").disabled, true, "no pause without friends");
@@ -43,7 +43,7 @@ test("editing marks unsaved changes, Guardar sends the beach in the settings' un
   await settle();
   const sent = p.calls.filter((c) => c.url === "/api/settings");
   assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0].body, { beach: { estelitaEverySec: 300, lifeDensity: 0.5, peopleMax: 3, friends: false, friendPauseMin: 6 } });
+  assert.deepEqual(sent[0].body, { beach: { estelitaEverySec: 300, lifeDensity: 0.5, peopleMax: 2, friends: false, friendPauseMin: 6 } });
   assert.match(p.$("beach-saved").textContent, /^Guardado a las /);
   // A settings event from the server redraws the controls once nothing is being edited.
   p.app.state.settings.beach = { ...BEACH, peopleMax: 4 };
@@ -71,12 +71,12 @@ test("a value saved differently shows its factory value, and Valores de fábrica
   assert.equal(p.$("beach-pause").disabled, true, "no pause without friends, also when it comes saved");
   const hint = (key) => p.document.querySelector(`.factory-hint[data-factory-for="${key}"]`);
   assert.equal(hint("beach-estelitaEverySec").textContent, "de fábrica: 2.5 minutos");
-  assert.equal(hint("beach-people").textContent, "de fábrica: 2");
+  assert.equal(hint("beach-people").textContent, "de fábrica: 3");
   assert.equal(hint("beach-friends").textContent, "de fábrica: prendido");
   assert.equal(hint("beach-density").hidden, true, "an unchanged value shows no hint");
   p.click(p.$("beach-defaults"));
   assert.equal(p.$("beach-estelita").value, "2.5");
-  assert.equal(p.$("beach-people").value, "2");
+  assert.equal(p.$("beach-people").value, "3");
   assert.equal(p.$("beach-friends").checked, true);
   assert.equal(p.$("beach-pause").disabled, false);
   assert.equal(p.$("beach-save").disabled, false);

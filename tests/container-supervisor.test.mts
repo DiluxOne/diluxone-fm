@@ -203,6 +203,14 @@ test("production with an admin identity and no database refuses to start, with t
   assert.doesNotMatch(refused(t, { ...identity, FM_DATABASE_URL: "mysql://u:secret-pass@127.0.0.1/x" }), /secret-pass/, "never the URL's password");
 });
 
+// #598: a station whose admin runs on its own serves no control center, so nobody's identity is checked there.
+test("production with the admin elsewhere needs no identity source, but a good address with its audience", (t) => {
+  const elsewhere = { FM_ADMIN_URL: "wss://admin.example.com", FM_ADMIN_AUDIENCE: "api://dilo-admin" };
+  assert.match(refused(t, elsewhere), /FM_DATABASE_URL/, "it goes on to the next check");
+  assert.match(refused(t, { ...elsewhere, FM_ADMIN_URL: "ws://admin.example.com" }), /FM_ADMIN_URL must be a bare wss:\/\/ origin.*refuses to start/);
+  assert.match(refused(t, { FM_ADMIN_URL: elsewhere.FM_ADMIN_URL }), /FM_ADMIN_AUDIENCE/);
+});
+
 test("requireAdminIdentity accepts one complete source", async () => {
   const guard = (await import("../controller/admin-guard.ts")) as Record<string, unknown>;
   const requireAdminIdentity = guard.requireAdminIdentity as (env: Record<string, string>) => unknown;
