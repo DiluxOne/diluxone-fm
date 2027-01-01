@@ -10,6 +10,7 @@
 import { voterKey } from "./chat.ts";
 import { normalize } from "./filter.ts";
 import { fromName } from "./names.ts";
+import { asksToPlay, prep } from "./understand.ts";
 import { impersonatesBot, sanitizeName, type Friend, type Interaction, type InteractionKind, type Look } from "./validation.ts";
 
 export const GAP_MS = 30_000; // one visit takes 15–35 s on the beach; the next one waits
@@ -52,9 +53,11 @@ export function tierFor(requesters: number): Tier {
   return "none";
 }
 
+// Another dog, one or several ("otro perro", "otras perritas"); "otro perreo" is music, not a dog.
+const OTHER_DOG = /\botr[oa]s? perr(?!e)\w*/;
 // What a visit request looks like, in Spanish, English and Portuguese (text without accents, lowercase).
 const KINDS: [InteractionKind, RegExp][] = [
-  ["play_friend", /\b(otr[oa] perr\w*|un amig[oa]|una amiga|amig[oa] perrun[oa]|mi perr[oa]|mi perrit[oa]|trae a|traigo a|traer a|another dog|other dog|a friend|dog friend|my dog|my puppy|bring \w+|outro cachorro|meu cachorro|minha cachorra|um amigo)\b/],
+  ["play_friend", new RegExp(String.raw`${OTHER_DOG.source}|\b(un amig[oa]|una amiga|amig[oa] perrun[oa]|mi perr[oa]|mi perrit[oa]|trae a|traigo a|traer a|another dog|other dog|a friend|dog friend|my dog|my puppy|bring \w+|outro cachorro|meu cachorro|minha cachorra|um amigo)\b`)],
   ["treat", /\b(premio|premiecito|galletit[ao]s?|galletas?|comida|de comer|hueso|snack|treats?|biscuits?|cookies?|feed|petiscos?|biscoitos?|comidinha)\b/],
   ["play", /\b(jugar|juegue|jugamos|pelota|pelotita|frisbee|play with|fetch|ball|throw|brincar|bolinha)\b/],
   ["pet", /\b(mimos?|acariciar\w*|rascar\w*|panza|pancita|caricias?|pet|belly|rub|scratch|carinho|cocar|barriga)\b/],
@@ -63,10 +66,11 @@ const KINDS: [InteractionKind, RegExp][] = [
 const WANTS = /\b(quiero|quisiera|queremos|puedo|podemos|le doy|doy|traigo|te traigo|want|wanna|can i|could i|may i|let me|give her|quero|queria|posso|vou)\b/;
 const ABOUT_HER = /\b(estelita|ella|her|ela)\b/;
 
-// The kind of visit a message asks for, or null when it is not a visit request.
+// The kind of visit a message asks for, or null when it is not a visit request. It needs a wish or her name, except
+// an order to play with another dog ("que juegue con otro perrito"), which in this chat is for her (#630, #689).
 export function visitKind(text: string): InteractionKind | null {
   const plain = normalize(text);
-  if (!WANTS.test(plain) && !ABOUT_HER.test(plain)) return null;
+  if (!WANTS.test(plain) && !ABOUT_HER.test(plain) && !(OTHER_DOG.test(plain) && asksToPlay(prep(text)))) return null;
   for (const [kind, pattern] of KINDS) if (pattern.test(plain)) return kind;
   return null;
 }

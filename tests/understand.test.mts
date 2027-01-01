@@ -226,3 +226,17 @@ test("C4 (#575): reggaetón, bachata, salsa and disco ask for their genre; salsa
   assert.equal(genre("qué buen disco sacaron"), undefined);
   assert.equal(genre("me compré un disco"), undefined);
 });
+
+// #689: "perro" is one edit from "perreo" and "tengo" from "tango", but neither is a typo of it.
+test("C1 (#689): a dog word or \"tengo\" asks for no music, and perreo, tango and their typos still do", () => {
+  for (const t of ["perro", "perra", "mis perros", "las perras", "un perrito", "la perrita", "perritos", "perritas", "tengo frío", "tengo un perro"]) {
+    assert.equal(understand(t).music, undefined, t);
+  }
+  for (const t of ["perreo", "pereo", "perreoo", "poné perreo"]) assert.equal(understand(t).offCatalog, "reggaeton", t);
+  for (const t of ["poné tango", "tangos", "poné tamgo"]) assert.equal(understand(t).offCatalog, "tango", t);
+  assert.equal(understand("poné cumbia para mi perro").music?.genre, "cumbia");
+  // Said to her, it is a clear visit and nothing else.
+  const u = understand("Estelita, jugá con otro perro");
+  assert.deepEqual(u.intents, ["visit"]);
+  assert.equal(u.confidence, 1);
+});
