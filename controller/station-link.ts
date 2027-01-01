@@ -3,14 +3,14 @@
 // it goes what the control center shows live: a snapshot on connecting, each of the controller's events as it happens,
 // the values that change on their own every 10 s and the on-air frame every 2 s. The radio never waits on it: every
 // call here is fire and forget, nothing is queued while the link is down (the next snapshot tells everything), and a
-// frame is left out when the socket is behind.
+// frame is left out when the socket is behind. With the admin down it tries again from a second up to a minute apart.
 import type { EventEmitter } from "node:events";
 import { WebSocket } from "ws";
 import grouping from "../scene/group-log.js";
 import type { ChatMessage } from "./chat.ts";
 import type { LiveHistory } from "./control-server.ts";
 import type { Clock, Controller } from "./controller.ts";
-import { FRAME_EVERY_MS, LINK_MAX_BYTES, LINK_PATH, STATION_HEADER, VALUES_EVERY_MS, type LinkEvent, type StationMessage, type StationValues } from "./link-protocol.ts";
+import { FRAME_EVERY_MS, LINK_MAX_BYTES, LINK_PATH, PING_EVERY_MS, SILENT_MS, STATION_HEADER, VALUES_EVERY_MS, type LinkEvent, type StationMessage, type StationValues } from "./link-protocol.ts";
 import { frameStatus, readFrame } from "./onair-frame.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity } from "./scene-report.ts";
@@ -22,6 +22,11 @@ const BEHIND_BYTES = 1 << 20; // a frame is left out over this much not sent yet
 const STUCK_BYTES = 8 << 20; // and over this much the link is closed: a snapshot costs less than catching up
 const CONNECT_MS = 15_000;
 const TOKEN_MS = 20_000;
+const RETRY_MIN_MS = 1_000;
+const RETRY_MAX_MS = 60_000;
+const HELD_MS = 60_000; // a link that held this long was a good one: the next pause starts from a second
+const REFRESH_EVERY_MS = 30_000;
+const INCOMING_MAX_BYTES = 64 * 1024; // the admin only sends commands
 
 // What this process knows of the station besides the controller: read at every send, never a key or a token's value.
 export type StationExtras = Pick<StationValues, "youtube" | "streamKeys" | "engine" | "credentials" | "deploy" | "librarySync" | "lastBackup"> & { chat: { source: "simulated" | "youtube"; connected: boolean } };
@@ -83,6 +88,7 @@ export function startStationLink(o: StationLinkOptions): StationLink {
   let stopped = false;
   let sentValues = "";
   let frameAt: number | null = null;
+  let heardAt = 0; // the admin's last ping
   const timers = new Set<unknown>();
 
   const say = (fields: Record<string, unknown>) => log(JSON.stringify({ admin_link: fields }));
@@ -214,34 +220,82 @@ export function startStationLink(o: StationLinkOptions): StationLink {
     ws.send(bytes);
   });
 
-  async function open() {
-    const token = await o.token();
-    if (stopped) return;
-    const socket = new WebSocket(`${o.url}${LINK_PATH}`, { headers: { authorization: `Bearer ${token}`, [STATION_HEADER]: o.station }, handshakeTimeout: CONNECT_MS, perMessageDeflate: false, maxPayload: LINK_MAX_BYTES, followRedirects: false });
-    socket.on("error", () => {}); // its close follows
-    socket.on("open", () => {
-      if (stopped) return socket.terminate();
-      safely("snapshot", () => {
-        frameAt = null;
-        socket.send(snapshot());
-        ws = socket;
-        say({ state: "connected" });
+  // ---- connecting, and connecting again: never awaited by anyone, from a second up to a minute apart ----
+  let delay = RETRY_MIN_MS;
+  let attempts = 0;
+  let down = false; // said once when it goes down, not at every attempt
+  let retry: unknown;
+  let giveUp: unknown;
+
+  function connect() {
+    let over = false;
+    let socket: WebSocket | null = null;
+    let openedAt: number | null = null;
+    attempts++;
+    // This attempt is over (refused, silent, closed): the next one after a pause that doubles, from a second again
+    // once a link held for a while, so an admin that accepts and closes is not hammered either.
+    const ended = (reason: string) => {
+      if (over || stopped) return;
+      over = true;
+      clock.clearTimeout(giveUp);
+      socket?.terminate();
+      if (ws === socket) ws = null;
+      if (!down) say({ state: "down", reason });
+      down = true;
+      if (openedAt !== null && clock.now() - openedAt >= HELD_MS) delay = RETRY_MIN_MS;
+      retry = clock.setTimeout(connect, delay);
+      delay = Math.min(delay * 2, RETRY_MAX_MS);
+    };
+    giveUp = clock.setTimeout(() => ended("no answer"), TOKEN_MS + CONNECT_MS);
+    // The error's kind only: its message may name a host, an identity or a path.
+    o.token().then((token) => {
+      if (over || stopped) return;
+      const headers = { authorization: `Bearer ${token}`, [STATION_HEADER]: o.station };
+      socket = new WebSocket(`${o.url}${LINK_PATH}`, { headers, handshakeTimeout: CONNECT_MS, perMessageDeflate: false, maxPayload: INCOMING_MAX_BYTES, followRedirects: false });
+      const mine = socket;
+      let reason = "closed";
+      mine.on("error", (err: NodeJS.ErrnoException) => (reason = err.code || "error")); // its close follows
+      mine.on("unexpected-response", (_req, res) => {
+        reason = `HTTP ${res.statusCode}`;
+        mine.terminate();
       });
-    });
-    socket.on("close", () => {
-      if (ws === socket) {
-        ws = null;
-        say({ state: "disconnected" });
-      }
-    });
+      mine.on("close", () => ended(reason));
+      mine.on("ping", () => (heardAt = clock.now()));
+      mine.on("open", () => {
+        if (over || stopped) return mine.terminate();
+        clock.clearTimeout(giveUp);
+        openedAt = heardAt = clock.now();
+        frameAt = null;
+        safely("snapshot", () => {
+          mine.send(snapshot());
+          ws = mine;
+          down = false;
+          say({ state: "connected", attempts });
+          attempts = 0;
+        });
+        if (ws !== mine) return mine.terminate();
+        refreshSettings(); // what an admin saved while the link was down
+      });
+    }).catch((err) => ended((err as Error)?.name || "Error"));
   }
-  void open().catch((err) => say({ failed: "connect", error: (err as Error)?.name || "Error" }));
+  every(PING_EVERY_MS, "silence", () => {
+    if (ws && clock.now() - heardAt > SILENT_MS) ws.terminate();
+  });
+
+  // The settings have two writers now: read again every 30 s, as the library is, so a save made while the link is down
+  // applies all the same.
+  function refreshSettings() {
+    controller.store.refresh().catch((err) => say({ failed: "settings", error: (err as Error)?.name || "Error" }));
+  }
+  every(REFRESH_EVERY_MS, "settings", refreshSettings);
+
+  connect();
 
   return {
     connected: () => ws !== null,
     stop() {
       stopped = true;
-      for (const t of timers) clock.clearTimeout(t);
+      for (const t of [...timers, retry, giveUp]) clock.clearTimeout(t);
       for (const [from, name, fn] of listeners) from.off(name, fn);
       ws?.terminate();
       ws = null;
