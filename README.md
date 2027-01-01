@@ -80,6 +80,8 @@ sudo apt-get install libpipewire-0.3-0t64
 npm test
 ```
 
+`npm test` runs every unit test and ends with the files that took longest. Only some files: `npm test -- tests/filter.test.mts`. CI runs them in 4 parts at the same time, each on its own machine; `npm test -- --part=2/4` runs one of them, and `--list` says what would run without running it (`scripts/unit-tests.mjs`).
+
 `npm run vendor` copies Tone.js from `node_modules` into `scene/vendor/` after a version bump.
 
 `node scripts/build-samples.js [--check] [--inventory]` rebuilds `scene/samples/` from the CC0 libraries listed in `scene/samples/LICENSES.md` (needs ffmpeg with libvorbis; `--check` verifies each sample's pitch). Dev-time only: the scene never fetches samples from the internet.
