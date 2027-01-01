@@ -28,14 +28,21 @@ export function writeStreamConfig(file: string, config: StreamConfig): void {
   fs.renameSync(tmp, file);
 }
 
+// Whether each stream key is loaded on the station: present or missing, never its value.
+export type StreamKeys = { live: boolean; test: boolean };
+export const streamKeysOf = (env: Record<string, string | undefined>): StreamKeys => ({ live: Boolean(env.YT_STREAM_KEY), test: Boolean(env.YT_TEST_STREAM_KEY) });
+
 // A chosen key that is not loaded on this station is refused, and the previous choice stays (only whether it is set
-// is looked at; its value is never read here beyond that).
-export function streamKeyCheck(env: Record<string, string | undefined>): SettingsCheck {
+// is looked at; its value is never read here beyond that). The admin's process (#598) has no key: it asks what the
+// station last said of its own (null while it is not connected: nobody knows, so the key does not change).
+export function streamKeyCheck(source: Record<string, string | undefined> | (() => StreamKeys | null)): SettingsCheck {
   return (next, before) => {
     const key = next.transmission.streamKey;
     if (key === before.transmission.streamKey) return null;
-    if (key === "test" && !env.YT_TEST_STREAM_KEY) return "No hay clave de prueba cargada en esta radio";
-    if (key === "live" && !env.YT_STREAM_KEY) return "No hay clave real cargada en esta radio";
+    const keys = typeof source === "function" ? source() : streamKeysOf(source);
+    if (!keys) return "La radio no está conectada: la clave de transmisión se cambia cuando vuelva";
+    if (key === "test" && !keys.test) return "No hay clave de prueba cargada en esta radio";
+    if (key === "live" && !keys.live) return "No hay clave real cargada en esta radio";
     return null;
   };
 }

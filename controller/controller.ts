@@ -469,11 +469,11 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       block: (author, channel) => {
         if (channel) {
           const list = current.moderation.blockedChannels;
-          if (!list.includes(channel)) store.update({ moderation: { blockedChannels: [...list, channel] } });
+          if (!list.includes(channel)) store.update((s) => ({ moderation: { blockedChannels: [...s.moderation.blockedChannels.filter((c) => c !== channel), channel] } }));
           return;
         }
         const list = current.moderation.blockedAuthors;
-        if (!list.some((a) => a.toLowerCase() === author.toLowerCase())) store.update({ moderation: { blockedAuthors: [...list, author] } });
+        if (!list.some((a) => a.toLowerCase() === author.toLowerCase())) store.update((s) => ({ moderation: { blockedAuthors: [...s.moderation.blockedAuthors.filter((a) => a.toLowerCase() !== author.toLowerCase()), author] } }));
       },
       policy: () => ({
         brainOn: brain.on,
@@ -998,7 +998,10 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       current.moderation.blockedAuthors.length - expired.moderation.blockedAuthors.length +
       current.moderation.blockedChannels.length - expired.moderation.blockedChannels.length;
     if (gone) {
-      store.update({ moderation: { blockedAuthors: expired.moderation.blockedAuthors, blockedChannels: expired.moderation.blockedChannels } });
+      store.update((s) => {
+        const kept = expireBlocked(s, Date.now()).moderation;
+        return { moderation: { blockedAuthors: kept.blockedAuthors, blockedChannels: kept.blockedChannels } };
+      });
       log(JSON.stringify({ blockedExpired: gone }));
     }
     if (!storage) return;

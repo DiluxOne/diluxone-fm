@@ -11,9 +11,22 @@ export const FRAME_MAX_BYTES = 1 << 20; // a 640x360 JPEG is far smaller; anythi
 export type FrameState = "live" | "stale" | "no-signal" | "unconfigured";
 export type FrameStatus = { state: FrameState; ageMs: number | null; at: number | null };
 
-// The frame's state from its file's mtime: only the state, its age and its time, never the path.
-export function frameStatus(file: string | undefined | null, now = Date.now()): FrameStatus {
+// The last frame the station sent the admin's process (#598), in memory: there is no file there. null when there is none.
+export type RemoteFrame = () => { at: number; bytes: Buffer } | null;
+export type FrameSource = string | RemoteFrame | undefined | null;
+
+const stateAt = (at: number, now: number): FrameStatus => {
+  const ageMs = Math.max(0, now - at);
+  return { state: ageMs <= FRAME_LIVE_MS ? "live" : ageMs <= FRAME_NO_SIGNAL_MS ? "stale" : "no-signal", ageMs, at };
+};
+
+// The frame's state from its file's mtime (or when it came over the link): only the state, its age and its time, never the path.
+export function frameStatus(file: FrameSource, now = Date.now()): FrameStatus {
   if (!file) return { state: "unconfigured", ageMs: null, at: null };
+  if (typeof file === "function") {
+    const frame = file();
+    return frame ? stateAt(frame.at, now) : { state: "no-signal", ageMs: null, at: null };
+  }
   let stat: fs.Stats;
   try {
     stat = fs.statSync(file);
@@ -21,17 +34,15 @@ export function frameStatus(file: string | undefined | null, now = Date.now()): 
     return { state: "no-signal", ageMs: null, at: null };
   }
   if (!stat.isFile()) return { state: "no-signal", ageMs: null, at: null };
-  const at = Math.round(stat.mtimeMs);
-  const ageMs = Math.max(0, now - at);
-  const state: FrameState = ageMs <= FRAME_LIVE_MS ? "live" : ageMs <= FRAME_NO_SIGNAL_MS ? "stale" : "no-signal";
-  return { state, ageMs, at };
+  return stateAt(Math.round(stat.mtimeMs), now);
 }
 
 // The frame's bytes, while it is live or stale: null when there is no file, no signal, an empty file or one over
 // the cap. Read whole in one go: ffmpeg's -atomic_writing replaces the file by a rename, never writes it in place.
-export function readFrame(file: string | undefined | null, now = Date.now()): Buffer | null {
+export function readFrame(file: FrameSource, now = Date.now()): Buffer | null {
   const status = frameStatus(file, now);
   if (status.state !== "live" && status.state !== "stale") return null;
+  if (typeof file === "function") return file()?.bytes ?? null;
   let fd: number | null = null;
   try {
     fd = fs.openSync(file as string, "r");
