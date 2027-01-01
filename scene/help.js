@@ -17,7 +17,7 @@
   }
   const CATEGORIES = [
     music,
-    ["que duerma", "que corra", "que se siente", "que persiga la espuma", "que mire el mar"].map((t) => `Pedile a Estelita: «${t}»`),
+    ["que corra", "que juegue con la pelota", "que juegue con otro perro", "que duerma", "que se siente", "que persiga la espuma", "que mire el mar"].map((t) => `Pedile a Estelita: «${t}»`),
     ["más olas", "menos olas"].map((t) => `Pedí en el chat: «${t}»`),
     ["saludos desde Córdoba", "hola desde Montevideo", "saludos desde tu ciudad"].map((t) => `Mandá tus saludos: «${t}»`),
     ["¿qué música hay?", "¿cómo pido un tema?"].map((t) => `Preguntá en el chat: «${t}»`),
