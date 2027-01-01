@@ -232,6 +232,15 @@ test("#699 C6, C7, C8: older settings start with no banner, a bad banner is refu
       await expect(row).toHaveText("¡Feliz 2027! · ¡Feliz Año Nuevo!");
       await expect(row).toHaveCSS("color", "rgb(169, 220, 255)");
     };
+    // The scene's socket goes through the test to the real controller, so the test can cut it. A connection waits for
+    // `reopen`, so the time without one lasts as long as the test needs.
+    const sockets: { close(): Promise<void> }[] = [];
+    let reopen = Promise.resolve();
+    await scene.routeWebSocket(`ws://127.0.0.1:${stack.ports.ws}/`, async (ws) => {
+      await reopen;
+      const server = ws.connectToServer();
+      sockets.push({ close: async () => void (await Promise.all([ws.close(), server.close()])) });
+    });
     await scene.goto(stack.sceneUrl);
     await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
 
@@ -278,6 +287,24 @@ test("#699 C6, C7, C8: older settings start with no banner, a bad banner is refu
       expect(color.status).toBe(400);
       expect(color.data.error).toBe("Cartel de fiesta: el color tiene que ser dorado, celeste, rosa o verde");
       expect(await stored(), "a fifth color: nothing saved").toEqual(good);
+      await onScreen();
+    });
+
+    await test.step("C8: a scene that loses its connection shows the same banner once it connects again", async () => {
+      const stage = scene.locator("#stage");
+      expect(sockets, "one connection until here").toHaveLength(1);
+      let open = () => {};
+      reopen = new Promise((resolve) => (open = resolve));
+      await sockets[0].close();
+      await expect(stage).toHaveAttribute("data-connected", "false");
+      open();
+      await expect(stage).toHaveAttribute("data-connected", "true");
+      expect(sockets, "a second connection").toHaveLength(2);
+      await onScreen();
+      // A page that starts again remembers nothing: its banner can only come from the controller.
+      await scene.reload();
+      await expect(stage).toHaveAttribute("data-connected", "true");
+      expect(sockets, "a third connection").toHaveLength(3);
       await onScreen();
     });
   } finally {
