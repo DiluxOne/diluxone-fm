@@ -41,16 +41,18 @@
 
   // The palettes of the times of day (sky, sea and sand colours, the light, the stars, and `sun`/`moon` as
   // [x, y, opacity]). `blue` is the sunless twilight before the dawn (#558). scene/beach.js draws them.
+  // The night's moon hangs at y 138, clear of the three rows at the top right (#690): any higher and its disc, with its
+  // margin, would be under the holiday banner and hide the pill, the weather line and the banner all night.
   const PALETTES = {
     blue: {
       skyTop: "#1b2c5a", skyBottom: "#4c6491", sea: "#1d3a4f", seaNear: "#36546a",
       foam: "#d9e3ee", wetSand: "#776c62", sand: "#a19175", dune: "#978669", grass: "#4b5838",
-      sun: [930, 326, 0], moon: [990, 118, 0.55], stars: 0.45, glow: "#f0e6ee", light: 0.5,
+      sun: [930, 326, 0], moon: [990, 138, 0.55], stars: 0.45, glow: "#f0e6ee", light: 0.5,
     },
     dawn: {
       skyTop: "#5b6fa8", skyBottom: "#f7c49a", sea: "#46677e", seaNear: "#7d9aa0",
       foam: "#fff3e6", wetSand: "#b9a080", sand: "#e6cca2", dune: "#dcc094", grass: "#80884e",
-      sun: [930, 268, 1], moon: [990, 118, 0], stars: 0.15, glow: "#ffd9a8", light: 0.85,
+      sun: [930, 268, 1], moon: [990, 138, 0], stars: 0.15, glow: "#ffd9a8", light: 0.85,
     },
     day: {
       skyTop: "#4f9bd3", skyBottom: "#cfe8f2", sea: "#2f6f7a", seaNear: "#5f9c98",
@@ -65,7 +67,7 @@
     night: {
       skyTop: "#081430", skyBottom: "#22365c", sea: "#122633", seaNear: "#20384a",
       foam: "#c9d8e6", wetSand: "#4f4a45", sand: "#6e6555", dune: "#655c4c", grass: "#3a4530",
-      sun: [930, 268, 0], moon: [990, 118, 1], stars: 1, glow: "#e8eefc", light: 0.42,
+      sun: [930, 268, 0], moon: [990, 138, 1], stars: 1, glow: "#e8eefc", light: 0.42,
     },
   };
 

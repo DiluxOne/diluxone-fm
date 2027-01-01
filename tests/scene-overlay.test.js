@@ -380,7 +380,7 @@ test("overlay: the pill dodges a sky disc it would cover, and comes back when it
   const now = Date.now();
   const live = doc.nodes.live.classList;
 
-  overlay.update(now, [], [{ x: 962, y: 90, w: 56, h: 56 }]); // the moon at night, under the pill
+  overlay.update(now, [], [{ x: 962, y: 110, w: 56, h: 56 }]); // the moon at night, under the pill
   assert.ok(!live.contains("dodge"));
   overlay.update(now + 1, [], [{ x: 1000, y: 20, w: 56, h: 56 }]); // inside the pill, measured from its parent .top
   assert.ok(live.contains("dodge"));
@@ -471,4 +471,44 @@ test("C4 (#690): a sky disc under the pill, the weather line or the holiday bann
   overlay.update(now, [], underBanner);
   assert.equal(banner.hidden, true);
   assert.deepEqual(faded(), [false, false, false], "a hidden banner never fades the others");
+});
+
+// #690: with the third row the night moon sat under the banner and hid the three all night. Every minute of the nights of
+// the holiday, with a weather reading: the real light's discs, the rows at their real places, one overlay on one clock.
+test("#690: the pill, the weather line and the holiday banner stay on through the whole night of January 1, 2 and 3", () => {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "frame-math.js", "strip-messages.js", ...(fs.existsSync(BANNER_RULES) ? ["holiday-banner.js"] : []), "vote-panel.js", "ticker.js", "overlay.js"], {
+    requestAnimationFrame: () => {},
+    setTimeout: () => {},
+  });
+  const { weatherModel: model, frameMath } = ctx.FM;
+  const doc = fakeDocument([...IDS, "holiday-banner"]);
+  const overlay = ctx.FM.overlay.create(doc);
+  const start = Date.parse("2027-01-01T00:00:00-03:00");
+  let at = start;
+  ctx.FM.clock.now = () => new Date(at);
+  placeTop(doc);
+  const banner = doc.nodes["holiday-banner"];
+  Object.assign(banner, { offsetLeft: 980, offsetTop: 84, offsetWidth: 252, offsetHeight: 22 });
+  banner.hidden = true; // as scene/index.html has it
+  const sun = { sunrise: "05:42", sunset: "20:12" }; // Mar de Ajó in the first days of January
+  overlay.weather({ temperature: 20, description: "parcialmente nublado" });
+  assert.equal(typeof overlay.banner, "function", "the overlay takes no holiday banner");
+  overlay.banner({ type: "banner", enabled: true, texts: ["¡Feliz 2027!"], color: "dorado", from: "2027-01-01", to: "2027-01-03" });
+  const rows = { pill: doc.nodes.live, "weather line": doc.nodes["weather-line"], banner };
+  let nights = 0;
+  let moons = 0;
+  for (let minute = 0; minute < 3 * 24 * 60; minute++) {
+    const h = (minute % (24 * 60)) / 60;
+    if (h >= model.hours(sun.sunrise) && h < model.hours(sun.sunset)) continue;
+    at = start + minute * 60_000;
+    const discs = frameMath.skyDiscs(model.daylightAt(h, sun));
+    overlay.update(at, [], discs);
+    nights++;
+    moons += discs.length;
+    for (const [name, node] of Object.entries(rows)) {
+      assert.ok(!node.hidden && !node.classList.contains("dodge"), `the ${name} is off at ${new Date(at - 3 * 3600_000).toISOString().slice(0, 16)}`);
+    }
+  }
+  assert.equal(nights, 3 * (24 * 60 - 870), "every minute of the three nights");
+  assert.ok(moons > nights * 0.9, `the moon is up: ${moons} of ${nights} minutes`);
 });

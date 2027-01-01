@@ -56,6 +56,7 @@ function measure(page: Page) {
     ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     const ink = ctx.measureText("¡¿ÁÉÍÓÚÑÜgjpqy!?");
     return {
+      moons: ["night", "blue"].map((name) => (window as any).FM.frameMath.skyDiscs((window as any).FM.weatherModel.PALETTES[name])[0].y as number),
       pill: box(document.getElementById("live")!), line: box(line), lineShown: !line.hidden, lineColor: getComputedStyle(line).color,
       banner, text, inside: banner.right - text.left,
       size: parseFloat(style.fontSize), color: style.color,
@@ -75,6 +76,8 @@ test("#690 C2: the holiday banner sits under the weather line, as wide as the pi
   expect(at.size, "18 px text").toBe(18);
   expect(at.color, "a color of its own").not.toBe(at.lineColor);
   expect(at.banner.bottom, "far from the frame's middle third").toBeLessThan(240);
+  // The night's moon, with its margin, is under the three rows, so they stay on all night.
+  for (const top of at.moons) expect(top, "the night's moon clear of the banner").toBeGreaterThan(at.banner.bottom);
   // The row clips its text: accents, opening marks and descenders still show whole.
   expect(at.ink.above, "accents inside the row").toBeGreaterThanOrEqual(0);
   expect(at.ink.below, "descenders inside the row").toBeGreaterThanOrEqual(0);

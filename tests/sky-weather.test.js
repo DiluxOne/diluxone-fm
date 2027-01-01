@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const { loadWeatherScene, paintContext, parseColor, saturation, lightness } = require("./helpers/weather-scene.js");
 
 const PRESETS = require("../scene/weather-model.js").PRESETS;
+const plain = (v) => JSON.parse(JSON.stringify(v)); // what is drawn comes from the vm context's realm
 const reading = (name, extra) => ({ type: "weather", ...PRESETS[name], ...extra });
 
 // A fresh scene with a reading, eased for `seconds` (in 50 ms frames from t0 ms).
@@ -78,6 +79,22 @@ test("broken cloud shows the sun; a thin overcast leaves only a diffuse glow; ov
   assert.equal(moonDisk(night.ops).length, 0, "no moon behind the clouds");
   const clearNight = paint(scene(reading("noche_luna_llena")).FM, "night");
   assert.equal(moonDisk(clearNight.ops).length, 1, "the moon on a clear night");
+});
+
+// #690: the night moon sits 20 px lower, clear of the three rows at the top right, and its glow and its path of light on
+// the sea are drawn from the same place, so nothing of it stays where it was.
+test("#690: the moon keeps one place from the night to the dawn, and its glow and its light on the sea go with it", () => {
+  const { FM } = scene(reading("noche_luna_llena"));
+  for (const name of ["night", "blue", "dawn"]) assert.deepEqual(plain(FM.weatherModel.PALETTES[name].moon.slice(0, 2)), [990, 138], name);
+  const { P, ops } = paint(FM, "night");
+  const [mx, my] = P.moon;
+  assert.deepEqual(plain(moonDisk(ops)[0].path.find((p) => p.r === 22)), { kind: "arc", x: mx, y: my, r: 22 });
+  const glow = ops.filter((o) => o.op === "fillRect" && o.fillStyle && o.fillStyle.kind === "radial" && o.rect[2] === 220);
+  assert.equal(glow.length, 1, "one glow");
+  assert.deepEqual(plain(glow[0].rect), [mx - 110, my - 110, 220, 220], "the glow round the disc");
+  const path = ops.filter((o) => o.op === "fillRect" && o.rect[1] > FM.beach.HORIZON && o.rect[3] === 1.6);
+  assert.ok(path.length > 10, "the path of light on the sea");
+  for (const o of path) assert.ok(Math.abs(o.rect[0] + o.rect[2] / 2 - mx) < 110, `light at x ${o.rect[0]}, far from under the moon`);
 });
 
 test("stars hide behind clouds", () => {
