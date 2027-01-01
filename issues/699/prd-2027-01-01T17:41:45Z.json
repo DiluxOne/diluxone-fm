@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 699,
+  "prd_sha256": "4fdce16aeceb9d14c951e3d9aa729823e10664fb64f10d0851900a32a38610dd",
+  "prd": "### Problem\n\nOn holidays the radio has no way to say so on screen. Dilo wants \"\u00a1Feliz 2027!\" or \"\u00a1Feliz A\u00f1o Nuevo!\" on air on January 1, 2 and 3, 2027, small, at the top right under the weather, and gone after that. Today nothing can go there: the top right shows only the \"En vivo \u00b7 Mar de Aj\u00f3 \u00b7 time\" pill and the weather line, and Administraci\u00f3n has no control to add a text to it. The custom messages of Mensajes en pantalla go to the band at the bottom, which is another place and takes turns with other lines.\n\nOnce every part of DiluxOne/diluxone-fm#687 merged, these criteria were not met on `main`: C6, C7, C8.\n\n### Scope\n\n- Extra part 1 of DiluxOne/diluxone-fm#687, accepted with it (the delegated lane): what is missing on `main` for C6, C7, C8.\n- Carries the whole flow's test, `e2e/holiday-banner.spec.ts`, again.\n\n### Out of scope\n\n- What the other parts already delivered.\n\n### Acceptance criteria\n\n- C6: Given a text with a link or an artist's name, one of 41 characters, six texts, no text with the banner on, a color outside the four, or a last day before the first, when it is saved, then it is refused with a message that says what is wrong, and nothing changes; a unit test checks each one.\n- C7: Given saved settings from before this change, when the radio starts, then they load as they are, with the banner off, and the top right looks as it does today; a unit test checks it.\n- C8: Given the banner on and a scene that loses its connection, when it connects again, then the banner is shown again with the same texts and color; a unit test checks it.\n\n### Criticality\n\nNormal",
+  "accepted_by": "policy (lane delegated)",
+  "at": "2027-01-01T17:41:45Z",
+  "policy": "DiluxOne/.github@405e4f00cde0"
+}
