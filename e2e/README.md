@@ -16,6 +16,8 @@
   - Harmful and sexual requests never reach the screen or the reply. A second test, marked `test.fail`, says insults, threats against people and sexual content should be filtered before the brain and recorded (#55).
   - Production refuses every development route, the scene drops its debug panel, and `npm run control` with `FM_MODE=development` refuses to start.
   - An expired token, a stream the server drops and a stream that fails to open don't lose messages; quota exhausted shows in the control center while the scene keeps going.
+- **The admin on its own** (`admin-app.spec.ts`, #598): the control center's page in a process with no radio (`helpers/admin-app.mts`), over a throwaway database, an in-memory storage and a test tenant's key. With no station every page loads and says so, a save reaches the database and the audit, and a track's audio comes from the storage.
+- **A station connected to it** (`station-link.spec.ts`, #598): a fake station (`tests/helpers/fake-station.mts`) speaks the link's real protocol; its state, chat, events and on-air frame reach the page within 5 s, a save tells it to read its settings again, and the page follows it going away and coming back.
 - **Greetings to Estelita** (`greetings.spec.ts`, #514): "hola Estelita!" through the fake YouTube shows as a bubble in `#greetings` at the bottom right (production), and in development the scene's `FM.debug.state` reports her reaction while she is awake.
 - **Development** (`development.spec.ts`): `npm run dev`, in Laboratorio (`#/laboratorio`).
   - Emulated chat → round → reply in Laboratorio's chat.
@@ -83,6 +85,8 @@
 ## The stack
 
 `stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory and its own fake brain, and stops them after the spec. Every spec starts its stacks in `beforeAll` or in a test and stops them in `afterAll` or that test (`tests/e2e-parallel.test.mts` checks it), so spec files run on several workers at once (`playwright.config.ts`: `FM_E2E_WORKERS`, else three quarters of the cores, 2 to 4) while the tests inside a file stay serial on its one stack. A start that lost a port to another worker (`EADDRINUSE`, `helpers/ports.ts`) is retried once with fresh ports.
+
+`startAdminProcess` starts the admin on its own (#598) the same way, and gives the page's address, a signed-in user's token and a station's.
 
 The scene mirrors its state on `#stage`'s data attributes (`data-connected`, `data-mode`, `data-estelita`, `data-waves`, `data-genre`, `data-round`, `data-visit`…), and the specs assert on those.
 

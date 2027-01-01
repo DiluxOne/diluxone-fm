@@ -2,6 +2,8 @@
 // status, Claude on/off and its schedule, round settings, what goes on screen, moderation and the daily usage
 // summary. No emulation and no scene commands. The chat is YouTube's (controller/youtube.ts) when its credentials
 // are set, and a placeholder that receives nothing otherwise.
+// With FM_ADMIN_URL set the admin runs on its own somewhere else (#598, controller/admin-server.ts): this process serves
+// no control center and connects to that one instead (controller/station-link.ts).
 // It listens on 127.0.0.1 only; on the VM it is reached through Cloudflare Tunnel + Access, and on the home target
 // through `tailscale serve` (FM_ADMIN_IDENTITY=tailscale, infra/README.md), and behind App Service Authentication
 // through Entra ID (FM_ADMIN_IDENTITY=entra).
@@ -50,11 +52,22 @@ try {
   process.exit(1);
 }
 
-// Who may get in (docs/SPEC.md 4.7): Cloudflare Access (the default), Tailscale or Entra ID. A bad configuration stops
-// the start before anything listens; the logins themselves are never printed, only how many.
-let identity: AdminIdentitySource;
+// The admin that runs on its own (#598): FM_ADMIN_URL and FM_ADMIN_AUDIENCE. A bad address stops the start: the station
+// would hand its token to whoever answers there.
+let adminLink: ReturnType<typeof adminLinkFromEnv>;
 try {
-  identity = adminIdentityFromEnv(process.env);
+  adminLink = adminLinkFromEnv(process.env);
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
+
+// Who may get in (docs/SPEC.md 4.7): Cloudflare Access (the default), Tailscale or Entra ID. A bad configuration stops
+// the start before anything listens; the logins themselves are never printed, only how many. A station whose admin is
+// elsewhere serves no control center, so nobody gets in here and there is no identity to check.
+let identity: AdminIdentitySource | null;
+try {
+  identity = adminLink ? null : adminIdentityFromEnv(process.env);
 } catch (err) {
   console.error((err as Error).message);
   process.exit(1);
@@ -64,16 +77,6 @@ try {
 let target: Target;
 try {
   target = targetFromEnv(process.env);
-} catch (err) {
-  console.error((err as Error).message);
-  process.exit(1);
-}
-
-// The admin that runs on its own (#598): FM_ADMIN_URL and FM_ADMIN_AUDIENCE. A bad address stops the start: the station
-// would hand its token to whoever answers there.
-let adminLink: ReturnType<typeof adminLinkFromEnv>;
-try {
-  adminLink = adminLinkFromEnv(process.env);
 } catch (err) {
   console.error((err as Error).message);
   process.exit(1);
@@ -185,66 +188,72 @@ try {
 console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or FM_PUBLIC_FEED_TOKEN missing)");
 const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, backupDir: path.join(dataDir, "backups"), backupUpload: blobs ? offsiteUpload({ blobs, settings: () => settings.get() }) : undefined, mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
 
-// The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
-// `tailscale serve`, or behind App Service Authentication Entra ID's token. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
-// the audited emergency door until FM_ALLOW_LOCAL_UNTIL (4 hours at most).
-const team = env.FM_CF_ACCESS_TEAM_DOMAIN;
-const aud = env.FM_CF_ACCESS_AUD;
-if (identity.kind === "tailscale") console.log(`admin identity: Tailscale, ${identity.allowedLogins.length} login(s) allowed`);
-else if (identity.kind === "entra") console.log(`admin identity: Entra ID, ${identity.allowed.length} user(s) allowed`);
-else if (!team || !aud) console.error("FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD missing: the control center refuses every request but the local emergency door");
-const localUntil = localDoorUntil(env.FM_ALLOW_LOCAL_UNTIL, Date.now(), (reason) => console.error(`${reason}: the local emergency door stays closed`));
-if (localUntil !== null) console.error(`the local emergency door is open until ${new Date(localUntil).toISOString()}: any local process gets in without Access`);
-if (env.FM_ALLOW_LOCAL) console.error("FM_ALLOW_LOCAL is no longer read: the local emergency door opens only with FM_ALLOW_LOCAL_UNTIL");
-const guard = createAdminGuard({
-  mode,
-  identity,
-  verifier: identity.kind === "cloudflare" && team && aud ? createAccessVerifier({ teamDomain: team, aud }) : undefined,
-  entraVerifier: identity.kind === "entra" ? createEntraVerifier({ tenantId: identity.tenantId, clientId: identity.clientId }) : undefined,
-  storage,
-  localUntil: localUntil ?? undefined,
-  publicOrigin: env.FM_PUBLIC_ORIGIN,
-  frameOrigins: env.FM_SCENE_PUBLIC_ORIGIN ? [env.FM_SCENE_PUBLIC_ORIGIN] : [],
-});
-
 // The deploy's status (infra/deploy.sh, #584): FM_RUN_DIR/deploy-status.json, read for Inicio.
 const deployFile = deployStatusFile(env);
 
-const control = startControlServer({
-  // Production's engine settings come from the environment (FM_BRAIN_ENGINE; always billing api) and stay fixed.
-  engine: { get: () => engine },
-  mode,
-  host: HOST,
-  port: controlPort,
-  scenePort,
-  wsPort,
-  controller,
-  usage,
-  storage,
-  library,
-  chat,
-  chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
-  // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.
-  // On the home target, also the scene's public wss:// socket, which the framed scene is told to use (`?ws=`).
-  extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null, sceneWs }),
-  // The chat connection's state and the day's quota, for the status tab; the emergency door and the deploy, for Inicio.
-  // The stream keys as present or missing on this station (#597), never their values.
-  extraState: () => ({ streamKeys: streamKeysOf(env), youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null, deploy: readDeployStatus(deployFile) }),
-  guard,
-  // Monitor's on-air picture (#392): the JPEG fm-stream writes of what it encodes (fm-stream.service and
-  // fm-round.service set the same path). Unset in development, where Monitor says it exists only on air.
-  onAirFrame: env.FM_ONAIR_FRAME || undefined,
-});
+// The control center on this machine, on 127.0.0.1 behind its door; with the admin elsewhere (#598) there is none: no
+// page, no route and no emergency door, only the link below.
+const control = identity ? serveControlCenter(identity) : null;
+const pushState = () => control?.push("state", control.state());
+function serveControlCenter(identity: AdminIdentitySource) {
+  // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
+  // `tailscale serve`, or behind App Service Authentication Entra ID's token. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
+  // the audited emergency door until FM_ALLOW_LOCAL_UNTIL (4 hours at most).
+  const team = env.FM_CF_ACCESS_TEAM_DOMAIN;
+  const aud = env.FM_CF_ACCESS_AUD;
+  if (identity.kind === "tailscale") console.log(`admin identity: Tailscale, ${identity.allowedLogins.length} login(s) allowed`);
+  else if (identity.kind === "entra") console.log(`admin identity: Entra ID, ${identity.allowed.length} user(s) allowed`);
+  else if (!team || !aud) console.error("FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD missing: the control center refuses every request but the local emergency door");
+  const localUntil = localDoorUntil(env.FM_ALLOW_LOCAL_UNTIL, Date.now(), (reason) => console.error(`${reason}: the local emergency door stays closed`));
+  if (localUntil !== null) console.error(`the local emergency door is open until ${new Date(localUntil).toISOString()}: any local process gets in without Access`);
+  if (env.FM_ALLOW_LOCAL) console.error("FM_ALLOW_LOCAL is no longer read: the local emergency door opens only with FM_ALLOW_LOCAL_UNTIL");
+  const guard = createAdminGuard({
+    mode,
+    identity,
+    verifier: identity.kind === "cloudflare" && team && aud ? createAccessVerifier({ teamDomain: team, aud }) : undefined,
+    entraVerifier: identity.kind === "entra" ? createEntraVerifier({ tenantId: identity.tenantId, clientId: identity.clientId }) : undefined,
+    storage,
+    localUntil: localUntil ?? undefined,
+    publicOrigin: env.FM_PUBLIC_ORIGIN,
+    frameOrigins: env.FM_SCENE_PUBLIC_ORIGIN ? [env.FM_SCENE_PUBLIC_ORIGIN] : [],
+  });
+
+  return startControlServer({
+    // Production's engine settings come from the environment (FM_BRAIN_ENGINE; always billing api) and stay fixed.
+    engine: { get: () => engine },
+    mode,
+    host: HOST,
+    port: controlPort,
+    scenePort,
+    wsPort,
+    controller,
+    usage,
+    storage,
+    library,
+    chat,
+    chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
+    // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.
+    // On the home target, also the scene's public wss:// socket, which the framed scene is told to use (`?ws=`).
+    extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null, sceneWs }),
+    // The chat connection's state and the day's quota, for the status tab; the emergency door and the deploy, for Inicio.
+    // The stream keys as present or missing on this station (#597), never their values.
+    extraState: () => ({ streamKeys: streamKeysOf(env), youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null, deploy: readDeployStatus(deployFile) }),
+    guard,
+    // Monitor's on-air picture (#392): the JPEG fm-stream writes of what it encodes (fm-stream.service and
+    // fm-round.service set the same path). Unset in development, where Monitor says it exists only on air.
+    onAirFrame: env.FM_ONAIR_FRAME || undefined,
+  });
+}
 
 // The container's health (#505): FM_RUN_DIR/<station>/health.json (controller/paths.ts), states only, every 10 s, for the image's HEALTHCHECK.
 const healthFile = runHealthFile(env);
 const health = healthFile ? startRunHealth({ file: healthFile, source: controller, log: console.log }) : null;
 
-chat.on("status", () => control.push("state", control.state()));
+chat.on("status", pushState);
 // The day's YouTube quota moves with every call: Inicio gets it fresh every minute.
-if (chat instanceof YouTubeChat) setInterval(() => control.push("state", control.state()), 60_000).unref();
+if (chat instanceof YouTubeChat) setInterval(pushState, 60_000).unref();
 // A new split of the day's quota (Administración > Chat, #513) shows on Inicio at once, not at the next minute.
-if (chat instanceof YouTubeChat) settings.on("change", () => control.push("state", control.state()));
+if (chat instanceof YouTubeChat) settings.on("change", pushState);
 // New recovery times reach a recovery already waiting at once (#597).
 if (chat instanceof YouTubeChat) settings.on("change", () => chat.liveChanged());
 
@@ -283,17 +292,18 @@ setInterval(() => {
   const now = JSON.stringify(readDeployStatus(deployFile));
   if (now !== deploySeen) {
     deploySeen = now;
-    control.push("state", control.state());
+    pushState();
   }
 }, 30_000).unref();
 
-console.log(`control center (production) on http://${HOST}:${controlPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
+if (control) console.log(`control center (production) on http://${HOST}:${controlPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
+else console.log(`station (production) on the air · admin at ${adminLink!.url} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
 
 function shutdown() {
   health?.stop();
   link?.stop();
   controller.close();
-  control.close();
+  control?.close();
   scene?.kill();
   process.exit(0);
 }

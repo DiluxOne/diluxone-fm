@@ -35,7 +35,10 @@ One app, two modes. Needs Node 26.13.1+ (`nvm use` reads `.nvmrc`) and the `clau
 ```bash
 npm run dev            # development: open http://localhost:8182 (npm run simulate does the same)
 npm run control        # production-like: open http://localhost:8083, as it will run on the VM
+npm run admin          # production's admin on its own, for an Azure App Service (infra/README.md)
 ```
+
+The admin can run away from the radio (#598): `npm run admin` serves the same page over the records' database, behind Entra ID, and the radio connects out to it (`FM_ADMIN_URL`) and serves no control center of its own.
 
 Both open on **Administración**: a sidebar grouped by what an admin tunes: Inicio (health at a glance), Monitor (the stream and the chat side by side), Al aire (what shows on screen and the strip's messages), Música (Bloques y sonido: blocks, passes, the vote, the repertoire and audio quality; and the Sala de escucha), Chat (replies per day and moderation), Claude (on/off, schedule, today's usage, budgets and the account it is paid with), Reportes (Resumen, Costos, Registros of every pass with what Claude received and decided, Seguridad and Pedidos sin cubrir) and Datos y retención. Old links (`#/pantalla`, `#/mensajes`, `#/moderacion`, `#/configuracion`) still open the page that holds their control. With Claude off nothing is spent: the radio runs on its own and greetings still show. Settings are saved in `data/settings.json` (`data/dev/` for development; `FM_DATA_DIR` on the VM) and apply at once.
 
