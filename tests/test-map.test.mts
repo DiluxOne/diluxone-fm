@@ -62,7 +62,9 @@ test("a hand entry with unit tests owns its files, and one with E2E specs only a
 });
 
 test("a change to what the scene draws runs the specs that watch it draw", () => {
+  const plays = ["scene/music.js", "scene/music-report.js", "scene/main.js", "scene/sheet.js", "controller/scene-report.ts", "controller/audio-quality.ts"];
   for (const [file, spec] of [
+    ...plays.map((f) => [f, "e2e/music.spec.ts"]),
     ["scene/estelita.js", "e2e/lab-estelita.spec.ts"],
     ["scene/families.js", "e2e/families-bodies.spec.ts"],
     ["scene/pier-crowd.js", "e2e/pier.spec.ts"],
@@ -73,5 +75,9 @@ test("a change to what the scene draws runs the specs that watch it draw", () =>
     const sel = selectTests([file], map);
     assert.ok(sel.e2e.includes(spec), `${file} runs ${spec}`);
     assert.ok(sel.unit.length > map.smoke.unit.length, `${file} keeps its derived unit tests`);
+  }
+  for (const file of ["presets/genres/jazz.json", "scene/samples/INVENTORY.json", "scene/vendor/Tone.js"]) {
+    assert.ok(files.includes(file), `${file} exists`);
+    assert.ok(selectTests([file], map).e2e.includes("e2e/music.spec.ts"), `${file} runs the music engine's spec`);
   }
 });

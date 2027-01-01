@@ -101,7 +101,8 @@
         "tests/simulator-listening.test.js"
       ],
       "e2e": [
-        "e2e/listening.spec.ts"
+        "e2e/listening.spec.ts",
+        "e2e/music.spec.ts"
       ],
       "hand": true
     },
@@ -122,7 +123,8 @@
         "tests/vendor.test.js"
       ],
       "e2e": [
-        "e2e/listening.spec.ts"
+        "e2e/listening.spec.ts",
+        "e2e/music.spec.ts"
       ],
       "hand": true
     },
@@ -329,6 +331,7 @@
       "e2e": [
         "e2e/library-only-genres.spec.ts",
         "e2e/listening.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/vote.spec.ts"
       ],
@@ -394,7 +397,26 @@
       "unit": [],
       "e2e": [
         "e2e/listening.spec.ts",
-        "e2e/music-source.spec.ts"
+        "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts"
+      ],
+      "hand": true,
+      "why": "the specs that watch it in a browser; its unit tests are derived"
+    },
+    {
+      "glob": "scene/{genres,main,music-report,sheet}.js",
+      "unit": [],
+      "e2e": [
+        "e2e/music.spec.ts"
+      ],
+      "hand": true,
+      "why": "the specs that watch it in a browser; its unit tests are derived"
+    },
+    {
+      "glob": "controller/{audio-quality,scene-report}.ts",
+      "unit": [],
+      "e2e": [
+        "e2e/music.spec.ts"
       ],
       "hand": true,
       "why": "the specs that watch it in a browser; its unit tests are derived"
@@ -580,6 +602,7 @@
         "e2e/lab-estelita.spec.ts",
         "e2e/lab-time-music.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/production.spec.ts",
         "e2e/table-focus.spec.ts",
         "e2e/tables.spec.ts",
@@ -630,6 +653,7 @@
         "e2e/admin-tables.spec.ts",
         "e2e/development.spec.ts",
         "e2e/lab-audience.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/production.spec.ts",
         "e2e/table-focus.spec.ts",
@@ -646,7 +670,8 @@
       "e2e": [
         "e2e/admin-settings.spec.ts",
         "e2e/lab-audience.spec.ts",
-        "e2e/lab-estelita.spec.ts"
+        "e2e/lab-estelita.spec.ts",
+        "e2e/music.spec.ts"
       ]
     },
     {
@@ -663,6 +688,7 @@
         "e2e/development.spec.ts",
         "e2e/lab-audience.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/tables.spec.ts",
         "e2e/ux.spec.ts"
       ]
@@ -685,6 +711,7 @@
         "e2e/lab-audience.spec.ts",
         "e2e/lab-estelita.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/production.spec.ts",
         "e2e/table-focus.spec.ts",
         "e2e/tables.spec.ts",
@@ -736,6 +763,7 @@
         "e2e/lab-time-music.spec.ts",
         "e2e/library.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/production.spec.ts",
         "e2e/table-focus.spec.ts",
@@ -758,6 +786,7 @@
         "e2e/lab-audience.spec.ts",
         "e2e/lab-estelita.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/ux.spec.ts"
       ]
     },
@@ -777,6 +806,7 @@
         "e2e/lab-estelita.spec.ts",
         "e2e/lab-time-music.spec.ts",
         "e2e/library.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/ux.spec.ts"
       ]
     },
@@ -796,6 +826,7 @@
         "e2e/admin-pages.spec.ts",
         "e2e/development.spec.ts",
         "e2e/lab-estelita.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/ux.spec.ts"
       ]
     },
@@ -813,6 +844,7 @@
         "e2e/lab-audience.spec.ts",
         "e2e/lab-estelita.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/ux.spec.ts"
       ]
     },
@@ -821,7 +853,8 @@
       "unit": [],
       "e2e": [
         "e2e/admin-transmission.spec.ts",
-        "e2e/lab-audience.spec.ts"
+        "e2e/lab-audience.spec.ts",
+        "e2e/music.spec.ts"
       ]
     },
     {
@@ -842,6 +875,7 @@
         "e2e/lab-audience.spec.ts",
         "e2e/lab-estelita.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/production.spec.ts",
         "e2e/ux.spec.ts"
       ]
@@ -856,7 +890,8 @@
         "tests/simulator-settings-form.test.js"
       ],
       "e2e": [
-        "e2e/lab-audience.spec.ts"
+        "e2e/lab-audience.spec.ts",
+        "e2e/music.spec.ts"
       ]
     },
     {
@@ -870,6 +905,7 @@
         "e2e/admin-pages.spec.ts",
         "e2e/lab-audience.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/ux.spec.ts"
       ]
     },
@@ -894,6 +930,7 @@
         "e2e/development.spec.ts",
         "e2e/lab-audience.spec.ts",
         "e2e/lab-estelita.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/ux.spec.ts"
       ]
     },
@@ -923,6 +960,7 @@
         "e2e/lab-audience.spec.ts",
         "e2e/lab-estelita.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/ux.spec.ts"
       ]
     },
@@ -2291,6 +2329,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -3565,6 +3604,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -3814,6 +3854,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -5895,6 +5936,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -6037,6 +6079,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -6679,6 +6722,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -6878,6 +6922,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -7879,6 +7924,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -7936,6 +7982,7 @@
         "e2e/lab-families-cross.spec.ts",
         "e2e/lab-families.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/pier-light.spec.ts",
         "e2e/pier-shape.spec.ts",
         "e2e/pier.spec.ts",
@@ -8012,6 +8059,7 @@
         "e2e/lab-families-cross.spec.ts",
         "e2e/lab-families.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/pier-light.spec.ts",
         "e2e/pier-shape.spec.ts",
         "e2e/pier.spec.ts",
@@ -8052,6 +8100,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -8069,6 +8118,22 @@
         "e2e/vote.spec.ts",
         "e2e/weather-check.spec.ts",
         "e2e/weather-satellite-down.spec.ts"
+      ]
+    },
+    {
+      "glob": "e2e/helpers/music-probe.ts",
+      "unit": [],
+      "e2e": [
+        "e2e/music.spec.ts"
+      ]
+    },
+    {
+      "glob": "e2e/helpers/others-running.ts",
+      "unit": [
+        "tests/e2e-others-running.test.mts"
+      ],
+      "e2e": [
+        "e2e/music.spec.ts"
       ]
     },
     {
@@ -8113,6 +8178,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -8171,6 +8237,7 @@
         "e2e/lab-families-cross.spec.ts",
         "e2e/lab-families.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/pier-light.spec.ts",
         "e2e/pier-shape.spec.ts",
         "e2e/pier.spec.ts",
@@ -8209,6 +8276,15 @@
       ],
       "e2e": [
         "e2e/listening.spec.ts"
+      ]
+    },
+    {
+      "glob": "e2e/helpers/slow-clock.mts",
+      "unit": [
+        "tests/e2e-slow-clock.test.mts"
+      ],
+      "e2e": [
+        "e2e/music.spec.ts"
       ]
     },
     {
@@ -8280,6 +8356,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -8598,7 +8675,9 @@
       "glob": "playwright.config.ts",
       "unit": [
         "tests/ci-workflow.test.mts",
+        "tests/e2e-others-running.test.mts",
         "tests/e2e-parallel.test.mts",
+        "tests/e2e-slow-clock.test.mts",
         "tests/playwright-way.test.mts",
         "tests/test-selection.test.mts"
       ],
@@ -10090,6 +10169,7 @@
         "e2e/lab-families-cross.spec.ts",
         "e2e/lab-families.spec.ts",
         "e2e/lab-time-music.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/pier-light.spec.ts",
         "e2e/pier-shape.spec.ts",
         "e2e/pier.spec.ts",
@@ -10434,7 +10514,8 @@
         "tests/music-health.test.mts",
         "tests/music-rebuild.test.mts",
         "tests/scene-main.test.js",
-        "tests/stuck.test.js"
+        "tests/stuck.test.js",
+        "tests/test-map.test.mts"
       ],
       "e2e": [
         "e2e/development.spec.ts",
@@ -10500,6 +10581,23 @@
         "tests/music.test.js",
         "tests/sfx.test.js",
         "tests/simulator-listening.test.js"
+      ],
+      "e2e": []
+    },
+    {
+      "glob": "scene/music-report.js",
+      "unit": [
+        "tests/audio-quality.test.mts",
+        "tests/daylight.test.js",
+        "tests/estelita-whims-lab.test.js",
+        "tests/library-titles.test.mts",
+        "tests/library-watchdog.test.js",
+        "tests/music-health.test.mts",
+        "tests/music-rebuild.test.mts",
+        "tests/music-report.test.js",
+        "tests/scene-main.test.js",
+        "tests/stuck.test.js",
+        "tests/test-map.test.mts"
       ],
       "e2e": []
     },
@@ -10871,6 +10969,7 @@
         "tests/storage.test.mts",
         "tests/store-dump.test.mts",
         "tests/stuck.test.js",
+        "tests/test-map.test.mts",
         "tests/test-ports.test.mts",
         "tests/test-prerequisites.test.mts",
         "tests/tracks.test.mts",
@@ -12165,6 +12264,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -12234,6 +12334,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -12333,6 +12434,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -12396,6 +12498,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -12459,6 +12562,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -12522,6 +12626,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -12585,6 +12690,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
@@ -12655,6 +12761,7 @@
         "e2e/library.spec.ts",
         "e2e/listening.spec.ts",
         "e2e/music-source.spec.ts",
+        "e2e/music.spec.ts",
         "e2e/overlay.spec.ts",
         "e2e/phone-menu.spec.ts",
         "e2e/pier-light.spec.ts",
