@@ -151,8 +151,9 @@ test("C3: after a reset the meter takes the late-note count as its baseline, so 
   assert.equal(feed(meter, m, 250, 1, { late: timing.LATE_NOTES_MAX_PER_MINUTE + 8 }).behind, true, "a count that grows after it");
 });
 
-test("C3: a rebuild makes a new audio context at the scene's rate, closes the old one and plays the sheet", async (t) => {
-  t.mock.timers.enable({ apis: ["setInterval"] }); // the loudness steering's timer, which Node would keep alive
+test("C3: a rebuild makes a new audio context at the scene's rate, plays the sheet, and closes the old one once the new one comes in", async (t) => {
+  // The loudness steering's timer, which Node would keep alive, and the handover's, moved by hand.
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const { Tone, FM } = require("./helpers/web-audio.js");
   require("../scene/samples/samples.js");
   require("../scene/instruments.js");
@@ -166,11 +167,21 @@ test("C3: a rebuild makes a new audio context at the scene's rate, closes the ol
   music.set({ genre: "cumbia", vibe: "upbeat", bpm: 96 });
   music.playSheet(sheet);
   const started: number[] = [];
-  assert.equal(await music.rebuild(sheet, () => started.push(1)), true);
+  const rebuilt = music.rebuild(sheet, () => started.push(1));
+  t.mock.timers.tick(500);
+  assert.equal(await rebuilt, true);
   const second = Tone.getContext();
   assert.notEqual(second, first, "a new context");
   assert.notEqual(second.rawContext, first.rawContext, "a new audio context, not the same one wrapped again");
-  assert.equal(first.rawContext.state, "closed", "the old one is closed");
+  // #462: the old room plays on until the new one's first bar, and fades out over it.
+  assert.notEqual(first.rawContext.state, "closed", "the old one still plays while the new one comes in");
+  // The new track's bar line (at most a bar and a half away), its first bar and the margin, about 6 s at 96 bpm, and
+  // the wait for the old clock's fade, which these mocked seconds do not move: stepped, so each check comes.
+  for (let ms = 0; ms < 12_000; ms += 250) t.mock.timers.tick(250);
+  await new Promise((r) => setImmediate(r));
+  // Its close() settles on the audio thread: up to 2 s of real time.
+  for (const until = Date.now() + 2000; Date.now() < until && first.rawContext.state !== "closed"; ) await new Promise((r) => setImmediate(r));
+  assert.equal(first.rawContext.state, "closed", "the old one is closed once the new one came in");
   assert.equal(second.rawContext.sampleRate, timing.CONTEXT_OPTIONS.sampleRate);
   assert.equal(second.state, "running");
   assert.equal(music.current(), sheet, "the same sheet plays");
@@ -180,6 +191,57 @@ test("C3: a rebuild makes a new audio context at the scene's rate, closes the ol
   // Disposed (its ticker and its audio closed), so the test process can end.
   Tone.setContext(new Tone.OfflineContext(2, 0.1, 24000), true);
 });
+
+// The old track's fade is scheduled on its own context's clock, which lags real time in the very case the watchdogs
+// rebuild for (#462): the old room is closed once that clock reaches the fade's end, and a stopped one never holds it.
+for (const { rate, name } of [{ rate: 0.7, name: "a slow clock ends its fade" }, { rate: 0, name: "a stopped clock is not waited for" }]) {
+  test(`C3 (#462): the room a rebuild replaced is not cut mid-fade: ${name}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    const { Tone, FM } = require("./helpers/web-audio.js");
+    require("../scene/samples/samples.js");
+    require("../scene/instruments.js");
+    require("../scene/genres.js");
+    require("../scene/sheet.js");
+    require("../scene/music.js");
+    const sheet = FM.sheet.generate({ genre: "cumbia", vibe: "upbeat", bpm: 96, minutes: 2, seed: 7 });
+    const music = FM.music.create();
+    await music.start();
+    music.set({ genre: "cumbia", vibe: "upbeat", bpm: 96 });
+    music.playSheet(sheet);
+    const old = Tone.getContext();
+    let elapsed = 0; // the page's seconds, moved with the mocked timers
+    const base = old.now();
+    old.now = () => base + elapsed * rate;
+    let fadeEnds = 0;
+    const ramp = Tone.Param.prototype.linearRampTo;
+    Tone.Param.prototype.linearRampTo = function (value: number, seconds: number, at: number) {
+      if (this.context === old && value === 0) fadeEnds = Math.max(fadeEnds, at + seconds);
+      return ramp.call(this, value, seconds, at);
+    };
+    t.after(() => {
+      Tone.Param.prototype.linearRampTo = ramp;
+      Tone.setContext(new Tone.OfflineContext(2, 0.1, 24000), true);
+    });
+    let closed: { clock: number; elapsed: number } | null = null;
+    const dispose = old.dispose.bind(old);
+    old.dispose = () => {
+      closed ??= { clock: old.now(), elapsed };
+      return dispose();
+    };
+    const rebuilt = music.rebuild(sheet);
+    t.mock.timers.tick(500);
+    await rebuilt;
+    assert.ok(fadeEnds > base, "the old track fades out on its own clock");
+    for (let i = 0; i < 200 && !closed; i++) {
+      elapsed += 0.1;
+      t.mock.timers.tick(100);
+    }
+    assert.ok(closed, "the old room is closed");
+    const at = closed as { clock: number; elapsed: number };
+    if (rate > 0) assert.ok(at.clock >= fadeEnds, `closed at ${at.clock} on its clock, its fade ends at ${fadeEnds}`);
+    assert.ok(at.elapsed <= fadeEnds - base + 4.2, `closed ${at.elapsed} s after the rebuild at most 4 s past the fade`);
+  });
+}
 
 test("C3: a rebuild forgets the old context's late notes, so they never come back once the new clock reaches their times", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });

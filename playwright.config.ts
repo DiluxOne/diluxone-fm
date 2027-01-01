@@ -5,6 +5,8 @@ import path from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const realBrain = process.env.FM_E2E_REAL_BRAIN === "1";
+// The music engine's spec alone: e2e/lab-time-music.spec.ts ends the same way and stays in the suite.
+const MUSIC_SPEC = /(^|[\\/])music\.spec\.ts$/;
 
 // How many spec files run at once: FM_E2E_WORKERS when it is a positive whole number, else three quarters of the
 // cores, at least 2 and at most 4 (3 on CI's 4-vCPU runner).
@@ -45,6 +47,7 @@ export default defineConfig({
   reporter: [
     ["list"],
     ["html", { open: "never", outputFolder: "playwright-report" }],
+    ["./e2e/helpers/others-running.ts"],
     ...(process.env.FM_JUNIT_DIR ? [["junit", { outputFile: path.join(process.env.FM_JUNIT_DIR, "e2e.xml") }] as ["junit", { outputFile: string }]] : []),
   ],
   outputDir: e2eOutputDir(rootWritable),
@@ -54,4 +57,12 @@ export default defineConfig({
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
+  // The music engine's spec (#462) measures silences on the browser's audio thread, which other workers' stacks starve,
+  // so it is the last project: Playwright hands out spec files in this order, and it waits for the ones still
+  // running to end before it starts its stack (e2e/helpers/others-running.ts). It never depends on "suite": with --shard (ci.yml's 3
+  // parts, #644) a project another one depends on runs whole in one part and not at all in the rest.
+  projects: [
+    { name: "suite", testIgnore: MUSIC_SPEC },
+    { name: "music", testMatch: MUSIC_SPEC },
+  ],
 });
