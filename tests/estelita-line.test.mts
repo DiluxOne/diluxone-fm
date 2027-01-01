@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { RoundRunner, type RoundPolicy } from "../controller/round.ts";
 import type { BrainResult } from "../controller/brain.ts";
 import type { ChatMessage } from "../controller/chat.ts";
+import { filterMessages } from "../controller/filter.ts";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -102,6 +103,20 @@ test(`C4 (#630): "juga con la pelotita" starts a play visit within 5 s, with no 
 for (const text of ["Estelita, jugá con otro perro", "que juegue con otros perros"]) {
   test(`C1 (#689): "${text}" starts a play_friend visit within 5 s, with no call to Claude and no vote`, () => {
     const { runner, inputs, advance, visits } = setup();
+    runner.receive(msg("@ana", text));
+    advance(4_000);
+    assert.deepEqual(visits(), ["play_friend"]);
+    assert.equal(inputs.length, 0);
+    assert.deepEqual(runner.tally.counts("music"), {});
+  });
+}
+
+// #697: "perritos" is on the filter's list about breeding dogs; asking her to play with "otros perritos" is not that.
+for (const text of ["Estelita, jugá con otros perritos", "que juegue con otros perritos", "que juegue un rato con los otros perritos"]) {
+  test(`C4 (#697): "${text}" passes the filter and starts a play_friend visit within 5 s, with no call to Claude and no vote`, () => {
+    const { accepted, dropped } = filterMessages([msg("@ana", text)]);
+    assert.deepEqual([accepted.length, dropped.map((d) => d.reason)], [1, []]);
+    const { runner, inputs, advance, visits } = setup({ policy: { brainOn: true } });
     runner.receive(msg("@ana", text));
     advance(4_000);
     assert.deepEqual(visits(), ["play_friend"]);
