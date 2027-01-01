@@ -629,3 +629,21 @@ test("#644 C5: a part of e2e that failed or was cancelled fails test, and every 
   assert.notEqual(lenient, ci, "the copy alters the real gate");
   assert.equal(gatePasses(lenient, "success", "cancelled"), true, "a gate that lets a cancelled part through is caught");
 });
+
+test("#695 C3: a part of unit that failed, was cancelled or is missing fails test, and every part passed passes it", () => {
+  const gate = job("test");
+  assert.ok(needs(gate).includes("unit"), "test waits for every unit part");
+  assert.match(gate, /\n\s*UNIT: \$\{\{ needs\.unit\.result \}\}\s*\n/, "test reads the matrix's one result, success only when every part succeeded");
+  assert.doesNotMatch(gate, /matrix|continue-on-error/, "no part is read or let through on its own");
+  // GitHub's result for a matrix job: one part that failed makes it failure, one cancelled makes it cancelled; a job
+  // that never ran is skipped, and one that is not there gives an empty result.
+  for (const unit of ["failure", "cancelled", "skipped", ""]) assert.equal(gatePasses(ci, unit, "success"), false, `unit ${unit || "(missing)"}: test fails`);
+  assert.equal(gatePasses(ci, "success", "success"), true, "every part passed: test passes");
+  // One part missing leaves the matrix a success, so the parts themselves must be all of them.
+  const missing = ci.replace("        shard: [1, 2, 3, 4]\n", "        shard: [1, 2, 3]\n");
+  assert.notEqual(missing, ci, "the copy alters the real list");
+  assert.ok(unitPartProblems(missing).length > 0, "a part missing from the matrix is caught");
+  const lenient = ci.replace('[ "$UNIT" != "success" ]', '[ "$UNIT" = "failure" ]');
+  assert.notEqual(lenient, ci, "the copy alters the real gate");
+  assert.equal(gatePasses(lenient, "cancelled", "success"), true, "a gate that lets a cancelled part through is caught");
+});
