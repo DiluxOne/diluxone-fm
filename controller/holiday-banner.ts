@@ -11,7 +11,7 @@ const LINE_BREAK = /[\p{Cc}\p{Zl}\p{Zp}]/u; // and any other control character
 const isDay = (day: unknown) => day !== "" && rules.check({ ...rules.defaults(), from: day });
 
 // screenTextProblem's answers in Spanish, and a general sentence for any it may give later.
-export function textProblemInSpanish(problem: string): string {
+function textProblemInSpanish(problem: string): string {
   if (problem === "contains a link") return "tiene un enlace";
   if (problem.startsWith("names ")) return `nombra a ${problem.slice("names ".length)}, y en pantalla no se nombran artistas`;
   if (problem.startsWith("promotes ")) return "promociona el canal o pide suscribirse, likes o que lo sigan";

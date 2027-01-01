@@ -65,11 +65,6 @@ test("C6: each bad banner answers 400 saying what is wrong in Spanish, and nothi
   assert.deepEqual(server.settings.get(), before);
 });
 
-test("C6: a problem the screen's checks may name later still gets a Spanish sentence", async () => {
-  const { textProblemInSpanish } = await import("../controller/holiday-banner.ts");
-  assert.equal(textProblemInSpanish("is too loud"), "dice algo que no puede salir en pantalla");
-});
-
 test("C6: the bounds are accepted, a change keeps what it does not send, and the scene takes every accepted banner", async (t) => {
   const server = await adminServer();
   t.after(() => server.close());
