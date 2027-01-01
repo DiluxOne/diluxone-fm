@@ -46,6 +46,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   host_blocked: { severity: "warn", label: "Pedido rechazado: no vino de una dirección propia (Host)" },
   // from the link between the station and the admin (#598, controller/station-hub.ts and controller/station-link.ts):
   // the reason, or the refused command's type, and nothing else of what came
+  station_command_refused: { severity: "high", label: "Pedido del panel rechazado: no está en la lista" },
   station_link_refused: { severity: "high", label: "Conexión rechazada: no es una radio permitida" },
   // from the costs (controller/costs.ts)
   budget_daily_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del día" },

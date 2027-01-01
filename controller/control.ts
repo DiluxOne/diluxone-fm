@@ -258,6 +258,7 @@ const link = adminLink
       controller,
       chat,
       usage,
+      library,
       frame: env.FM_ONAIR_FRAME || undefined,
       extras: () => ({
         chat: { source: "youtube", connected: chat instanceof YouTubeChat },

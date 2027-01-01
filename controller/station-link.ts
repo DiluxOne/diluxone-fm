@@ -10,8 +10,11 @@ import grouping from "../scene/group-log.js";
 import type { ChatMessage } from "./chat.ts";
 import type { LiveHistory } from "./control-server.ts";
 import type { Clock, Controller } from "./controller.ts";
-import { FRAME_EVERY_MS, LINK_MAX_BYTES, LINK_PATH, PING_EVERY_MS, SILENT_MS, STATION_HEADER, VALUES_EVERY_MS, type LinkEvent, type StationMessage, type StationValues } from "./link-protocol.ts";
+import { FRAME_EVERY_MS, LINK_MAX_BYTES, LINK_PATH, PING_EVERY_MS, SILENT_MS, STATION_HEADER, VALUES_EVERY_MS, readCommand, type LinkCommand, type LinkEvent, type StationMessage, type StationValues } from "./link-protocol.ts";
 import { frameStatus, readFrame } from "./onair-frame.ts";
+import type { Library } from "./library.ts";
+import type { SecurityInput } from "./security.ts";
+import { recordSecurityEvent } from "./store/events.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity } from "./scene-report.ts";
 import type { UsageLog } from "./usage.ts";
@@ -25,6 +28,7 @@ const TOKEN_MS = 20_000;
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 60_000;
 const HELD_MS = 60_000; // a link that held this long was a good one: the next pause starts from a second
+const REFUSED_EVERY_MS = 60_000;
 const REFRESH_EVERY_MS = 30_000;
 const INCOMING_MAX_BYTES = 64 * 1024; // the admin only sends commands
 
@@ -37,9 +41,12 @@ export type StationLinkOptions = {
   controller: Controller;
   chat: EventEmitter & { botChannel?: string };
   usage?: UsageLog;
+  library?: Pick<Library, "reload" | "syncNow">;
   extras: () => StationExtras;
   frame?: string; // FM_ONAIR_FRAME
   clock?: Clock;
+  now?: () => number; // what the refusals' minute is told by; the clock's by default
+  record?: (event: SecurityInput) => void; // recordSecurityEvent by default
   log?: (line: string) => void;
 };
 export type StationLink = { connected(): boolean; stop(): void };
@@ -220,6 +227,45 @@ export function startStationLink(o: StationLinkOptions): StationLink {
     ws.send(bytes);
   });
 
+  // ---- what the admin asks (the closed list of controller/link-protocol.ts) ----
+  const record = o.record ?? recordSecurityEvent;
+  const now = o.now ?? clock.now;
+  let refusedAt = -Infinity;
+
+  // Each through the radio's own path: true once it was asked for. None applies a value that came with it.
+  async function run(command: LinkCommand): Promise<boolean> {
+    switch (command.type) {
+      case "settings_changed":
+        await controller.store.refresh();
+        return true;
+      case "library_changed":
+        await o.library?.reload();
+        void o.library?.syncNow();
+        return Boolean(o.library);
+      case "round_now":
+        controller.runNow();
+        return true;
+      case "music_rebuild":
+        controller.rebuildMusic();
+        return true;
+      case "restart":
+        return controller.requestRestart(command.step);
+    }
+  }
+  function hear(data: Buffer, binary: boolean) {
+    const read = readCommand(binary ? "" : data.toString());
+    if (!read.ok) {
+      // Dropped, with its type alone on record, and one event a minute at most: a hostile admin fills nothing.
+      if (now() - refusedAt < REFUSED_EVERY_MS) return;
+      refusedAt = now();
+      return record({ type: "station_command_refused", severity: "high", details: { type: read.type } });
+    }
+    const { id, command } = read;
+    run(command)
+      .catch((err) => (say({ failed: command.type, error: (err as Error)?.name || "Error" }), false))
+      .then((ok) => safely("result", () => send({ type: "result", id, ok })));
+  }
+
   // ---- connecting, and connecting again: never awaited by anyone, from a second up to a minute apart ----
   let delay = RETRY_MIN_MS;
   let attempts = 0;
@@ -261,6 +307,7 @@ export function startStationLink(o: StationLinkOptions): StationLink {
       });
       mine.on("close", () => ended(reason));
       mine.on("ping", () => (heardAt = clock.now()));
+      mine.on("message", (data, binary) => safely("command", () => hear(data as Buffer, binary)));
       mine.on("open", () => {
         if (over || stopped) return mine.terminate();
         clock.clearTimeout(giveUp);
