@@ -235,6 +235,18 @@ test("#699 C6, C7, C8: older settings start with no banner, a bad banner is refu
     await scene.goto(stack.sceneUrl);
     await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
 
+    await test.step("C7: settings from before the banner load as they are, with it off and the top right as it was", async () => {
+      const older = JSON.parse(fs.readFileSync(path.join(stack.dataDir, "settings.json"), "utf8"));
+      expect(older, "the file the radio started over has no banner").not.toHaveProperty("holidayBanner");
+      const loaded = await settings(stack);
+      expect(loaded.holidayBanner).toEqual({ enabled: false, texts: [], color: "dorado", from: "", to: "" });
+      expect(loaded.blocks, "what the file did set, as it was").toMatchObject(older.blocks);
+      await expect(scene.locator("#live")).toBeVisible();
+      await expect(scene.locator("#weather-line")).toBeVisible();
+      await expect(scene.locator("#weather-line")).toContainText("Clima: Open-Meteo.com");
+      await expect(row).toBeHidden();
+    });
+
     await test.step("C6: each bad banner is refused saying what is wrong, and nothing changes", async () => {
       const saved = await stack.post("/api/settings", { holidayBanner: good });
       expect(saved.status, JSON.stringify(saved.data)).toBe(200);
