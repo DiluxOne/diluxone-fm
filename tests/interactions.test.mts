@@ -267,6 +267,12 @@ test("bringing a dog friend: recognized, its own short line, never a group or a 
   assert.equal(visitKind("quiero que juegue con otro perro"), "play_friend");
   assert.equal(visitKind("can my dog play with her?"), "play_friend");
   assert.equal(visitKind("quiero jugar con Estelita"), "play");
+  // #689: several dogs, and an order to play with another dog that names neither a wish nor her.
+  for (const t of ["Estelita, jugá con otros perros", "quiero que juegue con otras perritas", "que juegue con otro perrito", "jugá con otra perra", "q juegue con otros perros"]) {
+    assert.equal(visitKind(t), "play_friend", t);
+  }
+  // Another perreo is music, and another dog with no order to play is only a mention.
+  for (const t of ["quiero otro perreo", "vi otro perro en la playa", "ayer jugó con otro perro", "que juegue"]) assert.equal(visitKind(t), null, t);
   const q = new VisitPlanner();
   const friends = [1, 2, 3, 4].map((i) => ({ author: `@d${i}`, kind: "play_friend" as const, name: `D${i}` }));
   const planned = q.plan([...friends, asker(1), asker(2), asker(3)], "group", [

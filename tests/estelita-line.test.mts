@@ -98,6 +98,18 @@ test(`C4 (#630): "juga con la pelotita" starts a play visit within 5 s, with no 
 });
 
 // C2: one at a time, in order of arrival; the same request is one place; a viewer has one place.
+// #689: an order to play with another dog was read as a vote for reggaetón; it is a friend's visit, at once.
+for (const text of ["Estelita, jugá con otro perro", "que juegue con otros perros"]) {
+  test(`C1 (#689): "${text}" starts a play_friend visit within 5 s, with no call to Claude and no vote`, () => {
+    const { runner, inputs, advance, visits } = setup();
+    runner.receive(msg("@ana", text));
+    advance(4_000);
+    assert.deepEqual(visits(), ["play_friend"]);
+    assert.equal(inputs.length, 0);
+    assert.deepEqual(runner.tally.counts("music"), {});
+  });
+}
+
 test("C2: correr, sentate and correr from 3 viewers: she runs, holds it at least 45 s, then sits; the second correr adds no place", () => {
   const { runner, advance, states } = setup();
   runner.receive(msg("@ana", "correr"));
