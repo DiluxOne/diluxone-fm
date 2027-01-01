@@ -901,3 +901,10 @@ test("the beach settings from the controller set the beach's life and Estelita's
   assert.ok(steps.length > 0, "the autopilot ran");
   for (const args of steps) assert.equal(args[1], 300, "with the saved step");
 });
+
+test("the holiday banner's message reaches the overlay whole (#690)", () => {
+  const s = connected("production");
+  const banner = { type: "banner", enabled: true, texts: ["¡Feliz 2027!"], color: "dorado", from: "2027-01-01", to: "2027-01-03" };
+  s.link.onMessage(banner);
+  assert.deepEqual(plain(s.named("overlay.banner")), [[banner]]);
+});

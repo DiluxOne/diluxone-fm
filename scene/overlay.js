@@ -27,7 +27,7 @@
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
     const el = {
-      overlay: $("overlay"), live: $("live"), clock: $("clock"), weatherLine: $("weather-line"),
+      overlay: $("overlay"), live: $("live"), clock: $("clock"), weatherLine: $("weather-line"), banner: $("holiday-banner"),
       strip: $("strip"), stripText: $("strip-text"),
       greetings: $("greetings"), vote: $("vote"),
     };
@@ -54,6 +54,9 @@
       el.strip.classList.add(`size-${size}`);
     }
     setSize(FM.stripMessages.SIZE_DEFAULT);
+    // The holiday banner (#690), when the page has its row and its rules: off until the controller sends a config.
+    const holiday = el.banner && el.live && FM.holidayBanner ? FM.holidayBanner : null;
+    let banner = holiday && holiday.defaults();
     let guardsNow = []; // Estelita and her neighbours, as the last update had them
     let lifted = false;
 
@@ -174,6 +177,11 @@
       if (oneLine && el.stripText.scrollWidth > el.stripText.clientWidth) el.strip.classList.remove("on");
     }
 
+    // The banner's row at this moment: on only on its days, by the scene's clock, so they come and go with no message.
+    function renderBanner() {
+      if (holiday) el.banner.hidden = !holiday.shown(banner, FM.clock.now().getTime());
+    }
+
     function bubble(key, build) {
       let node = bubbles.get(key);
       if (!node) {
@@ -276,6 +284,10 @@
         setText(el.weatherLine, text || "");
         el.weatherLine.hidden = !text;
       },
+      // The holiday banner's whole config (#690), already checked (scene/messages.js); the next update shows it.
+      banner(config) {
+        banner = config;
+      },
       nap(on) {
         strip.nap(on, Date.now());
       },
@@ -299,6 +311,7 @@
         guardsNow = guards;
         renderBottom(now);
         renderGreetings(now);
+        renderBanner();
         const covers = (node, boxes = guards) => boxes.some((g) => FM.ticker.overlaps(box(node), g));
         // The pill and the weather line under it fade out and back in together (#437).
         const onDisc = (el.live && covers(el.live, sky)) || (!el.weatherLine.hidden && covers(el.weatherLine, sky));
