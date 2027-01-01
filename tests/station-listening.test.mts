@@ -6,23 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { retryOnTakenPort } from "./helpers/free-ports.mjs";
 import { startTestDatabaseServer } from "./helpers/pg-server.mts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 type Ctx = { after(fn: () => unknown): void };
-
-async function freePorts(n: number): Promise<number[]> {
-  const servers = await Promise.all(Array.from({ length: n }, () => new Promise<net.Server>((r) => {
-    const s = net.createServer();
-    s.listen(0, "127.0.0.1", () => r(s));
-  })));
-  const ports = servers.map((s) => (s.address() as net.AddressInfo).port);
-  await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
-  return ports;
-}
 
 // The process and everything it started.
 function family(pid: number): number[] {
@@ -44,8 +34,9 @@ function listening(pid: number): { address: string; port: number }[] {
 }
 const LOOPBACK = "0100007F"; // 127.0.0.1
 
-async function aStation(t: Ctx, extra: Record<string, string>) {
-  const [scene, ws, control, nobody] = await freePorts(4);
+// The process needs its ports before it starts: again on fresh ones when another test file took one meanwhile (#503).
+const aStation = (t: Ctx, extra: Record<string, string>) => retryOnTakenPort((ports: number[]) => startStation(t, extra, ports), 3, 4);
+async function startStation(t: Ctx, extra: Record<string, string>, [scene, ws, control, nobody]: number[]) {
   const database = await startTestDatabaseServer();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-station-listening-"));
   const run = path.join(dir, "run");
@@ -69,6 +60,9 @@ async function aStation(t: Ctx, extra: Record<string, string>) {
     await database.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
+  const up = new Promise<void>((r) => child.stdout!.on("data", () => /on the air/.test(said) && r()));
+  await Promise.race([up, exited, new Promise((r) => setTimeout(r, 30_000))]);
+  if (/EADDRINUSE/.test(said)) throw new Error("EADDRINUSE");
   return { child, exited, ports: { scene, ws, control, nobody }, said: () => said };
 }
 async function until(what: string, check: () => boolean | Promise<boolean>, said: () => string) {

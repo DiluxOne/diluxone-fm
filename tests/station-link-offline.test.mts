@@ -15,12 +15,22 @@ import { radioWith } from "./helpers/vote-radio.mts";
 const MINUTE = 60_000;
 type Ctx = { after(fn: () => unknown): void };
 
-async function freePort(): Promise<number> {
-  const server = net.createServer();
+// The admin's address, the test's own from start to end (no port is picked and released, #503): with nobody behind it
+// every connection is cut, as with the admin down; once the admin is up it goes through to it.
+async function anAddress(t: Ctx) {
+  let target: number | null = null;
+  const server = net.createServer((from) => {
+    from.on("error", () => {});
+    if (target === null) return from.destroy();
+    const to = net.connect(target, "127.0.0.1");
+    to.on("error", () => from.destroy());
+    from.on("close", () => to.destroy());
+    to.on("close", () => from.destroy());
+    from.pipe(to).pipe(from);
+  });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const { port } = server.address() as net.AddressInfo;
-  await new Promise((r) => server.close(r));
-  return port;
+  t.after(() => server.close());
+  return { port: (server.address() as net.AddressInfo).port, up: (port: number) => (target = port), down: () => (target = null) };
 }
 
 async function radioWithLink(t: Ctx, port: number, o: Partial<StationLinkOptions> = {}) {
@@ -49,8 +59,8 @@ async function run(clock: { advance(ms: number): Promise<void> }, ms: number, st
 }
 
 test("C4: ten minutes with the admin down: the music, the votes and the scene go on, and the station reconnects when it is back", async (t) => {
-  const port = await freePort();
-  const { controller, chat, clock, messages, lastVote, link, attempts } = await radioWithLink(t, port);
+  const address = await anAddress(t);
+  const { controller, chat, clock, messages, lastVote, link, attempts } = await radioWithLink(t, address.port);
   const block = controller.block().number;
   const start = clock.now();
   const options = lastVote().options.map((o: { value: string }) => o.value);
@@ -79,8 +89,9 @@ test("C4: ten minutes with the admin down: the music, the votes and the scene go
 
   // The admin is back at the same address.
   const storage = await openTestStorage();
-  const admin = await startTestAdmin({ storage, port });
+  const admin = await startTestAdmin({ storage });
   t.after(() => admin.close());
+  address.up(admin.port);
   for (let i = 0; i < 13 && !link.connected(); i++) {
     await clock.advance(5_000);
     await new Promise((r) => setTimeout(r, 100));
@@ -95,17 +106,19 @@ test("C4: ten minutes with the admin down: the music, the votes and the scene go
 });
 
 test("a link that falls comes back by itself, from a second again only after it held for a while", async (t) => {
-  const port = await freePort();
-  const storage = await openTestStorage();
-  const admin = await startTestAdmin({ storage, port });
-  const { clock, link, attempts } = await radioWithLink(t, port);
+  const address = await anAddress(t);
+  const admin = await startTestAdmin({ storage: await openTestStorage() });
+  address.up(admin.port);
+  const { clock, link, attempts } = await radioWithLink(t, address.port);
   for (let i = 0; i < 100 && !link.connected(); i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(link.connected(), true);
+  address.down();
   await admin.close();
   for (let i = 0; i < 100 && link.connected(); i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(link.connected(), false);
-  const again = await startTestAdmin({ storage: await openTestStorage(), port });
+  const again = await startTestAdmin({ storage: await openTestStorage() });
   t.after(() => again.close());
+  address.up(again.port);
   await clock.advance(5_000);
   for (let i = 0; i < 100 && !link.connected(); i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(link.connected(), true);
