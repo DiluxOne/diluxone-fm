@@ -1,8 +1,8 @@
 // On-air text, kept quiet: the logo with "Música y Contenido con IA" under it at the top left and one small "En vivo · Mar de Ajó ·
 // time" pill against the top edge at the top right stay, the logo as far from the top as the pill (#435), and, while
 // there is a reading, the weather in one small fixed line right under the pill with its Open-Meteo attribution (#437);
-// the pill and that line fade out together while either would cover the moon or the sun (#430). The bottom carries the
-// radio's activity (#443): the strip at the bottom left (what plays, the vote, how to take part, the rotating messages
+// under them, on its days, the holiday banner's moving text (#690). The three fade out together while any of them would
+// cover the moon or the sun (#430). The bottom carries the radio's activity (#443): the strip at the bottom left (what plays, the vote, how to take part, the rotating messages
 // and the moments) and the greeting bubbles at the bottom right, each fading while it would cover Estelita
 // (scene/ticker.js). Everything that comes from the chat or the brain goes in with textContent, never innerHTML.
 (function (root) {
@@ -338,17 +338,19 @@
         setText(el.clock, FM.clock.hhmm12());
       },
       // About five times a second: what shows now, out of the way of the guarded boxes (Estelita and her neighbours),
-      // and the pill and the weather line out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
+      // and the pill, the weather line and the holiday banner out of the way of the sun's and the moon's discs
+      // (FM.frameMath.skyDiscs).
       update(now, guards, sky = []) {
         guardsNow = guards;
         renderBottom(now);
         renderGreetings(now);
         renderBanner();
         const covers = (node, boxes = guards) => boxes.some((g) => FM.ticker.overlaps(box(node), g));
-        // The pill and the weather line under it fade out and back in together (#437).
-        const onDisc = (el.live && covers(el.live, sky)) || (!el.weatherLine.hidden && covers(el.weatherLine, sky));
-        if (el.live) el.live.classList.toggle("dodge", onDisc);
-        el.weatherLine.classList.toggle("dodge", onDisc);
+        // The pill, the weather line (#437) and the holiday banner (#690) under it fade out and back in together, while
+        // any of them that shows would cover a disc.
+        const top = [el.live, el.weatherLine, el.banner].filter(Boolean);
+        const onDisc = top.some((node) => !node.hidden && covers(node, sky));
+        for (const node of top) node.classList.toggle("dodge", onDisc);
         // A line that starts to cover a guard (#636): hidden at once and reported, so one that fits takes its place.
         // Its settled place counts too, so a band about to move down from over the panel hides before it gets there.
         const band = box(el.strip);

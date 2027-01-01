@@ -1,11 +1,14 @@
 // The on-air overlay (scene/overlay.js) and the ?panel=1 debug panel (scene/panel.js), on a small fake DOM.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { loadBrowser } = require("./helpers/browser-module.js");
 const { fakeDocument } = require("./helpers/fake-dom.js");
 
 const plain = (x) => JSON.parse(JSON.stringify(x)); // objects built inside the vm context have another prototype
 const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "greetings", "panel"];
+const BANNER_RULES = path.join(__dirname, "..", "scene", "holiday-banner.js"); // #690; a tree from before it has none
 
 function overlayWorld() {
   const timers = [];
@@ -425,4 +428,47 @@ test("C5 (#636): a track's line names its style once, the track's own", () => {
   composed.overlay.update(Date.now() + 1, []);
   const text = composed.doc.nodes["strip-text"].textContent;
   assert.match(text, /^♪ Electrónica de noche · Dulce tarde de otoño$/i);
+});
+
+// #690: the holiday banner joins the pill's and the weather line's one fade (#430, #437).
+test("C4 (#690): a sky disc under the pill, the weather line or the holiday banner fades the three, and they come back together", () => {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", ...(fs.existsSync(BANNER_RULES) ? ["holiday-banner.js"] : []), "vote-panel.js", "ticker.js", "overlay.js"], {
+    requestAnimationFrame: () => {},
+    setTimeout: () => {},
+  });
+  const doc = fakeDocument([...IDS, "holiday-banner"]);
+  const overlay = ctx.FM.overlay.create(doc);
+  let at = Date.parse("2027-01-02T12:00:00-03:00");
+  ctx.FM.clock.now = () => new Date(at);
+  placeTop(doc);
+  const banner = doc.nodes["holiday-banner"];
+  Object.assign(banner, { offsetLeft: 980, offsetTop: 84, offsetWidth: 252, offsetHeight: 22 });
+  banner.hidden = true; // as scene/index.html has it
+  const rows = [doc.nodes.live, doc.nodes["weather-line"], banner];
+  const faded = () => rows.map((n) => n.classList.contains("dodge"));
+  const now = Date.now();
+  const clear = [{ x: 200, y: 300, w: 60, h: 60 }];
+  const underBanner = [{ x: 1000, y: 90, w: 56, h: 56 }]; // over the banner alone
+  overlay.weather({ temperature: 20, description: "parcialmente nublado" });
+  assert.equal(typeof overlay.banner, "function", "the overlay takes no holiday banner");
+  overlay.banner({ type: "banner", enabled: true, texts: ["¡Feliz 2027!"], color: "dorado", from: "2027-01-01", to: "2027-01-03" });
+  overlay.update(now, [], clear);
+  assert.equal(banner.hidden, false);
+  assert.deepEqual(faded(), [false, false, false]);
+  const over = { pill: [{ x: 1100, y: 0, w: 30, h: 30 }], "weather line": [{ x: 850, y: 62, w: 30, h: 30 }], banner: underBanner };
+  for (const [name, disc] of Object.entries(over)) {
+    overlay.update(now, [], disc);
+    assert.deepEqual(faded(), [true, true, true], `a disc under the ${name}`);
+    overlay.update(now, [], clear);
+    assert.deepEqual(faded(), [false, false, false], `the disc under the ${name} gone`);
+  }
+  // Two discs: they stay faded until none of the three covers one.
+  overlay.update(now, [], [...over.pill, ...underBanner]);
+  overlay.update(now, [], underBanner);
+  assert.deepEqual(faded(), [true, true, true], "the banner still covers one");
+  // A hidden banner fades nothing, and its last day ends the fade it caused.
+  at = Date.parse("2027-01-04T00:00:00-03:00");
+  overlay.update(now, [], underBanner);
+  assert.equal(banner.hidden, true);
+  assert.deepEqual(faded(), [false, false, false], "a hidden banner never fades the others");
 });

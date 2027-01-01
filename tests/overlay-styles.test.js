@@ -122,6 +122,7 @@ test("C1 (#437): the weather line sits right under the pill, smaller and fainter
   assert.equal(line.display, undefined, "a display would beat the hidden attribute");
   assert.equal(declarations(".weather-line.dodge").opacity, "0", "the line fades with the pill");
   assert.equal(declarations(".live.dodge").opacity, "0");
+  assert.equal(declarations(".holiday-banner.dodge").opacity, "0", "the holiday banner fades with them (#690)");
 });
 
 // #690: the holiday banner is the column's last row, quiet like the weather line and told from it by its color.
@@ -185,6 +186,7 @@ test("C6 (#437): AGENTS.md's overlay rule puts the weather in a fixed line under
   assert.match(rule, /weather is one fixed[^.]*line right under the pill[^.]*"20 °C · parcialmente nublado · Clima: Open-Meteo\.com"[^.]*attribution/, "the weather as a fixed line under the pill with its attribution");
   assert.match(rule, /never covers the moon or the sun/, "the pill never covers the moon or the sun");
   assert.doesNotMatch(rule, /bottom strip message|no fixed weather line/, "no strip weather left in the overlay rule");
+  assert.match(rule, /holiday banner \(#690[^.]*`scene\/holiday-banner\.js`/, "the holiday banner, the top right's other text");
   const strip = agents.split("\n").find((l) => l.startsWith("- The bottom strip rotates"));
   assert.ok(strip, "the strip rule");
   assert.doesNotMatch(strip, /weather|Open-Meteo|Clima/i, "the strip rule no longer names the weather");

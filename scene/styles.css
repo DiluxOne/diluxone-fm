@@ -73,7 +73,8 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
    disclosure, always on) and the "En vivo" pill stay on screen, sized to read on a phone watching the 720p stream
    (e2e/overlay.spec.ts checks the floors). The pill sits small at the top right against the frame's top edge, and the
    logo at the same distance from the top at the top left (#435). The weather sits in one small, fainter line right under
-   the pill (#437). Neither ever covers the moon or the sun (#430): scene/overlay.js fades both out while either would. */
+   the pill (#437), and the holiday banner under it on its days (#690). None ever covers the moon or the sun (#430):
+   scene/overlay.js fades them all out while any would. */
 .top {
   position: absolute;
   right: var(--safe);
@@ -268,8 +269,9 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 
 /* Out of Estelita's way: anything that would cover her (or someone next to her) fades out meanwhile. */
 .strip.dodge, .greetings.dodge, .vote.dodge { opacity: 0; }
-/* Out of the sky's way (#430): the pill and the weather line fade out together while either would cover the moon or the sun. */
-.live.dodge, .weather-line.dodge { opacity: 0; }
+/* Out of the sky's way (#430): the pill, the weather line and the holiday banner (#690) fade out together while any of
+   them would cover the moon or the sun. */
+.live.dodge, .weather-line.dodge, .holiday-banner.dodge { opacity: 0; }
 
 /* Dev mute toggle (see main.js): never on air. */
 .mute {
