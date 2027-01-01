@@ -65,6 +65,15 @@ function passed(run) {
   return r.status === 0;
 }
 
+// Says this part's coverage is here, next to the raw coverage Node writes: scripts/coverage-report.mjs refuses to report
+// while one part's is missing. Written whether the tests passed or not, and for a part with no file.
+function markCoverage({ part, of }) {
+  if (!process.env.NODE_V8_COVERAGE) return;
+  const dir = path.resolve(process.env.NODE_V8_COVERAGE, "..", "parts");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `unit-${part}-of-${of}.json`), `${JSON.stringify({ part, of })}\n`);
+}
+
 function main() {
   const { share, files, list } = parse(process.argv.slice(2));
   const runs = plan(files, share);
@@ -76,6 +85,7 @@ function main() {
   if (!runs.length) console.log(`${name}: no test file`);
   for (const run of runs) console.log(`${name}: ${run.files.length} files, ${run.concurrency} at a time\n  ${run.files.join("\n  ")}`);
   if (!runs.every(passed)) process.exitCode = 1;
+  markCoverage(share);
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();
