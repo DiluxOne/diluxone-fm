@@ -18,7 +18,7 @@
     "data:migrate-sqlite": "node scripts/data-migrate-sqlite.mjs",
     "library:name": "node scripts/library-name.mjs",
     "library:migrate": "node scripts/library-migrate.mjs",
-    "test": "node --test --test-concurrency=4 \"tests/**/*.test.{js,mts}\" && node --test --test-concurrency=1 tests/music-render-cost.test.cjs tests/music-render-load.test.cjs",
+    "test": "node scripts/unit-tests.mjs",
     "e2e": "playwright test",
     "dev": "node controller/simulate.ts",
     "dev:site": "node scripts/dev-site.mjs",

@@ -138,10 +138,7 @@ test("npm test and npm run e2e each run once, whole, as their parts, with nothin
   assert.equal(ci.match(new RegExp(E2E_RUN.source, "g"))?.length, 1, "npm run e2e is one step (its parts are a matrix)");
   assert.doesNotMatch(ci, /--grep|--test-name-pattern|--test-skip-pattern|continue-on-error|\bskip\b/);
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(
-    pkg.scripts.test,
-    'node --test --test-concurrency=4 "tests/**/*.test.{js,mts}" && node --test --test-concurrency=1 tests/music-render-cost.test.cjs tests/music-render-load.test.cjs',
-  );
+  assert.equal(pkg.scripts.test, "node scripts/unit-tests.mjs", "which runs every file (tests/unit-parts.test.mts)");
   assert.equal(pkg.scripts.e2e, "playwright test");
 });
 
