@@ -134,6 +134,8 @@ test("#692 C5: Cartel de fiesta puts two texts on the scene in their color with 
     const to = card.locator("#holiday-to");
     const save = card.locator("#holiday-save");
     const now = card.locator("#holiday-now");
+    // The save's answer came back (the scene can show it a moment before): from here on its Deshacer is the last one.
+    const saved = () => expect(card.locator("#holiday-saved")).toHaveText(/^Guardado a las /);
     const undo = page.locator("#toasts .toast").last().getByRole("button", { name: "Deshacer" });
     const stored = async () => (await settings(stack)).holidayBanner;
     const off = await stored();
@@ -155,6 +157,7 @@ test("#692 C5: Cartel de fiesta puts two texts on the scene in their color with 
     await expect(row).toHaveClass(/(^| )color-celeste( |$)/);
     await expect(row).toHaveCSS("color", "rgb(169, 220, 255)");
     await expect(now).toHaveText(/^Ahora: sale en pantalla, hasta el .+ inclusive\.$/);
+    await saved();
     await expect(save).toBeDisabled();
     const first = { enabled: true, texts: ["¡Feliz 2027!", "¡Feliz Año Nuevo!"], color: "celeste", from: day(-1), to: day(1) };
     expect(await stored()).toEqual(first);
@@ -182,12 +185,13 @@ test("#692 C5: Cartel de fiesta puts two texts on the scene in their color with 
     await save.click();
     await expect(row).toHaveText("¡Feliz 2027! · ¡Feliz Año Nuevo!");
     await expect(row).toBeVisible();
-    await expect(save).toBeDisabled();
+    await saved();
     await texts.fill("¡Feliz Día de Reyes!");
     await color.selectOption("rosa");
     await save.click();
     await expect(row).toHaveText("¡Feliz Día de Reyes!");
     await expect(row).toHaveCSS("color", "rgb(255, 189, 214)");
+    await saved();
     await undo.click();
     await expect(row).toHaveText("¡Feliz 2027! · ¡Feliz Año Nuevo!");
     await expect(row).toHaveCSS("color", "rgb(169, 220, 255)");
