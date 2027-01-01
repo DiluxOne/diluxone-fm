@@ -1,9 +1,12 @@
 // #690: the holiday banner at the top right. The real scene (its own index.html, scripts, styles and fonts) in Chromium
 // at 1280×720, with a fake controller on its socket that sends the `banner` message, with and without a weather
-// reading. Its days are around today in Argentina, so it passes on any date.
+// reading. Its days are around today in Argentina, so it passes on any date. And #692, the whole flow: the card
+// "Cartel de fiesta" of Administración > Al aire on a production stack, with its real scene on the same controller.
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
+import { consoleErrors, settings } from "./helpers/admin";
+import { startStack } from "./stack";
 
 const SCENE = path.join(__dirname, "..", "scene");
 const ORIGIN = "http://scene.e2e";
@@ -106,4 +109,106 @@ test("#690 C3: with no weather reading the holiday banner sits right under the p
   expect(Math.abs(at.banner.top - at.pill.bottom - line), "the weather line's distance under the pill").toBeLessThanOrEqual(0.5);
   expect(Math.abs(at.banner.left - at.pill.left), "the left edge on the pill's").toBeLessThanOrEqual(2);
   expect(Math.abs(at.banner.right - at.pill.right), "the right edge on the pill's").toBeLessThanOrEqual(2);
+});
+
+test("#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was", async ({ browser }, testInfo) => {
+  const stack = await startStack("production");
+  const scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+  try {
+    const errors = consoleErrors(page);
+    await scene.goto(stack.sceneUrl);
+    await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
+    await scene.evaluate(() => void ((window as any).neverReloaded = true)); // a reload would lose it
+    const row = scene.locator("#holiday-banner");
+    await expect(row).toBeHidden();
+
+    await page.goto(`${stack.controlUrl}/#/al-aire`);
+    const card = page.locator("#holiday-settings");
+    await expect(card.getByRole("heading", { name: "Cartel de fiesta" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const enabled = card.locator("#holiday-enabled");
+    const texts = card.locator("#holiday-texts");
+    const color = card.locator("#holiday-color");
+    const from = card.locator("#holiday-from");
+    const to = card.locator("#holiday-to");
+    const save = card.locator("#holiday-save");
+    const now = card.locator("#holiday-now");
+    const undo = page.locator("#toasts .toast").last().getByRole("button", { name: "Deshacer" });
+    const stored = async () => (await settings(stack)).holidayBanner;
+    const off = await stored();
+    expect(off).toEqual({ enabled: false, texts: [], color: "dorado", from: "", to: "" });
+    await expect(now).toHaveText("Ahora: apagado, no sale en pantalla.");
+    await expect(save).toBeDisabled();
+
+    // Two texts, a color and the days: the scene shows them once saved, never before.
+    await enabled.check();
+    await texts.fill("¡Feliz 2027!\n\n  ¡Feliz Año Nuevo!  ");
+    await color.selectOption({ label: "Celeste" });
+    await from.fill(day(-1));
+    await to.fill(day(1));
+    expect(await stored(), "a change alone saves nothing").toEqual(off);
+    await expect(now, "the line tells what is saved, not the draft").toHaveText("Ahora: apagado, no sale en pantalla.");
+    await save.click();
+    await expect(row).toBeVisible();
+    await expect(row).toHaveText("¡Feliz 2027! · ¡Feliz Año Nuevo!");
+    await expect(row).toHaveClass(/(^| )color-celeste( |$)/);
+    await expect(row).toHaveCSS("color", "rgb(169, 220, 255)");
+    await expect(now).toHaveText(/^Ahora: sale en pantalla, hasta el .+ inclusive\.$/);
+    await expect(save).toBeDisabled();
+    const first = { enabled: true, texts: ["¡Feliz 2027!", "¡Feliz Año Nuevo!"], color: "celeste", from: day(-1), to: day(1) };
+    expect(await stored()).toEqual(first);
+    await expect.poll(async () => (await measure(scene)).inside, { message: "the text enters, for the screenshot too" }).toBeGreaterThan(150);
+    await testInfo.attach("holiday-card.png", { body: await card.screenshot(), contentType: "image/png" });
+    await testInfo.attach("holiday-scene.png", { body: await scene.screenshot(), contentType: "image/png" });
+
+    // Deshacer: off again on the scene, in the card and in what is saved.
+    await undo.click();
+    await expect(row).toBeHidden();
+    await expect(enabled).not.toBeChecked();
+    await expect(texts).toHaveValue("");
+    await expect(color).toHaveValue("dorado");
+    await expect(from).toHaveValue("");
+    await expect(to).toHaveValue("");
+    await expect(now).toHaveText("Ahora: apagado, no sale en pantalla.");
+    expect(await stored()).toEqual(off);
+
+    // Over a banner already on, Deshacer brings that one back.
+    await enabled.check();
+    await texts.fill(first.texts.join("\n"));
+    await color.selectOption("celeste");
+    await from.fill(first.from);
+    await to.fill(first.to);
+    await save.click();
+    await expect(row).toHaveText("¡Feliz 2027! · ¡Feliz Año Nuevo!");
+    await expect(row).toBeVisible();
+    await expect(save).toBeDisabled();
+    await texts.fill("¡Feliz Día de Reyes!");
+    await color.selectOption("rosa");
+    await save.click();
+    await expect(row).toHaveText("¡Feliz Día de Reyes!");
+    await expect(row).toHaveCSS("color", "rgb(255, 189, 214)");
+    await undo.click();
+    await expect(row).toHaveText("¡Feliz 2027! · ¡Feliz Año Nuevo!");
+    await expect(row).toHaveCSS("color", "rgb(169, 220, 255)");
+    await expect(row).toBeVisible();
+    await expect(texts).toHaveValue(first.texts.join("\n"));
+    expect(await stored()).toEqual(first);
+
+    // Valores de fábrica fills the card, to save or leave: the banner stays on.
+    await card.locator("#holiday-defaults").click();
+    await expect(enabled).not.toBeChecked();
+    await expect(texts).toHaveValue("");
+    await expect(save).toBeEnabled();
+    expect(await stored(), "Valores de fábrica saves nothing").toEqual(first);
+    await expect(row).toBeVisible();
+
+    expect(await scene.evaluate(() => (window as any).neverReloaded), "the scene never reloaded").toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+    await scene.close();
+    if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
+    await stack.stop();
+  }
 });
