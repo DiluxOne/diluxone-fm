@@ -355,7 +355,8 @@ test("C3 (#486): the how-to default says to write 1, 2 or 3; a file holding the 
     return new SettingsStore({ file }).get();
   };
   const old = ["Escribí un género: cumbia, jazz, lofi…", "Pedí una onda: tranqui, arriba, de noche", 'Escribí "más rápido" o "más lento"', "Saludá a Estelita y salís en pantalla"];
-  assert.deepEqual(howto(save(old)), howto(DEFAULTS));
+  // Only the first line is replaced; the rest stays as it was saved, the speed's line included (#697).
+  assert.deepEqual(howto(save(old)), [howto(DEFAULTS)[0], ...old.slice(1)]);
   assert.deepEqual(howto(save(["Pedí lo que quieras, che"])), ["Pedí lo que quieras, che"]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
