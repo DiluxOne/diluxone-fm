@@ -228,7 +228,7 @@ test("C4 (#575): reggaetón, bachata, salsa and disco ask for their genre; salsa
 });
 
 // #689: "perro" is one edit from "perreo" and "tengo" from "tango", but neither is a typo of it.
-test("C1 (#689): a dog word or \"tengo\" asks for no music, and perreo, tango and their typos still do", () => {
+test("C1 (#689): a dog word or tengo asks for no music, and perreo, tango and their typos still do", () => {
   for (const t of ["perro", "perra", "mis perros", "las perras", "un perrito", "la perrita", "perritos", "perritas", "tengo frío", "tengo un perro"]) {
     assert.equal(understand(t).music, undefined, t);
   }
