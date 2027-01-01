@@ -332,6 +332,27 @@
     "control:estelita-liveliness-save": [
       "C4 (#556): Al aire sets how lively Estelita is on her own, live on the scene, kept after a reload and audited"
     ],
+    "control:holiday-color": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
+    ],
+    "control:holiday-defaults": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
+    ],
+    "control:holiday-enabled": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
+    ],
+    "control:holiday-from": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
+    ],
+    "control:holiday-save": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
+    ],
+    "control:holiday-texts": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
+    ],
+    "control:holiday-to": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
+    ],
     "control:home-silent-defaults": [
       "#531 C3: Inicio's cards link to their page and the chat card saves the silence warning"
     ],
@@ -997,7 +1018,8 @@
     ],
     "overlay:#holiday-banner": [
       "#690 C2: the holiday banner sits under the weather line, as wide as the pill, and its text moves left",
-      "#690 C3: with no weather reading the holiday banner sits right under the pill, where the weather line would"
+      "#690 C3: with no weather reading the holiday banner sits right under the pill, where the weather line would",
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
     ],
     "overlay:#live": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
