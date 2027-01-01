@@ -334,6 +334,8 @@
     } else if (m.type === "estelita_outing") {
       // The chat took her out in the rain (#618): a state of the catalog only, anything else is ignored.
       if (FM.life.outing) FM.life.outing(m.state);
+    } else if (m.type === "banner") {
+      overlay.banner(m); // the holiday banner (#690): its days come and go by the clock, with no other message
     } else if (m.type === "chat_replied") {
       overlay.reply();
     } else if (m.type === "music_rebuild") {
@@ -840,6 +842,7 @@
       overlay.update(now, guards(), FM.frameMath.skyDiscs(P));
       mirrorSettled(now);
     }
+    overlay.moveBanner(dt); // the holiday banner's text (#690), every frame so it moves evenly
 
     if (t - lastSea > 100) {
       lastSea = t;
