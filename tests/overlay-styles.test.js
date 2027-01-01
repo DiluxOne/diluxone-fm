@@ -109,9 +109,10 @@ test("C1 (#437): the weather line sits right under the pill, smaller and fainter
   const top = /<div class="top">([\s\S]*?)\n {6}<\/div>/.exec(html);
   assert.ok(top, "the .top column");
   const children = [...top[1].matchAll(/^ {8}<div ([^>]*)>/gm)].map((m) => m[1]);
-  assert.equal(children.length, 2, "the pill and the weather line, nothing else");
+  assert.equal(children.length, 3, "the pill, the weather line and the holiday banner, nothing else");
   assert.match(children[0], /id="live"/, "the pill first");
   assert.match(children[1], /^id="weather-line" class="weather-line" hidden$/, "the weather line right after the pill, hidden by default");
+  assert.match(children[2], /^id="holiday-banner" class="holiday-banner" hidden$/, "the holiday banner last, hidden by default");
   assert.equal(declarations(".top")["align-items"], "flex-end", "the column right-aligns the line with the pill");
 
   const line = declarations(".weather-line");
@@ -121,6 +122,21 @@ test("C1 (#437): the weather line sits right under the pill, smaller and fainter
   assert.equal(line.display, undefined, "a display would beat the hidden attribute");
   assert.equal(declarations(".weather-line.dodge").opacity, "0", "the line fades with the pill");
   assert.equal(declarations(".live.dodge").opacity, "0");
+});
+
+// #690: the holiday banner is the column's last row, quiet like the weather line and told from it by its color.
+test("#690: the holiday banner's row is the weather line's distance down, 18 px, clipped, with a color of its own", () => {
+  const { COLORS } = require("../scene/holiday-banner.js");
+  const row = declarations(".holiday-banner");
+  assert.equal(px(".holiday-banner", "margin-top"), px(".weather-line", "margin-top"), "the weather line's distance");
+  assert.equal(px(".holiday-banner", "font-size"), 18);
+  assert.equal(row.overflow, "hidden", "the text shows only inside the row");
+  assert.equal(row["white-space"], "nowrap", "the texts on one line");
+  assert.equal(row.background, undefined, "no background");
+  assert.equal(row.display, undefined, "a display would beat the hidden attribute");
+  const colors = COLORS.map((c) => declarations(`.holiday-banner.color-${c}`).color);
+  for (const color of colors) assert.match(color || "", /^#[0-9a-f]{6}$/, "each color has its class");
+  assert.equal(new Set([...colors, declarations(":root")["--ink"]]).size, COLORS.length + 1, "all different, none the weather line's");
 });
 
 // #369: the mouse pointer showed in the middle of the stream. ffmpeg grabs without it and the

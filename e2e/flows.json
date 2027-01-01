@@ -994,6 +994,9 @@
       "a greeting to Estelita through the fake YouTube shows as a bubble at the bottom right (#514 C4)",
       "a greeting to Estelita has her react in the scene: FM.debug reports it while she is awake (#514 C4)"
     ],
+    "overlay:#holiday-banner": [
+      "#690 C2: the holiday banner sits under the weather line, as wide as the pill, and its text moves left"
+    ],
     "overlay:#live": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
       "no persistent overlay element covers the sun or the moon without fading out (C2)"

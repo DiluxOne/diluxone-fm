@@ -839,6 +839,7 @@
       overlay.update(now, guards(), FM.frameMath.skyDiscs(P));
       mirrorSettled(now);
     }
+    overlay.moveBanner(dt); // the holiday banner's text (#690), every frame so it moves evenly
 
     if (t - lastSea > 100) {
       lastSea = t;

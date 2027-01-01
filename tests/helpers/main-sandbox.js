@@ -156,7 +156,7 @@ function mainSandbox(options = {}) {
   };
   FM.weather = { onThunder: record("weather.onThunder") };
   FM.space = { ppm: (y) => y / 10 };
-  const overlayMethods = ["visit", "playing", "track", "round", "block", "vote", "greetings", "messages", "nap", "weather", "banner", "tick", "screen", "update"];
+  const overlayMethods = ["visit", "playing", "track", "round", "block", "vote", "greetings", "messages", "nap", "weather", "banner", "moveBanner", "tick", "screen", "update"];
   FM.overlay = { create: () => Object.fromEntries(overlayMethods.map((m) => [m, record(`overlay.${m}`)])) };
   FM.sfx = { create: () => ({ thunder: record("sfx.thunder") }) };
   FM.life = {

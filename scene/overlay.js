@@ -22,6 +22,7 @@
   // #636: a band narrowed to clear a guard ends this far left of it, and is never narrower than this.
   const GUARD_GAP = 8;
   const MIN_WIDTH = 160;
+  const BANNER_SPEED = 40; // the holiday banner's text, px a second to the left (#690)
   const SLIDE = 10; // `.strip`'s translateY while it fades in: the band comes up from this much lower
 
   function create(doc) {
@@ -57,6 +58,10 @@
     // The holiday banner (#690), when the page has its row and its rules: off until the controller sends a config.
     const holiday = el.banner && el.live && FM.holidayBanner ? FM.holidayBanner : null;
     let banner = holiday && holiday.defaults();
+    const bannerLine = holiday && doc.createElement("span"); // all its texts in one line, crossing the row
+    if (holiday) el.banner.append(bannerLine);
+    let bannerGone = 0; // px the line has gone from the right edge, where it enters
+    let bannerTrip = 0; // px until it has left at the left edge: the row's width and the line's, as last measured
     let guardsNow = []; // Estelita and her neighbours, as the last update had them
     let lifted = false;
 
@@ -177,9 +182,22 @@
       if (oneLine && el.stripText.scrollWidth > el.stripText.clientWidth) el.strip.classList.remove("on");
     }
 
-    // The banner's row at this moment: on only on its days, by the scene's clock, so they come and go with no message.
+    // The banner's row at this moment: on only on its days, by the scene's clock, so they come and go with no message,
+    // and as wide as the pill. All the measuring is here, so moveBanner only writes.
     function renderBanner() {
-      if (holiday) el.banner.hidden = !holiday.shown(banner, FM.clock.now().getTime());
+      if (!holiday) return;
+      const on = holiday.shown(banner, FM.clock.now().getTime());
+      if (on && el.banner.hidden) placeBanner(0); // back after being hidden: from the right edge
+      el.banner.hidden = !on;
+      if (!on) return;
+      const width = `${el.live.offsetWidth}px`;
+      if (el.banner.style.width !== width) el.banner.style.width = width;
+      bannerTrip = el.live.offsetWidth + bannerLine.offsetWidth;
+    }
+    // The distance is kept from the right edge, which the row shares with the pill: a wider pill never moves the text.
+    function placeBanner(gone) {
+      bannerGone = gone;
+      bannerLine.style.transform = `translateX(${-gone}px)`;
     }
 
     function bubble(key, build) {
@@ -284,9 +302,23 @@
         setText(el.weatherLine, text || "");
         el.weatherLine.hidden = !text;
       },
-      // The holiday banner's whole config (#690), already checked (scene/messages.js); the next update shows it.
+      // The holiday banner's whole config (#690), already checked (scene/messages.js); the next update shows or hides
+      // it. Only other texts start the movement again: the same config, other days or another color leave it going.
       banner(config) {
+        if (!holiday) return;
         banner = config;
+        el.banner.classList.remove(...holiday.COLORS.map((c) => `color-${c}`));
+        el.banner.classList.add(`color-${config.color}`);
+        const text = config.texts.join(" · ");
+        if (bannerLine.textContent === text) return;
+        bannerLine.textContent = text;
+        placeBanner(0);
+      },
+      // Every painted frame, `dt` seconds after the last: the banner's text goes left, and enters again once it has left.
+      moveBanner(dt) {
+        if (!holiday || el.banner.hidden) return;
+        const gone = bannerGone + BANNER_SPEED * dt;
+        placeBanner(gone < bannerTrip ? gone : 0);
       },
       nap(on) {
         strip.nap(on, Date.now());

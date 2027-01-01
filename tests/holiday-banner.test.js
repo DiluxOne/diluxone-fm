@@ -138,3 +138,94 @@ test("the page loads the rules before scene/messages.js", () => {
   const at = (src) => html.indexOf(`<script src="${src}"></script>`);
   assert.ok(at("holiday-banner.js") > 0 && at("holiday-banner.js") < at("messages.js"));
 });
+
+// The row's text and how far it has gone from where it enters, the row's right edge (px).
+const line = (world) => world.row.children[0];
+function gone(world) {
+  const m = /^translateX\((-?[\d.]+)px\)$/.exec(line(world).style.transform || "");
+  assert.ok(m, `the text's transform is ${line(world).style.transform}`);
+  return 0 - Number(m[1]);
+}
+// A banner on air, its text 100 px wide in a row as wide as the 252 px pill.
+function onAir(config = CONFIG) {
+  const world = overlayWorld();
+  world.send(config);
+  line(world).offsetWidth = 100;
+  world.overlay.update(Date.now(), []);
+  assert.equal(world.row.hidden, false);
+  return world;
+}
+const move = (world, seconds) => {
+  for (let i = 0; i < Math.round(seconds * 30); i++) world.overlay.moveBanner(1 / 30);
+};
+const near = (a, b, message) => assert.ok(Math.abs(a - b) < 0.01, `${message}: ${a}, not ${b}`);
+
+test("the row is as wide as the pill and follows it, in its color, with its texts in one line as plain text", () => {
+  const world = onAir({ ...CONFIG, texts: ["¡Feliz 2027!", "<b>¡Feliz Año Nuevo!</b>"], color: "celeste" });
+  assert.equal(line(world).textContent, "¡Feliz 2027! · <b>¡Feliz Año Nuevo!</b>");
+  assert.equal(line(world).children.length, 0, "text only, never markup");
+  assert.equal(world.row.style.width, "252px");
+  assert.ok(world.row.classList.contains("color-celeste"));
+  world.doc.nodes.live.offsetWidth = 264; // "9:59 PM" to "10:00 PM"
+  world.overlay.update(Date.now(), []);
+  assert.equal(world.row.style.width, "264px");
+});
+
+test("the text enters at the right edge, goes left at 40 px/s and enters again once it has left", () => {
+  const world = onAir();
+  assert.equal(gone(world), 0, "it starts at the right edge");
+  move(world, 1);
+  near(gone(world), 40, "after a second");
+  move(world, 7.5);
+  near(gone(world), 340, "after 8.5 s");
+  move(world, 0.5); // 352 px, the row's width and the text's: it has left at the left edge
+  assert.ok(gone(world) < 20, `it enters again: ${gone(world)}`);
+});
+
+test("the same config, other days, another color or a wider pill never restart or jump the movement", () => {
+  const world = onAir();
+  move(world, 2);
+  const before = gone(world);
+  for (const change of [{}, { to: "2027-01-05" }, { color: "verde" }]) {
+    world.send({ ...CONFIG, ...change });
+    world.overlay.update(Date.now(), []);
+    assert.equal(gone(world), before, JSON.stringify(change));
+  }
+  assert.ok(world.row.classList.contains("color-verde"));
+  assert.ok(!world.row.classList.contains("color-dorado"), "one color at a time");
+  world.doc.nodes.live.offsetWidth = 264;
+  world.overlay.update(Date.now(), []);
+  assert.equal(gone(world), before);
+  move(world, 1);
+  near(gone(world), before + 40, "and it goes on");
+});
+
+test("new texts, or the row coming back, start from the right edge; a hidden row does not move", () => {
+  const world = onAir();
+  move(world, 2);
+  world.send({ ...CONFIG, texts: ["¡Feliz Año Nuevo!"] });
+  world.overlay.update(Date.now(), []);
+  assert.equal(gone(world), 0, "new texts");
+  assert.equal(line(world).textContent, "¡Feliz Año Nuevo!");
+
+  move(world, 2);
+  world.at = art("2027-01-04T00:00");
+  world.overlay.update(Date.now(), []);
+  assert.equal(world.row.hidden, true);
+  const left = gone(world);
+  move(world, 1);
+  assert.equal(gone(world), left, "a hidden row stays put");
+  world.at = art("2027-01-03T23:59");
+  world.overlay.update(Date.now(), []);
+  assert.equal(world.row.hidden, false);
+  assert.equal(gone(world), 0, "back from the right edge");
+});
+
+test("a page without the row takes the message and moves nothing", () => {
+  const world = overlayWorld();
+  const doc = fakeDocument(["live", "weather-line", "clock", "strip", "strip-text", "greetings"]);
+  const overlay = world.FM.overlay.create(doc);
+  overlay.banner({ ...CONFIG });
+  overlay.update(Date.now(), []);
+  overlay.moveBanner(1 / 30);
+});

@@ -908,3 +908,12 @@ test("the holiday banner's message reaches the overlay whole (#690)", () => {
   s.link.onMessage(banner);
   assert.deepEqual(plain(s.named("overlay.banner")), [[banner]]);
 });
+
+test("every painted frame moves the holiday banner by its own time, not only the overlay's passes (#690)", () => {
+  const s = connected("production");
+  s.frames(10);
+  const moved = s.named("overlay.moveBanner").map(([dt]) => dt);
+  assert.equal(moved.length, 10);
+  assert.ok(s.named("overlay.update").length < 10, "the overlay's pass is not every frame");
+  for (const dt of moved.slice(1)) assert.ok(Math.abs(dt - 1 / 30) < 0.001, `a frame of ${dt} s`);
+});
