@@ -398,6 +398,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     (report) => {
       if (report.type === "beach_log") {
         feed?.beach(report);
+        events.emit("beach_log", { kind: report.kind, text: report.text }); // the admin's link tells it (#598)
         return;
       }
       // The scene's library track ended (or could not play): the next one at once (#485). A report for a track no

@@ -24,7 +24,8 @@ import { offsiteUpload } from "./offsite-backup.ts";
 import { deployStatusFile, libraryDir, restartFiles, runHealthFile, streamRestarter } from "./paths.ts";
 import { deployEvents, readDeployStatus } from "./deploy-status.ts";
 import { startDataDir, startDatabase } from "./data-dir.ts";
-import { streamKeyCheck, watchTransmission } from "./stream-config.ts";
+import { adminLinkFromEnv, managedToken, startStationLink } from "./station-link.ts";
+import { streamKeyCheck, streamKeysOf, watchTransmission } from "./stream-config.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
@@ -63,6 +64,16 @@ try {
 let target: Target;
 try {
   target = targetFromEnv(process.env);
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
+
+// The admin that runs on its own (#598): FM_ADMIN_URL and FM_ADMIN_AUDIENCE. A bad address stops the start: the station
+// would hand its token to whoever answers there.
+let adminLink: ReturnType<typeof adminLinkFromEnv>;
+try {
+  adminLink = adminLinkFromEnv(process.env);
 } catch (err) {
   console.error((err as Error).message);
   process.exit(1);
@@ -218,7 +229,7 @@ const control = startControlServer({
   extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null, sceneWs }),
   // The chat connection's state and the day's quota, for the status tab; the emergency door and the deploy, for Inicio.
   // The stream keys as present or missing on this station (#597), never their values.
-  extraState: () => ({ streamKeys: { live: Boolean(env.YT_STREAM_KEY), test: Boolean(env.YT_TEST_STREAM_KEY) }, youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null, deploy: readDeployStatus(deployFile) }),
+  extraState: () => ({ streamKeys: streamKeysOf(env), youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null, deploy: readDeployStatus(deployFile) }),
   guard,
   // Monitor's on-air picture (#392): the JPEG fm-stream writes of what it encodes (fm-stream.service and
   // fm-round.service set the same path). Unset in development, where Monitor says it exists only on air.
@@ -236,6 +247,30 @@ if (chat instanceof YouTubeChat) setInterval(() => control.push("state", control
 if (chat instanceof YouTubeChat) settings.on("change", () => control.push("state", control.state()));
 // New recovery times reach a recovery already waiting at once (#597).
 if (chat instanceof YouTubeChat) settings.on("change", () => chat.liveChanged());
+
+// The station calls the admin, never the other way (#598): what the page shows live goes out over one outbound
+// WebSocket, and the radio never waits on it.
+const link = adminLink
+  ? startStationLink({
+      url: adminLink.url,
+      station: storage.station,
+      token: managedToken(adminLink.audience),
+      controller,
+      chat,
+      usage,
+      frame: env.FM_ONAIR_FRAME || undefined,
+      extras: () => ({
+        chat: { source: "youtube", connected: chat instanceof YouTubeChat },
+        youtube: chat instanceof YouTubeChat ? chat.status() : null,
+        streamKeys: streamKeysOf(env),
+        engine,
+        credentials: { api: Boolean(env.ANTHROPIC_API_KEY), subscription: Boolean(env.CLAUDE_CODE_OAUTH_TOKEN) },
+        deploy: readDeployStatus(deployFile),
+        librarySync: library?.sync.status() ?? null,
+        lastBackup: storage.lastBackup(),
+      }),
+    })
+  : null;
 
 // Every 30 s: a deploy or a rollback deploy.sh reported becomes one `high` event, and a new status reaches Inicio.
 const recordDeploy = deployEvents({ file: deployFile, security: storage.security });
@@ -255,6 +290,7 @@ console.log(`control center (production) on http://${HOST}:${controlPort} · sce
 
 function shutdown() {
   health?.stop();
+  link?.stop();
   controller.close();
   control.close();
   scene?.kill();

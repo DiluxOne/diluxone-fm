@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { startAdmin, type AdminAppOptions } from "../../controller/admin-app.ts";
 import { memoryBlobStore } from "../../controller/blob-store.ts";
+import { stationIdentities } from "../../controller/station-auth.ts";
 import type { Storage } from "../../controller/storage.ts";
 
 export const TENANT = "11111111-2222-3333-4444-555555555555";
@@ -38,6 +39,8 @@ export async function startTestAdmin(o: TestAdminOptions) {
     host: "127.0.0.1",
     identity: { kind: "entra", tenantId: TENANT, clientId: CLIENT, allowed: [ADMIN_EMAIL] },
     publicOrigin: ORIGIN,
+    audience: AUDIENCE,
+    identities: stationIdentities(`${STATION_OID}=mar-de-ajo`),
     blobs,
     fetch: tenantKeys,
     log: () => {},

@@ -8,6 +8,7 @@ import { adminIdentityFromEnv, type AdminIdentitySource } from "./admin-guard.ts
 import { blobStoreFromEnv } from "./blob-store.ts";
 import { startDatabase } from "./data-dir.ts";
 import { requireMode } from "./mode.ts";
+import { stationIdentities } from "./station-auth.ts";
 import { targetDefaults, targetFromEnv, type Target } from "./settings.ts";
 import { useSecurityLog } from "./store/events.ts";
 
@@ -17,12 +18,14 @@ const env = process.env;
 let identity: Extract<AdminIdentitySource, { kind: "entra" }>;
 let target: Target;
 let port: number;
+let identities: ReadonlySet<string>;
 try {
   requireMode("production", env);
   const source = adminIdentityFromEnv(env);
   if (source.kind !== "entra") throw new Error("npm run admin listens on a public address: it needs FM_ADMIN_IDENTITY=entra");
   identity = source;
   target = targetFromEnv(env);
+  identities = stationIdentities(env.FM_STATION_IDENTITIES);
   port = Number(env.PORT || 8080);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("PORT is not a port");
 } catch (err) {
@@ -39,8 +42,9 @@ const storage = records.storage!;
 useSecurityLog(storage.security);
 const blobs = await blobStoreFromEnv(env).catch((err) => (console.log(JSON.stringify({ storage: "refused", reason: (err as Error).message })), null));
 
-const admin = await startAdmin({ storage, port, identity, publicOrigin: env.FM_PUBLIC_ORIGIN as string, blobs, target, defaults: targetDefaults(env) });
+const admin = await startAdmin({ storage, port, identity, publicOrigin: env.FM_PUBLIC_ORIGIN as string, audience: env.FM_ADMIN_AUDIENCE || undefined, identities, blobs, target, defaults: targetDefaults(env) });
 console.log(`admin (production) on port ${admin.port} · station ${storage.station} · ${identity.allowed.length} user(s) allowed`);
+if (!identities.size) console.log("FM_STATION_IDENTITIES is empty: no station may connect");
 
 function shutdown() {
   void admin.close().finally(() => process.exit(0));

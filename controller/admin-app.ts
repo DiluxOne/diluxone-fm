@@ -15,6 +15,8 @@ import { engineDefaults } from "./engine-settings.ts";
 import type { Fetch } from "./jwks.ts";
 import { openLibrary } from "./library.ts";
 import { RemoteRadio } from "./remote-radio.ts";
+import { createStationHub } from "./station-hub.ts";
+import { createStationVerifier } from "./station-auth.ts";
 import { SettingsStore, type Settings, type Target } from "./settings.ts";
 import type { Storage } from "./storage.ts";
 import { streamKeyCheck } from "./stream-config.ts";
@@ -31,10 +33,13 @@ export type AdminAppOptions = {
   host?: string; // every address by default: App Service reaches the process from outside it
   identity: Extract<AdminIdentitySource, { kind: "entra" }>;
   publicOrigin: string; // FM_PUBLIC_ORIGIN
+  audience?: string; // FM_ADMIN_AUDIENCE: the app a station's token is for; this admin's own by default
+  identities?: ReadonlySet<string>; // FM_STATION_IDENTITIES (stationIdentities); none: no station may connect
   blobs?: BlobStore | null; // the library's master copy
   defaults?: Partial<Settings>;
   target?: Target;
   fetch?: Fetch; // the tenant's keys
+  link?: { pingMs?: number; silentMs?: number }; // the link's heartbeat, shorter in the tests
   now?: () => number;
   log?: (line: string) => void;
 };
@@ -113,6 +118,11 @@ export async function startAdmin(o: AdminAppOptions) {
   });
   radio.on("values", pushState);
 
+  // The station's link (#598), on this same server and port, with its own check instead of the guard's.
+  const verifier = createStationVerifier({ tenantId: o.identity.tenantId, audience: o.audience ?? o.identity.clientId, identities: o.identities ?? new Set(), station: storage.station, fetch: o.fetch, now: o.now });
+  const hub = createStationHub({ verifier, radio, now: o.now, log, ...o.link });
+  hub.attach(control.server);
+
   await new Promise<void>((resolve, reject) => {
     control.server.once("listening", resolve);
     control.server.once("error", reject);
@@ -122,9 +132,11 @@ export async function startAdmin(o: AdminAppOptions) {
     port: (control.server.address() as AddressInfo).port,
     radio,
     store,
+    library,
     async close() {
       clearInterval(cleaner);
       library?.stop();
+      hub.close();
       control.close();
       control.server.closeAllConnections();
       await store.flush();
