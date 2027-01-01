@@ -6,12 +6,15 @@ const SHOWN = 10;
 
 export default async function* slowestFiles(source) {
   const files = [];
-  // One summary per file, and a last one with no file for the whole run.
-  for await (const { type, data } of source) if (type === "test:summary" && data.file) files.push(data);
-  if (!files.length) return;
-  files.sort((a, b) => b.duration_ms - a.duration_ms);
-  yield "\nSlowest test files:\n";
-  for (const { file, duration_ms: ms } of files.slice(0, SHOWN)) {
-    yield `${(ms / 1000).toFixed(1).padStart(8)} s  ${path.relative(process.cwd(), file).split(path.sep).join("/")}\n`;
+  // Node reports each file as a test named by its path, from its process's start to its end. Its `test:summary` would
+  // leave out the time the file takes to load.
+  for await (const { type, data } of source) {
+    if (type === "test:complete" && data.nesting === 0 && data.file && path.resolve(data.name) === data.file) {
+      files.push({ file: data.name, ms: data.details.duration_ms });
+    }
   }
+  if (!files.length) return;
+  files.sort((a, b) => b.ms - a.ms);
+  yield "\nSlowest test files:\n";
+  for (const { file, ms } of files.slice(0, SHOWN)) yield `${(ms / 1000).toFixed(1).padStart(8)} s  ${file}\n`;
 }

@@ -194,7 +194,9 @@ test("C5: the two files that share the 60 seeds of #646 run them all, once each"
 
 test("C5: each run says in its log how long its slowest files took, the slowest first, 10 at most", (t) => {
   const small = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`tests/small-${i}.test.js`, logs(`small-${i}`)]));
-  const { run } = sandbox(t, { ...small, "tests/slow.test.js": logs("slow", { ms: 2500 }), "tests/slower.test.js": logs("slower", { ms: 5000, ok: false }) });
+  // The slow one takes its time while it loads, before its test starts: that counts too.
+  const loads = `const until = Date.now() + 2500;\nwhile (Date.now() < until);\n${logs("slow")}`;
+  const { run } = sandbox(t, { ...small, "tests/slow.test.js": loads, "tests/slower.test.js": logs("slower", { ms: 5000, ok: false }) });
   const r = run();
   assert.equal(r.status, 1, r.out);
   assert.match(r.out, /small-0/, "the tests' own report is still there");
