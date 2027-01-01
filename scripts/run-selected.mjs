@@ -19,9 +19,11 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 export function unitRuns(testScript) {
   const [parallel, alone, ...rest] = testScript.split("&&").map((s) => s.trim());
   const p = /^node --test --test-concurrency=(\d+) "([^"]+)"$/.exec(parallel ?? "");
-  const a = /^node --test --test-concurrency=1 ((?:\S+\.test\.\w+ ?)+)$/.exec(alone ?? "");
-  if (!p || !a || rest.length) throw new Error(`npm test's script is not the two runs this script knows: ${testScript}`);
-  return { concurrency: Number(p[1]), glob: p[2], alone: a[1].trim().split(/\s+/) };
+  // The files are checked one by one: a pattern over the whole list backtracks (CodeQL's js/redos).
+  const a = /^node --test --test-concurrency=1 (.+)$/.exec(alone ?? "");
+  const files = a ? a[1].split(/\s+/) : [];
+  if (!p || !files.length || !files.every((f) => /[^.]\.test\.\w+$/.test(f)) || rest.length) throw new Error(`npm test's script is not the two runs this script knows: ${testScript}`);
+  return { concurrency: Number(p[1]), glob: p[2], alone: files };
 }
 
 // The node commands (argument lists) that run the chosen unit tests.

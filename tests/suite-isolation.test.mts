@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const LOADED = "tests/music-render-load.test.cjs";
@@ -60,7 +61,7 @@ test("C4: the files that render every preset run after the parallel run, one at 
 
 // #568: the chosen tests run through scripts/run-selected.mjs, which keeps npm test's two runs: a chosen render test
 // still runs alone, after the parallel run, and every suite is npm test's own commands.
-import { unitCommands, e2eArgs } from "../scripts/run-selected.mjs";
+import { unitCommands, unitRuns, e2eArgs } from "../scripts/run-selected.mjs";
 
 test("#568: run-selected keeps the render tests alone after the parallel run, and runs npm test's commands for every suite", () => {
   const all = unitCommands({ all: true, unit: [], e2e: [] }, script(), "");
@@ -78,4 +79,26 @@ test("#568: run-selected keeps the render tests alone after the parallel run, an
   assert.deepEqual(e2eArgs({ all: true, unit: [], e2e: [] }), ["test"]);
   assert.deepEqual(e2eArgs({ all: false, unit: [], e2e: ["e2e/strip.spec.ts"] }), ["test", "e2e/strip.spec.ts"]);
   assert.equal(e2eArgs({ all: false, unit: ["tests/mode.test.mts"], e2e: [] }), null);
+});
+
+// CodeQL's js/redos on the pull request: these scripts took a backtracking pattern exponential time to refuse.
+test("#568: run-selected refuses a test script that is not npm test's two runs, however long", () => {
+  const parallel = 'node --test --test-concurrency=4 "tests/**/*.test.{js,mts}"';
+  const alone = "node --test --test-concurrency=1";
+  assert.deepEqual(unitRuns(script()).alone, RENDERS);
+  const code = `import { unitRuns } from ${JSON.stringify(new URL("../scripts/run-selected.mjs", import.meta.url).href)};
+    for (const s of JSON.parse(process.argv[1])) { try { unitRuns(s); console.log("taken"); } catch (err) { console.log(/^npm test's script is not the two runs/.test(err.message) ? "refused" : err.message); } }`;
+  const bad = [
+    `${parallel} && ${alone} ${"!.test.0".repeat(200)}!`,
+    `${parallel} && ${alone} !.test.${"00!.test.".repeat(200)}!`,
+    `${parallel} && ${alone}`,
+    `${parallel} && ${alone} --watch tests/a.test.cjs`,
+    `${parallel} && ${alone} tests/a.test.cjs tests/b.mjs`,
+    `${parallel} && ${alone} tests/a.test.cjs && echo more`,
+    parallel,
+  ];
+  // In a process of its own: a pattern that backtracks holds the thread, and only killing it ends the wait.
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code, JSON.stringify(bad)], { encoding: "utf8", timeout: 20_000 });
+  assert.equal(r.signal, null, "it answers at once");
+  assert.deepEqual(r.stdout.trim().split("\n"), bad.map(() => "refused"), r.stderr);
 });
