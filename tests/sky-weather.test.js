@@ -81,9 +81,9 @@ test("broken cloud shows the sun; a thin overcast leaves only a diffuse glow; ov
   assert.equal(moonDisk(clearNight.ops).length, 1, "the moon on a clear night");
 });
 
-// #690: the night moon sits 20 px lower, clear of the three rows at the top right, and its glow and its path of light on
-// the sea are drawn from the same place, so nothing of it stays where it was.
-test("#690: the moon keeps one place from the night to the dawn, and its glow and its light on the sea go with it", () => {
+// #690: the night moon sits 20 px lower, clear of the three rows at the top right. Its glow is drawn round the same place,
+// so it goes down with it; its path of light on the sea takes only its x and starts at the horizon, so it stays under it.
+test("#690: the moon keeps one place from the night to the dawn, its glow goes with it and its light on the sea stays under it", () => {
   const { FM } = scene(reading("noche_luna_llena"));
   for (const name of ["night", "blue", "dawn"]) assert.deepEqual(plain(FM.weatherModel.PALETTES[name].moon.slice(0, 2)), [990, 138], name);
   const { P, ops } = paint(FM, "night");
