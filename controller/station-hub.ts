@@ -1,6 +1,6 @@
 // The admin's side of the link (#598, controller/link-protocol.ts): the station opens the WebSocket, never the other
 // way, on LINK_PATH of the admin's own server. The token is checked before the upgrade is accepted
-// (controller/station-auth.ts), so a refused one opens no socket. What the station says goes to the stand-in for the
+// (controller/station-auth.ts), so a refused one opens no socket and leaves a `high` event with its reason. What the station says goes to the stand-in for the
 // radio (controller/remote-radio.ts) after the closed list is checked; what the admin asks goes back with an id and
 // waits for its answer. One link per station: a new one replaces the last. It closes when its token expires (the
 // station comes back with a new one) and when the other end says nothing for SILENT_MS.
@@ -14,11 +14,13 @@ import type { StationVerifier } from "./station-auth.ts";
 const COMMAND_MS = 10_000; // how long a command waits for its answer
 const SNAPSHOT_MS = 10_000; // how long a new link may take to say its first message
 const WARN_EVERY_MS = 60_000;
+const REFUSED_KEPT = 1_000; // addresses and reasons remembered at once
 const TIMER_MAX_MS = 2 ** 31 - 1;
 
 export type StationHubOptions = {
   verifier: StationVerifier;
   radio: RemoteRadio;
+  record?: (event: { type: "station_link_refused"; at: number; details: { reason: string } }) => void;
   now?: () => number;
   log?: (line: string) => void;
   pingMs?: number;
@@ -32,10 +34,22 @@ export function createStationHub(o: StationHubOptions): StationHub {
   const wss = new WebSocketServer({ noServer: true, maxPayload: LINK_MAX_BYTES, perMessageDeflate: false });
   let current: WebSocket | null = null;
   let droppedAt = -Infinity;
+  const refusedAt = new Map<string, number>(); // address and reason → its last event
 
   function refuse(socket: Duplex, status: number) {
     const text = { 401: "Unauthorized", 403: "Forbidden", 404: "Not Found" }[status];
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  }
+
+  // One event a minute at most per address and reason: anyone can knock on this path. The reasons are a fixed list
+  // (controller/station-auth.ts), never a value from the token.
+  function recordRefusal(address: string, reason: string) {
+    const key = `${address}|${reason}`;
+    if (now() - (refusedAt.get(key) ?? -Infinity) < WARN_EVERY_MS) return;
+    refusedAt.delete(key);
+    refusedAt.set(key, now());
+    if (refusedAt.size > REFUSED_KEPT) refusedAt.delete(refusedAt.keys().next().value as string);
+    o.record?.({ type: "station_link_refused", at: now(), details: { reason } });
   }
 
   async function upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer) {
@@ -44,7 +58,10 @@ export function createStationHub(o: StationHubOptions): StationHub {
     const [, token] = /^Bearer ([\w.~+/-]+=*)$/i.exec(String(req.headers.authorization || "")) ?? [];
     const station = req.headers[STATION_HEADER];
     const check = await o.verifier.verify(token, typeof station === "string" ? station : undefined);
-    if (!check.ok) return refuse(socket, check.status);
+    if (!check.ok) {
+      recordRefusal(req.socket.remoteAddress || "", check.reason);
+      return refuse(socket, check.status);
+    }
     if (socket.destroyed) return;
     wss.handleUpgrade(req, socket, head, (ws) => session(ws, check.expiresAt));
   }

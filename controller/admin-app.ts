@@ -14,6 +14,7 @@ import { createEntraVerifier } from "./entra.ts";
 import { engineDefaults } from "./engine-settings.ts";
 import type { Fetch } from "./jwks.ts";
 import { openLibrary } from "./library.ts";
+import type { SecurityInput } from "./security.ts";
 import { RemoteRadio } from "./remote-radio.ts";
 import { createStationHub } from "./station-hub.ts";
 import { createStationVerifier } from "./station-auth.ts";
@@ -120,7 +121,8 @@ export async function startAdmin(o: AdminAppOptions) {
 
   // The station's link (#598), on this same server and port, with its own check instead of the guard's.
   const verifier = createStationVerifier({ tenantId: o.identity.tenantId, audience: o.audience ?? o.identity.clientId, identities: o.identities ?? new Set(), station: storage.station, fetch: o.fetch, now: o.now });
-  const hub = createStationHub({ verifier, radio, now: o.now, log, ...o.link });
+  const record = (event: SecurityInput) => void storage.security.record(event).catch((err) => log(JSON.stringify({ records_failed: "security", error: (err as Error)?.name || "Error" })));
+  const hub = createStationHub({ verifier, radio, record, now: o.now, log, ...o.link });
   hub.attach(control.server);
 
   await new Promise<void>((resolve, reject) => {

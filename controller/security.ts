@@ -44,6 +44,9 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   auth_failure: { severity: "high", label: "Acceso rechazado al panel" },
   csrf_blocked: { severity: "high", label: "Cambio rechazado: no vino del panel (CSRF)" },
   host_blocked: { severity: "warn", label: "Pedido rechazado: no vino de una dirección propia (Host)" },
+  // from the link between the station and the admin (#598, controller/station-hub.ts and controller/station-link.ts):
+  // the reason, or the refused command's type, and nothing else of what came
+  station_link_refused: { severity: "high", label: "Conexión rechazada: no es una radio permitida" },
   // from the costs (controller/costs.ts)
   budget_daily_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del día" },
   budget_daily_100: { severity: "high", label: "Claude llegó al presupuesto del día" },
