@@ -2,6 +2,8 @@
 // bot's prompt and the public page offer only what the radio can really do, in words it reads as that very request.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { JSDOM } from "jsdom";
 import stripMessages from "../scene/strip-messages.js";
 import { understand } from "../controller/understand.ts";
 import { RoundRunner } from "../controller/round.ts";
@@ -75,4 +77,29 @@ test("C2 (#697): the template replies to what can be asked offer the same three 
   }
   // whatElse goes after the options' line within the chat's 200 characters: no longer than the text before it (#697).
   assert.ok(REPLY_DEFAULTS.whatElse.length <= 82, `${REPLY_DEFAULTS.whatElse.length} characters`);
+});
+
+const read = (file: string) => fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+
+test("C3 (#697): what the bot's prompt and the public page suggest asking for holds no change of speed", () => {
+  const prompt = read("prompts/round.md");
+  const at = prompt.indexOf("\nCatalog:\n");
+  assert.ok(at > 0, "the prompt's catalog");
+  assert.doesNotMatch(prompt.slice(0, at), /más rápido|más lento/i);
+  // How to read whoever writes them stays.
+  assert.match(prompt.slice(at), /music\.bpm: "up" \(más rápido\) or "down" \(más lento\)/);
+
+  // The example answer to "What can I ask for?" offers the three things, each as the radio reads it.
+  const answer = /"What can I ask for\?": "([^"]+)"/.exec(prompt)?.[1] ?? "";
+  const asks = (/Y para Estelita: ([^.]+)\./.exec(answer)?.[1] ?? "").split(/, | o /);
+  for (const [what, words, does] of ASKS) {
+    const phrases = asks.filter((p) => words.test(p));
+    assert.ok(phrases.length > 0, `the prompt's answer does not offer asking her ${what}: "${answer}"`);
+    for (const phrase of phrases) assert.equal(starts(phrase), does, phrase);
+  }
+
+  const ask = new JSDOM(read("site/public/index.html")).window.document.getElementById("ask");
+  assert.ok(ask, "the page's #ask");
+  assert.match(ask.textContent!, /Género:.*Onda:/s);
+  assert.doesNotMatch(ask.textContent!, /velocidad|rápido|lento/i);
 });
