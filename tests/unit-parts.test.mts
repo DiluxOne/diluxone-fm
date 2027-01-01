@@ -206,3 +206,14 @@ test("C5: each run says in its log how long its slowest files took, the slowest 
   assert.match(said[0], /^ +\d+\.\d s  tests\/slower\.test\.js$/, "a file that failed too");
   assert.match(said[1], /^ +\d+\.\d s  tests\/slow\.test\.js$/);
 });
+
+test("C6: npm test, with no part, runs the same files as all of CI's parts together, each once", () => {
+  const whole = listed();
+  assert.deepEqual(whole.map((r) => r.concurrency), [4, 1], "the files 4 at a time, then the measured ones");
+  assert.deepEqual(filesOf(whole).sort(), partsOf(PARTS).flatMap(filesOf).sort());
+  assert.deepEqual(filesOf(whole).sort(), everyFile(), "and they are every unit test file");
+  // `make pre-pr` runs them all too, through `npm run coverage`.
+  const coverage = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts.coverage as string;
+  assert.match(coverage, /&& NODE_V8_COVERAGE=coverage\/raw\/node npm test && /);
+  assert.match(fs.readFileSync(path.join(ROOT, "Makefile"), "utf8"), /\n\tnpm run coverage\n/);
+});

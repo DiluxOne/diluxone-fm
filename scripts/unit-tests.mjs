@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // The tests that measure what the music costs: they load the machine and read its time, so they run one at a time, with
-// nothing next to them, after the rest (#453), all in one part: the one with the least other work when the parts were made, by the files' real times.
+// nothing next to them, after the rest (#453), all in one part: the one with the least other work when the parts were
+// made (#695).
 const MEASURED = ["tests/music-render-cost.test.cjs", "tests/music-render-load.test.cjs"];
 const MEASURED_PART = 2;
 // The reporter that says which files took longest, as Node loads it.
