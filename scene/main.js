@@ -101,10 +101,13 @@
   let lastPeriod = null; // the period of the day as of the last frame
   function debugState() {
     const e = estelita.info();
+    const ground = (x, y) => (FM.space && FM.space.toGround ? FM.space.toGround(x, y) : {});
     return {
       target: { ...state.target },
       mode: state.mode,
-      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y, focus: e.focus, ...(e.whim && { whim: e.whim }) },
+      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y, ...ground(e.x, e.y), focus: e.focus, ...(e.whim && { whim: e.whim }) },
+      // Who walks past (#554): where they are on screen and on the ground (m), and where their body faces.
+      walkers: (life.entities || []).filter((w) => w.kind === "person" && !w.visit && !w.friendSession).map((w) => ({ id: w.id, style: w.style, dir: w.dir, heading: w.heading, x: w.x, y: w.y, ...ground(w.x, w.y) })),
       friend: FM.life.friend,
       families: FM.life.families,
       visiting: FM.life.visiting,

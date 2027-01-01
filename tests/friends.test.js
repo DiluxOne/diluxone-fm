@@ -500,6 +500,42 @@ test("put nose to rear behind her in wrestle or the ball, the friend is clear of
   }
 });
 
+// #554: the hello is no exception to "the umbrella's shade is no place for the game". Estelita sitting in the
+// shade when the friend comes off the leash trots out of it to greet, as the merged beach once caught her not.
+test("a friend unclipped while she sits in the umbrella's shade greets her out of it", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(5) });
+  const dog = FM.estelita.create({ random: seeded(6) });
+  FM.life.setDensity(0);
+  const env = { estelita: "sitting", waves: 0.5, bpm: 90, light: 1, period: "day", life };
+  let t = 0;
+  const step = () => {
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    t += FRAME;
+  };
+  for (let i = 0; i < 30 * 5; i++) step();
+  const g = FM.space.toGround(dog.info().x, dog.info().y);
+  FM.beach.UMBRELLA = FM.space.fromGround(g.X + 0.5, g.Z);
+  const u = FM.space.toGround(FM.beach.UMBRELLA[0], FM.beach.UMBRELLA[1]);
+  const shadeAt = () => {
+    const me = FM.space.toGround(dog.info().x, dog.info().y);
+    return Math.hypot(me.X - u.X, me.Z - u.Z);
+  };
+  assert.ok(shadeAt() < FM.space.FOOTPRINT.umbrellaShade, "she starts in the shade");
+  FM.life.trigger("friend");
+  let hello = false;
+  let end = null;
+  for (let i = 0; i < 30 * 90 && end === null; i++) {
+    step();
+    const f = life.friend;
+    if (f && f.phase === "hello") hello = true;
+    else if (hello) end = shadeAt();
+  }
+  assert.ok(hello && end !== null, "the friend came off the leash and greeted her");
+  assert.ok(end >= FM.space.FOOTPRINT.umbrellaShade, `the hello ended ${end.toFixed(2)} m from the umbrella, in its shade`);
+});
+
 // #589: the tug's stick is a stick. It was drawn from one dog's head to the other's, plus a quarter beyond each
 // end, so two dogs a few metres apart were joined by a line metres long. Records every stroke: its path, width.
 function strokeContext() {
