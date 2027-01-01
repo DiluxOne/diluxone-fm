@@ -62,10 +62,25 @@ test("a document runs every unit test that reads it: those that name it and thos
   assert.ok(map.smoke.unit.includes("tests/test-map.test.mts"), "a change to a test that starts reading a document runs this check");
 });
 
-test("a document gets a derived entry beside the hand entry every document has", () => {
-  const sources: Record<string, string> = { "tests/rules.test.js": 'read("AGENTS.md");\n', "AGENTS.md": "", "docs/quiet.md": "" };
-  const scans = { glob: "**/*.md", unit: ["tests/scan.test.js"], e2e: [], hand: true };
-  assert.deepEqual(deriveEntries(Object.keys(sources), [scans], { readFile: (f: string) => sources[f] ?? "" }), [{ glob: "AGENTS.md", unit: ["tests/rules.test.js"], e2e: [] }]);
+test("a document gets a derived entry beside the hand entries that match it, and a bare name reaches the folder named next to it", () => {
+  const sources: Record<string, string> = {
+    "tests/rules.test.js": 'read("AGENTS.md");\nread(path.join(ROOT, "fonts", "README.md"));\n',
+    "AGENTS.md": "",
+    "README.md": "",
+    "docs/quiet.md": "",
+    "site/fonts/README.md": "",
+    "infra/README.md": "",
+  };
+  const hand = [
+    { glob: "**/*.md", unit: ["tests/scan.test.js"], e2e: [], hand: true },
+    { glob: "site/fonts/**", unit: ["tests/fonts.test.js"], e2e: [], hand: true },
+  ];
+  const readers = (glob: string) => ({ glob, unit: ["tests/rules.test.js"], e2e: [] });
+  assert.deepEqual(deriveEntries(Object.keys(sources), hand, { readFile: (f: string) => sources[f] ?? "" }), [
+    readers("AGENTS.md"),
+    readers("README.md"),
+    readers("site/fonts/README.md"),
+  ]);
 });
 
 test("a test that names another test file in a string reads it as text, and does not load what that test loads", () => {

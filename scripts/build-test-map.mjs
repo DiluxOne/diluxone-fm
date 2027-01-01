@@ -173,12 +173,13 @@ export function deriveEntries(files, hand, opts = {}) {
   const entries = [];
   for (const f of [...files].sort()) {
     if (isTest(f)) continue;
-    if (handRes.some((re) => re.test(f))) continue;
     const hit = byFile.get(f);
+    // A document's readers are always derived, its folder's hand entry or not: tests/test-map.test.mts holds them.
     if (isDoc(f)) {
       if (hit?.unit.size) entries.push({ glob: f, unit: [...hit.unit].sort(), e2e: [] });
       continue;
     }
+    if (handRes.some((re) => re.test(f))) continue;
     if (hit && (hit.unit.size || hit.e2e.size)) {
       entries.push({ glob: f, unit: [...hit.unit].sort(), e2e: [...hit.e2e].sort() });
     } else if (SOURCE_DIRS.includes(f.split("/")[0])) {

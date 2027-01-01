@@ -10991,6 +10991,13 @@
       "e2e": []
     },
     {
+      "glob": "scene/samples/LICENSES.md",
+      "unit": [
+        "tests/samples.test.js"
+      ],
+      "e2e": []
+    },
+    {
       "glob": "scene/sfx.js",
       "unit": [
         "tests/mix.test.js",
@@ -12235,6 +12242,15 @@
         "tests/pier-catch.test.js",
         "tests/public-feed.test.mts",
         "tests/site-live.test.mts"
+      ],
+      "e2e": []
+    },
+    {
+      "glob": "site/public/fonts/README.md",
+      "unit": [
+        "tests/docs-radio-name.test.js",
+        "tests/site.test.mts",
+        "tests/test-map.test.mts"
       ],
       "e2e": []
     },
