@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { deriveEntries, mapGaps, SOURCE_DIRS, testReach } from "../scripts/build-test-map.mjs";
-import { selectTests } from "../scripts/test-select.mjs";
+import { isDoc, selectTests, UNIT_TEST } from "../scripts/test-select.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const map = JSON.parse(fs.readFileSync(path.join(ROOT, "test-map.json"), "utf8"));
@@ -34,6 +34,38 @@ test("C3: a file of the folders missing from the map, or a test the map names th
   assert.deepEqual(mapGaps(smoke, files, exists), ["smoke names tests/ghost.test.js, which does not exist"]);
   const silent = { ...map, entries: [{ glob: "scene/fonts/x.woff2", unit: [], e2e: [] }, ...map.entries] };
   assert.match(mapGaps(silent, files, exists).join("\n"), /scene\/fonts\/x\.woff2: an entry with no test says why/);
+});
+
+test("a document runs every unit test that reads it: those that name it and those that scan every document", () => {
+  const docs = files.filter(isDoc);
+  assert.ok(docs.length > 10 && docs.includes("AGENTS.md"), "the documents are read");
+  const missing: string[] = [];
+  const reach = [...testReach(files)].filter(([t]) => UNIT_TEST.test(t));
+  for (const d of docs) {
+    const { unit, e2e } = selectTests([d], map);
+    for (const [t, loaded] of reach) if (loaded.has(d) && !unit.includes(t)) missing.push(`${d}: ${t} reads it (npm run test:map)`);
+    if (d.startsWith("scene/samples/") || d.startsWith("scene/vendor/") || d.startsWith("site/public/fonts/")) continue; // its folder's hand entry
+    assert.deepEqual(e2e, [], `${d} runs no E2E spec`);
+  }
+  assert.deepEqual(missing, []);
+  for (const [d, tests] of Object.entries({
+    "AGENTS.md": ["tests/beach-log.test.mts", "tests/docs-radio-name.test.js", "tests/e2e-flows.test.mts", "tests/infra.test.mts", "tests/overlay-styles.test.js", "tests/public-feed.test.mts", "tests/type-scale.test.js", "tests/validation.test.mts"],
+    "README.md": ["tests/docs-radio-name.test.js", "tests/test-prerequisites.test.mts"],
+    "docs/SPEC.md": ["tests/bench.test.mts", "tests/docs-radio-name.test.js", "tests/privacy-urls.test.js"],
+    "infra/README.md": ["tests/docs-radio-name.test.js", "tests/infra.test.mts", "tests/tunnel.test.js"],
+    "docs/security/audit-2026-10.md": ["tests/security-audit.test.js"],
+    "docs/brand-new.md": ["tests/admin-folder.test.mts", "tests/docs-radio-name.test.js", "tests/privacy-urls.test.js"],
+  })) {
+    const { unit } = selectTests([d], map);
+    for (const t of tests) assert.ok(unit.includes(t), `${d} runs ${t}`);
+  }
+  assert.ok(map.smoke.unit.includes("tests/test-map.test.mts"), "a change to a test that starts reading a document runs this check");
+});
+
+test("a document gets a derived entry beside the hand entry every document has", () => {
+  const sources: Record<string, string> = { "tests/rules.test.js": 'read("AGENTS.md");\n', "AGENTS.md": "", "docs/quiet.md": "" };
+  const scans = { glob: "**/*.md", unit: ["tests/scan.test.js"], e2e: [], hand: true };
+  assert.deepEqual(deriveEntries(Object.keys(sources), [scans], { readFile: (f: string) => sources[f] ?? "" }), [{ glob: "AGENTS.md", unit: ["tests/rules.test.js"], e2e: [] }]);
 });
 
 test("a test that names another test file in a string reads it as text, and does not load what that test loads", () => {

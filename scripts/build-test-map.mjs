@@ -10,13 +10,14 @@
 // it (route:/control: → admin/, overlay: → scene/, site: → site/public/). Entries marked "hand": true (CSS, generated
 // files and assets by glob) are kept as written: one that names unit tests owns the files it matches; one that names
 // only E2E specs adds them to the derived entry (a spec that watches the file's drawing or its flow without naming it).
-// Documentation (*.md, the prompts aside) maps to no test; a file of the seven folders no test loads gets an entry with
+// Documentation (*.md, the prompts aside) maps to the unit tests that name it, for their checks of its text, next to the
+// hand entry of every *.md (the tests that scan them all); never to an E2E spec. A file of the seven folders no test loads gets an entry with
 // no test and its why. Test files map to themselves in the selector, so they get no entry.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { E2E_SPEC, UNIT_TEST, globRegExp, mapProblems } from "./test-select.mjs";
+import { E2E_SPEC, UNIT_TEST, globRegExp, isDoc, mapProblems } from "./test-select.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAP = path.join(ROOT, "test-map.json");
@@ -58,13 +59,16 @@ function namedIn(file, text, files, byBase) {
     const local = path.posix.normalize(path.posix.join(path.posix.dirname(file), s));
     if (files.has(local) && !local.startsWith("..")) { found.add(local); continue; }
     s = s.replace(/^(\.\.?\/)+/, "").replace(/^\//, "");
-    if (files.has(s)) { found.add(s); continue; }
+    const root = files.has(s);
+    if (root) found.add(s);
+    if (root && s.includes("/")) continue;
     const base = s.split("/").pop();
-    let hits = (byBase.get(base) ?? []).filter((f) => f === s || f.endsWith(`/${s}`));
-    if (hits.length > 1 && !s.includes("/")) {
-      // A bare name several folders hold: the folders the file also names, else all of them (a doubt runs more).
+    let hits = (byBase.get(base) ?? []).filter((f) => f.endsWith(`/${s}`));
+    if ((root || hits.length > 1) && !s.includes("/")) {
+      // A bare name several folders hold: the folders the file also names (path.join(ROOT, "infra", "README.md")), else
+      // the one at the root, else all of them (a doubt runs more).
       const named = hits.filter((f) => f.split("/").slice(0, -1).some((d) => words.has(d)));
-      if (named.length) hits = named;
+      if (named.length || root) hits = named;
     }
     for (const f of hits) found.add(f);
   }
@@ -151,14 +155,14 @@ export function flowSpecs(files, { readFile = read } = {}) {
   return out;
 }
 
-// Documentation: every *.md but the prompts, which are what Claude reads.
-const isDoc = (f) => f.endsWith(".md") && !f.startsWith("prompts/");
+// The hand entry of every document: its tests scan them all, so it adds to what is derived and owns no file.
+const EVERY_DOC = "**/*.md";
 
 // The derived entries, one per file, sorted; hand entries are matched first and kept apart.
 export function deriveEntries(files, hand, opts = {}) {
   const reach = testReach(files, opts);
   const flows = flowSpecs(files, opts);
-  const handRes = hand.filter((e) => e.unit.length).map((e) => globRegExp(e.glob));
+  const handRes = hand.filter((e) => e.unit.length && e.glob !== EVERY_DOC).map((e) => globRegExp(e.glob));
   const byFile = new Map();
   const add = (f, t) => {
     if (!byFile.has(f)) byFile.set(f, { unit: new Set(), e2e: new Set() });
@@ -168,9 +172,13 @@ export function deriveEntries(files, hand, opts = {}) {
   for (const [f, specs] of flows) for (const s of specs) add(f, s);
   const entries = [];
   for (const f of [...files].sort()) {
-    if (isTest(f) || isDoc(f)) continue;
+    if (isTest(f)) continue;
     if (handRes.some((re) => re.test(f))) continue;
     const hit = byFile.get(f);
+    if (isDoc(f)) {
+      if (hit?.unit.size) entries.push({ glob: f, unit: [...hit.unit].sort(), e2e: [] });
+      continue;
+    }
     if (hit && (hit.unit.size || hit.e2e.size)) {
       entries.push({ glob: f, unit: [...hit.unit].sort(), e2e: [...hit.e2e].sort() });
     } else if (SOURCE_DIRS.includes(f.split("/")[0])) {

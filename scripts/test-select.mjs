@@ -37,6 +37,9 @@ export const DECIDES = [
 export const UNIT_TEST = /^tests\/(.+\/)?[^/]+\.test\.(js|mts|cjs)$/;
 export const E2E_SPEC = /^e2e\/(.+\/)?[^/]+\.spec\.ts$/;
 
+// Documentation: every *.md but the prompts, which are what Claude reads.
+export const isDoc = (f) => f.endsWith(".md") && !f.startsWith("prompts/");
+
 // "controller/**/*.ts", "scene/samples/**", "e2e/*.{json,md}" → a regexp over repo-relative paths.
 export function globRegExp(glob) {
   return new RegExp(`^${globBody(glob)}$`);
@@ -111,8 +114,8 @@ export function selectTests(changedPaths, map, { exists = () => true } = {}) {
     const hits = entries.filter((e) => e.re.test(p));
     if (!hits.length) { unmapped.push({ path: p, reason: "not in the map" }); continue; }
     for (const e of hits) for (const t of [...e.unit, ...e.e2e]) choose(t, p);
-    // The smoke set comes with any code; documentation alone (every entry it matches empty) runs nothing.
-    if (!/\.md$/.test(p) || hits.some((e) => e.unit.length || e.e2e.length)) smoke = true;
+    // The smoke set comes with any code; documentation alone runs only the tests that read it, if any does.
+    if (!isDoc(p)) smoke = true;
   }
   if (unmapped.length) return { all: true, unmapped, unit: [], e2e: [], why: {} };
   if (smoke) for (const t of [...map.smoke.unit, ...map.smoke.e2e]) choose(t, "smoke");
@@ -132,7 +135,7 @@ export function describeSelection(sel) {
     if (!sel.unmapped.length) return ["every suite: the whole regression was asked for"];
     return sel.unmapped.map((u) => `unmapped: ${u.path} → every suite (${u.reason})`);
   }
-  if (!sel.unit.length && !sel.e2e.length) return ["no test chosen: the change touches only paths mapped to no test (documentation)"];
+  if (!sel.unit.length && !sel.e2e.length) return ["no test chosen: the change touches only documentation no test reads"];
   const lines = [];
   for (const [suite, list] of [["unit", sel.unit], ["e2e", sel.e2e]]) {
     lines.push(`${suite}: ${list.length ? `${list.length} chosen` : "none chosen"}`);

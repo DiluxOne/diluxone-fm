@@ -26,8 +26,22 @@ function cli(kind: string, env: Record<string, string>) {
 // The selection's outputs, as select writes them to $GITHUB_OUTPUT.
 const wantedOf = (text: string) => Object.fromEntries(text.trim().split("\n").map((l) => l.split("="))) as Record<string, string>;
 
-test("C5: a change to documentation only runs no suite, and test and coverage pass", () => {
-  const sel = selectTests(["AGENTS.md", "docs/SPEC.md", "e2e/README.md"], map);
+test("C5: documentation the tests read runs only the unit tests that read it, never the smoke set nor an E2E spec", () => {
+  const docs = ["AGENTS.md", "README.md", "docs/SPEC.md", "docs/music/research/genres.md", "e2e/README.md", "infra/README.md"];
+  const sel = selectTests(docs, map);
+  assert.deepEqual([sel.all, sel.e2e], [false, []], "no E2E spec is chosen");
+  assert.ok(sel.unit.length > 0 && sel.unit.length < 30, `a few files of the unit suite, not ${sel.unit.length}`);
+  for (const by of Object.values(sel.why) as string[][]) assert.ok(by.every((p) => docs.includes(p)), "each is there for a document, not for the smoke set");
+  const out = wantedOf(outputs(sel));
+  assert.deepEqual(out, { unit: "true", e2e: "false", all: "false" });
+  const env = { SELECT: "success", E2E: "skipped", WANT_UNIT: out.unit, WANT_E2E: out.e2e };
+  assert.equal(cli("test", { ...env, UNIT: "success" }).status, 0, "test passes with the E2E suite skipped");
+  assert.equal(cli("test", { ...env, UNIT: "failure" }).status, 1, "a document that breaks a test that reads it fails test");
+});
+
+test("C5: a change to documentation no test reads runs no suite, and test and coverage pass", () => {
+  const unread = { ...map, entries: [{ glob: "**/*.md", unit: [], e2e: [] }] };
+  const sel = selectTests(["docs/unread.md", "e2e/README.md"], unread);
   assert.equal(sel.all, false);
   assert.deepEqual([sel.unit, sel.e2e], [[], []], "no test is chosen");
   const out = wantedOf(outputs(sel));
