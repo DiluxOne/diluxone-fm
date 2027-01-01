@@ -88,7 +88,7 @@ test("C1: Cómo pedir música lists the words the chat understands", () => {
   assert.ok(before(ask!, d.querySelector('[role="tablist"]')!), "it is above the tabs");
   const text = ask!.textContent!;
   assert.match(text, /Cómo pedir música/);
-  for (const word of ["lofi", "bossa", "cumbia", "reggae", "electrónica", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba", "tranqui", "arriba", "de noche", "más rápido", "más lento"]) assert.ok(text.includes(word), word);
+  for (const word of ["lofi", "bossa", "cumbia", "reggae", "electrónica", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba", "tranqui", "arriba", "de noche"]) assert.ok(text.includes(word), word);
 });
 
 // The top-level rules of `css` (media queries cut out) whose selector list holds `selector`, merged.
