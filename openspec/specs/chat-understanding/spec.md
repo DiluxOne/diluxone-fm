@@ -34,7 +34,7 @@ The radio SHALL read a request with another dog, one or several, as a `play_frie
 #### Scenario: Several little dogs
 - **WHEN** a viewer writes "que juegue con otros perritos"
 - **THEN** the message passes the filter and starts a `play_friend` visit, with no call to Claude and no vote
-- **TEST** tests/estelita-line.test.mts::C4 (#697): "que juegue con otros perritos" passes the filter and starts a play_friend visit within 5 s, with no call to Claude and no vote
+- **TEST** tests/estelita-line.test.mts::C4 (#697): asking her to play with "otros perritos" passes the filter and starts a play_friend visit within 5 s, with no call to Claude and no vote
 
 ### Requirement: A message about breeding dogs is dropped
 The filter SHALL drop as `sexual` a message that uses "perritos" about breeding, also when the same message asks her to play with "otros perritos": only the phrase "con otros perritos" after an order to play is let through.
@@ -55,7 +55,7 @@ The factory tips, the factory "how to take part" lines, the template replies to 
 #### Scenario: A suggested phrase written in the chat
 - **WHEN** a viewer writes the phrase a tip or a line gives for playing with another dog
 - **THEN** a `play_friend` visit starts
-- **TEST** tests/suggestions.test.mts::C2 (#697): a factory tip and a how-to line ask Estelita to play with another dog, in words the radio reads as that
+- **TEST** tests/suggestions.test.mts::C2 (#697): the factory tips and the how-to lines ask Estelita to play with the ball, to run and to play with another dog, in words the radio reads as that
 
 #### Scenario: The bot's prompt and the public page
 - **WHEN** what they suggest asking for is read

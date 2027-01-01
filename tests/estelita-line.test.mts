@@ -112,18 +112,18 @@ for (const text of ["Estelita, jugá con otro perro", "que juegue con otros perr
 }
 
 // #697: "perritos" is on the filter's list about breeding dogs; asking her to play with "otros perritos" is not that.
-for (const text of ["Estelita, jugá con otros perritos", "que juegue con otros perritos", "que juegue un rato con los otros perritos"]) {
-  test(`C4 (#697): "${text}" passes the filter and starts a play_friend visit within 5 s, with no call to Claude and no vote`, () => {
+test('C4 (#697): asking her to play with "otros perritos" passes the filter and starts a play_friend visit within 5 s, with no call to Claude and no vote', () => {
+  for (const text of ["Estelita, jugá con otros perritos", "que juegue con otros perritos", "que juegue un rato con los otros perritos"]) {
     const { accepted, dropped } = filterMessages([msg("@ana", text)]);
-    assert.deepEqual([accepted.length, dropped.map((d) => d.reason)], [1, []]);
+    assert.deepEqual([accepted.length, dropped.map((d) => d.reason)], [1, []], text);
     const { runner, inputs, advance, visits } = setup({ policy: { brainOn: true } });
     runner.receive(msg("@ana", text));
     advance(4_000);
-    assert.deepEqual(visits(), ["play_friend"]);
-    assert.equal(inputs.length, 0);
-    assert.deepEqual(runner.tally.counts("music"), {});
-  });
-}
+    assert.deepEqual(visits(), ["play_friend"], text);
+    assert.equal(inputs.length, 0, text);
+    assert.deepEqual(runner.tally.counts("music"), {}, text);
+  }
+});
 
 test("C2: correr, sentate and correr from 3 viewers: she runs, holds it at least 45 s, then sits; the second correr adds no place", () => {
   const { runner, advance, states } = setup();

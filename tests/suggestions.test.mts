@@ -53,15 +53,15 @@ const ASKS: [string, RegExp, string][] = [
   ["to play with another dog", /otro perro/, "play_friend"],
 ];
 
-for (const [what, words, does] of ASKS) {
-  test(`C2 (#697): a factory tip and a how-to line ask Estelita ${what}, in words the radio reads as that`, () => {
+test("C2 (#697): the factory tips and the how-to lines ask Estelita to play with the ball, to run and to play with another dog, in words the radio reads as that", () => {
+  for (const [what, words, does] of ASKS) {
     for (const [name, lines] of [["the tips", TIPS], ["the how-to lines", HOWTO]] as const) {
       const phrases = lines.filter((l) => /^Pedile a Estelita/.test(l)).flatMap(quoted).filter((p) => words.test(p));
       assert.ok(phrases.length > 0, `${name}: none asks her ${what}`);
       for (const phrase of phrases) assert.equal(starts(phrase), does, `${name}: "${phrase}"`);
     }
-  });
-}
+  }
+});
 
 // The template replies name her next to what she can do, so a viewer may copy the order of the words too: "que corra
 // Estelita" and "que juegue Estelita con la pelota" are read, "que Estelita juegue con la pelota" is not.
