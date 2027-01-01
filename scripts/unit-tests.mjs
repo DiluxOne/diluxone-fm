@@ -14,9 +14,11 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // The tests that measure what the music costs: they load the machine and read its time, so they run one at a time, with
-// nothing next to them, after the rest (#453), all in one part: the one with the least other work, chosen once.
+// nothing next to them, after the rest (#453), all in one part: the one with the least other work when the parts were made, by the files' real times.
 const MEASURED = ["tests/music-render-cost.test.cjs", "tests/music-render-load.test.cjs"];
-const MEASURED_PART = 1;
+const MEASURED_PART = 2;
+// The reporter that says which files took longest, as Node loads it.
+const SLOWEST = new URL("slowest-files.mjs", import.meta.url).href;
 // How many of the other files run at once.
 const CONCURRENCY = 4;
 
@@ -59,7 +61,8 @@ function parse(args) {
 
 // Whether every test of the run passed.
 function passed(run) {
-  const args = ["--test", `--test-concurrency=${run.concurrency}`, ...run.files];
+  const reporters = ["spec", SLOWEST].flatMap((name) => [`--test-reporter=${name}`, "--test-reporter-destination=stdout"]);
+  const args = ["--test", `--test-concurrency=${run.concurrency}`, ...reporters, ...run.files];
   const r = spawnSync(process.execPath, args, { cwd: ROOT, stdio: "inherit" });
   if (r.error) console.error(`unit tests: node did not run: ${r.error.message}`);
   return r.status === 0;

@@ -167,3 +167,42 @@ test("C2: a part with no file says so and passes", (t) => {
   assert.match(r.out, /part 2 of 2: no test file/);
   assert.deepEqual(ran(dir), []);
 });
+
+// The longest tests are divided, one piece a file, by the start of their files' names (#695; the live-day runs since
+// #407). In the sorted names the pieces of one are neighbours, so the deal in turns puts them in different parts.
+const DIVIDED = { "tests/clock-hours-": 3, "tests/repro/issue-646": 2, "tests/body-overlap-live-day-": 3, "tests/stuck-live-day-": 3, "tests/stuck-busy-day-": 2, "tests/life-leash-": 4 };
+
+test("C5: the pieces of a long test are spread over the parts, never two in one part", () => {
+  const parts = partsOf(PARTS).map(filesOf);
+  for (const [name, pieces] of Object.entries(DIVIDED)) {
+    const held = parts.map((files) => files.filter((f) => f.startsWith(name)).length);
+    assert.equal(held.reduce((a, b) => a + b), pieces, `${name}: its pieces`);
+    assert.ok(Math.max(...held) <= Math.ceil(pieces / PARTS), `${name}: ${held.join(", ")} pieces in each part`);
+  }
+});
+
+test("C5: the two files that share the 60 seeds of #646 run them all, once each", async () => {
+  const helper = path.join(ROOT, "tests/helpers/friends-geometry.mts");
+  assert.ok(fs.existsSync(helper), "the seeds are divided");
+  const { seedsOf } = await import("./helpers/friends-geometry.mts");
+  const seeds = ["issue-646", "issue-646-2"].flatMap((f) => {
+    const share = /seedsOf\((\d+)\)/.exec(fs.readFileSync(path.join(ROOT, `tests/repro/${f}.test.mts`), "utf8"))?.[1];
+    return seedsOf(Number(share));
+  });
+  assert.deepEqual(seeds, Array.from({ length: 60 }, (_, i) => i + 1));
+});
+
+test("C5: each run says in its log how long its slowest files took, the slowest first, 10 at most", (t) => {
+  const small = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`tests/small-${i}.test.js`, logs(`small-${i}`)]));
+  const { run } = sandbox(t, { ...small, "tests/slow.test.js": logs("slow", { ms: 2500 }), "tests/slower.test.js": logs("slower", { ms: 5000, ok: false }) });
+  const r = run();
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /small-0/, "the tests' own report is still there");
+  const lines = r.out.split("\n");
+  const from = lines.findIndex((l) => l === "Slowest test files:");
+  assert.ok(from >= 0, r.out);
+  const said = lines.slice(from + 1).filter((l) => /^ +\d+\.\d s  /.test(l));
+  assert.equal(said.length, 10, r.out);
+  assert.match(said[0], /^ +\d+\.\d s  tests\/slower\.test\.js$/, "a file that failed too");
+  assert.match(said[1], /^ +\d+\.\d s  tests\/slow\.test\.js$/);
+});
