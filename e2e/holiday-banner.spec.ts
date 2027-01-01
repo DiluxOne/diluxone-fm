@@ -125,7 +125,8 @@ test("#692 C5: Cartel de fiesta puts two texts on the scene in their color with 
 
     await page.goto(`${stack.controlUrl}/#/al-aire`);
     const card = page.locator("#holiday-settings");
-    await expect(card.getByRole("heading", { name: "Cartel de fiesta" })).toBeVisible();
+    await expect.poll(() => page.locator('section.page[data-page="al-aire"] .card h2').allTextContents(), { message: "Al aire's cards" }).toContain("Cartel de fiesta");
+    await expect(card).toBeVisible();
     await page.waitForLoadState("networkidle");
     const enabled = card.locator("#holiday-enabled");
     const texts = card.locator("#holiday-texts");

@@ -2,9 +2,12 @@
 // Administración's one save model (#527), and its line says what the saved banner does now, like the scene's own rule.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { openSimulator, settle } = require("./helpers/simulator-page");
 const rules = require("../scene/holiday-banner.js");
 
+const PAGE = fs.readFileSync(path.join(__dirname, "..", "admin", "index.html"), "utf8");
 const OFF = rules.defaults();
 const ON = { enabled: true, texts: ["¡Feliz 2027!", "¡Feliz Año Nuevo!"], color: "celeste", from: "2027-01-01", to: "2027-01-03" };
 // A moment in Argentina (UTC−3).
@@ -19,6 +22,7 @@ const LINE = {
 
 // The page with the card over `saved`; the server answers what `post` says, and by default saves and pushes the change.
 function open({ saved = OFF, now = NEW_YEAR, post } = {}) {
+  assert.ok(PAGE.includes('<script src="holiday-settings.js"></script>'), "the page loads the card's script");
   const handlers = {};
   const app = { state: { settings: { holidayBanner: structuredClone(saved) }, settingsDefaults: { holidayBanner: rules.defaults() } }, on: (event, fn) => (handlers[event] = fn) };
   const push = (holidayBanner) => {
