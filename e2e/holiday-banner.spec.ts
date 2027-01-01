@@ -57,7 +57,7 @@ function measure(page: Page) {
     const ink = ctx.measureText("¡¿ÁÉÍÓÚÑÜgjpqy!?");
     return {
       pill: box(document.getElementById("live")!), line: box(line), lineShown: !line.hidden, lineColor: getComputedStyle(line).color,
-      lineMargin: parseFloat(getComputedStyle(line).marginTop), banner, text, inside: banner.right - text.left,
+      banner, text, inside: banner.right - text.left,
       size: parseFloat(style.fontSize), color: style.color,
       ink: { above: ink.fontBoundingBoxAscent - ink.actualBoundingBoxAscent, below: ink.fontBoundingBoxDescent - ink.actualBoundingBoxDescent, line: ink.fontBoundingBoxAscent + ink.fontBoundingBoxDescent },
     };
@@ -83,4 +83,24 @@ test("#690 C2: the holiday banner sits under the weather line, as wide as the pi
   await page.waitForTimeout(2000);
   const later = await measure(page);
   expect(later.text.left, "the text further to the left").toBeLessThan(at.text.left);
+});
+
+test("#690 C3: with no weather reading the holiday banner sits right under the pill, where the weather line would", async ({ page }) => {
+  await openScene(page, false);
+  const at = await measure(page);
+  expect(at.lineShown, "no weather line").toBe(false);
+  // Where the weather line would be: shown with a reading and measured in one task, then hidden again.
+  const line = await page.evaluate(() => {
+    const node = document.getElementById("weather-line")!;
+    node.textContent = (window as any).FM.weatherModel.lineText({ temperature: 20, description: "parcialmente nublado" });
+    node.hidden = false;
+    const gap = node.getBoundingClientRect().top - document.getElementById("live")!.getBoundingClientRect().bottom;
+    node.hidden = true;
+    node.textContent = "";
+    return gap / (document.getElementById("stage")!.getBoundingClientRect().width / 1280);
+  });
+  expect(line, "the weather line is under the pill").toBeGreaterThanOrEqual(0);
+  expect(Math.abs(at.banner.top - at.pill.bottom - line), "the weather line's distance under the pill").toBeLessThanOrEqual(0.5);
+  expect(Math.abs(at.banner.left - at.pill.left), "the left edge on the pill's").toBeLessThanOrEqual(2);
+  expect(Math.abs(at.banner.right - at.pill.right), "the right edge on the pill's").toBeLessThanOrEqual(2);
 });

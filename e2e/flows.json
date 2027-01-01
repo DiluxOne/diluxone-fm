@@ -995,7 +995,8 @@
       "a greeting to Estelita has her react in the scene: FM.debug reports it while she is awake (#514 C4)"
     ],
     "overlay:#holiday-banner": [
-      "#690 C2: the holiday banner sits under the weather line, as wide as the pill, and its text moves left"
+      "#690 C2: the holiday banner sits under the weather line, as wide as the pill, and its text moves left",
+      "#690 C3: with no weather reading the holiday banner sits right under the pill, where the weather line would"
     ],
     "overlay:#live": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
