@@ -1,11 +1,16 @@
 // The holiday banner's setting (#691): `holidayBanner` in the station's settings, saved with POST /api/settings. What is
-// refused and in which words, and how Seguridad names a change.
+// refused and in which words, how Seguridad names a change, and how saved settings load.
 import test from "node:test";
 import assert from "node:assert/strict";
 import messages from "../scene/messages.js";
 import rules from "../scene/holiday-banner.js";
+import type { HolidayBanner } from "../controller/holiday-banner.ts";
 import { settingsChangeText } from "../controller/settings-change.ts";
+import { DEFAULTS, factoryDefaults, mergeSettings, SettingsStore } from "../controller/settings.ts";
+import { DEFAULT_STATION } from "../controller/store/migrations.ts";
+import { SettingsRepo } from "../controller/store/settings-repo.ts";
 import { ADMIN_NOW, adminServer } from "./helpers/admin-server.mts";
+import { openMigratedDb } from "./helpers/pg.mts";
 
 const SAVED = { enabled: true, texts: ["¡Feliz 2027!", "¡Feliz Año Nuevo!"], color: "celeste", from: "2027-01-01", to: "2027-01-03" };
 
@@ -89,4 +94,49 @@ test("C6: Seguridad names what changed in the banner, the texts only as a count"
   const text = settingsChangeText(event.details.changes);
   assert.equal(text, "Cartel de fiesta: apagado → prendido; Textos del cartel: 0 → 2; Color del cartel: dorado → celeste; Primer día del cartel: sin fecha → 2027-01-01; Último día del cartel: sin fecha → 2027-01-03");
   assert.ok(!JSON.stringify(event.details).includes("Feliz"), "never a text");
+});
+
+const JANUARY_2 = Date.parse("2027-01-02T12:00:00-03:00");
+
+// A station whose row holds `document`, as a start of the radio finds it.
+async function startWith(document: unknown) {
+  const db = await openMigratedDb();
+  const repo = new SettingsRepo(db, DEFAULT_STATION);
+  await repo.insertIfEmpty(document, "dilo@example.com");
+  const lines: string[] = [];
+  const store = await SettingsStore.open({ db, station: DEFAULT_STATION, log: (line) => lines.push(line) });
+  await store.flush();
+  return { store, lines, row: async () => (await repo.read())! };
+}
+
+test("C7: settings saved before the banner load as they are, with it off and nothing at the top right", async () => {
+  const { holidayBanner: _none, ...older } = mergeSettings(DEFAULTS, { rounds: { repliesPerDay: 123 }, mix: { musicDb: -3 }, beach: { peopleMax: 2 } });
+  const { store, lines, row } = await startWith(older);
+  const { holidayBanner, ...rest } = store.get();
+  assert.deepEqual(rest, older, "every other setting as it was");
+  assert.deepEqual(holidayBanner, rules.defaults());
+  assert.equal(holidayBanner.enabled, false);
+  assert.equal(rules.shown(holidayBanner, JANUARY_2), false);
+  assert.equal(store.rev(), 1, "no write of its own");
+  assert.deepEqual((await row()).data, older);
+  assert.deepEqual(lines, []);
+  assert.deepEqual(factoryDefaults().holidayBanner, rules.defaults(), "what Valores de fábrica fills in");
+});
+
+test("C7: a saved banner that is no longer valid loads off, and every other setting stays", async () => {
+  const good = mergeSettings(DEFAULTS, { rounds: { repliesPerDay: 123 }, holidayBanner: SAVED as HolidayBanner });
+  const { holidayBanner: _saved, ...others } = good;
+  for (const bad of [{ ...SAVED, texts: ["Feliz año con Amar Azul"] }, { ...SAVED, to: "2026-12-31" }, null, "¡Feliz 2027!"]) {
+    const { store, lines, row } = await startWith({ ...good, holidayBanner: bad });
+    const { holidayBanner, ...rest } = store.get();
+    assert.deepEqual(rest, others, JSON.stringify(bad));
+    assert.deepEqual(holidayBanner, rules.defaults(), JSON.stringify(bad));
+    assert.deepEqual(lines, ["settings: the saved holiday banner is no longer valid, back to off"], "no text in the log");
+    const saved = await row();
+    assert.deepEqual((saved.data as any).holidayBanner, rules.defaults(), "and the row says so");
+    assert.equal(saved.updatedBy, "system");
+  }
+  const { store, lines } = await startWith(good);
+  assert.deepEqual(store.get().holidayBanner, SAVED, "a valid one stays");
+  assert.deepEqual(lines, []);
 });

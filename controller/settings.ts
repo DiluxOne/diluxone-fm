@@ -703,6 +703,9 @@ function loadSaved(raw: unknown, defaults: Settings, options: { target?: Target;
   // default rather than losing the whole file (#529).
   const pilotReset = sceneAutopilot.tableErrors(merged.autopilot, sceneGenres.ORDER).length > 0;
   if (pilotReset) merged.autopilot = clone(AUTOPILOT_DEFAULTS);
+  // A holiday banner that no longer passes (an artist added to the catalog since) goes back to off the same way (#691).
+  const bannerReset = holidayBannerErrors(merged.holidayBanner).length > 0;
+  if (bannerReset) merged.holidayBanner = holidayBannerDefaults();
   // A reply still holding its default from before #562 (an order: "Para la próxima: escribí …") gets today's.
   const replies = withCurrentReplies(merged.replies);
   merged.replies = replies.value;
@@ -725,7 +728,8 @@ function loadSaved(raw: unknown, defaults: Settings, options: { target?: Target;
   if (replies.replaced.length) log?.(`settings: reply text(s) moved to the new default: ${replies.replaced.join(", ")}`);
   if (retiredKeys.length) log?.(`settings: retired reply text dropped: ${retiredKeys.join(", ")}`);
   if (pilotReset) log?.("settings: the autopilot table no longer fit the catalog, back to its default");
-  const changed = Boolean(pilotReset || replies.replaced.length || retiredKeys.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged));
+  if (bannerReset) log?.("settings: the saved holiday banner is no longer valid, back to off");
+  const changed = Boolean(pilotReset || bannerReset || replies.replaced.length || retiredKeys.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged));
   return { settings: check.settings, shortened: short.shortened, changed };
 }
 
