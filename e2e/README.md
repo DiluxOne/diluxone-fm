@@ -84,7 +84,7 @@
 
 ## The stack
 
-`stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory and its own fake brain, and stops them after the spec. Every spec starts its stacks in `beforeAll` or in a test and stops them in `afterAll` or that test (`tests/e2e-parallel.test.mts` checks it), so spec files run on several workers at once (`playwright.config.ts`: `FM_E2E_WORKERS`, else three quarters of the cores, 2 to 4) while the tests inside a file stay serial on its one stack. A start that lost a port to another worker (`EADDRINUSE`, `helpers/ports.ts`) is retried once with fresh ports.
+`stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory and its own fake brain, and stops them after the spec. Every spec starts its stacks in `beforeAll` or in a test and stops them in `afterAll` or that test (`tests/e2e-parallel.test.mts` checks it), so spec files run on several workers at once (`playwright.config.ts`: `FM_E2E_WORKERS`, else three quarters of the cores, 2 to 4) while the tests inside a file stay serial on its one stack. `music.spec.ts` (#462) is its own project, `music`, the last one, so it comes after every other spec file (in the last part with `--shard`), and it waits up to 10 minutes for the ones still running to end (`helpers/others-running.ts`): its silences are measured on the browser's audio thread, which other workers' stacks would starve. Its limits are wall-clock, so it skips itself, with the reason in the report, when the page's `clockRatio` stays under 0.9 for 60 s before it measures (`helpers/slow-clock.mts`). A start that lost a port to another worker (`EADDRINUSE`, `helpers/ports.ts`) is retried once with fresh ports.
 
 `startAdminProcess` starts the admin on its own (#598) the same way, and gives the page's address, a signed-in user's token and a station's.
 
@@ -109,3 +109,5 @@ The specs wait on the event that makes their state true, never a fixed `waitForT
 By default the brain is `e2e/bin/claude`, a deterministic stand-in placed first on `PATH`. The controller spawns it with the same flags and clean environment as the real CLI. It answers from keyword rules within the validation limits. It reads its mode (`ok`, `fail`, `usage-limit`) from `$CLAUDE_CONFIG_DIR/mode` and logs every input to `calls.jsonl`, so tests can count brain calls.
 
 `FM_E2E_REAL_BRAIN=1 npm run e2e` uses the real `claude` with your logged-in subscription instead. Scenarios that need a deterministic answer are skipped, and timeouts are longer.
+
+`FM_E2E_LONG=1 npm run e2e -- e2e/music.spec.ts` also runs the music's ten-minute test (#462, C5: the autopilot's music never silent over 2 s). Without it that test is not declared, so the E2E job keeps its length and the report shows no skipped case for it; a nightly run would set it.
