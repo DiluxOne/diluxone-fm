@@ -640,6 +640,11 @@ export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; ta
 // The records' database (#597): the station's row of station_settings, and the old settings.json imported once.
 export type SettingsOpenOptions = Omit<SettingsStoreOptions, "file"> & { db: Db; station: string; legacyFile?: string };
 export type WriteOptions = { rev?: number; by?: string };
+// A change to the settings, or one worked out from the document it is applied over.
+export type PatchOf = SettingsPatch | ((current: Settings) => SettingsPatch);
+
+// What a stale or missing settings revision answers (#597), in the admin's words.
+export const STALE_SETTINGS = "Otro administrador guardó cambios. Recargá la página.";
 
 // A save that carries a revision the row has moved past: refused, nothing changed (#597, the API's 409).
 export class StaleRevision extends Error {
@@ -734,6 +739,10 @@ export class SettingsStore extends EventEmitter {
   #repo: SettingsRepo | null = null;
   // The database writes, one after another in the order the changes were made.
   #queue: Promise<unknown> = Promise.resolve();
+  // Writes queued and not finished yet, and how many times the document was read again from the row (#598): a write
+  // made over an older document than the one in memory never goes out.
+  #pending = 0;
+  #epoch = 0;
   // Where it runs: its factory defaults are the target's (factoryDefaults).
   readonly target: Target;
 
@@ -805,14 +814,24 @@ export class SettingsStore extends EventEmitter {
   // Throws with every reason when the result would be invalid, and StaleRevision when `rev` is given and is not the
   // current one; nothing changes then. Applies in memory at once (the radio reads it synchronously) and queues the
   // database write; `save` waits for it.
-  update(patch: SettingsPatch, options: WriteOptions = {}): Settings {
+  //
+  // `patch` may be a function of the current document: the radio's own changes to a list (an automatic block) are
+  // worked out again when they are applied over a document another process saved meanwhile.
+  update(patch: PatchOf, options: WriteOptions = {}): Settings {
+    return this.#change(patch, options, true);
+  }
+
+  #change(patch: PatchOf, options: WriteOptions, again: boolean): Settings {
     if (options.rev !== undefined && options.rev !== this.#rev) throw new StaleRevision(this.#rev);
-    const check = validateSettings(stampBlocked(mergeSettings(this.#current, patch), this.#now()));
+    const merged = mergeSettings(this.#current, typeof patch === "function" ? patch(this.get()) : patch);
+    const check = validateSettings(stampBlocked(merged, this.#now()));
     if (!check.ok) throw new RangeError(check.errors.join("; "));
     const problem = this.#check?.(check.settings, this.#current);
     if (problem) throw new RangeError(problem);
     this.#current = check.settings;
-    this.#last = this.#persist(options.by || "system");
+    const by = options.by || "system";
+    // Only the radio's own changes get a second try over what another process saved (#598): an admin's is refused.
+    this.#last = this.#persist(by, by === "system" && again ? patch : undefined);
     this.emit("change", this.get());
     return this.get();
   }
@@ -821,18 +840,40 @@ export class SettingsStore extends EventEmitter {
 
   // An admin's save: update, then wait until the database holds it. When the database refuses it, memory goes back to
   // what the database holds and the error is thrown.
-  async save(patch: SettingsPatch, options: WriteOptions = {}): Promise<Settings> {
+  async save(patch: PatchOf, options: WriteOptions = {}): Promise<Settings> {
     const out = this.update(patch, options);
     await this.#last;
     return out;
   }
 
-  // Waits for every queued database write (the tests, and a clean stop).
+  // Waits for every queued database write (the tests, and a clean stop), a second try included.
   async flush(): Promise<void> {
-    await this.#queue.catch(() => {});
+    let seen: Promise<unknown> | null = null;
+    while (seen !== this.#queue) {
+      seen = this.#queue;
+      await seen.catch(() => {});
+    }
   }
 
-  #persist(by: string): Promise<void> {
+  // The row read again, after the writes already queued (#598: the admin and the station both write it). A newer
+  // revision replaces what is in memory and is announced like any change; true when it did. With a write queued
+  // meanwhile it leaves the row to that write, which finds out by itself. Rejects when the database cannot be read.
+  refresh(): Promise<boolean> {
+    if (!this.#repo) return Promise.resolve(false);
+    const repo = this.#repo;
+    const read = this.#queue.catch(() => {}).then(async () => {
+      const row = await repo.read();
+      if (!row || this.#pending > 0 || row.version === this.#rev) return false;
+      this.#epoch++;
+      this.#apply(row.data, row.version, true);
+      return true;
+    });
+    this.#queue = read;
+    read.catch(() => {});
+    return read;
+  }
+
+  #persist(by: string, again?: PatchOf): Promise<void> {
     if (!this.#repo) {
       this.#save();
       this.#rev++;
@@ -841,21 +882,30 @@ export class SettingsStore extends EventEmitter {
     const repo = this.#repo;
     const data = clone(this.#current);
     const expected = this.#rev;
+    const epoch = this.#epoch;
     this.#rev++;
+    this.#pending++;
     const write = this.#queue.catch(() => {}).then(async () => {
       try {
-        const version = await repo.write(data, expected, by, this.#now());
-        if (version !== null) return;
-        // Another process saved this station's settings: what the database holds wins, and this change is lost.
-        this.#log?.("settings: the database moved on; reloaded");
-        await this.#reload();
-        throw new StaleRevision(this.#rev);
+        // Once the document was read again, a write made over the older one would put the old values back.
+        if (epoch === this.#epoch) {
+          const version = await repo.write(data, expected, by, this.#now());
+          if (version !== null) return;
+          // Another process saved this station's settings: what the database holds wins.
+          this.#log?.("settings: the database moved on; reloaded");
+          await this.#reload();
+        }
+        if (again === undefined) throw new StaleRevision(this.#rev);
+        // The radio's own change is applied once more, over what the database holds; its write is queued after this one.
+        this.#change(again, { by }, false);
       } catch (err) {
         if (!(err instanceof StaleRevision)) {
           this.#log?.(`settings: database write failed (${(err as Error)?.name || "Error"})`);
           await this.#reload().catch(() => {});
         }
         throw err;
+      } finally {
+        this.#pending--;
       }
     });
     this.#queue = write;
@@ -865,7 +915,9 @@ export class SettingsStore extends EventEmitter {
 
   async #reload(): Promise<void> {
     const row = await this.#repo!.read();
-    if (row) this.#apply(row.data, row.version, true);
+    if (!row) return;
+    this.#epoch++;
+    this.#apply(row.data, row.version, true);
   }
 
   #save(): void {

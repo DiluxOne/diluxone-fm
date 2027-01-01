@@ -23,6 +23,7 @@
     "dev": "node controller/simulate.ts",
     "dev:site": "node scripts/dev-site.mjs",
     "control": "node controller/control.ts",
+    "admin": "node controller/admin-server.ts",
     "bench:brain": "node controller/bench.ts",
     "eval:understanding": "node controller/eval-understanding.ts",
     "coverage": "rm -rf coverage && NODE_V8_COVERAGE=coverage/raw/node npm test && COVERAGE=1 NODE_V8_COVERAGE=coverage/raw/node npm run e2e && npm run coverage:report",

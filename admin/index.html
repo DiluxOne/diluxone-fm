@@ -17,6 +17,8 @@
         <a href="#/inicio" data-view="admin"><span class="long">Administración</span><span class="short">Admin</span></a>
         <a href="#/laboratorio" data-view="lab"><span class="long">Laboratorio</span><span class="short">Lab</span></a>
       </nav>
+      <!-- The admin on its own (#598): the station this page looks at and whether it is connected -->
+      <span id="station-tag" class="badge station-tag" hidden><span class="dot"></span><span id="station-name" class="station-name"></span><span id="station-link" class="station-link"></span></span>
       <span id="env-tag" class="env-tag" title="Entorno de este proceso">…</span>
     </div>
   </header>
@@ -47,6 +49,7 @@
     </nav>
 
     <main id="content" class="content" tabindex="-1">
+      <p id="station-note" class="station-note" role="status" hidden></p>
       <!-- Inicio -->
       <section class="page" data-page="inicio" hidden>
         <div class="page-head">

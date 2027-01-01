@@ -28,6 +28,11 @@
   const card = (title, value, detail, tone, href, todo, tech) => ({ title, value, detail: detail || "", tone: tone || "", href, todo: tone === "warn" || tone === "danger" ? todo : null, tech: tech || null });
 
   const CARDS = {
+    // The admin on its own (#598): whether the station is connected to it. Shown only there, first.
+    station: (s) =>
+      s.connected
+        ? card("Radio", "Conectada", `${s.id} manda su estado en vivo.`, "ok", "#/monitor")
+        : card("Radio", "Sin conexión", `${s.id} no está conectada al panel: no se sabe qué hace ahora. Los ajustes, los registros y la biblioteca andan igual.`, "warn", "#/monitor", "Fijate si la transmisión sigue en YouTube; la radio se vuelve a conectar sola."),
     // The emergency door (FM_ALLOW_LOCAL_UNTIL): shown only while it is open.
     door: (d, f) =>
       card("Puerta local de emergencia", `Abierta hasta ${f.dateTime(d.until)}`, "Cualquier proceso de la VM entra sin Cloudflare Access hasta esa hora.", "danger", "#/seguridad",
@@ -55,6 +60,8 @@
     // The chat and, on its card, the silence it warns at (settings.youtube.silentWarnHours).
     chat: (c) => {
       const source = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[c.source] || c.source;
+      // The station is not connected (#598): nobody knows how its chat is.
+      if (c.source === "unknown") return card("Chat de YouTube", "Sin datos", "La radio no está conectada al panel.", "", "#/chat");
       const silence = c.silentWarnHours ? ` Avisa si pasan ${hours(c.silentWarnHours)} h sin mensajes con gente mirando.` : "";
       return card("Chat de YouTube", c.connected ? "Conectado" : "Desconectado", `Fuente: ${source}.${silence}`, c.connected ? "ok" : "warn", "#/chat",
         "Revisá en YouTube Studio que la transmisión esté en vivo con el chat abierto.");
@@ -160,7 +167,7 @@
         "infra/deploy.sh revisa main 5 minutos después de cada revisión (fm-deploy.timer). Fijar, soltar y volver atrás a mano: infra/README.md, \"Deploys\".");
     },
     storage: (db, f) =>
-      card("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${f.megabytes(db.bytes)} de ${f.n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${f.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/datos",
+      card("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${f.megabytes(db.bytes)} de ${f.n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${f.dateTime(db.lastBackup.at)}` : db.lastBackup === undefined ? "la copia la hace la radio" : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/datos",
         "Bajá cuántos días se guardan los registros o subí el aviso en Datos y retención."),
   };
   const KINDS = Object.keys(CARDS);
