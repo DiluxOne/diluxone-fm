@@ -423,7 +423,8 @@
   // bend, shoulder, hip (the headings), dx, dz (how far it moved since the last frame, units on the ground) }. It
   // gives the pose back with the paws where they are; a paw is then [f, h, l], l sideways from its leg's plane.
   function createStepper() {
-    // at: [x, z] of the toes on the ground from the point under the dog, h above it; off: the joint's offset from the still pose.
+    // at: [x, z] of the toes on the ground from the point under the dog, h above it; off: the joint's offset from the
+    // still pose; rest: what is left between the paw and the pose when a turn ends, fading.
     const paws = PAWS.map((p) => ({ ...p, at: null, h: 0, off: [0, 0], rest: null }));
     let on = false;
     let swing = null; // the pair in the air: { pair, k: 0..1, lift }
@@ -2376,7 +2377,6 @@
       spring(dog.stoop, dog.picking && onDune(...dog.picking)[0] + onDune(dog.x, dog.y)[0] > 0 ? 1 : 0, dt, 40, 12);
       const stoop = clamp01(dog.stoop.x);
       if (stoop > 0.001) pose = mixPose(pose, { ...pose, hip: BOW.hip, tilt: BOW.tilt, fl: BOW.fl, fr: BOW.fr, pastL: BOW.pastL, pastR: BOW.pastR }, stoop);
-      dog.pose = pose;
 
       // ---- headings: shoulders lead, hips follow, the head leads them all ---------------------------
       spring(dog.bend, turnBend(dog.omega), dt, 30, 9);
