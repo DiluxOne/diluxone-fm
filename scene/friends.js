@@ -668,8 +668,8 @@
             if ((dist(w, r.wp) < 0.6 && dist(her, fr) < 1.6) || t - r.runSince > TUG_RUN_MAX_MS) grabStick(r, t, env, her, fr);
           }
           // Walking in to the grab, one dog carries it (she brings it, or the last winner keeps it) until the mouths
-          // are close enough to hold it both: never a stick between two dogs further apart than it.
-          const holdable = gap !== null && gap <= (1 + STICK_DRIFT) * STICK_M;
+          // are close enough to hold it both, the next frame too: never a stick between two dogs further apart than it.
+          const holdable = gap !== null && gap + s.mouthsPart <= (1 + STICK_DRIFT) * STICK_M;
           s.stick = r.mode === "run" || (r.mode === "grab" && !holdable) ? r.winner || "her" : "between";
           if (r.mode !== "run") {
             // Each on the side it already is, so nobody walks round the other; the friend's spot is taken from
@@ -1039,7 +1039,10 @@
       // Asleep (the automatic ones only come while she is awake) or someone waiting for a visit: wrap up.
       if (s.phase === "play" && !s.wake && dogInfo.asleep) s.leaveEarly = true;
       if (s.leaveEarly && s.phase === "play" && s.routine.name !== "rest") s.routine.until = Math.min(s.routine.until, t);
+      const mouthsWere = s.mouthGap;
       s.mouthGap = measureMouths(dogInfo, fr);
+      // How much further apart they went in this frame.
+      s.mouthsPart = s.mouthGap !== null && Number.isFinite(mouthsWere) ? Math.max(0, s.mouthGap - mouthsWere) : 0;
       // Both standing (the friend not walking, she not walking): the mouths can be read. Not whether the friend is
       // within its spot's reach: its last steps onto its end of the stick take it there, and the spot follows.
       // And the friend turned to her, its mouth toward hers: read mid-turn, the gap would misplace its spot.

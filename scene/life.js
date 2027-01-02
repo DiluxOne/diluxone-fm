@@ -2009,7 +2009,8 @@
       } else p.blockedSince = p.creep = null;
       // One heading drives the whole body. To face the dog (or turn back to their way) they turn on the spot in steps
       // (#703, FM.human footSteps), and they only walk once they face where they go: never sideways or backwards. A
-      // way to walk, a throw, a ball to pick up and a crouch need the very facing; anything else within a look leaves the feet where they are.
+      // way to walk, a throw, a ball to pick up and a crouch need the very facing; anything else within a look leaves the
+      // feet where they are.
       const travel = p.dir === 1 ? 0 : Math.PI;
       // A passer-by walks to the row it keeps (a lane round someone, its own lane): it faces a little toward it
       // (#554). A visit or a friend's owner walks to their spot by her as before.
@@ -2075,7 +2076,10 @@
       if (near) {
         const toHer = Math.atan2((dogInfo.y - p.y) / FM.estelita.K, dogInfo.x - p.x);
         to = clamp(off(p.heading, toHer), -LOOK_MAX, LOOK_MAX);
-      } else if (!passer && p.face !== null && !(p.sit > 0.5)) to = clamp(off(p.heading, p.face), -LOOK_MAX, LOOK_MAX); // the head first, and alone when it is enough (#703)
+      } else if (!passer && p.face !== null && !(p.sit > 0.5)) {
+        // Whom they face: the head first, and the head alone when that is enough (#703).
+        to = clamp(off(p.heading, p.face), -LOOK_MAX, LOOK_MAX);
+      }
       p.lookTurn = lerp(p.lookTurn || 0, to, 1 - Math.exp(-dt * 4));
       if (!passer) return;
       // The wave once per pass, as a greeting's short gesture (greetWave: its own little stream).

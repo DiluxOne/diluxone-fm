@@ -406,7 +406,8 @@
   const STEP_LIFT = 0.035; // how high, in shares of the height
   const OPEN_RAD = 0.8; // how far ahead of the body a foot comes down in a turn
   const TWIST_RAD = 0.95; // the most the body turns over a foot on the ground
-  const STEP_OFF = { far: [0.05, 0.3], near: [0.008, 0.1] }; // out of place from which a foot steps, [share of H, rad]: on the move, and to end standing
+  // Out of place from which a foot steps, [share of H, rad]: on the move, and to end standing.
+  const STEP_OFF = { far: [0.05, 0.3], near: [0.008, 0.1] };
   const FAST = 900; // units/s: nobody walks or runs faster; a frame that says so put them somewhere else
   const STRAY = 0.35; // a foot further than this (share of H) from its place was not walked there: it is put back
   const CROUCH_F = 0.05; // crouched, one foot this much ahead and the other behind (share of H)
@@ -455,8 +456,8 @@
       on = true;
     }
 
-    // o: { heading, dx, dz (how far they moved since the last frame), crouch (0..1), busy (another move has their feet), air (off the
-    // ground: a jump, afloat; the feet go along with them) }.
+    // o: { heading, dx, dz (how far they moved since the last frame), crouch (0..1), busy (another move has their feet),
+    // air (off the ground, in a jump or afloat: the feet go along with them) }.
     function step(dt, o) {
       heading = o.heading;
       busy = Boolean(o.busy || o.air);
@@ -602,8 +603,9 @@
     }
 
     // Advance the legs by the ground covered (units/s). at: where they are and how they stand, { heading, x, y (their
-    // ground point on screen), s (pixels a unit there), crouch, busy (a move has their feet: a throw, a kick), air (off the ground) }; without
-    // it they go straight on. All but stopped the feet go step by step on the spot (#703, footSteps); faster, in a gait.
+    // ground point on screen), s (pixels a unit there), crouch, busy (a move has their feet: a throw, a kick), air (off
+    // the ground) }; without it they go straight on. All but stopped the feet go step by step on the spot (#703,
+    // footSteps); faster, in a gait.
     // A jogger runs only at a running pace (#554): slowed to a walk (held behind someone) it walks, and runs again
     // once free. The weight goes from a walk at JOG_FROM_MS to a run at JOG_FULL_MS of ground covered.
     function step(dt, speed, style, at) {
@@ -635,8 +637,8 @@
       state.rise = Math.min(1, (state.rise === undefined ? 1 : state.rise) + dt / RISE_S);
       // Each foot's place along the ground (#554): planted, it sweeps back exactly the ground covered, even while
       // the stride or the duty change with the speed (a jogger slowing to a walk); in the air it swings from where it
-      // lifted off to its next heel strike. legs() draws from these. l and yaw: what is left aside, and turned away from
-      // the body, of a foot that stood (#703): it keeps both until it lifts, turning with nobody, and loses them in the swing.
+      // lifted off to its next heel strike. legs() draws from these. l and yaw: how far aside and turned off the body a
+      // foot that stood still is (#703): it stays as it stands on the sand until it lifts, and loses both in the swing.
       const duty = lerp(0.6, 0.36, state.jog);
       const sweep = stride * duty;
       const turn = was ? turned(was.heading, heading) : 0;
@@ -866,7 +868,7 @@
       const dip = nodDip(o) + (B ? over(0, head.dip * H, B.k) : 0);
       const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H + dip * 0.6;
       const headH = neckBase[1] + 0.12 * H - dip;
-      const headTurn = B ? over(o.lookTurn || 0, head.turn, B.k) : o.lookTurn || 0;
+      const headTurn = (o.lookTurn || 0) + (B ? over(0, head.turn, B.k) : 0); // a move's own turn goes on top of where they look
       const chains = armChains(o, { ...P, body: B, lean, neckBase, headF, headH, jog: state.jog, cyc: state.phase * Math.PI * 2, heading: o.heading, throwPose: P.throw });
       return { ...P, lean, torsoAt, neckBase, headF, headH, headTurn, chains };
     }

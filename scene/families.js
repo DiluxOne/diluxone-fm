@@ -136,6 +136,7 @@
   const ARM_DOWN_S = 0.3; // how long a greeting still goes on once they leave
   const WAVE_SPEED = 1.6; // per second, at most: that arm, all the way up or down
   const START_MS2 = 8; // m/s²: how fast they get going, and get faster
+  const LOOK_RAD = 0.6; // how far the head goes to what they face, ahead of the body
   const JOG_MS = 1.3; // m/s: over a walk, they run (FM.human takes it from there)
   const ON_FOOT = 0.3; // crouching no more than this, someone may walk
   const CROUCH_SPEED = 2; // per second, at most: from standing to crouching, or up
@@ -312,7 +313,7 @@
       const m = {
         id: nextId++, gid: g.id, child, scale: child ? CHILD_SCALE : 1, human: FM.human.create(look),
         X: FM.space.toGround(x0, FM.space.fromGround(0, g.camp.Z + SLOTS[i][1])[1]).X, Z: g.camp.Z + SLOTS[i][1], x: 0, y: 0,
-        heading: g.dir === 1 ? 0 : Math.PI, v: 0, vWas: 0, depth: 0, cover: 0, lift: 0, wet: 0, act: null, nextAct: 0,
+        heading: g.dir === 1 ? 0 : Math.PI, v: 0, vWas: 0, lookTo: 0, lookTurn: 0, depth: 0, cover: 0, lift: 0, wet: 0, act: null, nextAct: 0,
         crouch: 0, wave: 0, pet: 0, gesture: null, hand: null, hands: null, holding: false, target: null, aside: null,
         body: null, move: null, throw: null, throws: 0, kick: null, reach: null, digging: false, wadeUntil: 0,
         stance: null, walkedAt: 0, small: null, lastSmall: null, waited: 0, due: 0,
@@ -497,7 +498,9 @@
     // Facing a point on the ground (a turn on the spot), in one go; then they stay while it is within a look (#703),
     // unless it has to be exact: whoever has the ball, whoever it goes to and whoever digs.
     function face(m, X, Z, dt, exact = false) {
-      const err = FM.estelita.turnOnce(m, offOf(m, Math.atan2(-(Z - m.Z), X - m.X)), exact);
+      const off = offOf(m, Math.atan2(-(Z - m.Z), X - m.X));
+      m.lookTo = clamp(off, -LOOK_RAD, LOOK_RAD); // the head first, and alone when it is enough
+      const err = FM.estelita.turnOnce(m, off, exact);
       if (err) turnTo(m, m.heading + err, dt);
     }
 
@@ -911,7 +914,7 @@
     function poseOf(g, m, t) {
       const { s } = placeOf(m);
       return {
-        heading: m.heading, crouch: m.crouch, wave: m.wave, gesture: m.gesture, pet: m.pet, waveT: t / 1000, time: t / 1000,
+        heading: m.heading, lookTurn: m.lookTurn, crouch: m.crouch, wave: m.wave, gesture: m.gesture, pet: m.pet, waveT: t / 1000, time: t / 1000,
         ball: Boolean(g.ball && g.ball.state === "held" && g.ball.by === m.id), ballR: ballR(m) / s,
         throwPlan: m.throw ? m.throw.plan : null, throwK: m.throw ? m.throw.k : 0, body: m.body,
       };
@@ -1254,6 +1257,7 @@
           m.fromZ = m.Z;
           m.vWas = m.v;
           m.turning = false; // on the spot, to their way
+          m.lookTo = 0;
           m.v = 0;
           m.digging = false;
         }
@@ -1275,6 +1279,7 @@
             setScreen(m);
           }
           water(m, dt, t, env);
+          m.lookTurn = lerp(m.lookTurn, m.lookTo, 1 - Math.exp(-dt * 4));
         }
         moveBodies(g, dt, elapsed, t);
         if (g.state === "ball") ballTurn(g, t, env);
