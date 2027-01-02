@@ -1,5 +1,5 @@
 {
-  "about": "What scripts/coverage-report.mjs measures and the gate it applies. Every file under include counts, loaded by a test or not. The gate applies target to the TOTAL (lines and branches) and, with enforce true, fails CI under it; there are no per-file thresholds.",
+  "about": "What scripts/coverage-report.mjs measures and the gate it applies. Every file under include counts, loaded by a test or not. The gate applies target (lines and branches) to the total on main and in npm run coverage, and to the executable lines the change adds or modifies on a pull request, in the merge queue and in make pre-pr (#568); with enforce true it fails under it. There are no per-file thresholds.",
   "include": ["controller/**/*.ts", "scene/**/*.js", "admin/**/*.js", "site/**/*.mjs", "site/**/*.js"],
   "exclude": ["scene/vendor/**", "scene/genre-data.js"],
   "target": { "lines": 90, "branches": 87 },

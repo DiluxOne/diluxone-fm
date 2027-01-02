@@ -1,7 +1,8 @@
 // A throwaway PostgreSQL for the tests (@electric-sql/pglite, in process): never a shared database. The first call
 // starts one instance per test process and keeps it as a template; every database after it is a clone (a fresh,
-// empty PostgreSQL), closed when the test file ends.
-import { after } from "node:test";
+// empty PostgreSQL) of about 200 MB. One a test opens is closed once that test ended, its cleanup included, when the
+// next one is opened; one opened outside a test, when the test file ends.
+import { after, getTestContext } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { wrapDb, type Db } from "../../controller/store/db.ts";
 import { DEFAULT_STATION, ensureStation, migrate } from "../../controller/store/migrations.ts";
@@ -10,18 +11,31 @@ import { Storage } from "../../controller/storage.ts";
 let template: Promise<PGlite> | null = null;
 let migrated: Promise<PGlite> | null = null; // the template with every migration applied
 const open = new Set<PGlite>();
+const ended = new Set<PGlite>(); // the ones whose test is over
 
 // Numbers come back as numbers, like the pool's (controller/store/db.ts PG_TYPES): bigint (20) and numeric (1700).
 const parsers = { 20: Number, 1700: Number };
 
 function track(pg: PGlite): PGlite {
   open.add(pg);
+  // Only marked here: the test's cleanup may come after this hook and still write (a radio that stops).
+  getTestContext()?.after(() => void (open.has(pg) && ended.add(pg)));
   return pg;
+}
+
+async function closeEnded() {
+  const done = [...ended];
+  ended.clear();
+  for (const pg of done) {
+    open.delete(pg);
+    await pg.close().catch(() => {});
+  }
 }
 
 after(async () => {
   for (const pg of open) await pg.close().catch(() => {});
   open.clear();
+  ended.clear();
   for (const t of [template, migrated]) if (t) await (await t).close().catch(() => {});
   template = migrated = null;
 });
@@ -46,6 +60,7 @@ export function pgliteDb(pg: PGlite): Db {
     tx: (fn) => pg.transaction(async (t) => fn(inTx(t))),
     close: async () => {
       open.delete(pg);
+      ended.delete(pg);
       await pg.close();
     },
   });
@@ -53,6 +68,7 @@ export function pgliteDb(pg: PGlite): Db {
 
 // An empty PostgreSQL database, with nothing created in it.
 export async function openTestDb(): Promise<Db> {
+  await closeEnded();
   template ??= PGlite.create({ parsers });
   const pg = track(await (await template).clone());
   return pgliteDb(pg);
@@ -60,6 +76,7 @@ export async function openTestDb(): Promise<Db> {
 
 // A fresh database with every migration applied (a clone of a migrated template: no migration runs per test).
 export async function openMigratedDb(): Promise<Db> {
+  await closeEnded();
   migrated ??= (async () => {
     const pg = await PGlite.create({ parsers });
     await migrate(pgliteDb(pg));

@@ -214,8 +214,8 @@ test("C6: npm test, with no part, runs the same files as all of CI's parts toget
   assert.deepEqual(whole.map((r) => r.concurrency), [4, 1], "the files 4 at a time, then the measured ones");
   assert.deepEqual(filesOf(whole).sort(), partsOf(PARTS).flatMap(filesOf).sort());
   assert.deepEqual(filesOf(whole).sort(), everyFile(), "and they are every unit test file");
-  // `make pre-pr` runs them all too, through `npm run coverage`.
+  // `npm run coverage` runs them all too, and `make pre-pr` the ones the change chose (#568), whole, with no part.
   const coverage = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts.coverage as string;
   assert.match(coverage, /&& NODE_V8_COVERAGE=coverage\/raw\/node npm test && /);
-  assert.match(fs.readFileSync(path.join(ROOT, "Makefile"), "utf8"), /\n\tnpm run coverage\n/);
+  assert.match(fs.readFileSync(path.join(ROOT, "Makefile"), "utf8"), /\n\tNODE_V8_COVERAGE=coverage\/raw\/node node scripts\/run-selected\.mjs --suite unit \$\(SELECTION\)\n/);
 });

@@ -1,7 +1,7 @@
-// CI runs the unit tests and the end-to-end suite as two jobs at the same time (issue #483), the unit tests in 4 parallel
-// parts (#695) and the end-to-end suite in 3 (#644), the coverage job merges every raw coverage, and the check names
-// branch protection expects keep reporting. Runs of different pull requests, merge groups and main go at the same time
-// (#644).
+// CI runs the unit tests and the end-to-end suite as two jobs at the same time (issue #483), each the tests the
+// "select" job chose for the change (#568), the unit tests in 4 parallel parts (#695) and the end-to-end suite in 3
+// (#644), the coverage job merges every raw coverage, and the check names branch protection expects keep reporting. Runs
+// of different pull requests, merge groups and main go at the same time (#644).
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -37,15 +37,13 @@ function job(name: string): string {
   return block;
 }
 
-// The unit job's step that runs the tests: `npm test` with its part's --part (scripts/unit-tests.mjs).
-const UNIT_RUN = /\brun: npm test -- --part="\$PART"\s*\n/;
+// The unit job's step that runs its part of the chosen unit tests, and the e2e job's that runs its part of the specs.
+const UNIT_RUN = /\brun: node scripts\/run-selected\.mjs --suite unit \.test-selection\/selection\.json --part="\$PART"\s*\n/;
+const E2E_RUN = /\brun: node scripts\/run-selected\.mjs --suite e2e \.test-selection\/selection\.json(?: --shard="\$SHARD")?\s*\n/;
 
 function unitRun(block: string): string | undefined {
   return steps(block).find((s) => UNIT_RUN.test(s));
 }
-
-// The e2e job's step that runs the suite: `npm run e2e`, alone or with its part's --shard.
-const E2E_RUN = /\brun: npm run e2e(?: -- --shard="\$SHARD")?\s*\n/;
 
 function e2eRun(block: string): string | undefined {
   return steps(block).find((s) => E2E_RUN.test(s));
@@ -72,22 +70,22 @@ test("unit and e2e are separate jobs with no needs between them (C1)", () => {
   assert.ok(!needs(e2e).includes("unit"), "e2e does not wait for unit");
 });
 
-test("unit runs npm test with Node's coverage and not the e2e suite (C1)", () => {
+test("unit runs the chosen unit tests with Node's coverage and not the e2e suite (C1)", () => {
   const unit = job("unit");
   const run = unitRun(unit);
-  assert.ok(run, "unit runs npm test, one part of it");
+  assert.ok(run, "unit runs its part of the chosen unit tests");
   assert.match(run, /NODE_V8_COVERAGE: coverage\/raw\/node/);
-  assert.doesNotMatch(unit, /npm run e2e|playwright/);
+  assert.doesNotMatch(unit, /npm run e2e|playwright|--suite e2e/);
 });
 
-test("e2e installs Chromium and runs npm run e2e with coverage (C1)", () => {
+test("e2e installs Chromium and runs its part of the chosen specs with coverage (C1)", () => {
   const e2e = job("e2e");
   assert.match(e2e, /run: npx playwright install --with-deps chromium/);
   const run = e2eRun(e2e);
-  assert.ok(run, "e2e runs npm run e2e");
+  assert.ok(run, "e2e runs the chosen specs");
   assert.match(run, /COVERAGE: "1"/);
   assert.match(run, /NODE_V8_COVERAGE: coverage\/raw\/node/);
-  assert.doesNotMatch(e2e, /run: npm test\b/);
+  assert.doesNotMatch(e2e, /run: npm test\b|--suite unit/);
 });
 
 test("each suite uploads its raw coverage under its own name, e2e also the Playwright report (C1)", () => {
@@ -106,18 +104,26 @@ test("each suite uploads its raw coverage under its own name, e2e also the Playw
   assert.doesNotMatch(ci, /name: coverage-raw\s*\n/, "the old single artifact name is gone");
 });
 
+test("the selection's upload keeps its hidden folder, so every job can download it (#568)", () => {
+  const upload = uploadStep(job("select"), "test-selection");
+  assert.ok(upload, "select uploads test-selection");
+  assert.match(upload, /path: \.test-selection\/\s*\n/);
+  assert.match(upload, /\n\s*include-hidden-files: true\s*\n/, "upload-artifact skips a hidden folder unless asked");
+});
+
 test("coverage needs both suites, merges both raw coverages and applies the same gate (C1)", () => {
   const coverage = job("coverage");
-  assert.deepEqual(needs(coverage).sort(), ["current", "e2e", "unit"]);
+  assert.deepEqual(needs(coverage).sort(), ["current", "e2e", "select", "unit"]);
   assert.match(coverage, /\n    if: \$\{\{ !cancelled\(\) && /);
-  const download = steps(coverage).find((s) => /uses: actions\/download-artifact@/.test(s));
+  const download = steps(coverage).find((s) => /uses: actions\/download-artifact@/.test(s) && key(s, "pattern"));
   assert.ok(download, "coverage downloads the artifacts");
   assert.match(download, /pattern: coverage-raw-\*/);
   assert.match(download, /merge-multiple: true/);
   assert.match(download, /path: coverage\/raw\//);
   assert.doesNotMatch(download, /\n\s*name:/, "by pattern, not one name");
   assert.doesNotMatch(download, /run-id:/, "only this run's artifacts");
-  assert.match(coverage, /run: npm run coverage:report/);
+  assert.match(coverage, /push\) npm run coverage:report -- --scope total ;;/);
+  assert.match(coverage, /\*\) npm run coverage:report -- --scope changed --selection \.test-selection\/selection\.json ;;/);
   const config = JSON.parse(fs.readFileSync(new URL("../coverage.config.json", import.meta.url), "utf8"));
   assert.deepEqual(config.target, { lines: 90, branches: 87 });
   assert.equal(config.enforce, true);
@@ -133,39 +139,27 @@ test("every job has a timeout of at most 30 minutes (C2)", () => {
   }
 });
 
-test("npm test and npm run e2e each run once, whole, as their parts, with nothing skipped (C2)", () => {
-  assert.equal(ci.match(/\brun: npm test\b/g)?.length, 1, "npm test is one step (its parts are a matrix)");
+test("each suite runs once, as its parts, through the selection, with nothing filtered inside it (C2, #568)", () => {
+  assert.equal(ci.match(/\brun: node scripts\/run-selected\.mjs --suite unit /g)?.length, 1, "the unit tests run in one step (its parts are a matrix)");
   assert.ok(unitRun(job("unit")), "and it is the unit job's");
-  assert.equal(ci.match(new RegExp(E2E_RUN.source, "g"))?.length, 1, "npm run e2e is one step (its parts are a matrix)");
+  assert.equal(ci.match(/\brun: node scripts\/run-selected\.mjs --suite e2e /g)?.length, 1, "the E2E specs run in one step (its parts are a matrix)");
+  assert.doesNotMatch(ci, /\brun: npm (test|run e2e)\b/, "no suite runs beside the selection");
   assert.doesNotMatch(ci, /--grep|--test-name-pattern|--test-skip-pattern|continue-on-error|\bskip\b/);
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.scripts.test, "node scripts/unit-tests.mjs", "which runs every file (tests/unit-parts.test.mts)");
   assert.equal(pkg.scripts.e2e, "playwright test");
 });
 
-test("the required checks test and coverage still report, test only when both suites passed (C3)", () => {
+test("the required checks test and coverage still report, test through the verdict of the chosen suites (C3, #568)", () => {
   job("coverage");
   const gate = job("test");
-  assert.deepEqual(needs(gate).sort(), ["current", "e2e", "unit"]);
+  assert.deepEqual(needs(gate).sort(), ["current", "e2e", "select", "unit"]);
   assert.match(gate, /\n    if: \$\{\{ !cancelled\(\) && /);
-  assert.doesNotMatch(gate, /actions\/checkout|secrets\./, "it checks out nothing and reads no secret");
-  assert.match(gate, /needs\.unit\.result/);
-  assert.match(gate, /needs\.e2e\.result/);
-  const run = gate.match(/\n\s*run: \|\n([\s\S]*)$/)?.[1] ?? "";
-  assert.match(run, /exit 1/, "it fails when a suite did not pass");
-  // The step's own logic, run in a shell for each pair of results: only success and success pass.
-  const script = run.replace(/^ {10}/gm, "");
-  for (const [unit, e2e, ok] of [
-    ["success", "success", true],
-    ["failure", "success", false],
-    ["success", "cancelled", false],
-    ["skipped", "success", false],
-    ["success", "failure", false],
-  ] as const) {
-    const env = { ...process.env, UNIT: unit, E2E: e2e };
-    const result = spawnSync("bash", ["-e", "-c", script], { env, encoding: "utf8" });
-    assert.equal(result.status === 0, ok, `unit ${unit}, e2e ${e2e}`);
+  assert.doesNotMatch(gate, /secrets\./, "it reads no secret");
+  for (const name of ["SELECT: \\$\\{\\{ needs\\.select\\.result", "UNIT: \\$\\{\\{ needs\\.unit\\.result", "E2E: \\$\\{\\{ needs\\.e2e\\.result", "WANT_UNIT: \\$\\{\\{ needs\\.select\\.outputs\\.unit", "WANT_E2E: \\$\\{\\{ needs\\.select\\.outputs\\.e2e"]) {
+    assert.match(gate, new RegExp(name));
   }
+  assert.match(gate, /run: node scripts\/ci-verdict\.mjs test\s*\n/);
 });
 
 test("#495 C1: unit installs the PipeWire client library node-web-audio-api 2.3.x loads, before npm test, and only unit does", () => {
@@ -179,7 +173,7 @@ test("#495 C1: unit installs the PipeWire client library node-web-audio-api 2.3.
   const step = unitSteps[install];
   assert.match(step, /sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libpipewire-0\.3-0t64/);
   assert.doesNotMatch(step, /https?:\/\/|secrets\.|\$\{\{/, "nothing fetched by URL, no secret, no expression in the shell");
-  for (const name of ["e2e", "coverage"]) assert.doesNotMatch(job(name), /pipewire/, `${name} does not install it`);
+  for (const name of ["e2e", "coverage", "select"]) assert.doesNotMatch(job(name), /pipewire/, `${name} does not install it`);
   assert.match(ci, /\npermissions:\s*\n\s+contents: read\s*\n/, "the workflow's permissions stay read-only");
 });
 
@@ -291,7 +285,9 @@ function laneProblems(text: string): string[] {
   for (const name of suites) {
     const block = all.get(name)!;
     if (!needs(block).includes("current")) problems.push(`${name} does not need current`);
-    if (!/\n    if: \$\{\{ needs\.current\.outputs\.current == 'true' \}\}\s*\n/.test(block)) problems.push(`${name} does not run only when current`);
+    // unit and e2e also wait for the selection and run only when it chose them (#568).
+    const chosen = ["unit", "e2e"].includes(name) ? ` && needs\\.select\\.outputs\\.${name} == 'true'` : "";
+    if (!new RegExp(`\\n    if: \\$\\{\\{ needs\\.current\\.outputs\\.current == 'true'${chosen} \\}\\}\\s*\\n`).test(block)) problems.push(`${name} does not run only when current${chosen && " and chosen"}`);
   }
   return problems;
 }
@@ -324,7 +320,8 @@ test("#644 C1: altered copies of ci.yml that put runs in one lane or split a pul
     "a group per run": ci.replace(line, "  group: ci-${{ github.run_id }}\n"),
     "a group by ref (main's runs share one)": ci.replace(line, "  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n"),
     "a job with its own lane": ci.replace("\n  unit:\n", "\n  unit:\n    concurrency:\n      group: unit-${{ github.ref }}\n"),
-    "unit not gated on current": ci.replace(/\n  unit:\n    needs: current\n    if: .*\n/, "\n  unit:\n"),
+    "unit not gated on current": ci.replace(/\n  unit:\n    needs: \[current, select\]\n    if: .*\n/, "\n  unit:\n"),
+    "unit run whatever the selection chose": ci.replace(" && needs.select.outputs.unit == 'true'", ""),
   };
   for (const [name, text] of Object.entries(altered)) {
     assert.notEqual(text, ci, `${name}: the copy differs`);
@@ -335,7 +332,7 @@ test("#644 C1: altered copies of ci.yml that put runs in one lane or split a pul
 test("#547 C1: test and coverage need current and stand down only when it says the commit is outdated", () => {
   for (const name of ["test", "coverage"]) {
     const block = job(name);
-    assert.deepEqual(needs(block).sort(), ["current", "e2e", "unit"], `${name}'s needs`);
+    assert.deepEqual(needs(block).sort(), ["current", "e2e", "select", "unit"], `${name}'s needs`);
     assert.match(block, /\n    if: \$\{\{ !cancelled\(\) && needs\.current\.outputs\.current != 'false' \}\}\s*\n/, `${name}'s if`);
   }
 });
@@ -441,7 +438,7 @@ test("#644 C2: altered copies of ci.yml that cancel a merge group or main, or ne
 
 test("#549 C1: the e2e job runs Playwright on 2 workers, whatever the runner's cores", () => {
   const run = e2eRun(job("e2e"));
-  assert.ok(run, "e2e runs npm run e2e");
+  assert.ok(run, "e2e runs the chosen specs");
   const asked = run.match(/\n\s*FM_E2E_WORKERS:\s*"?(\d+)"?\s*(\n|$)/)?.[1];
   assert.equal(asked, "2", "the End-to-end suite step sets FM_E2E_WORKERS: \"2\"");
   assert.equal(e2eWorkers({ FM_E2E_WORKERS: asked }, 8), 2, "on 8 cores the config resolves to 2 workers");
@@ -453,7 +450,7 @@ function shardsOf(text: string): string[] {
   const list = e2e.match(/\n    strategy:\s*\n(?:      .*\n)*?      matrix:\s*\n        shard:\s*\[([^\]]*)\]\s*\n/)?.[1];
   if (!list) return [];
   const run = e2eRun(e2e) ?? "";
-  if (!/\brun: npm run e2e -- --shard="\$SHARD"\s*\n/.test(run)) return [];
+  if (!/\brun: node scripts\/run-selected\.mjs --suite e2e \.test-selection\/selection\.json --shard="\$SHARD"\s*\n/.test(run)) return [];
   const template = key(run, "SHARD");
   if (!template) return [];
   return list.split(",").map((v) => String(fill(template, { matrix: { shard: Number(v.trim()) } })));
@@ -491,7 +488,7 @@ test("#644 C3: altered copies of ci.yml whose parts miss or repeat a spec fail t
     "a part twice": ci.replace(list, "        shard: [1, 1, 3]\n"),
     "split in 4": ci.replace("${{ matrix.shard }}/3", "${{ matrix.shard }}/4"),
     "a filter": ci.replace('--shard="$SHARD"', '--shard="$SHARD" --grep @smoke'),
-    "no shard": ci.replace(' -- --shard="$SHARD"', ""),
+    "no shard": ci.replace(' --shard="$SHARD"', ""),
   };
   for (const [name, text] of Object.entries(altered)) {
     assert.notEqual(text, ci, `${name}: the copy differs`);
@@ -499,7 +496,7 @@ test("#644 C3: altered copies of ci.yml whose parts miss or repeat a spec fail t
   }
 });
 
-// The unit job's parts (#695): the --part value each matrix entry passes to `npm test`.
+// The unit job's parts (#695): the --part value each matrix entry passes to the unit tests.
 function unitPartsOf(text: string): string[] {
   const unit = jobs(text).get("unit") ?? "";
   const list = unit.match(/\n    strategy:\s*\n(?:      .*\n)*?      matrix:\s*\n        shard:\s*\[([^\]]*)\]\s*\n/)?.[1];
@@ -540,7 +537,7 @@ test("#695 C1: altered copies of ci.yml whose parts miss or repeat a test file, 
     "a part twice": ci.replace(list, "        shard: [1, 2, 2, 4]\n"),
     "another total": ci.replace("${{ matrix.shard }}/4", "${{ matrix.shard }}/5"),
     "one part": ci.replace(list, "        shard: [1]\n").replace("${{ matrix.shard }}/4", "${{ matrix.shard }}/1"),
-    "no --part": ci.replace(' -- --part="$PART"', ""),
+    "no --part": ci.replace(' --part="$PART"', ""),
     "fail-fast": ci.replace(unit, unit.replace("fail-fast: false", "fail-fast: true")),
     "one at a time": ci.replace(unit, unit.replace("      fail-fast: false\n", "      fail-fast: false\n      max-parallel: 1\n")),
     "a part that may fail": ci.replace(unit, unit.replace("    strategy:\n", "    continue-on-error: true\n    strategy:\n")),
@@ -574,7 +571,7 @@ function artifactProblems(text: string): string[] {
   const all = artifactsOf(text);
   const names = all.map((a) => a.name);
   for (const name of new Set(names)) if (names.filter((n) => n === name).length > 1) problems.push(`two artifacts are named ${name}`);
-  const download = steps(jobs(text).get("coverage") ?? "").find((st) => /uses: actions\/download-artifact@/.test(st)) ?? "";
+  const download = steps(jobs(text).get("coverage") ?? "").find((st) => /uses: actions\/download-artifact@/.test(st) && key(st, "pattern")) ?? "";
   const pattern = key(download, "pattern");
   if (!pattern || !/merge-multiple: true/.test(download)) return [...problems, "coverage does not download by pattern, merged"];
   const glob = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
@@ -607,12 +604,15 @@ test("#644 C4: altered copies of ci.yml with one name for every part or a narrow
   }
 });
 
-// The `test` gate's step, run in bash for a pair of results (#644 C5).
+// The `test` gate's step, run in bash for a pair of results, its environment filled from the workflow (#644 C5): every
+// suite chosen, the selection made.
 function gatePasses(text: string, unit: string, e2e: string): boolean {
-  const gate = jobs(text).get("test") ?? "";
-  const run = gate.match(/\n\s*run: \|\n([\s\S]*)$/)?.[1] ?? "";
-  const script = run.replace(/^ {10}/gm, "");
-  const result = spawnSync("bash", ["-e", "-c", script], { env: { ...process.env, UNIT: unit, E2E: e2e }, encoding: "utf8" });
+  const gate = steps(jobs(text).get("test") ?? "").find((s) => /\brun: node scripts\/ci-verdict\.mjs test\s*(\n|$)/.test(s));
+  assert.ok(gate, "test runs the verdict");
+  const ctx = { needs: { select: { result: "success", outputs: { unit: "true", e2e: "true" } }, unit: { result: unit }, e2e: { result: e2e } } };
+  const env = Object.fromEntries(["SELECT", "UNIT", "E2E", "WANT_UNIT", "WANT_E2E"].map((name) => [name, String(fill(key(gate, name) ?? "", ctx))]));
+  const cwd = new URL("..", import.meta.url);
+  const result = spawnSync("bash", ["-e", "-c", key(gate, "run")!], { cwd, env: { ...process.env, ...env }, encoding: "utf8" });
   return result.status === 0;
 }
 
@@ -626,7 +626,7 @@ test("#644 C5: a part of e2e that failed or was cancelled fails test, and every 
   // GitHub's result for a matrix job: one part that failed makes it failure, one cancelled makes it cancelled.
   for (const e2e of ["failure", "cancelled"]) assert.equal(gatePasses(ci, "success", e2e), false, `a part ${e2e}: test fails`);
   assert.equal(gatePasses(ci, "success", "success"), true, "every part passed: test passes");
-  const lenient = ci.replace('[ "$E2E" != "success" ]', '[ "$E2E" = "failure" ]');
+  const lenient = ci.replace("          E2E: ${{ needs.e2e.result }}\n", "          E2E: success\n");
   assert.notEqual(lenient, ci, "the copy alters the real gate");
   assert.equal(gatePasses(lenient, "success", "cancelled"), true, "a gate that lets a cancelled part through is caught");
 });
@@ -644,7 +644,7 @@ test("#695 C3: a part of unit that failed, was cancelled or is missing fails tes
   const missing = ci.replace("        shard: [1, 2, 3, 4]\n", "        shard: [1, 2, 3]\n");
   assert.notEqual(missing, ci, "the copy alters the real list");
   assert.ok(unitPartProblems(missing).length > 0, "a part missing from the matrix is caught");
-  const lenient = ci.replace('[ "$UNIT" != "success" ]', '[ "$UNIT" = "failure" ]');
+  const lenient = ci.replace(gate, gate.replace("          UNIT: ${{ needs.unit.result }}\n", "          UNIT: success\n"));
   assert.notEqual(lenient, ci, "the copy alters the real gate");
   assert.equal(gatePasses(lenient, "cancelled", "success"), true, "a gate that lets a cancelled part through is caught");
 });

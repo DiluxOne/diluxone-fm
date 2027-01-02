@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const LOADED = "tests/music-render-load.test.cjs";
@@ -52,4 +53,28 @@ test("C4: the files that render every preset run after the parallel run, one at 
   const rendering = files.filter((f) => rendersEveryPreset(fs.readFileSync(path.join(ROOT, f), "utf8")));
   assert.deepEqual(rendering, [], "parallel test files that render every preset");
   for (const f of RENDERS) assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
+});
+
+// #568: the chosen tests run through scripts/run-selected.mjs, which hands them to npm test's own script: a chosen render
+// test still runs alone, after the parallel run, and every suite is npm test's own runs.
+import { unitArgs, e2eArgs } from "../scripts/run-selected.mjs";
+
+test("#568: run-selected keeps the render tests alone after the parallel run, and runs what npm test does for every suite", async () => {
+  const listed = (args: string[] | null): { concurrency: number; files: string[] }[] => {
+    assert.ok(args, "something runs");
+    const r = spawnSync(process.execPath, [path.join(ROOT, args[0]), "--list", ...args.slice(1)], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  assert.deepEqual(unitArgs({ all: true, unit: [], e2e: [] }), ["scripts/unit-tests.mjs"], "npm test's script, with nothing left out");
+  assert.deepEqual(listed(unitArgs({ all: true, unit: [], e2e: [] })), await runs());
+  const some = unitArgs({ all: false, unit: [LOADED, "tests/mode.test.mts", "tests/sheet.test.js"], e2e: [] });
+  assert.deepEqual(listed(some), [
+    { concurrency: 4, files: ["tests/mode.test.mts", "tests/sheet.test.js"] },
+    { concurrency: 1, files: [LOADED] },
+  ]);
+  assert.equal(unitArgs({ all: false, unit: [], e2e: ["e2e/strip.spec.ts"] }), null);
+  assert.deepEqual(e2eArgs({ all: true, unit: [], e2e: [] }), ["test"]);
+  assert.deepEqual(e2eArgs({ all: false, unit: [], e2e: ["e2e/strip.spec.ts"] }), ["test", "e2e/strip.spec.ts"]);
+  assert.equal(e2eArgs({ all: false, unit: ["tests/mode.test.mts"], e2e: [] }), null);
 });

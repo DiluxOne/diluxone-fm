@@ -2,12 +2,13 @@
 // success, and a repository names that check with `check:` on each `test-first.tests` entry of
 // .github/review-policy.yml. Without it only "Test first" covers an entry, which judges `fix` and `feat` alone, so a
 // `chore` or `ci` pull request stops with its tests green. The check named must be ci.yml's `test` job, which the
-// `main` ruleset requires and which fails unless both suites succeeded. Both files are read as text, as
+// `main` ruleset requires and which fails unless every suite the change chose succeeded (scripts/ci-verdict.mjs, #568). Both files are read as text, as
 // tests/test-first-setup.test.mts and tests/ci-workflow.test.mts do.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -68,7 +69,7 @@ test("C1: every test-first.tests entry, the unit tests' and the E2E specs' inclu
   }
 });
 
-test("C2: the check every entry names is ci.yml's job that needs unit and e2e and fails unless both succeeded", () => {
+test("C2: the check every entry names is ci.yml's job that needs unit and e2e and fails unless every chosen one succeeded", () => {
   const names = [...new Set(testFirstEntries().map((e) => e.keys.check))];
   assert.equal(names.length, 1, `the test-first.tests entries name different checks: ${JSON.stringify(names)}`);
   const name = names[0];
@@ -79,30 +80,26 @@ test("C2: the check every entry names is ci.yml's job that needs unit and e2e an
   const needsLine = job.find((l) => /^ {4}needs:/.test(l));
   assert.ok(needsLine, `ci.yml's ${name} job has no needs`);
   const needs = /\[(.*)\]/.exec(needsLine)?.[1].split(",").map((s) => s.trim()) ?? [needsLine.replace(/^ {4}needs:/, "").trim()];
-  for (const suite of ["unit", "e2e"]) assert.ok(needs.includes(suite), `ci.yml's ${name} job does not need ${suite}: ${needsLine.trim()}`);
+  for (const suite of ["select", "unit", "e2e"]) assert.ok(needs.includes(suite), `ci.yml's ${name} job does not need ${suite}: ${needsLine.trim()}`);
 
-  // The shell variables the job's env maps from each suite's result, or the expressions themselves.
-  const text = job.join("\n");
-  const refs = (suite: string) => {
-    const expr = `needs.${suite}.result`;
-    const vars = job.flatMap((l) => {
-      const m = /^\s*([A-Z_][A-Z0-9_]*):\s*\$\{\{\s*needs\.([a-z0-9-]+)\.result\s*\}\}\s*$/.exec(l);
-      return m && m[2] === suite ? [m[1]] : [];
-    });
-    assert.ok(vars.length > 0 || text.includes(expr), `ci.yml's ${name} job does not read ${expr}`);
-    return vars;
+  // The job's step runs the verdict with each job's result and what the selection chose, all read from `needs`.
+  const env = (results: Record<string, string>) =>
+    Object.fromEntries(
+      job.flatMap((l) => {
+        const m = /^\s*([A-Z_][A-Z0-9_]*):\s*\$\{\{\s*(needs\.[a-z0-9.-]+)\s*\}\}\s*$/.exec(l);
+        return m ? [[m[1], results[m[2]] ?? ""]] : [];
+      }),
+    );
+  const command = job.map((l) => /^\s*run: (node scripts\/ci-verdict\.mjs test)$/.exec(l)?.[1]).find(Boolean);
+  assert.ok(command, `ci.yml's ${name} job does not run the verdict:\n${job.join("\n")}`);
+  const passes = (unit: string, e2e: string, chosen = "true", select = "success") => {
+    const results = { "needs.select.result": select, "needs.unit.result": unit, "needs.e2e.result": e2e, "needs.select.outputs.unit": "true", "needs.select.outputs.e2e": chosen };
+    return spawnSync(process.execPath, command.split(" ").slice(1), { cwd: ROOT, env: { PATH: process.env.PATH, ...env(results) }, encoding: "utf8" }).status === 0;
   };
-  const unitVars = refs("unit");
-  const e2eVars = refs("e2e");
-  const compares = (vars: string[], suite: string) =>
-    new RegExp(`(${[...vars.map((v) => `\\$\\{?${v}\\}?`), `\\$\\{\\{\\s*needs\\.${suite}\\.result\\s*\\}\\}`].join("|")})"?\\s*\\]?\\s*!=\\s*"?success"?`);
-  const unitCheck = compares(unitVars, "unit");
-  const e2eCheck = compares(e2eVars, "e2e");
-
-  // One condition, `unit != success || e2e != success`, that leads to `exit 1`.
-  const lines = job.map((l) => l.trim());
-  const cond = lines.findIndex((l) => unitCheck.test(l) && e2eCheck.test(l) && /\|\|/.test(l));
-  assert.ok(cond >= 0, `ci.yml's ${name} job does not fail when unit or e2e is not success:\n${text}`);
-  const after = lines.slice(cond, cond + 3).join("\n");
-  assert.match(after, /\bexit\s+[1-9]/, `ci.yml's ${name} job does not exit with an error when unit or e2e is not success:\n${text}`);
+  assert.equal(passes("success", "success"), true, "both suites succeeded");
+  for (const [unit, e2e] of [["failure", "success"], ["success", "failure"], ["cancelled", "success"], ["success", "cancelled"], ["skipped", "success"], ["success", "skipped"]]) {
+    assert.equal(passes(unit, e2e), false, `unit ${unit}, e2e ${e2e}: the check fails`);
+  }
+  assert.equal(passes("success", "skipped", "false"), true, "a suite the change did not choose is skipped");
+  assert.equal(passes("skipped", "skipped", "", "failure"), false, "a selection that could not be made");
 });

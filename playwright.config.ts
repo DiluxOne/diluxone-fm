@@ -43,7 +43,13 @@ export default defineConfig({
   timeout: realBrain ? 300_000 : 90_000,
   expect: { timeout: realBrain ? 60_000 : 20_000 },
   retries: process.env.CI ? 1 : 0,
-  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }], ["./e2e/helpers/others-running.ts"]],
+  // FM_JUNIT_DIR (scripts/run-selected.mjs) adds a JUnit report there: scripts/nightly-issue.mjs reads it (#568).
+  reporter: [
+    ["list"],
+    ["html", { open: "never", outputFolder: "playwright-report" }],
+    ["./e2e/helpers/others-running.ts"],
+    ...(process.env.FM_JUNIT_DIR ? [["junit", { outputFile: path.join(process.env.FM_JUNIT_DIR, "e2e.xml") }] as ["junit", { outputFile: string }]] : []),
+  ],
   outputDir: e2eOutputDir(rootWritable),
   use: {
     browserName: "chromium",
