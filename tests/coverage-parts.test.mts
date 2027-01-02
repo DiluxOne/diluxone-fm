@@ -25,7 +25,7 @@ function repo(t: TestContext) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     fs.writeFileSync(path.join(dir, name), text);
   };
-  for (const f of fs.readdirSync(path.join(ROOT, "scripts")).filter((n) => ["unit-tests.mjs", "slowest-files.mjs", "coverage-report.mjs"].includes(n))) {
+  for (const f of fs.readdirSync(path.join(ROOT, "scripts")).filter((n) => ["unit-tests.mjs", "slowest-files.mjs", "coverage-report.mjs", "changed-coverage.mjs"].includes(n))) {
     write(`scripts/${f}`, fs.readFileSync(path.join(ROOT, "scripts", f), "utf8"));
   }
   fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(dir, "node_modules"));

@@ -1,13 +1,15 @@
 // Runs the tests scripts/test-select.mjs chose (#568), one suite at a time:
-//   node scripts/run-selected.mjs --suite unit <selection.json>   the chosen unit tests, as npm test runs them
+//   node scripts/run-selected.mjs --suite unit <selection.json> [--part=<part>/<total>]
+//                                                                 the chosen unit tests, through scripts/unit-tests.mjs,
+//                                                                 as npm test runs them; with --part, that part of them
+//                                                                 (CI's 4 parts, #695)
 //   node scripts/run-selected.mjs --suite e2e <selection.json> [--shard=<part>/<total>]
 //                                                                 the chosen E2E specs, through playwright test; with
 //                                                                 --shard, that part of them (CI's 3 parts, #644)
-// With every suite (selection.all) it runs npm test's own commands (read from package.json: the parallel run, then the
-// render tests alone after it) and playwright test whole. A chosen render test (`npm test`'s second run) still runs
-// alone after the parallel run. With FM_JUNIT_DIR set, the suites also write JUnit reports there (scripts/nightly-issue.mjs
-// reads them). A suite with nothing chosen runs nothing and passes, saying so; so does a part Playwright gives no test,
-// which happens when few specs are chosen (it splits by their tests, so any part may be the empty one, not only the last).
+// With every suite (selection.all) it runs each one whole, as npm test and npm run e2e do. With FM_JUNIT_DIR set, the
+// suites also write JUnit reports there (scripts/nightly-issue.mjs reads them). A suite with nothing chosen runs nothing
+// and passes, saying so; so does a part left with no test, which happens when few are chosen (Playwright splits by the
+// specs' tests, so any part may be the empty one, not only the last).
 import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -15,28 +17,11 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// npm test's two runs: `node --test --test-concurrency=N "<glob>" && node --test --test-concurrency=1 <files…>`.
-export function unitRuns(testScript) {
-  const [parallel, alone, ...rest] = testScript.split("&&").map((s) => s.trim());
-  const p = /^node --test --test-concurrency=(\d+) "([^"]+)"$/.exec(parallel ?? "");
-  // The files are checked one by one: a pattern over the whole list backtracks (CodeQL's js/redos).
-  const a = /^node --test --test-concurrency=1 (.+)$/.exec(alone ?? "");
-  const files = a ? a[1].split(/\s+/) : [];
-  if (!p || !files.length || !files.every((f) => /[^.]\.test\.\w+$/.test(f)) || rest.length) throw new Error(`npm test's script is not the two runs this script knows: ${testScript}`);
-  return { concurrency: Number(p[1]), glob: p[2], alone: files };
-}
-
-// The node commands (argument lists) that run the chosen unit tests.
-export function unitCommands(selection, testScript, junitDir) {
-  const runs = unitRuns(testScript);
-  const reporters = (name) =>
-    junitDir ? ["--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=junit", `--test-reporter-destination=${path.join(junitDir, name)}`] : [];
-  const parallel = selection.all ? [runs.glob] : selection.unit.filter((t) => !runs.alone.includes(t));
-  const alone = selection.all ? runs.alone : runs.alone.filter((t) => selection.unit.includes(t));
-  const commands = [];
-  if (parallel.length) commands.push(["--test", `--test-concurrency=${runs.concurrency}`, ...reporters("unit.xml"), ...parallel]);
-  if (alone.length) commands.push(["--test", "--test-concurrency=1", ...reporters("unit-alone.xml"), ...alone]);
-  return commands;
+// node's arguments for the unit tests: every one, or the chosen ones, and the part of them to run when one is given.
+// scripts/unit-tests.mjs checks the part and the files, and keeps the render tests alone after the rest.
+export function unitArgs(selection, part) {
+  if (!selection.all && !selection.unit.length) return null;
+  return ["scripts/unit-tests.mjs", ...(part === undefined ? [] : [`--part=${part}`]), ...(selection.all ? [] : selection.unit)];
 }
 
 // playwright test's arguments: every spec, or the chosen ones, and the part of them to run when one is given.
@@ -65,24 +50,20 @@ function exec(command, args) {
 
 async function main(argv) {
   const suite = argv[argv.indexOf("--suite") + 1];
-  const shard = argv.find((a) => a.startsWith("--shard="))?.slice("--shard=".length);
-  const [file, ...rest] = argv.filter((a, i) => a !== "--suite" && argv[i - 1] !== "--suite" && !a.startsWith("--shard="));
-  if (!["unit", "e2e"].includes(suite) || !file || rest.length || (suite === "unit" && shard !== undefined)) {
-    throw new Error("usage: run-selected.mjs --suite unit <selection.json> | --suite e2e <selection.json> [--shard=<part>/<total>]");
+  const option = (name) => argv.find((a) => a.startsWith(`--${name}=`))?.slice(`--${name}=`.length);
+  const [part, shard] = [option("part"), option("shard")];
+  const [file, ...rest] = argv.filter((a, i) => a !== "--suite" && argv[i - 1] !== "--suite" && !/^--(part|shard)=/.test(a));
+  if (!["unit", "e2e"].includes(suite) || !file || rest.length || (suite === "unit" ? shard : part) !== undefined) {
+    throw new Error("usage: run-selected.mjs --suite unit <selection.json> [--part=<part>/<total>] | --suite e2e <selection.json> [--shard=<part>/<total>]");
   }
   const selection = JSON.parse(fs.readFileSync(file, "utf8"));
   if (typeof selection.all !== "boolean" || !Array.isArray(selection.unit) || !Array.isArray(selection.e2e)) throw new Error(`${file} is not a selection`);
   const junitDir = process.env.FM_JUNIT_DIR ? path.resolve(process.env.FM_JUNIT_DIR) : "";
   if (junitDir) fs.mkdirSync(junitDir, { recursive: true });
   if (suite === "unit") {
-    const script = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts.test;
-    const commands = unitCommands(selection, script, junitDir);
-    if (!commands.length) { console.log("unit: no test chosen, nothing runs"); return 0; }
-    for (const args of commands) {
-      const code = await exec(process.execPath, args);
-      if (code) return code;
-    }
-    return 0;
+    const args = unitArgs(selection, part);
+    if (!args) { console.log("unit: no test chosen, nothing runs"); return 0; }
+    return exec(process.execPath, args);
   }
   const args = e2eArgs(selection, shard);
   if (!args) { console.log("e2e: no spec chosen, nothing runs"); return 0; }

@@ -6,6 +6,7 @@
 //   npm test -- --list [...]          the runs this would make, as JSON, without running any
 // The files are dealt in turns over their sorted names, so a new one gets a part with no list to edit, and neighbours
 // by name (the live-day runs, a long test divided in numbered files) go to different parts.
+// With FM_JUNIT_DIR set, each run also writes a JUnit report there (scripts/nightly-issue.mjs reads them, #568).
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -60,9 +61,20 @@ function parse(args) {
   return { share, files: files.length ? [...new Set(files)] : known, list: args.includes("--list") };
 }
 
+// The run's JUnit report, named by what it runs and its part, so the parts' reports fit in one folder; "" when not asked.
+function junitFile(run, { part, of }) {
+  const dir = process.env.FM_JUNIT_DIR;
+  return dir ? path.resolve(dir, `unit${run.concurrency === 1 ? "-alone" : ""}${of > 1 ? `-${part}` : ""}.xml`) : "";
+}
+
 // Whether every test of the run passed.
-function passed(run) {
+function passed(run, share) {
   const reporters = ["spec", SLOWEST].flatMap((name) => [`--test-reporter=${name}`, "--test-reporter-destination=stdout"]);
+  const junit = junitFile(run, share);
+  if (junit) {
+    fs.mkdirSync(path.dirname(junit), { recursive: true });
+    reporters.push("--test-reporter=junit", `--test-reporter-destination=${junit}`);
+  }
   const args = ["--test", `--test-concurrency=${run.concurrency}`, ...reporters, ...run.files];
   const r = spawnSync(process.execPath, args, { cwd: ROOT, stdio: "inherit" });
   if (r.error) console.error(`unit tests: node did not run: ${r.error.message}`);
@@ -88,7 +100,7 @@ function main() {
   const name = `unit tests, part ${share.part} of ${share.of}`;
   if (!runs.length) console.log(`${name}: no test file`);
   for (const run of runs) console.log(`${name}: ${run.files.length} files, ${run.concurrency} at a time\n  ${run.files.join("\n  ")}`);
-  if (!runs.every(passed)) process.exitCode = 1;
+  if (!runs.every((run) => passed(run, share))) process.exitCode = 1;
   markCoverage(share);
 }
 

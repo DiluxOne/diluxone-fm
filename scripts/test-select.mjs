@@ -23,6 +23,7 @@ export const DECIDES = [
   "scripts/test-select.mjs",
   "scripts/build-test-map.mjs",
   "scripts/run-selected.mjs",
+  "scripts/unit-tests.mjs",
   "scripts/ci-verdict.mjs",
   "scripts/coverage-report.mjs",
   "scripts/changed-coverage.mjs",
@@ -34,7 +35,7 @@ export const DECIDES = [
   "Makefile",
 ];
 
-export const UNIT_TEST = /^tests\/(.+\/)?[^/]+\.test\.(js|mts|cjs)$/;
+export const UNIT_TEST = /^tests\/(.+\/)?[^/]+\.test\.(js|cjs|mjs|mts|ts)$/;
 export const E2E_SPEC = /^e2e\/(.+\/)?[^/]+\.spec\.ts$/;
 
 // Documentation: every *.md but the prompts, which are what Claude reads.

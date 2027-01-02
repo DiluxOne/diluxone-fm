@@ -42,7 +42,7 @@ test("C2: a path the map does not have runs every suite, and the log names that 
   const log = describeSelection(sel);
   assert.deepEqual(log, ["unmapped: infra/not-in-the-map.conf → every suite (not in the map)"]);
   // A path that decides what runs runs everything too, whatever the map says about it.
-  for (const p of ["test-map.json", "scripts/test-select.mjs", "package.json", ".github/workflows/ci.yml", "Makefile", "playwright.config.ts"]) {
+  for (const p of ["test-map.json", "scripts/test-select.mjs", "scripts/unit-tests.mjs", "package.json", ".github/workflows/ci.yml", "Makefile", "playwright.config.ts"]) {
     const decided = selectTests([p], map);
     assert.equal(decided.all, true, `${p} runs every suite`);
     assert.match(describeSelection(decided)[0], new RegExp(`^unmapped: ${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} → every suite`));

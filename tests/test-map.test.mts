@@ -113,6 +113,7 @@ test("a change to what the scene draws runs the specs that watch it draw", () =>
   for (const [file, spec] of [
     ...plays.map((f) => [f, "e2e/music.spec.ts"]),
     ["scene/estelita.js", "e2e/lab-estelita.spec.ts"],
+    ["scene/estelita.js", "e2e/repro/issue-703.spec.ts"],
     ["scene/families.js", "e2e/families-bodies.spec.ts"],
     ["scene/pier-crowd.js", "e2e/pier.spec.ts"],
     ["scene/music.js", "e2e/listening.spec.ts"],
