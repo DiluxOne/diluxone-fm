@@ -7,7 +7,7 @@ const FRAME = 1000 / 30;
 
 // A person that only records what the pier asks of it.
 function fakeHuman(FM) {
-  return { look: { H: 1.75 / FM.estelita.UNIT_M }, hand: null, step() {}, draw() {} };
+  return { look: { H: 1.75 / FM.estelita.UNIT_M }, hand: null, step() {}, room: () => Infinity, draw() {} };
 }
 
 // Counts what one draw of the pier paints: the string (a curve), the float (an arc) and the splash (an ellipse).

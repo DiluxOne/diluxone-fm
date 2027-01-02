@@ -135,6 +135,8 @@
   const LET_GO_S = 0.5; // a greeting's arm goes up once the rest has let go of it
   const ARM_DOWN_S = 0.3; // how long a greeting still goes on once they leave
   const WAVE_SPEED = 1.6; // per second, at most: that arm, all the way up or down
+  const START_MS2 = 8; // m/s²: how fast they get going, and get faster
+  const JOG_MS = 1.3; // m/s: over a walk, they run (FM.human takes it from there)
   const ON_FOOT = 0.3; // crouching no more than this, someone may walk
   const CROUCH_SPEED = 2; // per second, at most: from standing to crouching, or up
   const TOWELS = ["#e4572e", "#2e86ab", "#f3c13a", "#7fb069", "#d17aa9", "#f28f3b", "#1f7a8c"];
@@ -310,7 +312,7 @@
       const m = {
         id: nextId++, gid: g.id, child, scale: child ? CHILD_SCALE : 1, human: FM.human.create(look),
         X: FM.space.toGround(x0, FM.space.fromGround(0, g.camp.Z + SLOTS[i][1])[1]).X, Z: g.camp.Z + SLOTS[i][1], x: 0, y: 0,
-        heading: g.dir === 1 ? 0 : Math.PI, v: 0, depth: 0, cover: 0, lift: 0, wet: 0, act: null, nextAct: 0,
+        heading: g.dir === 1 ? 0 : Math.PI, v: 0, vWas: 0, depth: 0, cover: 0, lift: 0, wet: 0, act: null, nextAct: 0,
         crouch: 0, wave: 0, pet: 0, gesture: null, hand: null, hands: null, holding: false, target: null, aside: null,
         body: null, move: null, throw: null, throws: 0, kick: null, reach: null, digging: false, wadeUntil: 0,
         stance: null, walkedAt: 0, small: null, lastSmall: null, waited: 0, due: 0,
@@ -411,6 +413,7 @@
       const dx = tx - m.X;
       const dz = tz - m.Z;
       const d = Math.hypot(dx, dz);
+      sp = Math.min(sp, m.vWas + START_MS2 * dt); // nobody is at a run in one frame
       const step = Math.min(d, sp * dt);
       let nx = d > 1e-9 ? m.X + (dx / d) * step : m.X;
       let nz = d > 1e-9 ? m.Z + (dz / d) * step : m.Z;
@@ -430,7 +433,19 @@
         nz = m.Z + ((nz - m.Z) / moved) * cap;
       }
       const went = Math.min(moved, cap);
-      if (went > 1e-6) turnTo(m, Math.atan2(-(nz - m.Z), nx - m.X), dt);
+      // The last few centimeters are a short step, whichever way they face.
+      if (went > 1e-6 && d > 0.05) {
+        const way = Math.atan2(-(nz - m.Z), nx - m.X);
+        m.faced = false;
+        turnTo(m, way, dt);
+        // From a standstill, their way well off where they face: they turn to it first, on the spot (#703).
+        if (!m.underWay && Math.abs(offOf(m, way)) > FM.estelita.START_TURN) {
+          m.v = 0;
+          m.turning = true;
+          return false;
+        }
+        m.underWay = true;
+      }
       m.X = nx;
       m.Z = nz;
       m.v = went / dt;
@@ -466,19 +481,24 @@
       return [nx, nz];
     }
 
+    // Turns to a heading, on the spot no further than the feet on the ground allow before they step (#703).
     function turnTo(m, heading, dt, rate = 6) {
-      const err = Math.atan2(Math.sin(heading - m.heading), Math.cos(heading - m.heading));
-      m.heading += clamp(err, -rate * dt, rate * dt);
+      const err = offOf(m, heading);
+      const most = Math.min(rate * dt, m.human.room(err));
+      m.heading += clamp(err, -most, most);
     }
+    const offOf = (m, heading) => Math.atan2(Math.sin(heading - m.heading), Math.cos(heading - m.heading));
 
     // Crouching down (1) or getting up (0), at a rate per second, slower at both ends of it.
     function crouchTo(m, to, dt, rate) {
       m.crouch += clamp((to - m.crouch) * (1 - Math.exp(-dt * rate)), -CROUCH_SPEED * dt, CROUCH_SPEED * dt);
     }
 
-    // Facing a point on the ground (a turn on the spot).
-    function face(m, X, Z, dt) {
-      turnTo(m, Math.atan2(-(Z - m.Z), X - m.X), dt);
+    // Facing a point on the ground (a turn on the spot), in one go; then they stay while it is within a look (#703),
+    // unless it has to be exact: whoever has the ball, whoever it goes to and whoever digs.
+    function face(m, X, Z, dt, exact = false) {
+      const err = FM.estelita.turnOnce(m, offOf(m, Math.atan2(-(Z - m.Z), X - m.X)), exact);
+      if (err) turnTo(m, m.heading + err, dt);
     }
 
     function nearestAdult(g, m) {
@@ -564,7 +584,7 @@
           const at = ballGround(g, t);
           const d = Math.hypot(at.X - m.X, at.Z - m.Z) || 1;
           walk(m, g, at.X - ((at.X - m.X) / d) * m.footM, at.Z - ((at.Z - m.Z) / d) * m.footM, SPEED.run, dt, env, dog);
-          if (d < m.footM * 2) face(m, at.X, at.Z, dt);
+          if (d < m.footM * 2) face(m, at.X, at.Z, dt, true);
           ready = false;
           return;
         }
@@ -577,7 +597,9 @@
           const holder = b && byId(g, b.by);
           const look = b && b.by === m.id && b.to ? byId(g, b.to) : holder && holder !== m ? holder : null;
           // Not while they kick: they would turn on the planted foot after whoever runs for it.
-          if (look && !m.kick) face(m, look.X, look.Z, dt);
+          if (look && !m.kick) face(m, look.X, look.Z, dt, b.by === m.id || b.to === m.id);
+          // The ball at their foot, to flick up: along the beach, where the toe meets it whatever their row.
+          else if (g.mode === "throw" && b && b.state === "foot" && b.by === m.id && !b.back && !m.kick) face(m, m.X + sideOf(m), m.Z, dt, true);
         }
         if (dribbling && there) b.back = false;
       });
@@ -668,7 +690,7 @@
         }
         const lead = FM.bodyMoves.KICK_CONTACT * KICK_MS; // the swing, until the toe is at the ball
         if (g.mode === "throw") {
-          if (t - b.since >= FLICK_AFTER_MS - lead) startKick(holder, true, onTime(b.since + FLICK_AFTER_MS, lead, t));
+          if (t - b.since >= FLICK_AFTER_MS - lead && Math.abs(Math.sin(holder.heading)) <= SQUARE) startKick(holder, true, onTime(b.since + FLICK_AFTER_MS, lead, t));
         } else if (!b.to) {
           // Turn to them first; kept, never drawn again, if the game stops before the kick.
           if (t - b.since >= CHOOSE_MS) Object.assign(b, { to: pickTo().id, chosen: t });
@@ -688,7 +710,7 @@
 
     // The swing of a kick, or of a flick up to their own hands (both), once they stand still: the toe at the ball at `at`.
     function startKick(m, both, at) {
-      if (m.human.legs(NO_POSE).moving <= STILL) m.kick = { k: 0, at, both, hit: false, point: ballAtFoot(m) };
+      if (m.human.legs(NO_POSE).moving <= STILL && m.human.settled) m.kick = { k: 0, at, both, hit: false, point: ballAtFoot(m) };
     }
 
     // The toe is at the ball: it rolls to the one chosen, or past them, or it goes up to their own hands.
@@ -805,7 +827,7 @@
     // this same frame) and a game that stops drops it, the ball at the foot; then it runs to its end, unless they walk.
     function swing(g, m, t, ready, walking) {
       const w = m.kick;
-      if (w.hit ? walking : !ready) {
+      if (w.hit ? walking || m.aside : !ready) {
         m.kick = null;
         return;
       }
@@ -860,7 +882,8 @@
     // the ball or whom it is going to, unless the game is stopped with the ball at rest.
     function gestureTurn(g, m, t) {
       const b = g.ball;
-      const playing = b && (ballReady(g) || b.state === "flying" || b.state === "rolling");
+      const moving = b && (b.state === "flying" || b.state === "rolling") && t - b.since < b.dur; // rolled to its end, it lies there
+      const playing = b && (ballReady(g) || moving);
       const overdue = (o) => (o.stance && !(playing && (holds(g, o) || b.to === o.id)) ? o.waited - o.due : -Infinity);
       const mine = overdue(m);
       return mine >= 0 && t - g.smallAt >= GESTURE_GAP_MS && g.members.every((o) => o === m || (!o.small && overdue(o) <= mine));
@@ -1009,7 +1032,7 @@
           crouchTo(m, 0, dt, 6);
         } else {
           const there = walk(m, g, spot.X, spot.Z, SPEED.walk, dt, env, dog);
-          if (there) face(m, g.castleAt.X, g.castleAt.Z, dt);
+          if (there) face(m, g.castleAt.X, g.castleAt.Z, dt, true);
           crouchTo(m, there ? 1 : 0, dt, 3);
           m.digging = there; // both hands from the start, down to the sand with them
           if (there && m.crouch > 0.8) g.castle = Math.min(1, g.castle + dt / 120);
@@ -1025,9 +1048,10 @@
             m.help = rnd() < 0.4 ? t + 6000 + rnd() * 6000 : 0;
             m.nextHelp = t + 15000 + rnd() * 15000;
           }
+          if (!there && m.help) m.help += dt * 1000; // the time on the way there is not help
           const helping = there && !m.small && t < (m.help || 0); // once a small gesture is over
           const look = helping ? g.castleAt : c;
-          if (there) face(m, look.X, look.Z, dt);
+          if (there) face(m, look.X, look.Z, dt, helping);
           crouchTo(m, helping ? 1 : 0, dt, 3);
           m.digging = helping;
         } else {
@@ -1228,6 +1252,8 @@
         for (const m of g.members) {
           m.fromX = m.X;
           m.fromZ = m.Z;
+          m.vWas = m.v;
+          m.turning = false; // on the spot, to their way
           m.v = 0;
           m.digging = false;
         }
@@ -1288,7 +1314,7 @@
         const left = dist(m, m.aside);
         // Pushed off it as Estelita goes by, they stay where that leaves them: no walking back to be pushed again.
         if (m.aside.left < 0.05 && left >= 0.05) sendAside(m, m, t, m.aside.rest);
-        else if (left < 0.05 || left < m.aside.left - 0.02) Object.assign(m.aside, { left, since: t });
+        else if (left < 0.05 || left < m.aside.left - 0.02 || m.turning) Object.assign(m.aside, { left, since: t });
         else if (t - m.aside.since > HELD_MS) sendAside(m, m, t, t + ASIDE_REST_MS);
       }
     }
@@ -1377,7 +1403,17 @@
       m.lift = lift;
       m.cover = Math.max(0, m.depth - lift);
       if (m.depth <= 0.02 && m.wet > 0) m.wet = Math.max(0, m.wet - dt / 180);
-      m.human.step(dt, m.v / FM.estelita.UNIT_M, m.v > 2 ? "jog" : "walk", 0);
+      if (m.v === 0) m.underWay = false;
+      const air = lift > 0 || lying(m) > FM.bodyMoves.UPRIGHT;
+      m.human.step(dt, m.v / FM.estelita.UNIT_M, m.v > JOG_MS ? "jog" : "walk", { heading: m.heading, x: m.x, y: m.y, s: FM.estelita.scaleAt(m.y), crouch: m.crouch, busy: Boolean(m.throw || m.kick), air });
+    }
+
+    // Where their feet are, as scene/life.js feet() tells it (#703); in the air, jumping or afloat, neither is down.
+    function feet() {
+      return groups.flatMap((g) => g.members.flatMap((m) => {
+        const all = FM.human.feetOnSand(m.human, `family:${m.id}`, m, FM.estelita.scaleAt(m.y), { crouch: m.crouch, throwPlan: m.throw ? m.throw.plan : null, throwK: m.throw ? m.throw.k : 0, body: m.body });
+        return m.lift > 0 ? all.map((ft) => ({ ...ft, down: false })) : all;
+      }));
     }
 
     // ---- what the beach and Estelita see ---------------------------------------------------------------
@@ -1637,6 +1673,7 @@
         return comeIn(t, env, dog, c, what, forced, size);
       },
       bodies,
+      feet,
       freeLane: (extra) => freeLane(extra),
       interest,
       drawGround,

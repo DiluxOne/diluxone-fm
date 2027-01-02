@@ -84,7 +84,7 @@ test("C4: a catch draws a bent rod and a fish on the line; nobody fishing means 
   assert.ok(F, "the pier keeps a list of the people fishing");
   F.clear();
   assert.equal(F.catchFish(0), false, "an empty pier lands nothing");
-  const human = { look: { H: 1.75 / FM.estelita.UNIT_M }, hand: null, step() {}, draw() {} };
+  const human = { look: { H: 1.75 / FM.estelita.UNIT_M }, hand: null, step() {}, room: () => Infinity, draw() {} };
   F.place(0, human, seeded(3));
   assert.equal(F.catchFish(10, seeded(1)), true);
   assert.equal(F.states()[0].state, "catch");
