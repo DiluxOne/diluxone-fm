@@ -21,11 +21,11 @@ const LONG = [
   { title: "C1: six hours of visits, friends' dogs and fetch: nobody stands still a minute while walking or playing", seeds: [5, 10], perFile: 1 },
 ];
 
-test("C1: the unit runner's concurrency is set explicitly, at least 4", () => {
-  const script = JSON.parse(read("package.json")).scripts.test as string;
-  const m = /--test-concurrency[= ](\d+)/.exec(script);
-  assert.ok(m, `the test script sets no --test-concurrency: ${script}`);
-  assert.ok(Number(m[1]) >= 4, `--test-concurrency=${m[1]}`);
+test("C1: the unit runner's concurrency is set explicitly, at least 4", async () => {
+  assert.equal(JSON.parse(read("package.json")).scripts.test, "node scripts/unit-tests.mjs");
+  const { plan } = await import("../scripts/unit-tests.mjs");
+  const [run] = plan(testFiles().map((f) => `tests/${f}`));
+  assert.ok(run.concurrency >= 4, `${run.concurrency} files at once`);
 });
 
 test("C1: no test file holds more than one long beach simulation, and every seed is still run", () => {

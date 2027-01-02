@@ -84,6 +84,8 @@ const LONG_TESTS = [
   { file: "tests/stuck-live-day-3.test.js", title: "C1: six hours of the live beach (visits, friends' dogs, fetch, day into night)" },
   { file: "tests/stuck-live-day-7.test.js", title: "C1: six hours of the live beach (visits, friends' dogs, fetch, day into night)" },
   { file: "tests/stuck-live-day-9.test.js", title: "C1: six hours of the live beach (visits, friends' dogs, fetch, day into night)" },
+  ...[1, 2, 3].map((n) => ({ file: `tests/clock-hours-${n}.test.mts`, title: "C1, C2: library-onair, tracks and storage pass and give the same results at every hour of the schedule" })),
+  ...["issue-646", "issue-646-2"].map((f) => ({ file: `tests/repro/${f}.test.mts`, title: "bows, ball and wrestle keep friendly geometry" })),
   { file: "tests/home.test.mts", title: "provision.sh --home moves the radio off a display another process holds" },
 ];
 
