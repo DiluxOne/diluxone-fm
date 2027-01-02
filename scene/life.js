@@ -134,6 +134,7 @@
   const SWERVE_MAX_RAD = 0.44; // about 25°
   const SWERVE_LOOK_M = 0.4;
   const SIDESTEP_K = 0.5;
+  const STANDING = 4; // units/s (3 cm/s): slower than this they turn on the spot (#703)
   const DOG_SIDESTEP_K = 0.25; // a loose dog creeping round her (HER_CREEP) walks there
   // A free lane seen from afar: the walker goes round at FREE_LANE_K of its pace at least, never braking hard.
   const FREE_LANE_K = 0.7;
@@ -1751,13 +1752,26 @@
       report({ kind: "stuck", who });
     }
 
-    // Turn a heading toward a target at a limited rate; returns the turning rate used.
-    function steer(e, target, rate, dt) {
-      const err = Math.atan2(Math.sin(target - e.heading), Math.cos(target - e.heading));
-      const step = Math.max(-rate * dt, Math.min(rate * dt, err * Math.min(1, dt * 8)));
+    // The shortest way from facing one way to facing another.
+    function off(from, to) {
+      return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+    }
+
+    // Turn a heading toward a target at a limited rate; returns the turning rate used. Standing (#703), it turns only as
+    // far as the feet on the sand allow before one of them steps (room), and once facing the target it stays while the
+    // target is within a look (FM.estelita.turnOnce), unless it has to be exact.
+    function steer(e, target, rate, dt, { exact = false } = {}) {
+      const standing = e.vx < STANDING;
+      if (!standing) e.faced = false;
+      const err = standing ? FM.estelita.turnOnce(e, off(e.heading, target), exact) : off(e.heading, target);
+      const most = Math.min(rate * dt, e.rig ? e.rig.room(Math.sign(err)) : Infinity);
+      const step = clamp(err * Math.min(1, dt * 8), -most, most);
       e.heading += step;
       return step / dt;
     }
+
+    // Standing, with their way well off where they face: they turn to it first, on the spot, and then walk (#703).
+    const turnsFirst = (e, way) => e.vx < STANDING && Math.abs(off(e.heading, way)) > FM.estelita.START_TURN;
 
     // Each walker's own ways (#554), from a stream of its own seeded by its id, so the beach's seeded luck never
     // moves: its turning rate (rad/s; people 2.4, dogs 3.2, a jogger a little slower, up to a tenth less), how far
@@ -2660,11 +2674,11 @@
         const pace = clamp(Math.max(speed, d.vx, units(DOG_WALK_MS[0])), 0, units(QUICK_STEP_MS)) * give;
         d.vx = walkHeading(d, d.owner, pace, dt) / dt;
         if (!up && Math.cos(d.heading - target) > 0.995) d.climb = false;
-        d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega: 0, heading: d.heading, look, sniff: false, excite: d.excite, bpm: env.bpm });
+        d.rig.update(dt, t, { speed: d.vx / d.rig.scale, x: d.x, y: d.y, omega: 0, heading: d.heading, look, sniff: false, excite: d.excite, bpm: env.bpm });
         return;
       }
       const aligned = d.friendSession ? clamp((Math.cos(d.heading - (d.dir === 1 ? 0 : Math.PI)) - 0.6) / 0.4, 0, 1) : facingWay(d.heading, d.dir === 1 ? 0 : Math.PI);
-      speed *= aligned * aligned; // walks only where it faces
+      speed *= turnsFirst(d, target) ? 0 : aligned * aligned; // walks only where it faces
       d.vx = lerp(d.vx, speed, 1 - Math.exp(-dt * 4));
       if (speed === 0 && d.vx < 6) d.vx = 0;
       // On the leash the rope bounds the step too: coasting on from a step up the beach (its vx still the climb's),
@@ -2678,7 +2692,7 @@
       // into Estelita (#554).
       if (!d.friendSession && d.vx < (d.owner ? SIDESTEP_K : DOG_SIDESTEP_K) * d.speed) setRow(d, rowStep(d.y || d.lane, lerp(d.y || d.lane, rowGoal, 1 - Math.exp(-dt * 2)), dt));
       const gait = Math.max(d.vx, covered(from, d) / dt); // small corrections in depth are stepped too
-      d.rig.update(dt, t, { speed: gait / d.rig.scale, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
+      d.rig.update(dt, t, { speed: gait / d.rig.scale, x: d.x, y: d.y, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
     }
 
     function updateBirds(group, dt, t, env, dogInfo) {
@@ -3283,8 +3297,14 @@
       return out;
     }
 
+    // Where the paws and the feet of whoever is on the sand are, read-only (#703): [{ id, X, Z, down }] in meters on the
+    // ground, down while on it. A stable id for each, no names; the people on the pier's deck are not on the sand.
+    function feet() {
+      return entities.filter((e) => e.kind === "dog").flatMap((e) => e.rig.feet(`dog:${e.id}`, e.x, e.y, scaleAt(e.y)));
+    }
+
     const api = {
-      update, draw, interest, nearestPasser, obstacles, entities, sights, bodies,
+      update, draw, interest, nearestPasser, obstacles, entities, sights, bodies, feet,
       // The beach groups' free way across (scene/families.js freeLane, #654): { z0, z1 } in ground Z, or null.
       freeLane: () => (families ? families.freeLane() : null),
       // The beach's turn (scene/beach-turn.js) as plain data: the kind on the beach or null, whether a visit pauses it
@@ -3456,6 +3476,8 @@
     },
     // The drawn bodies on the beach (#609): [{ id, kind, x, y, heading, crouch, sit, walking }], no names.
     bodies: () => (live ? live.bodies() : []),
+    // Every paw and foot on the sand but Estelita's (#703): [{ id, X, Z, down }].
+    feet: () => (live ? live.feet() : []),
     // The beach groups on the beach right now (scene/families.js), for the dev center and the tests.
     get families() {
       return live ? live.families : null;

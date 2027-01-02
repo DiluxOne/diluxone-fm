@@ -1362,14 +1362,21 @@
           const err = angleTo(d.heading, want);
           const rate = d.vx < 30 ? 3.2 : 4.5;
           omega = clamp(err * 4, -rate, rate);
+          d.faced = false;
           const top = (GAIT_MS[g.gait] || GAIT_MS.trot) * T.speed;
           speed = (top * clamp(far / 0.9, g.step ? 0.35 : 0.2, 1) * clamp(Math.cos(err), 0, 1)) / FM.estelita.UNIT_M;
+          // From a standstill it turns to its way first, stepping on the spot (#703).
+          if (d.vx === 0 && Math.abs(err) > FM.estelita.START_TURN) speed = 0;
         } else {
           const face = g.face === "other" ? toHer : g.face;
-          if (face !== null && face !== undefined) omega = clamp(angleTo(d.heading, face) * 3, -3, 3);
+          // Facing it, it stays while that is within a look (#703); at the tug's stick or the ball, the very facing.
+          if (face !== null && face !== undefined) omega = clamp(FM.estelita.turnOnce(d, angleTo(d.heading, face), d.holding || Boolean(pickup)) * 3, -3, 3);
           still = g.still || "stand";
         }
       }
+      // On the spot, no further than its paws on the sand allow before they step.
+      const most = d.rig.room(Math.sign(omega)) / Math.max(dt, 1e-6);
+      omega = clamp(omega, -most, most);
       d.heading += omega * dt;
       d.vx = lerp(d.vx || 0, speed, 1 - Math.exp(-dt * 5));
       if (speed === 0 && d.vx < 6) d.vx = 0;
@@ -1380,7 +1387,7 @@
       const lookAt = pickup ? toBall : g && typeof g.look === "number" && far <= 0.25 ? g.look : toHer;
       const look = clamp(angleTo(d.heading, lookAt), -1.2, 1.2);
       const local = pickup ? [(pickup[0] - d.x) / (sc * d.rig.scale), (pickup[1] - (d.y - (FM.beach.liftAt ? FM.beach.liftAt(d.x, d.y) : 0))) / (sc * d.rig.scale)] : null;
-      d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega, heading: d.heading, look, excite: 1, mouth: g && (d.vx < 20 || g.gait === "run") ? g.mouth || 0 : 0, still, bpm: env.bpm, pickup: local, fidget: g && far <= 0.25 ? g.fidget : null });
+      d.rig.update(dt, t, { x: d.x, y: d.y, speed: d.vx / d.rig.scale, omega, heading: d.heading, look, excite: 1, mouth: g && (d.vx < 20 || g.gait === "run") ? g.mouth || 0 : 0, still, bpm: env.bpm, pickup: local, fidget: g && far <= 0.25 ? g.fidget : null });
       d.body = { mouth: d.rig.mouthAt(d.x, d.y, sc) };
       if (pickup) {
         // The last steps: its mouth onto the ball.

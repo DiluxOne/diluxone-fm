@@ -33,4 +33,36 @@ function assertStepped(assert, frames, deg, n, what) {
   }
 }
 
-module.exports = { SLIDE_M, DT, TURNS, rad, wrap, slides, assertStepped };
+// A canvas that keeps the white toes drawn on it, the only ellipses of radius 2.8 in depth (scene/estelita.js `toes`).
+// take(FM, x, y, s) empties it: where they are on the sand in meters, for a dog drawn at (x, y) with s pixels a unit.
+function toeCanvas(fakeContext) {
+  let drawn = [];
+  const ctx = fakeContext({ ellipse: (x, y, rx, ry, rot) => ry === 2.8 && rot === 0 && drawn.push([x, y]) });
+  const take = (FM, x, y, s) => {
+    const toes = drawn.map(([a, b]) => FM.space.toGround(x + a * s, y + (b + 2.3) * s)); // a toe is drawn 2.3 units over its sole
+    drawn = [];
+    return toes;
+  };
+  return { ctx, take };
+}
+
+// How many of a dog's toes move in a frame at the most, from the drawing alone: on the spot, one pair at a time.
+function movingAtOnce(shots) {
+  let most = 0;
+  for (let i = 1; i < shots.length; i++) {
+    const still = shots[i].filter((p) => shots[i - 1].some((q) => Math.hypot(p.X - q.X, p.Z - q.Z) < 0.003)).length;
+    most = Math.max(most, shots[i].length - still);
+  }
+  return most;
+}
+
+// Every foot the reader says is on the sand is where one is drawn.
+function assertAsDrawn(assert, feet, drawn) {
+  for (const { id, X, Z, down } of feet) {
+    if (!down) continue;
+    const off = Math.min(...drawn.map((p) => Math.hypot(p.X - X, p.Z - Z)));
+    assert.ok(off < 0.01, `${id} is read ${(off * 100).toFixed(1)} cm from where it is drawn`);
+  }
+}
+
+module.exports = { toeCanvas, movingAtOnce, assertAsDrawn, SLIDE_M, DT, TURNS, rad, wrap, slides, assertStepped };

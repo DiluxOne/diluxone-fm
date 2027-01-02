@@ -90,7 +90,14 @@
   const PIVOT_LIFT = [3, 10]; // how high a step goes: the shortest one and the highest
   const PIVOT_FADE_S = 0.25; // from the planted paws into a walk or another pose
   const PIVOT_REACH = 45; // units: a paw further than this from its place (she was pushed away) is let go
-  const START_TURN = 0.61; // radians (35°) off her way from which, standing, she turns to it before she walks (#703)
+  const PIVOT_TWIST = 0.62; // radians a body may turn over a paw on the sand: then it waits for it to step (#703)
+  const DOG_PIVOT_SPEED = 16; // units/s: the other dogs come to a stop more slowly, turning as they do
+  const DOG_PACE = 0.75; // the other dogs are quicker on their feet: their steps take this much of her time
+  // Turning on the spot, for her, the other dogs and the people (#703): from START_TURN (35°) off their way they turn
+  // to it before they walk; once facing someone, or something, they stay until it is over TURN_KEEP (20°) off.
+  const START_TURN = 0.61;
+  const TURN_KEEP = 0.35;
+  const TURN_DONE = 0.03;
   const TOE_AHEAD = 3; // the white toes, ahead of the end of the leg
   const PAW_UP = 0.3; // units over the sand (2 mm) from which a paw is in the air
 
@@ -407,6 +414,14 @@
 
   // ---- steps of a turn on the spot ---------------------------------------------------------------------
 
+  // How much is left to turn, standing, toward something `err` radians off: all of it in one go, then nothing while it
+  // stays within TURN_KEEP, where the head and the neck follow it. `who.faced` keeps it; exact: always the very facing.
+  function turnOnce(who, err, exact = false, done = TURN_DONE) {
+    if (Math.abs(err) <= done) who.faced = true;
+    else if (exact || Math.abs(err) > TURN_KEEP) who.faced = false;
+    return who.faced ? 0 : err;
+  }
+
   // How much the body bends into a turn (radians between shoulders and hips).
   function turnBend(omega) {
     return clamp(omega * 0.32, -0.5, 0.5);
@@ -421,19 +436,26 @@
     { key: "hl", joint: "hockL", end: -1, plane: HIND_PLANE, pair: 1, fold: [-9, -3] },
   ];
 
-  // Keeps a dog's paws planted while it turns on the spot (#707). step(dt, pose, still, o) is called every frame with the pose to draw, the still pose it stands in and o: { free (on its feet, all but stopped), heading, omega,
-  // bend, shoulder, hip (the headings), dx, dz (how far it moved since the last frame, units on the ground) }. It
-  // gives the pose back with the paws where they are; a paw is then [f, h, l], l sideways from its leg's plane.
+  // Keeps a dog's paws planted while it turns on the spot (#707). step(dt, pose, still, o) is called every frame with
+  // the pose to draw, the still pose it stands in and o: { free (on its feet, all but stopped), heading, omega, bend,
+  // shoulder, hip (the headings), dx, dz (how far it moved since the last frame, units on the ground) }. It gives the pose back with the paws where they are; a paw is then [f, h, l], l sideways from its leg's plane.
   // feet() tells where each paw of that pose is (#703): { paw, at: [x, z] of its toes, units on the ground from the point
   // under the dog, down: on the sand, from the step or the gait that has it, never from how fast it moves }.
-  function createStepper() {
+  // room(side) is how much further the body may turn now toward `side` (+1 or -1) over the paws on the sand (radians).
+  // pace: how long its steps take, as a share of hers.
+  function createStepper(pace = 1) {
+    const SWING_S = PIVOT_SWING_S * pace;
+    const DOWN_S = PIVOT_DOWN_S * pace;
+    const LEAD_S = PIVOT_LEAD_S * pace;
     // at: [x, z] of the toes on the ground from the point under the dog, h above it; off: the joint's offset from the
     // still pose; rest: what is left between the paw and the pose when a turn ends, fading.
     const paws = PAWS.map((p) => ({ ...p, at: null, h: 0, off: [0, 0], rest: null }));
     let on = false;
     let swing = null; // the pair in the air: { pair, k: 0..1, lift }
-    let down = PIVOT_DOWN_S; // seconds since the last pair landed
+    let down = DOWN_S; // seconds since the last pair landed
     let fade = 1;
+    let free = false; // on its feet, all but stopped, as of the last frame
+    let facingNow = 0; // and the way it faced
 
     const place = (p, f, l, a) => [(f + TOE_AHEAD) * Math.cos(a) - l * Math.sin(a), (f + TOE_AHEAD) * Math.sin(a) + l * Math.cos(a)];
 
@@ -445,7 +467,7 @@
         const to = home(p, ahead);
         return Math.hypot(p.at[0] - to[0], p.at[1] - to[1]);
       };
-      const pairAway = (pair) => Math.max(...paws.filter((p) => p.pair === pair).map((p) => away(p, PIVOT_SWING_S + PIVOT_LEAD_S)));
+      const pairAway = (pair) => Math.max(...paws.filter((p) => p.pair === pair).map((p) => away(p, SWING_S + LEAD_S)));
       // The paw as the pose has it, and as it is now: [f, h, l, joint f, joint h] in the body's frame.
       const posed = (p) => [pose[p.key][0], pose[p.key][1], 0, pose[p.joint][0], pose[p.joint][1]];
       const held = (p) => {
@@ -455,16 +477,18 @@
       };
 
       const known = paws[0].at !== null;
+      free = known && o.free;
+      facingNow = o.heading;
       if (known) {
         for (const p of paws) p.at = [p.at[0] - o.dx, p.at[1] - o.dz];
       }
       const was = on;
       on = known && o.free && paws.every((p) => away(p, 0) < PIVOT_REACH)
-        && (Math.abs(o.omega) > PIVOT_ON || (was && (swing !== null || Math.abs(o.bend) > 0.02 || paws.some((p) => away(p, 0) > PIVOT_OFF[0]))));
+        && (Math.abs(o.omega) > PIVOT_ON || paws.some((p) => away(p, 0) > PIVOT_OFF[0]) || (was && (swing !== null || Math.abs(o.bend) > 0.02)));
 
       if (on) {
         down += dt;
-        if (!swing && down > PIVOT_DOWN_S) {
+        if (!swing && down > DOWN_S) {
           const far = [pairAway(0), pairAway(1)];
           const pair = far[1] > far[0] ? 1 : 0;
           if (far[pair] > lerp(PIVOT_OFF[0], PIVOT_OFF[1], clamp01(Math.abs(o.omega) / 0.5))) {
@@ -472,12 +496,12 @@
             for (const p of paws) p.from = [p.at[0], p.at[1], p.h];
           }
         }
-        if (swing) swing.k = Math.min(1, swing.k + dt / PIVOT_SWING_S);
+        if (swing) swing.k = Math.min(1, swing.k + dt / SWING_S);
         for (const p of paws) {
           let up = 0;
           if (swing && p.pair === swing.pair) {
             const e = ease(swing.k);
-            const to = home(p, (1 - swing.k) * PIVOT_SWING_S + PIVOT_LEAD_S);
+            const to = home(p, (1 - swing.k) * SWING_S + LEAD_S);
             up = swing.k < 1 ? Math.sin(Math.PI * swing.k) : 0;
             p.at = [lerp(p.from[0], to[0], e), lerp(p.from[1], to[1], e)];
             p.h = p.from[2] * (1 - e) + swing.lift * up;
@@ -521,7 +545,15 @@
 
     const feet = () => paws.filter((p) => p.at).map((p) => ({ paw: p.key, at: [p.at[0], p.at[1]], down: p.h < PAW_UP && !(swing && swing.pair === p.pair) }));
 
-    return { step, feet };
+    function room(side) {
+      if (!free) return Infinity;
+      return Math.min(...paws.filter((p) => !(swing && swing.pair === p.pair)).map((p) => {
+        const own = Math.atan2(p.plane, STAND[p.key][0] + TOE_AHEAD); // where it stands on the body
+        return Math.max(0, PIVOT_TWIST + side * angleTo(facingNow + own, Math.atan2(p.at[1], p.at[0])));
+      }));
+    }
+
+    return { step, feet, room };
   }
 
   // A stepper's paws as the beach reads them (#703): { id, X, Z, down }, in meters on the ground, for a dog at (x, y) on
@@ -634,11 +666,11 @@
   // Shorter legs lower everything above them; paw lifts and hocks shrink with them.
   function legPose(pose0, breed) {
     const LS = (breed || ESTELITA).legs;
+    const paw = ([f, h, l]) => (l === undefined ? [f, h * LS] : [f, h * LS, l]); // l: a paw planted aside by a step
     return LS === 1 ? pose0 : {
       ...pose0,
       hip: [pose0.hip[0], pose0.hip[1] * LS],
-      fl: [pose0.fl[0], pose0.fl[1] * LS], fr: [pose0.fr[0], pose0.fr[1] * LS],
-      hl: [pose0.hl[0], pose0.hl[1] * LS], hr: [pose0.hr[0], pose0.hr[1] * LS],
+      fl: paw(pose0.fl), fr: paw(pose0.fr), hl: paw(pose0.hl), hr: paw(pose0.hr),
       pastL: [pose0.pastL[0] * LS, pose0.pastL[1] * LS], pastR: [pose0.pastR[0] * LS, pose0.pastR[1] * LS],
       hockL: [pose0.hockL[0] * LS, pose0.hockL[1] * LS], hockR: [pose0.hockR[0] * LS, pose0.hockR[1] * LS],
     };
@@ -2757,8 +2789,10 @@
     };
     const v = { hipHeading: 0, shoulderHeading: 0, neckHeading: 0, headHeading: 0, neck: STAND.neck, tail: STAND.tail, wag: 0, breath: 1, face: null };
     const scale = breedScale(breed);
+    const stepper = createStepper(DOG_PACE);
+    let plantedAt = null; // where it was when its paws were last placed
 
-    // o: { speed (own units/s), omega (rad/s), heading, look (radians relative, or null), sniff, excite, bpm,
+    // o: { x, y (its ground point on screen), speed (own units/s), omega (rad/s), heading, look (radians relative, or null), sniff, excite, bpm,
     //      still: "stand" | "alert" | "sit" | "down" | "bow" when it stops (default "stand"), mouth: 0..1 (play),
     //      pickup: [x, y] the point on the sand its mouth reaches down to (model units from its ground point),
     //      fidget: { kind, t0, dur } lying at rest (#611, fidgetAt) }
@@ -2768,7 +2802,7 @@
       const want = STILL[o.still] ? o.still : "stand";
       if (want !== st.still.name) {
         const down = (LOW[want] || 0) > (LOW[st.still.name] || 0);
-        st.still = { name: want, from: st.stillPose, k: 0, down, dur: LOW[want] || LOW[st.still.name] ? 1.0 : 0.5 };
+        st.still = { name: want, was: st.still.name, from: st.stillPose, k: 0, down, dur: LOW[want] || LOW[st.still.name] ? 1.0 : 0.5 };
       }
       st.still.k = Math.min(1, st.still.k + dt / (st.still.dur || 0.5));
       st.stillPose = st.still.k >= 1 ? STILL[want] : stagedPose(st.still.from, STILL[want], st.still.k, st.still.down);
@@ -2792,6 +2826,16 @@
       spring(st.bend, turnBend(o.omega || 0), dt, 30, 9);
       v.shoulderHeading = o.heading + st.bend.x * 0.5;
       v.hipHeading = o.heading - st.bend.x * 0.5;
+      // Turning on the spot it steps round like Estelita (#703): no paw slides on the sand.
+      const at = Number.isFinite(o.x) ? [o.x, o.y] : plantedAt || [0, 600]; // no place given: where it was
+      const from = plantedAt || at;
+      const s = scaleAt(at[1]) * scale;
+      const onFeet = !LOW[want] && want !== "bow" && st.still.k >= (LOW[st.still.was] || st.still.was === "bow" ? 1 : 0);
+      pose = st.pose = stepper.step(dt, st.pose, st.stillPose, {
+        free: onFeet && !o.pickup && speed < DOG_PIVOT_SPEED, heading: o.heading, omega: o.omega || 0, bend: st.bend.x, shoulder: v.shoulderHeading, hip: v.hipHeading,
+        dx: (at[0] - from[0]) / s, dz: (at[1] - from[1]) / (K * s),
+      });
+      plantedAt = at;
       spring(st.head, o.look === null || o.look === undefined ? 0 : clamp(o.look, -1.2, 1.2), dt, 18, 7);
       v.headHeading = v.shoulderHeading + st.head.x;
       v.neckHeading = v.shoulderHeading + st.head.x * 0.45;
@@ -2867,6 +2911,10 @@
 
     return {
       update, draw, drawShadow, scale, mouthAt,
+      // How much further it may turn on the spot now toward a side (radians), and where its paws are on the sand, drawn
+      // at (x, y) with s pixels per shared unit: [{ id, X, Z, down }] (#703).
+      room: stepper.room,
+      feet: (id, x, y, s) => pawsOnSand(stepper, id, x, y, s * scale),
       // How far ahead of its ground point the mouth is with the head down to the sand, on screen at scale s.
       pickupAhead: (s) => pickupAhead(legPose(STAND, breed), breed.snout) * s * scale,
       // The gait's cycle (0..1), read-only: it advances with the ground the dog covers.
@@ -2913,7 +2961,7 @@
   }
 
   FM.estelita = {
-    create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, tailPose, tailPoints, withersUnits, pickupSpot, pickupStep, PICKUP_NEAR_M, PICKUP_STEP_MS,
+    create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, tailPose, tailPoints, withersUnits, pickupSpot, pickupStep, PICKUP_NEAR_M, PICKUP_STEP_MS, START_TURN, turnOnce,
     // Pure pieces of the body, for tests.
     breathe, pantJaw, sectionAt, CHEST_CAP, fidgetAt,
     act: (action) => Boolean(live && live.act(action)),
