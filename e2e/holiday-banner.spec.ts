@@ -2,6 +2,7 @@
 // at 1280×720, with a fake controller on its socket that sends the `banner` message, with and without a weather
 // reading. Its days are around today in Argentina, so it passes on any date. And #692, the whole flow: the card
 // "Cartel de fiesta" of Administración > Al aire on a production stack, with its real scene on the same controller.
+// #699 takes that flow through what goes wrong around it.
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
@@ -210,6 +211,102 @@ test("#692 C5: Cartel de fiesta puts two texts on the scene in their color with 
 
     expect(await scene.evaluate(() => (window as any).neverReloaded), "the scene never reloaded").toBe(true);
     expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+    await scene.close();
+    if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
+    await stack.stop();
+  }
+});
+
+test("#699 C6, C7, C8: older settings start with no banner, a bad banner is refused and changes nothing, and a scene that connects again shows it the same", async ({ browser }, testInfo) => {
+  const stack = await startStack("production");
+  const scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+  try {
+    const row = scene.locator("#holiday-banner");
+    const stored = async () => (await settings(stack)).holidayBanner;
+    const good = { enabled: true, texts: ["¡Feliz 2027!", "¡Feliz Año Nuevo!"], color: "celeste", from: day(-1), to: day(1) };
+    const onScreen = async () => {
+      await expect(row).toBeVisible();
+      await expect(row).toHaveText("¡Feliz 2027! · ¡Feliz Año Nuevo!");
+      await expect(row).toHaveCSS("color", "rgb(169, 220, 255)");
+    };
+    // The scene's socket goes through the test to the real controller, so the test can cut it. A connection waits for
+    // `reopen`, so the time without one lasts as long as the test needs.
+    const sockets: { close(): Promise<void> }[] = [];
+    let reopen = Promise.resolve();
+    await scene.routeWebSocket(`ws://127.0.0.1:${stack.ports.ws}/`, async (ws) => {
+      await reopen;
+      const server = ws.connectToServer();
+      sockets.push({ close: async () => void (await Promise.all([ws.close(), server.close()])) });
+    });
+    await scene.goto(stack.sceneUrl);
+    await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
+
+    await test.step("C7: settings from before the banner load as they are, with it off and the top right as it was", async () => {
+      const older = JSON.parse(fs.readFileSync(path.join(stack.dataDir, "settings.json"), "utf8"));
+      expect(older, "the file the radio started over has no banner").not.toHaveProperty("holidayBanner");
+      const loaded = await settings(stack);
+      expect(loaded.holidayBanner).toEqual({ enabled: false, texts: [], color: "dorado", from: "", to: "" });
+      expect(loaded.blocks, "what the file did set, as it was").toMatchObject(older.blocks);
+      await expect(scene.locator("#live")).toBeVisible();
+      await expect(scene.locator("#weather-line")).toBeVisible();
+      await expect(scene.locator("#weather-line")).toContainText("Clima: Open-Meteo.com");
+      await expect(row).toBeHidden();
+    });
+
+    await test.step("C6: each bad banner is refused saying what is wrong, and nothing changes", async () => {
+      const saved = await stack.post("/api/settings", { holidayBanner: good });
+      expect(saved.status, JSON.stringify(saved.data)).toBe(200);
+      await onScreen();
+      await page.goto(`${stack.controlUrl}/#/al-aire`);
+      const card = page.locator("#holiday-settings");
+      await expect(card.locator("#holiday-texts")).toHaveValue(good.texts.join("\n"));
+      const refused: [string, Partial<typeof good>, string][] = [
+        ["a link", { texts: ["¡Feliz 2027!", "Mirá www.example.com"] }, "el texto 2 tiene un enlace"],
+        ["an artist's name", { texts: ["Feliz año con Amar Azul"] }, "el texto 1 nombra a Amar Azul, y en pantalla no se nombran artistas"],
+        ["41 characters", { texts: ["a".repeat(41)] }, "el texto 1 tiene 41 caracteres, el máximo es 40"],
+        ["six texts", { texts: ["a", "b", "c", "d", "e", "f"] }, "hay 6 textos, el máximo es 5"],
+        ["no text", { texts: [] }, "para prenderlo falta al menos un texto"],
+        ["a last day before the first", { from: day(1), to: day(-1) }, "el último día es anterior al primero"],
+      ];
+      for (const [name, change, sentence] of refused) {
+        const draft = { ...good, ...change };
+        await card.locator("#holiday-texts").fill(draft.texts.join("\n"));
+        await card.locator("#holiday-from").fill(draft.from);
+        await card.locator("#holiday-to").fill(draft.to);
+        await card.locator("#holiday-save").click();
+        // By its own sentence: the toasts of the ones before may still be there.
+        await expect(page.locator("#toasts .toast.bad").filter({ hasText: sentence }), name).toHaveText(`No se pudo: Cartel de fiesta: ${sentence}`);
+        expect(await stored(), `${name}: nothing saved`).toEqual(good);
+        await onScreen();
+      }
+      // The card's select has only the four colors: a fifth can come only through the route.
+      const color = await stack.post("/api/settings", { holidayBanner: { ...good, color: "violeta" } });
+      expect(color.status).toBe(400);
+      expect(color.data.error).toBe("Cartel de fiesta: el color tiene que ser dorado, celeste, rosa o verde");
+      expect(await stored(), "a fifth color: nothing saved").toEqual(good);
+      await onScreen();
+    });
+
+    await test.step("C8: a scene that loses its connection shows the same banner once it connects again", async () => {
+      const stage = scene.locator("#stage");
+      expect(sockets, "one connection until here").toHaveLength(1);
+      let open = () => {};
+      reopen = new Promise((resolve) => (open = resolve));
+      await sockets[0].close();
+      await expect(stage).toHaveAttribute("data-connected", "false");
+      open();
+      await expect(stage).toHaveAttribute("data-connected", "true");
+      expect(sockets, "a second connection").toHaveLength(2);
+      await onScreen();
+      // A page that starts again remembers nothing: its banner can only come from the controller.
+      await scene.reload();
+      await expect(stage).toHaveAttribute("data-connected", "true");
+      expect(sockets, "a third connection").toHaveLength(3);
+      await onScreen();
+    });
   } finally {
     await page.close();
     await scene.close();
