@@ -2,12 +2,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load, seeded, fakeContext } = require("./helpers/scene-sandbox.js");
+const { SLIDE_M, slides, wrap } = require("./helpers/standing-turns.js");
 
 const FRAME = 1000 / 30;
 
 // A person that only records what the pier asks of it.
 function fakeHuman(FM) {
-  return { look: { H: 1.75 / FM.estelita.UNIT_M }, hand: null, step() {}, draw() {} };
+  return { look: { H: 1.75 / FM.estelita.UNIT_M }, hand: null, step() {}, room: () => Infinity, draw() {} };
 }
 
 // Counts what one draw of the pier paints: the string (a curve), the float (an arc) and the splash (an ellipse).
@@ -100,4 +101,32 @@ test("a fisherman who is walking has no tackle in the water", () => {
   const s = tackle(FM, FRAME);
   assert.equal(s.quad, 0);
   assert.equal(s.arc, 0);
+});
+
+test("got to their place, whoever comes to fish turns to the sea in steps: no foot on the deck slides (#703)", () => {
+  const FM = load(["beach.js", "estelita.js", "human.js", "pier.js"], { random: seeded(3) });
+  const U = FM.estelita.UNIT_M;
+  const human = FM.human.create({ ...FM.human.randomLook(seeded(2), false), H: 1.75 / U });
+  assert.ok(human.soles, "the figure says where its feet are");
+  const f = FM.pier.fisherman;
+  const feet = []; // on each frame, from the legs the pier moved: where each foot is on the deck, in meters
+  let turned = 0;
+  let was = null;
+  const step = human.step;
+  human.step = (dt, speed, style, at) => {
+    step(dt, speed, style, at);
+    if (f.state.state === "walk") return;
+    if (was !== null) turned += Math.abs(wrap(at.heading - was));
+    was = at.heading;
+    const [c, s] = [Math.cos(at.heading), Math.sin(at.heading)];
+    feet.push(human.soles({}).map(({ foot, f: ahead, l, down }) => ({ id: foot, X: (at.x + ahead * c - l * s) * U, Z: (at.y / FM.estelita.K + ahead * s + l * c) * U, down })));
+  };
+  f.clear();
+  f.arrive(0, human, seeded(7));
+  for (let t = FRAME; f.state.state !== "fish"; t += FRAME) f.update(1 / 30, t);
+  assert.ok(turned > Math.PI / 3, `they turned ${turned.toFixed(2)} rad on the spot`);
+  for (const [foot, { worst }] of Object.entries(slides(feet))) {
+    assert.ok(worst <= SLIDE_M, `the ${foot} foot slid ${(worst * 100).toFixed(1)} cm on the deck`);
+    assert.ok(feet.some((now) => !now.find((x) => x.id === foot).down), `the ${foot} foot never stepped`);
+  }
 });

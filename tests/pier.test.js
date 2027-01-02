@@ -15,7 +15,7 @@ function world(extra = [], options = {}) {
 
 // A person that only records what the pier asks of it.
 function fakeHuman(FM) {
-  return { look: { H: 1.75 / FM.estelita.UNIT_M }, hand: null, step() {}, draw() {} };
+  return { look: { H: 1.75 / FM.estelita.UNIT_M }, hand: null, step() {}, room: () => Infinity, draw() {} };
 }
 
 const inFrame = ([x, y]) => x >= 0 && x <= W && y >= 0 && y <= H;

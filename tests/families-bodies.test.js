@@ -506,7 +506,8 @@ test("C3: the ball goes down to the foot, and up from it, with both hands and th
       }
       for (let i = 0; i < 25; i++) w.frame();
       assert.equal(doing(stateOf(w, m)), null, `${label}: and it ends`);
-      assert.ok(gap(see(m).foot, [0, 0.05, 0.045]) < 0.02, `${label}: the foot back on the sand`);
+      // Their own again: on the sand, or in the steps of the turn to whom they pass it to (#703).
+      assert.ok(!m.body.feet && gap(see(m).foot, [0, 0.05, 0.045]) < (m.human.settled ? 0.02 : 0.1), `${label}: the foot back on the sand`);
     }
   }
 });
@@ -814,14 +815,22 @@ test("C4: a group that gathers in the middle of a float gets up before it walks 
   assert.equal(all.at(-1).me.move, "wade");
 });
 
+// How far into the sea a member is going (ground Z; where they are, while they have no place of their own there).
+function toZ(w, me) {
+  const { target, Z } = w.g.members.find((m) => m.id === me.id);
+  return target ? target.Z : Z;
+}
+
 // Grown-ups: a child stays at the water's edge, where there is next to nothing to wade.
 test("C4: whoever wades raises both arms over the water, and lowers them once there", () => {
   const wades = (x) => x.move === "wade";
   for (let from = 1, checked = 0; checked < 3; checked++) {
     const w = game(() => true, { activity: "sea", waves: 0.2, from });
     from = w.seed + 1;
-    w.until("wading", (s) => s.members.some(wades));
-    const m = w.g.members.find((x) => x.id === w.state.members.find(wades).id);
+    // Whoever goes the deepest: the others may stop before the water is at their knees.
+    const deepest = (s) => s.members.filter((x) => !x.child).sort((a, b) => toZ(w, b) - toZ(w, a))[0];
+    w.until("wading", (s) => wades(deepest(s)));
+    const m = w.g.members.find((x) => x.id === deepest(w.state).id);
     const all = sampled(w, m, wades);
     const label = `seed ${w.seed}, ${all.length} frames`;
     checkSmooth(all, label);
@@ -1286,9 +1295,11 @@ function figure(FM, seed = 3) {
   return FM.human.create(FM.human.randomLook(seeded(seed), false, false, { beach: seed % 2 === 0 }));
 }
 
-// Every kind of figure the scene draws, as canvas calls. The digest below was recorded from the code before #668 with
-// #554's gait (a walker's planted feet, a jogger's run by its speed) applied to it.
-function digest(extra = {}) {
+// Every kind of figure the scene draws, as canvas calls. The digests below: standing, recorded from the code before #668;
+// walking and jogging, recorded with the steps of #703 (the feet where they stand on the sand from the first stride, a
+// jogger's lift by its speed), which that code did not draw.
+const PACES = { standing: [[0, "walk"]], moving: [[60, "walk"], [220, "jog"]] };
+function digest(paces, extra = {}) {
   const FM = load(["estelita.js", "human.js"], { random: seeded(77) });
   const plans = [2, 9].map((distM) => FM.human.throwPlan(seeded(distM), { distM }));
   const gesture = FM.human.greeting(seeded(5), 1);
@@ -1300,7 +1311,7 @@ function digest(extra = {}) {
   ];
   const hash = crypto.createHash("sha256");
   for (let seed = 1; seed <= 4; seed++) {
-    for (const [speed, style] of [[0, "walk"], [60, "walk"], [220, "jog"]]) {
+    for (const [speed, style] of PACES[paces]) {
       const man = figure(FM, seed);
       for (let i = 0; i < 20; i++) man.step(DT, speed, style, 0);
       for (const pose of poses) {
@@ -1314,11 +1325,13 @@ function digest(extra = {}) {
   }
   return hash.digest("hex");
 }
-const BEFORE = "c460934347776a7fc53192fafe0f3fe33de663421bcc3149d88d06168be508d9";
+const BEFORE = { standing: "f90623e85589008f00bd7ff35d922f5c5c19c34c2fb236cc183a198dcdbf0e9a", moving: "fe9e4519549e2354fccc76a24e8d87b5ec93944a0ec08ab8e00253ba72e148c9" };
 
 test("without `body` every figure is drawn exactly as before it (#668), and so with a body of amount 0", () => {
-  assert.equal(digest(), BEFORE);
-  assert.equal(digest({ body: { amount: 0, hands: { 1: [0.3, 0, 0.9] }, lean: 1, lie: 1 } }), BEFORE);
+  for (const [paces, drawn] of Object.entries(BEFORE)) {
+    assert.equal(digest(paces), drawn, paces);
+    assert.equal(digest(paces, { body: { amount: 0, hands: { 1: [0.3, 0, 0.9] }, lean: 1, lie: 1 } }), drawn, `${paces}, a body of amount 0`);
+  }
 });
 
 test("`body` moves the joints it names, and only over what the figure does; `joints` are the ones drawn", () => {

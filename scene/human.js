@@ -7,6 +7,9 @@
 //   ground covered), rolls heel to toe, and swings forward in an arc; knees come from two-bone IK and the
 //   hip height from what the legs can reach, which gives the two bobs per cycle. Pelvis and shoulders
 //   counter-rotate, arms swing opposite to the legs with bent elbows, the head stays steady.
+// - On the spot (#703, footSteps): all but stopped, each foot keeps its place on the ground and the way it points; one at
+//   a time lifts, swings and comes down for the way they will face, then a beat with both down. room(err) says how
+//   much further the body may turn over them.
 // - Jog: shorter stance (a flight phase), higher knees, arms bent near 90°, a forward lean.
 // - Poses: crouch (knees bent, hip hinge, a hand out petting), wave (elbow up), sit on a beach chair.
 // - Greetings: FM.human.greeting(rnd, now) plans a short gesture (a wave, a raised hand or a nod, 1–3 s, with
@@ -362,7 +365,8 @@
   // ---- gait --------------------------------------------------------------------------------------------
 
   // One foot at cycle phase q (0 = heel strike): [ankle forward, ankle height, foot pitch (+ toe up), lift 0..1].
-  // In stance the foot sweeps back by stride * duty, exactly the ground the body covers meanwhile.
+  // In stance the foot sweeps back by stride * duty, exactly the ground the body covers meanwhile. jog: how much it is a
+  // run, 0 to 1 (false or true).
   function foot(q, stride, duty, H, jog) {
     const sweep = stride * duty;
     const footH = 0.045 * H;
@@ -374,15 +378,15 @@
     if (q < duty) {
       const u = q / duty;
       f = sweep / 2 - sweep * u;
-      pitch = u < 0.12 ? lerp(0.2, 0, u / 0.12) : u > 0.68 ? -lerp(0, jog ? 0.75 : 0.6, (u - 0.68) / 0.32) : 0;
+      pitch = u < 0.12 ? lerp(0.2, 0, u / 0.12) : u > 0.68 ? -lerp(0, lerp(0.6, 0.75, +jog), (u - 0.68) / 0.32) : 0;
     } else {
       const u = (q - duty) / (1 - duty);
       f = -sweep / 2 + sweep * ease(u);
-      pitch = lerp(jog ? -0.75 : -0.6, 0.2, ease(Math.min(1, u / 0.85)));
+      pitch = lerp(-lerp(0.6, 0.75, +jog), 0.2, ease(Math.min(1, u / 0.85)));
       lift = Math.sin(Math.PI * Math.pow(u, 0.8));
     }
     // Rolling over the heel or the toes lifts the ankle; the swing arc lifts it more.
-    const h = footH + Math.max(0, Math.sin(-pitch)) * toe + Math.max(0, Math.sin(pitch)) * heel + lift * (jog ? 0.17 : 0.07) * H;
+    const h = footH + Math.max(0, Math.sin(-pitch)) * toe + Math.max(0, Math.sin(pitch)) * heel + lift * lerp(0.07, 0.17, +jog) * H;
     return [f, h, pitch, lift];
   }
 
@@ -390,6 +394,138 @@
   function reach(H, ankleF, ankleH) {
     const leg = (0.225 + 0.235) * H * 0.985;
     return ankleH + Math.sqrt(Math.max(0, leg * leg - ankleF * ankleF));
+  }
+
+  // ---- steps on the spot (#703) --------------------------------------------------------------------------
+
+  const PLANT_IN = 30; // units/s (0.2 m/s): slower than this the feet are planted and go step by step...
+  const PLANT_OUT = 45; // ...until they walk faster than this
+  const STEP_S = 0.17; // seconds a foot is in the air
+  const BOTH_DOWN_S = 0.06; // and with both down before the other goes
+  const AIM_RATE = 8; // rad/s: how fast where a foot in the air is going may turn
+  const STEP_LIFT = 0.035; // how high, in shares of the height
+  const OPEN_RAD = 0.8; // how far ahead of the body a foot comes down in a turn
+  const TWIST_RAD = 0.95; // the most the body turns over a foot on the ground
+  // Out of place from which a foot steps, [share of H, rad]: on the move, and to end standing.
+  const STEP_OFF = { far: [0.05, 0.3], near: [0.008, 0.1] };
+  const FAST = 900; // units/s: nobody walks or runs faster; a frame that says so put them somewhere else
+  const STRAY = 0.35; // a foot further than this (share of H) from its place was not walked there: it is put back
+  const CROUCH_F = 0.05; // crouched, one foot this much ahead and the other behind (share of H)
+  const CROUCHED = 0.3; // crouched this much, the feet take that place
+  const SWING_FROM = 0.5; // into a walk, the first foot is this far into its swing
+  const SWING_MAX = 2.5; // the fastest a foot swings past the body, in heights a second
+  const RISE_S = 0.18; // and the feet take the walk's own lift over this time
+  const turned = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+  // The feet of someone of height H all but stopped, hipW from the middle each. Places are [x, z] in the figure's units
+  // on the ground from the point under them.
+  function footSteps(H, hipW) {
+    // at, yaw: where a foot is and the way it points; h, pitch: its lift over the sole and its tilt; k: 0..1 through a
+    // step (null on the ground), from where it lifted; aim: the way it will point.
+    const feet = [1, -1].map((side) => ({ side, at: null, yaw: 0, h: 0, pitch: 0, k: null, from: null }));
+    let on = false;
+    let down = BOTH_DOWN_S; // seconds since the last one landed
+    let want = 0; // what is left to turn, as room() was last asked
+    let heading = 0;
+    let busy = false;
+    let crouched = false;
+    let v = [0, 0]; // units/s on the ground
+
+    // Where a foot will stand for the way they will face once it lands, `ahead` seconds from now.
+    function home(ft, ahead, yaw = heading + clamp(want, -OPEN_RAD, OPEN_RAD)) {
+      const f = crouched ? ft.side * CROUCH_F * H : 0;
+      const l = ft.side * hipW;
+      return { at: [f * Math.cos(yaw) - l * Math.sin(yaw) + v[0] * ahead, f * Math.sin(yaw) + l * Math.cos(yaw) + v[1] * ahead], yaw };
+    }
+    const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const swinging = () => feet.some((ft) => ft.k !== null);
+
+    // How much a foot needs its step: 1 and over, it goes.
+    function due(ft) {
+      const moving = Math.abs(want) > 0.05 || Math.hypot(v[0], v[1]) > 4;
+      const [off, rad] = moving ? STEP_OFF.far : STEP_OFF.near;
+      const to = home(ft, STEP_S * 1.5);
+      const opens = ft.side === Math.sign(want) ? 0.01 : 0; // the foot on the side they turn to goes first
+      return Math.max(apart(ft.at, to.at) / (off * H), Math.abs(turned(ft.yaw, to.yaw)) / rad) + opens;
+    }
+
+    // Takes the feet where they are ([{ at, yaw, h, pitch, air }]); one in the air comes down from there.
+    function take(now) {
+      feet.forEach((ft, i) => Object.assign(ft, now[i], { k: null, from: null }, now[i].air ? { k: 0, aim: now[i].yaw, from: { ...now[i] } } : {}));
+      down = 0;
+      on = true;
+    }
+
+    // o: { heading, dx, dz (how far they moved since the last frame), crouch (0..1), busy (another move has their feet),
+    // air (off the ground, in a jump or afloat: the feet go along with them) }.
+    function step(dt, o) {
+      heading = o.heading;
+      busy = Boolean(o.busy || o.air);
+      crouched = o.crouch > CROUCHED;
+      if (dt > 0) {
+        const k = 1 - Math.exp(-dt * 10);
+        const slow = Math.min(1, PLANT_OUT / Math.max(Math.hypot(o.dx, o.dz) / dt, 1e-9)) / dt; // put aside in one frame: no pace
+        v = [lerp(v[0], o.dx * slow, k), lerp(v[1], o.dz * slow, k)];
+      }
+      if (o.air) {
+        const k = 1 - Math.exp(-dt * 10);
+        want = 0;
+        for (const ft of feet) {
+          const to = home(ft, 0);
+          Object.assign(ft, { at: [lerp(ft.at[0], to.at[0], k), lerp(ft.at[1], to.at[1], k)], yaw: ft.yaw + turned(ft.yaw, to.yaw) * k, h: ft.h * (1 - k), pitch: ft.pitch * (1 - k), k: null });
+        }
+        down = 0;
+        return;
+      }
+      for (const ft of feet) ft.at = [ft.at[0] - o.dx, ft.at[1] - o.dz];
+      down += dt;
+      for (const ft of feet) {
+        if (ft.k === null && apart(ft.at, home(ft, 0).at) > STRAY * H) Object.assign(ft, home(ft, 0));
+      }
+      if (!swinging() && !busy && down >= BOTH_DOWN_S) {
+        const ft = due(feet[1]) > due(feet[0]) ? feet[1] : feet[0];
+        if (due(ft) >= 1) Object.assign(ft, { k: 0, aim: home(ft, 0).yaw, from: { at: ft.at, yaw: ft.yaw, h: ft.h, pitch: ft.pitch } });
+      }
+      for (const ft of feet) {
+        if (ft.k === null) {
+          // One taken with its heel up comes down on its place.
+          ft.h *= Math.exp(-dt * 12);
+          ft.pitch *= Math.exp(-dt * 12);
+          continue;
+        }
+        ft.from.at = [ft.from.at[0] - o.dx, ft.from.at[1] - o.dz];
+        ft.k = Math.min(1, ft.k + dt / STEP_S);
+        const e = ease(ft.k);
+        const up = ft.k < 1 ? Math.sin(Math.PI * ft.k) : 0;
+        // A turn that changes its mind takes the foot in the air along, never in a snap.
+        ft.aim += clamp(turned(ft.aim, home(ft, 0).yaw), -AIM_RATE * dt, AIM_RATE * dt);
+        const to = home(ft, (1 - ft.k) * STEP_S + STEP_S / 2, ft.aim);
+        ft.at = [lerp(ft.from.at[0], to.at[0], e), lerp(ft.from.at[1], to.at[1], e)];
+        ft.yaw = ft.from.yaw + turned(ft.from.yaw, to.yaw) * e;
+        ft.h = ft.from.h * (1 - e) + STEP_LIFT * H * up;
+        ft.pitch = ft.from.pitch * (1 - e) - 0.25 * up;
+        if (ft.k >= 1) {
+          ft.k = null;
+          down = 0;
+        }
+      }
+      want = 0;
+    }
+
+    // How much further the body may turn now toward `err` (radians left, signed) over the feet on the ground.
+    function room(err) {
+      want = err;
+      if (!on || busy) return Infinity;
+      return Math.min(...feet.filter((ft) => ft.k === null).map((ft) => Math.max(0, TWIST_RAD + Math.sign(err) * turned(heading, ft.yaw))), Infinity);
+    }
+
+    return {
+      step, take, room, feet,
+      get on() { return on; },
+      off() { on = false; },
+      // Standing with both feet in their place.
+      get settled() { return on && !swinging() && feet.every((ft) => due(ft) < 1); },
+    };
   }
 
   // ---- a body from outside (#668) ------------------------------------------------------------------------
@@ -453,6 +589,8 @@
   function create(look) {
     const L = look;
     const H = L.H;
+    const hipW = 0.05 * H * Math.min(1.15, L.bulk);
+    const steps = footSteps(H, hipW);
     const state = { phase: Math.random(), walk: 0, jog: 0, crouch: 0, wave: 0, sit: 0, pet: 0, heading: 0, hands: null, act: { name: null }, handsDrawn: 0, palms: {}, chairDrawn: null };
 
     // The chair as the scene says (chairInHand, chairOpen); without it, from the pose: in hand standing, open
@@ -464,35 +602,120 @@
       return { inHand, open };
     }
 
-    // Advance the gait by the ground covered (units/s), or by small steps when turning on the spot (turn: rad/s).
+    // Advance the legs by the ground covered (units/s). at: where they are and how they stand, { heading, x, y (their
+    // ground point on screen), s (pixels a unit there), crouch, busy (a move has their feet: a throw, a kick), air (off
+    // the ground) }; without it they go straight on. All but stopped the feet go step by step on the spot (#703,
+    // footSteps); faster, in a gait.
     // A jogger runs only at a running pace (#554): slowed to a walk (held behind someone) it walks, and runs again
     // once free. The weight goes from a walk at JOG_FROM_MS to a run at JOG_FULL_MS of ground covered.
-    function step(dt, speed, style, turn) {
-      const ms = speed * FM.estelita.UNIT_M;
+    function step(dt, speed, style, at) {
+      const here = at && typeof at === "object" ? at : null;
+      const was = state.at;
+      const heading = here ? here.heading : was ? was.heading : 0;
+      const moved = here ? (was ? [(here.x - was.x) / here.s, (here.y - was.y) / here.s / K] : [0, 0]) : [Math.cos(heading) * speed * dt, Math.sin(heading) * speed * dt];
+      state.at = here ? { heading, x: here.x, y: here.y } : { heading, x: 0, y: 0 };
+      state.crouchKnown = Boolean(here) && here.crouch !== undefined;
+      // The ground they really covered: pushed aside, or held with a walk's speed still on, the feet go with that.
+      const going = dt > 0 ? Math.hypot(...moved) / dt : 0;
+      state.pace = state.pace === undefined ? going : lerp(state.pace, going, 1 - Math.exp(-dt * 12));
+      const planted = steps.on ? state.pace < PLANT_OUT : !state.feet || (going < PLANT_IN && state.pace < 2 * PLANT_IN);
+      const ms = (here ? Math.min(speed, going) : speed) * FM.estelita.UNIT_M; // pushed along is no run
+      if (here) speed = Math.min(going, FAST);
       const jog = style === "jog" ? clamp((ms - JOG_FROM_MS) / (JOG_FULL_MS - JOG_FROM_MS), 0, 1) : 0;
-      // Turning on the spot is done in small steps: the turn rate drives the legs like a slow walk.
-      const stepping = Math.max(speed, Math.abs(turn || 0) * 0.35 * H);
       state.jog = lerp(state.jog, jog, 1 - Math.exp(-dt * JOG_RATE));
-      state.walk = lerp(state.walk, clamp(stepping / 40, 0, 1), 1 - Math.exp(-dt * 6));
-      const stride = strideFor(stepping);
-      if (stepping > 0.01) state.phase = (state.phase + (stepping * dt) / stride) % 1;
-      state.speed = stepping;
+      state.walk = lerp(state.walk, planted ? 0 : clamp(speed / 40, 0, 1), 1 - Math.exp(-dt * 6));
+      state.speed = speed;
+      if (planted) {
+        if (!steps.on) steps.take(state.feet ? [0, 1].map((i) => standingAt(i, was.heading)) : [1, -1].map((side) => placed(0, side * hipW, heading, 0, 0, 0)));
+        steps.step(dt, { heading, dx: moved[0], dz: moved[1], crouch: here && here.crouch, busy: here && here.busy, air: here && here.air });
+        state.feet = steps.feet.map((ft) => bodyFrame(ft, heading));
+        return;
+      }
+      if (steps.on) walkOff();
+      const stride = strideFor(speed);
+      if (speed > 0.01) state.phase = (state.phase + (speed * dt) / stride) % 1;
+      state.rise = Math.min(1, (state.rise === undefined ? 1 : state.rise) + dt / RISE_S);
       // Each foot's place along the ground (#554): planted, it sweeps back exactly the ground covered, even while
       // the stride or the duty change with the speed (a jogger slowing to a walk); in the air it swings from where it
-      // lifted off to its next heel strike. legs() draws from these.
+      // lifted off to its next heel strike. legs() draws from these. l and yaw: how far aside and turned off the body a
+      // foot that stood still is (#703): it stays as it stands on the sand until it lifts, and loses both in the swing.
       const duty = lerp(0.6, 0.36, state.jog);
       const sweep = stride * duty;
+      const turn = was ? turned(was.heading, heading) : 0;
       state.feet = [0, 0.5].map((off, k) => {
         const q = (state.phase + off) % 1;
-        const was = state.feet && state.feet[k];
+        const old = state.feet && state.feet[k];
+        const rest = { l: 0, yaw: 0, low: (old && old.low) || null };
+        const swung = (f) => (old ? old.f + clamp(f - old.f, -SWING_MAX * H * dt, SWING_MAX * H * dt) : f); // never a snap
         if (q < duty) {
-          const f = was && was.stance && stepping > 0.01 ? was.f - stepping * dt : was && was.stance ? was.f : sweep / 2 - (sweep * q) / duty;
-          return { f, stance: true };
+          const held = old && old.stance;
+          const f = held ? (speed > 0.01 ? old.f - speed * dt : old.f) : swung(sweep / 2 - (sweep * q) / duty);
+          if (!held || !old.stood) return { ...rest, f, stance: true };
+          const l = old.l + (k ? -hipW : hipW);
+          const c = Math.cos(turn);
+          const sn = Math.sin(turn);
+          return { ...rest, f: f * c + l * sn, l: l * c - f * sn - (k ? -hipW : hipW), yaw: old.yaw - turn, stood: true, stance: true };
         }
-        const from = was && was.stance ? was.f : was ? was.from : -sweep / 2;
-        const u = (q - duty) / (1 - duty);
-        return { f: lerp(from, sweep / 2, ease(u)), from, stance: false };
+        const lifts = old && old.stance;
+        const from = lifts ? old.f : old ? old.from : -sweep / 2;
+        const aside = lifts ? [old.l || 0, old.yaw || 0] : (old && old.aside) || [0, 0];
+        const u0 = (old && !lifts && old.u0) || 0;
+        const u = clamp(((q - duty) / (1 - duty) - u0) / (1 - u0), 0, 1);
+        const left = 1 - ease(u);
+        return { ...rest, f: swung(lerp(from, sweep / 2, ease(u))), l: aside[0] * left, yaw: aside[1] * left, from, aside, u0, stance: false };
       });
+    }
+
+    // A foot for footSteps from its place in the body's own frame: [f, l], the way it points off the body, its lift and tilt.
+    function placed(f, l, heading, yaw, h, pitch, air = false) {
+      return { at: [f * Math.cos(heading) - l * Math.sin(heading), f * Math.sin(heading) + l * Math.cos(heading)], yaw: heading + yaw, h, pitch, air };
+    }
+    // The other way: a foot of footSteps in the body's frame, l without the hip's own width.
+    function bodyFrame(ft, heading) {
+      const c = Math.cos(heading);
+      const sn = Math.sin(heading);
+      return { f: ft.at[0] * c + ft.at[1] * sn, l: ft.at[1] * c - ft.at[0] * sn - ft.side * hipW, yaw: turned(heading, ft.yaw), h: ft.h, pitch: ft.pitch, k: ft.k, stance: ft.k === null };
+    }
+    // The walk's foot i as it was last drawn, as they come to a stop.
+    function standingAt(i, heading) {
+      const ft = ownFoot(i);
+      return placed(ft.f, ft.l, heading, ft.yaw, ft.h - ANKLE_H * H, ft.pitch, !state.feet[i].stance);
+    }
+
+    // Off to walk: the foot in the air, or else the one that most needs to step, goes first, from where it stands.
+    function walkOff() {
+      steps.off();
+      const late = (ft) => (ft.k === null ? 0 : 10) + Math.abs(ft.yaw) - ft.f / H;
+      const first = late(state.feet[1]) > late(state.feet[0]) ? 1 : 0;
+      const duty = lerp(0.6, 0.36, state.jog);
+      state.phase = (duty + (1 - duty) * SWING_FROM + (first ? 0.5 : 0)) % 1;
+      state.rise = 0;
+      state.feet = state.feet.map((ft, i) => {
+        const low = [ft.h, ft.pitch];
+        return i === first
+          ? { f: ft.f, from: ft.f, aside: [ft.l, ft.yaw], l: ft.l, yaw: ft.yaw, u0: SWING_FROM, stance: false, low }
+          : { f: ft.f, l: ft.l, yaw: ft.yaw, stood: true, stance: true, low };
+      });
+    }
+
+    // A foot as the legs have it now, standing: { f, l, h (the ankle's), pitch, lift, yaw }, in the body's frame.
+    function ownFoot(i) {
+      const side = i === 0 ? 1 : -1;
+      const ft = state.feet && state.feet[i];
+      if (ft && steps.on) return { f: ft.f, l: side * hipW + ft.l, h: ANKLE_H * H + ft.h, pitch: ft.pitch, lift: ft.k === null ? 0 : Math.sin(Math.PI * ft.k), yaw: ft.yaw };
+      const jog = state.jog;
+      const k = state.walk;
+      let [f, h, pitch, lift] = foot((state.phase + i * 0.5) % 1, strideFor(state.speed || 0), lerp(0.6, 0.36, jog), H, jog);
+      h = lerp(ANKLE_H * H, h, k);
+      pitch *= k;
+      lift *= k;
+      if (!ft) return { f: f * k, l: side * hipW, h, pitch, lift, yaw: 0 };
+      if (ft.low && state.rise < 1) {
+        const e = ease(state.rise);
+        h = lerp(ANKLE_H * H + ft.low[0], h, e);
+        pitch = lerp(ft.low[1], pitch, e);
+      }
+      return { f: ft.f, l: side * hipW + ft.l, h, pitch, lift, yaw: ft.yaw };
     }
 
     function strideFor(speed) {
@@ -513,33 +736,28 @@
       const jog = state.jog;
       const moving = state.walk * (1 - crouch) * (1 - sit);
       const p = state.phase;
-      const stride = strideFor(state.speed || 0);
-      const duty = lerp(0.6, 0.36, jog);
       // A throw (#553): the front foot (the one opposite the throwing hand) steps toward the target and back.
       const tp = o.throwPlan && o.throwK > 0 && sit < 0.5 ? throwPose(o.throwPlan, o.throwK) : null;
       const B = bodyOf(o);
       const lie = B ? clamp(over(0, B.lie, B.k), 0, 1) : 0;
       const shiftF = B && B.shift ? over(0, B.shift[0] * H, B.k) : 0;
       const shiftL = B && B.shift ? over(0, B.shift[1] * H, B.k) : 0;
-      const hipW = 0.05 * H * Math.min(1.15, L.bulk);
 
-      // Feet: left at phase p, right half a cycle later. Standing still they rest side by side.
-      const feet = [0, 0.5].map((off, i) => {
+      // Feet: left at phase p, right half a cycle later; on the spot, where each one stands. yaw: the way it points, off
+      // the body. down: on the ground, from the step or the gait itself.
+      const feet = [0, 1].map((i) => {
         const side = i === 0 ? 1 : -1;
-        let [f, h, pitch, lift] = foot((p + off) % 1, stride, duty, H, jog > 0.5);
-        if (state.feet) f = state.feet[i].f; // where step() keeps it on the ground
-        f *= moving;
-        h = lerp(0.045 * H, h, moving);
-        pitch *= moving;
-        lift *= moving;
+        let { f, l, h, pitch, lift, yaw } = ownFoot(i);
+        let down = state.feet ? state.feet[i].stance : true;
         // Crouching: one foot a little forward, heels lifting; sitting: feet forward under the knees.
-        f = lerp(f, side * 0.05 * H, crouch);
+        if (!state.crouchKnown || !steps.on) f = lerp(f, side * CROUCH_F * H, crouch); // else footSteps has it there
         h = lerp(h, 0.045 * H + crouch * 0.02 * H, crouch);
         pitch = lerp(pitch, -0.35 * crouch, crouch);
         f = lerp(f, 0.3 * H + side * 0.01 * H, sit);
         h = lerp(h, 0.045 * H, sit);
         pitch = lerp(pitch, 0, sit);
-        let l = side * hipW;
+        l = lerp(l, side * hipW, sit);
+        yaw *= 1 - sit;
         const sole = B && pointOf(B.feet, side);
         if (sole) {
           const [tf, th] = unlay(sole[0] * H, (sole[2] + ANKLE_H) * H, lie);
@@ -547,17 +765,20 @@
           h = lerp(h, th, B.k);
           l = lerp(l, sole[1] * H, B.k);
           pitch *= 1 - B.k;
+          yaw *= 1 - B.k;
+          down = lerp(down ? 0 : 1, sole[2] > 0.005 ? 1 : 0, B.k) < 0.5;
         }
         if (tp && side === -1) {
           f += tp.step * H;
           h += tp.stepLift * H;
+          if (tp.stepLift > 0) down = false;
         }
-        return { side, f, h, pitch, lift, l };
+        return { side, f, h, pitch, lift, l, yaw, down: down && lie < 0.02 };
       });
 
       const standHip = STAND_HIP * H;
-      // How far each foot is from under its hip: only a body's shift or feet take it to the side.
-      const away = (ft) => (B ? Math.hypot(ft.f - shiftF, ft.l - ft.side * hipW - shiftL) : ft.f);
+      // How far each foot is from under its hip: a step on the spot, a body's shift or its feet take it to the side.
+      const away = (ft) => Math.hypot(ft.f - shiftF, ft.l - ft.side * hipW - shiftL);
       let hipH = Math.min(standHip, reach(H, away(feet[0]), feet[0].h), reach(H, away(feet[1]), feet[1].h));
       hipH = lerp(hipH, 0.27 * H, crouch);
       hipH = lerp(hipH, 0.27 * H, sit);
@@ -575,7 +796,7 @@
         ft.hip = [hipF + Math.sin(pelvisYaw) * ft.side * hipW * 0.8, hipH];
         // A leg out to the side is as long as ever: less of it shows from the side.
         ft.hipL = ft.side * hipW + shiftL;
-        const shows = B ? Math.sqrt(1 - Math.min(0.9, Math.abs(ft.l - ft.hipL) / (0.46 * H)) ** 2) : 1;
+        const shows = Math.sqrt(1 - Math.min(0.9, Math.abs(ft.l - ft.hipL) / (0.46 * H)) ** 2);
         [ft.knee, ft.ankle] = solve(ft.hip, [ft.f, ft.h], 0.225 * H * shows, 0.235 * H * shows, 1);
         ft.kneeL = lerp(ft.hipL, ft.l, 0.225 / 0.46);
       }
@@ -647,7 +868,7 @@
       const dip = nodDip(o) + (B ? over(0, head.dip * H, B.k) : 0);
       const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H + dip * 0.6;
       const headH = neckBase[1] + 0.12 * H - dip;
-      const headTurn = B ? over(o.lookTurn || 0, head.turn, B.k) : o.lookTurn || 0;
+      const headTurn = (o.lookTurn || 0) + (B ? over(0, head.turn, B.k) : 0); // a move's own turn goes on top of where they look
       const chains = armChains(o, { ...P, body: B, lean, neckBase, headF, headH, jog: state.jog, cyc: state.phase * Math.PI * 2, heading: o.heading, throwPose: P.throw });
       return { ...P, lean, torsoAt, neckBase, headF, headH, headTurn, chains };
     }
@@ -655,8 +876,13 @@
     // Sideways by the hips' shift, for a part turned by `yaw` over the heading: what its points add to f and l.
     const aside = (hipL, yaw) => (hipL ? [hipL * Math.sin(yaw), hipL * Math.cos(yaw)] : [0, 0]);
 
-    // The tip of a foot, from its ankle [f, h] and pitch (drawn as far as this from the ankle).
-    const toeOf = (ankle, pitch) => [ankle[0] + 0.115 * H * Math.cos(pitch), ankle[1] - 0.04 * H + 0.115 * H * Math.sin(pitch) + 0.012 * H];
+    // The point of a foot `long` ahead of its ankle (behind it below 0), [f, l, h], along the way it points.
+    const alongFoot = (ft, long) => [ft.ankle[0] + long * Math.cos(ft.pitch) * Math.cos(ft.yaw), ft.l + long * Math.cos(ft.pitch) * Math.sin(ft.yaw), ft.ankle[1] - 0.04 * H + long * Math.sin(ft.pitch)];
+    // The tip of a foot (drawn as far as this from the ankle).
+    function toeOf(ft) {
+      const [f, l, h] = alongFoot(ft, 0.115 * H);
+      return [f, l, h + 0.012 * H];
+    }
 
     // Draws the person with their feet on the ground at the current transform (origin on the ground, units).
     // o: { heading, light, crouch, wave, sit, pet, prop: "mate" | "chair" | "flashlight" | null, holdOut,
@@ -701,18 +927,14 @@
           ctx.beginPath();
           ctx.ellipse(calf[0], calf[1], 0.03 * H * L.bulk, 0.06 * H, Math.atan2(c[1] - b[1], c[0] - b[0]) + Math.PI / 2, 0, Math.PI * 2);
           ctx.fill();
-          drawFoot(ctx, ankle, ft.pitch, ft.l, heading, dark);
+          drawFoot(ctx, ft, heading, dark);
         }]);
       }
 
-      function drawFoot(ctx2, ankle, pitch, l, hd, dark) {
-        const cp = Math.cos(pitch);
-        const sp = Math.sin(pitch);
-        const heelLen = 0.035 * H;
-        const heel = at(ankle[0] - heelLen * cp, l, ankle[1] - 0.04 * H - heelLen * sp, hd);
-        const [toeF, toeH] = toeOf(ankle, pitch);
-        const toe = at(toeF, l, toeH, hd);
-        const w = Math.abs(Math.sin(hd));
+      function drawFoot(ctx2, ft, hd, dark) {
+        const heel = at(...alongFoot(ft, -0.035 * H), hd);
+        const toe = at(...toeOf(ft), hd);
+        const w = Math.abs(Math.sin(hd + ft.yaw));
         if (L.shoes === "flipflops") {
           ctx2.fillStyle = shade(skin, dark);
           bone(ctx2, heel, toe, 0.02 * H + w * 0.012 * H, 0.018 * H + w * 0.012 * H);
@@ -1469,11 +1691,10 @@
         out.hands[side] = own(W, P.shoulderYaw);
       }
       for (const ft of P.feet) {
-        const [toeF, toeH] = toeOf(ft.ankle, ft.pitch);
         out.hips[ft.side] = own([ft.hip[0], ft.hipL, ft.hip[1]]);
         out.knees[ft.side] = own([ft.knee[0], ft.kneeL, ft.knee[1]]);
         out.ankles[ft.side] = own([ft.ankle[0], ft.l, ft.ankle[1]]);
-        out.toes[ft.side] = own([toeF, ft.l, toeH]);
+        out.toes[ft.side] = own(toeOf(ft));
       }
       return out;
     }
@@ -1485,8 +1706,16 @@
       return Object.fromEntries(chains.map((arm) => [arm.side, handTip(at(arm.E), at(arm.W))]));
     }
 
+    // Where the soles are for a pose (#703): [{ foot: "left" | "right", f, l, down }], from the ground under the person
+    // along their heading, in the drawing's units; down while on the ground.
+    const soles = (o) => legs(o).feet.map((ft) => ({ foot: ft.side === 1 ? "left" : "right", f: ft.ankle[0], l: ft.l, down: ft.down }));
+
     return {
-      step, draw, legs, arms, joints, handPoints, look: L, strideFor,
+      step, soles, draw, legs, arms, joints, handPoints, look: L, strideFor,
+      // How much further the body may turn now with `err` radians left (signed), over the feet on the ground (#703).
+      room: steps.room,
+      // Standing, both feet in their place.
+      get settled() { return steps.settled; },
       get hand() { return state.hand; },
       // The middle of each palm as last drawn ({ 1: [x, y], -1: [x, y] }, local units).
       get palms() { return state.palms; },
@@ -1500,5 +1729,13 @@
     };
   }
 
-  FM.human = { create, randomLook, CHILD_SCALE, lookFrom, LOOK, foot, reach, project, drawBall, K, greeting, gestureAt, GESTURE_MAX_S, throwPlan, throwPose, chairPose, CHAIR_MS, SEATED };
+  // The feet of a figure as the beach reads them (#703): [{ id, X, Z, down }] in meters on the ground, for someone at
+  // (at.x, at.y) on screen facing at.heading, drawn with the pose o at s pixels a unit.
+  function feetOnSand(human, id, at, s, o) {
+    const c = Math.cos(at.heading);
+    const sn = Math.sin(at.heading);
+    return human.soles(o).map(({ foot: name, f, l, down }) => ({ id: `${id}:${name}`, ...FM.space.toGround(at.x + (f * c - l * sn) * s, at.y + (f * sn + l * c) * K * s), down }));
+  }
+
+  FM.human = { create, feetOnSand, randomLook, CHILD_SCALE, lookFrom, LOOK, foot, reach, project, drawBall, K, greeting, gestureAt, GESTURE_MAX_S, throwPlan, throwPose, chairPose, CHAIR_MS, SEATED };
 })(typeof self !== "undefined" ? self : this);

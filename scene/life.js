@@ -134,6 +134,7 @@
   const SWERVE_MAX_RAD = 0.44; // about 25°
   const SWERVE_LOOK_M = 0.4;
   const SIDESTEP_K = 0.5;
+  const STANDING = 4; // units/s (3 cm/s): slower than this they turn on the spot (#703)
   const DOG_SIDESTEP_K = 0.25; // a loose dog creeping round her (HER_CREEP) walks there
   // A free lane seen from afar: the walker goes round at FREE_LANE_K of its pace at least, never braking hard.
   const FREE_LANE_K = 0.7;
@@ -1751,13 +1752,29 @@
       report({ kind: "stuck", who });
     }
 
-    // Turn a heading toward a target at a limited rate; returns the turning rate used.
-    function steer(e, target, rate, dt) {
-      const err = Math.atan2(Math.sin(target - e.heading), Math.cos(target - e.heading));
-      const step = Math.max(-rate * dt, Math.min(rate * dt, err * Math.min(1, dt * 8)));
+    // The shortest way from facing one way to facing another.
+    function off(from, to) {
+      return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+    }
+
+    // Turn a heading toward a target at a limited rate; returns the turning rate used. Standing (#703), it turns only as
+    // far as the feet on the sand allow before one of them steps (room), and once facing the target it stays while the
+    // target is within a look (FM.estelita.turnOnce), unless it has to be exact.
+    function steer(e, target, rate, dt, { exact = false } = {}) {
+      const standing = e.vx < STANDING;
+      if (!standing) e.faced = false;
+      const err = standing ? FM.estelita.turnOnce(e, off(e.heading, target), exact) : off(e.heading, target);
+      const most = Math.min(rate * dt, (e.rig || e.human).room(err));
+      const step = clamp(err * Math.min(1, dt * 8), -most, most);
       e.heading += step;
       return step / dt;
     }
+
+    // Standing, with their way well off where they face: they turn to it first, on the spot, and then walk (#703).
+    const turnsFirst = (e, way) => e.vx < STANDING && Math.abs(off(e.heading, way)) > FM.estelita.START_TURN;
+
+    // Where a person's legs are, as their figure asks it (FM.human step).
+    const legsAt = (p) => ({ heading: p.heading, x: p.x, y: p.y, s: scaleAt(p.y), crouch: p.crouch || 0, busy: p.throwK > 0 });
 
     // Each walker's own ways (#554), from a stream of its own seeded by its id, so the beach's seeded luck never
     // moves: its turning rate (rad/s; people 2.4, dogs 3.2, a jogger a little slower, up to a tenth less), how far
@@ -1886,7 +1903,7 @@
       const pace = clamp(Math.max(p.vx, units(WALK_MS[0])), 0, units(QUICK_STEP_MS)) * k * clamp(1 - 2 * p.sit, 0, 1);
       const done = walkHeading(p, dogOf(p), pace, dt);
       p.vx = done / dt;
-      p.human.step(dt, p.vx, p.style, 0);
+      p.human.step(dt, p.vx, p.style, legsAt(p));
     }
 
     function updatePerson(p, dt, t, env, dogInfo) {
@@ -1990,8 +2007,10 @@
           } else if (p.friendState === "walking") p.friendState = "standing";
         }
       } else p.blockedSince = p.creep = null;
-      // One heading drives the whole body. To face the dog (or turn back to their way) they turn with small
-      // steps on the spot, and they only walk once they face where they go: never sideways or backwards.
+      // One heading drives the whole body. To face the dog (or turn back to their way) they turn on the spot in steps
+      // (#703, FM.human footSteps), and they only walk once they face where they go: never sideways or backwards. A
+      // way to walk, a throw, a ball to pick up and a crouch need the very facing; anything else within a look leaves the
+      // feet where they are.
       const travel = p.dir === 1 ? 0 : Math.PI;
       // A passer-by walks to the row it keeps (a lane round someone, its own lane): it faces a little toward it
       // (#554). A visit or a friend's owner walks to their spot by her as before.
@@ -2005,7 +2024,7 @@
         if (p.sitUntil > t) p.sitUntil = t; // in a chair: they get up first (climbPerson waits for it)
       }
       const up = p.climb && p.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
-      const omega = steer(p, up ? upHeading(p.dir) : goal, passer ? traits(p).turn : 2.4, dt);
+      steer(p, up ? upHeading(p.dir) : goal, passer ? traits(p).turn : 2.4, dt, { exact: up || p.want > 0 || Boolean(p.throwPlan || p.pick || (p.crouchWant && p.crouch < 0.05)) });
       if (p.climb) {
         // A beach chair still on the sand is folded and picked up first: it never slides along with them (#309).
         const chairDown = p.chair && !FM.human.chairPose(p.chair, t).canWalk;
@@ -2020,7 +2039,7 @@
         return;
       }
       const aligned = passer ? facingWay(p.heading, travel) : clamp((Math.cos(p.heading - travel) - 0.6) / 0.4, 0, 1); // walks only once facing its way
-      speed *= aligned * aligned;
+      speed *= turnsFirst(p, goal) ? 0 : aligned * aligned;
       const dog = dogOf(p);
       speed = leashed(p, dog, speed, dt * s);
       p.vx = lerp(p.vx, speed, 1 - Math.exp(-dt * 3));
@@ -2043,7 +2062,7 @@
       if (passer && sidestep && row !== p.y && stepsInto(p, row)) row = p.y;
       setRow(p, leashRow(p, dog, clamp(row, dryLine(env) + 4, LANE_BOTTOM)));
       // The legs keep pace with the ground covered, small corrections in depth included.
-      p.human.step(dt, Math.max(p.vx, covered(from, p) / dt), p.style, omega);
+      p.human.step(dt, Math.max(p.vx, covered(from, p) / dt), p.style, legsAt(p));
       if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
     }
 
@@ -2056,7 +2075,10 @@
       let to = 0;
       if (near) {
         const toHer = Math.atan2((dogInfo.y - p.y) / FM.estelita.K, dogInfo.x - p.x);
-        to = clamp(Math.atan2(Math.sin(toHer - p.heading), Math.cos(toHer - p.heading)), -LOOK_MAX, LOOK_MAX);
+        to = clamp(off(p.heading, toHer), -LOOK_MAX, LOOK_MAX);
+      } else if (!passer && p.face !== null && !(p.sit > 0.5)) {
+        // Whom they face: the head first, and the head alone when that is enough (#703).
+        to = clamp(off(p.heading, p.face), -LOOK_MAX, LOOK_MAX);
       }
       p.lookTurn = lerp(p.lookTurn || 0, to, 1 - Math.exp(-dt * 4));
       if (!passer) return;
@@ -2159,7 +2181,7 @@
           const off = Math.abs(Math.atan2(Math.sin(p.face - p.heading), Math.cos(p.face - p.heading)));
           const waited = t - v.stepSince;
           // Still turning after a while: the rest of the turn, quicker (still smooth); never a wait for ever.
-          if (waited > AIM_MS) steer(p, p.face, 6, dt);
+          if (waited > AIM_MS) steer(p, p.face, 6, dt, { exact: true });
           if ((p.crouch < 0.05 && off < AIM_OFF) || waited > AIM_MS * 2) {
             v.step = "swing";
             v.stepSince = t;
@@ -2652,7 +2674,7 @@
       const way = d.friendSession ? (d.dir === 1 ? 0 : Math.PI) : wayTo(d, rowGoal);
       const target = t < d.pauseUntil ? toHer : way;
       const up = d.climb && d.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
-      d.omega = steer(d, up ? upHeading(d.dir) : target, d.friendSession ? 3.2 : traits(d).turn, dt);
+      d.omega = steer(d, up ? upHeading(d.dir) : target, d.friendSession ? 3.2 : traits(d).turn, dt, { exact: up || d.want > 0 });
       if (Math.hypot(dogInfo.x - d.x, dogInfo.y - d.y) < 420) look = Math.atan2(Math.sin(toHer - d.heading), Math.cos(toHer - d.heading));
       if (d.climb) {
         // Up the beach with its owner: it walks where it faces, at least a walk and at most a quick step, its
@@ -2660,11 +2682,11 @@
         const pace = clamp(Math.max(speed, d.vx, units(DOG_WALK_MS[0])), 0, units(QUICK_STEP_MS)) * give;
         d.vx = walkHeading(d, d.owner, pace, dt) / dt;
         if (!up && Math.cos(d.heading - target) > 0.995) d.climb = false;
-        d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega: 0, heading: d.heading, look, sniff: false, excite: d.excite, bpm: env.bpm });
+        d.rig.update(dt, t, { speed: d.vx / d.rig.scale, x: d.x, y: d.y, omega: 0, heading: d.heading, look, sniff: false, excite: d.excite, bpm: env.bpm });
         return;
       }
       const aligned = d.friendSession ? clamp((Math.cos(d.heading - (d.dir === 1 ? 0 : Math.PI)) - 0.6) / 0.4, 0, 1) : facingWay(d.heading, d.dir === 1 ? 0 : Math.PI);
-      speed *= aligned * aligned; // walks only where it faces
+      speed *= turnsFirst(d, target) ? 0 : aligned * aligned; // walks only where it faces
       d.vx = lerp(d.vx, speed, 1 - Math.exp(-dt * 4));
       if (speed === 0 && d.vx < 6) d.vx = 0;
       // On the leash the rope bounds the step too: coasting on from a step up the beach (its vx still the climb's),
@@ -2678,7 +2700,7 @@
       // into Estelita (#554).
       if (!d.friendSession && d.vx < (d.owner ? SIDESTEP_K : DOG_SIDESTEP_K) * d.speed) setRow(d, rowStep(d.y || d.lane, lerp(d.y || d.lane, rowGoal, 1 - Math.exp(-dt * 2)), dt));
       const gait = Math.max(d.vx, covered(from, d) / dt); // small corrections in depth are stepped too
-      d.rig.update(dt, t, { speed: gait / d.rig.scale, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
+      d.rig.update(dt, t, { speed: gait / d.rig.scale, x: d.x, y: d.y, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
     }
 
     function updateBirds(group, dt, t, env, dogInfo) {
@@ -3283,8 +3305,18 @@
       return out;
     }
 
+    // Where the paws and the feet of whoever is on the sand are, read-only (#703): [{ id, X, Z, down }] in meters on the
+    // ground, down while on it. A stable id for each, no names; the people on the pier's deck are not on the sand.
+    function feet() {
+      return entities.flatMap((e) => {
+        const s = scaleAt(e.y);
+        if (e.kind === "dog") return e.rig.feet(`dog:${e.id}`, e.x, e.y, s);
+        return e.kind === "person" ? FM.human.feetOnSand(e.human, `person:${e.id}`, e, s, { crouch: e.crouch, sit: e.sit, throwK: e.throwK || 0, throwPlan: e.throwPlan || null }) : [];
+      }).concat(families ? families.feet() : []);
+    }
+
     const api = {
-      update, draw, interest, nearestPasser, obstacles, entities, sights, bodies,
+      update, draw, interest, nearestPasser, obstacles, entities, sights, bodies, feet,
       // The beach groups' free way across (scene/families.js freeLane, #654): { z0, z1 } in ground Z, or null.
       freeLane: () => (families ? families.freeLane() : null),
       // The beach's turn (scene/beach-turn.js) as plain data: the kind on the beach or null, whether a visit pauses it
@@ -3456,6 +3488,8 @@
     },
     // The drawn bodies on the beach (#609): [{ id, kind, x, y, heading, crouch, sit, walking }], no names.
     bodies: () => (live ? live.bodies() : []),
+    // Every paw and foot on the sand but Estelita's (#703): [{ id, X, Z, down }].
+    feet: () => (live ? live.feet() : []),
     // The beach groups on the beach right now (scene/families.js), for the dev center and the tests.
     get families() {
       return live ? live.families : null;

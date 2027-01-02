@@ -876,8 +876,18 @@
     return FISH_HEADING;
   }
 
+  // Someone fishing turns on the deck like anyone on the sand: a foot down stays where it is until it steps, and the
+  // body only as far as the feet allow (#703).
+  function turnTo(f, heading, most) {
+    const err = Math.atan2(Math.sin(heading - f.heading), Math.cos(heading - f.heading));
+    f.heading = turnToward(f.heading, heading, Math.min(most, f.human.room(err)));
+  }
+  function stepFeet(f, dt, speed) {
+    const U = FM.estelita.UNIT_M;
+    f.human.step(dt, speed / U, "walk", { heading: f.heading, x: f.pos[0] / U, y: (-f.pos[2] / U) * FM.estelita.K, s: 1 });
+  }
+
   function updateOne(f, dt, t) {
-    const units = (m) => m / FM.estelita.UNIT_M;
     f.sit = lerp(f.sit, f.state === "fish" && f.act === "sit" ? 1 : 0, 1 - Math.exp(-dt * 3));
     // The rod's butt eases between the hand and the rail, never jumps.
     f.lean = lerp(f.lean, holding(f) ? 0 : 1, 1 - Math.exp(-dt * 3));
@@ -888,8 +898,7 @@
         if (f.leaving) return false;
         f.state = "turn";
         f.stateAt = t;
-        f.from = f.heading;
-        f.human.step(dt, 0, "walk", 0);
+        stepFeet(f, dt, 0);
         return true;
       }
       const total = Math.hypot(b[0] - a[0], b[2] - a[2], b[1] - a[1]);
@@ -897,21 +906,19 @@
       f.pos = done >= total ? b.slice() : lerp3(a, b, done / total);
       if (done >= total) f.seg++;
       const want = Math.atan2(-(b[2] - a[2]), b[0] - a[0]);
-      f.heading = turnToward(f.heading, want, dt * 5);
-      f.human.step(dt, units(WALK), "walk", 0);
+      turnTo(f, want, dt * 5);
+      stepFeet(f, dt, WALK);
     } else if (f.state === "turn") {
       const k = Math.min(1, (t - f.stateAt) / 1500);
-      const before = f.heading;
-      f.heading = lerp(f.from, FISH_HEADING, smooth(k));
-      f.human.step(dt, 0, "walk", dt > 0 ? (f.heading - before) / dt : 0);
+      turnTo(f, FISH_HEADING, dt * 2);
+      stepFeet(f, dt, 0);
       if (k >= 1) {
         f.state = "cast";
         f.stateAt = t;
       }
     } else if (f.state === "cast") {
-      const before = f.heading;
-      f.heading = turnToward(f.heading, FISH_HEADING, dt * 2);
-      f.human.step(dt, 0, "walk", dt > 0 ? (f.heading - before) / dt : 0);
+      turnTo(f, FISH_HEADING, dt * 2);
+      stepFeet(f, dt, 0);
       if (t - f.stateAt > CAST_MS) {
         f.state = "fish";
         f.stateAt = t;
@@ -920,9 +927,8 @@
       }
     } else if (f.state === "fish") {
       if (t > f.actUntil) pickAct(f, t);
-      const before = f.heading;
-      f.heading = turnToward(f.heading, wantHeading(f), dt * 1.2);
-      f.human.step(dt, 0, "walk", dt > 0 ? (f.heading - before) / dt : 0);
+      turnTo(f, wantHeading(f), dt * 1.2);
+      stepFeet(f, dt, 0);
       // Time to cast again: whoever sits gets up first.
       if (t > f.nextCast && f.sit < 0.05) {
         f.state = "cast";
@@ -930,16 +936,15 @@
         f.act = "hold";
       } else if (t > f.nextCast && f.act === "sit") f.act = "hold";
     } else if (f.state === "catch") {
-      const before = f.heading;
-      f.heading = turnToward(f.heading, FISH_HEADING, dt * 2);
-      f.human.step(dt, 0, "walk", dt > 0 ? (f.heading - before) / dt : 0);
+      turnTo(f, FISH_HEADING, dt * 2);
+      stepFeet(f, dt, 0);
       if (t - f.stateAt > CATCH_MS) {
         f.caught++;
         f.state = "cast";
         f.stateAt = t;
       }
     } else if (f.state === "reel") {
-      f.human.step(dt, 0, "walk", 0);
+      stepFeet(f, dt, 0);
       if (t - f.stateAt > REEL_MS) startReturn(f);
     }
     return true;

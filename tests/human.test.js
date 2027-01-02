@@ -70,7 +70,10 @@ test("knees point where the pelvis faces, and the torso follows the pelvis, in e
   const headings = Array.from({ length: 16 }, (_, i) => -Math.PI + (i * Math.PI) / 8);
   for (const [name, a] of Object.entries(actions)) {
     const p = person(FM);
-    for (let i = 0; i < 60; i++) p.step(1 / 30, a.speed, a.style, a.turn);
+    // On the spot they turn in steps (#703): the legs are told which way they face.
+    let facing = 0;
+    const advance = (dt) => p.step(dt, a.speed, a.style, a.turn && { heading: (facing += a.turn * dt), x: 600, y: 600, s: 1 });
+    for (let i = 0; i < 60; i++) advance(1 / 30);
     for (let k = 0; k < 24; k++) {
       const L = p.legs(a.o);
       assert.ok(Math.abs(L.shoulderYaw - L.pelvisYaw) <= Math.PI / 6, `${name}: torso twisted ${(L.shoulderYaw - L.pelvisYaw).toFixed(2)} rad`);
@@ -89,7 +92,7 @@ test("knees point where the pelvis faces, and the torso follows the pelvis, in e
           assert.ok(along > -1e-6, `${name} heading ${heading.toFixed(2)}: knee points away from where the pelvis faces`);
         }
       }
-      p.step(1 / 30 * 4, a.speed, a.style, a.turn);
+      advance(1 / 30 * 4);
     }
   }
 });
