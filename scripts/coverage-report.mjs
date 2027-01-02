@@ -1,5 +1,7 @@
 // Merges the coverage of one run into a report over ALL source (coverage.config.json), and applies the gate.
 //   coverage/raw/node     the unit tests and every Node process of the E2E stack (NODE_V8_COVERAGE)
+//   coverage/raw/parts    one marker per part of the unit tests that ran (scripts/unit-tests.mjs): with one missing it
+//                         stops, since a part whose coverage never arrived would only count as less covered (#695)
 //   coverage/raw/browser  every page the E2E suite opened (Playwright's V8 JS coverage, e2e/fixtures.ts)
 // Files no test loaded count at 0%. Writes coverage/index.html, coverage/lcov.info, coverage/summary.json and
 // prints one line per file, worst first. npm run coverage runs the tests and this; CI runs it after its tests.
@@ -36,6 +38,28 @@ if (scope === "changed") {
     console.log("no test ran: the change chose no test, so there is no coverage to gate; the check passes");
     process.exit(0);
   }
+}
+
+// What is missing from the unit tests' parts, by their markers (unit-<part>-of-<total>.json), or "" when they are all there.
+function missingParts(dir) {
+  const markers = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).sort();
+  if (!markers.length) return `no part of the unit tests left its coverage in ${path.relative(ROOT, dir)}`;
+  const names = markers.map((m) => m.replace(/\.json$/, ""));
+  const parts = markers.map((m) => /^unit-(\d+)-of-(\d+)\.json$/.exec(m)?.slice(1).map(Number));
+  const wrong = names.filter((_, i) => !parts[i] || parts[i][0] < 1 || parts[i][0] > parts[i][1]);
+  if (wrong.length) return `not a part of the unit tests: ${wrong.join(", ")}`;
+  const totals = new Set(parts.map(([, of]) => of));
+  if (totals.size > 1) return `parts of different totals: ${names.join(", ")}`;
+  const [of] = totals;
+  const missing = Array.from({ length: of }, (_, i) => i + 1).filter((n) => !parts.some(([part]) => part === n));
+  return missing.length ? `no coverage from part${missing.length > 1 ? "s" : ""} ${missing.join(", ")} of ${of} of the unit tests` : "";
+}
+// A change that chose no unit test ran no part of them (#568): then there is none to miss.
+const unitRan = scope === "total" || selection.all || selection.unit?.length > 0;
+const missing = unitRan ? missingParts(path.join(RAW, "parts")) : "";
+if (missing) {
+  console.error(`Coverage not reported: ${missing}.`);
+  process.exit(1);
 }
 
 // "controller/**/*.ts" → a regexp over repo-relative paths.

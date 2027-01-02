@@ -1,7 +1,7 @@
 // #453: the loaded render test burns one busy process per core (it used to time the render on the wall clock). Beside
 // the parallel unit run it slowed every other file and read their load as its own (71% against a 70% bound on docs-only
 // pull requests, a `test` job cancelled at its 30-minute limit). It runs alone, in a second `node --test` after the
-// parallel one, and no file of the parallel run loads the machine.
+// parallel one (scripts/unit-tests.mjs), and no file of the parallel run loads the machine.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -10,33 +10,30 @@ import { spawnSync } from "node:child_process";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const LOADED = "tests/music-render-load.test.cjs";
-const script = () => JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts.test as string;
-// The `test` script's commands, in order, joined by `&&` (each runs only once the one before has passed).
-const runs = () => script().split("&&").map((s) => s.trim());
-const parallelGlob = (run: string) => {
-  const m = /"([^"]*\*[^"]*)"/.exec(run);
-  assert.ok(m, `the parallel run names no quoted glob: ${run}`);
-  return m[1];
-};
-const parallelFiles = (glob: string) => fs.globSync(glob, { cwd: ROOT }).map((f) => f.split(path.sep).join("/"));
+// The runs of `npm test`, in order, each only once the one before has passed (tests/unit-parts.test.mts runs them).
+async function runs(): Promise<{ concurrency: number; files: string[] }[]> {
+  const script = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts.test;
+  assert.equal(script, "node scripts/unit-tests.mjs");
+  const { plan } = await import("../scripts/unit-tests.mjs");
+  return plan(fs.globSync("tests/**/*.test.{js,cjs,mjs,mts,ts}", { cwd: ROOT }).map((f) => f.split(path.sep).join("/")));
+}
 
 // A busy loop: a worker or a child process started on an endless loop given as a string, or the render-load helper's
 // `burn`, which starts them.
 const BUSY = [/["'`]\s*(for\s*\(\s*;\s*;\s*\)|while\s*\(\s*(true|1)\s*\))\s*\{\s*\}?\s*["'`]/, /\bburn\s*\(/, /helpers\/render-load/];
 
-test("C2: the `test` script runs the loaded render test in its own node --test, after the parallel one, one file at a time", () => {
-  const [parallel, loaded, ...rest] = runs();
-  assert.deepEqual(rest, [], `the test script has more than two runs: ${script()}`);
-  assert.match(parallel ?? "", /^node --test --test-concurrency=\d+ "/, `the first run is the parallel one: ${parallel}`);
-  assert.match(loaded ?? "", /^node --test --test-concurrency=1 /, `the second run runs one file at a time: ${loaded}`);
-  assert.ok(loaded.endsWith(` ${LOADED}`), `the second run runs the loaded test: ${loaded}`);
+test("C2: `npm test` runs the loaded render test in a run of its own, after the parallel one, one file at a time", async () => {
+  const [parallel, loaded, ...rest] = await runs();
+  assert.deepEqual(rest, [], "npm test has more than two runs");
+  assert.ok(parallel.concurrency > 1, "the first run is the parallel one");
+  assert.equal(loaded.concurrency, 1, "the second run runs one file at a time");
+  assert.equal(loaded.files.at(-1), LOADED, "the second run runs the loaded test, last");
 });
 
-test("C2: the parallel glob does not match the loaded test, and no file it matches starts busy workers", () => {
-  const glob = parallelGlob(runs()[0]);
-  const files = parallelFiles(glob);
-  assert.ok(files.length > 0, `the parallel glob ${glob} matches no file`);
-  assert.ok(!files.includes(LOADED), `the parallel glob ${glob} matches ${LOADED}`);
+test("C2: the parallel run does not hold the loaded test, and no file of it starts busy workers", async () => {
+  const [{ files }] = await runs();
+  assert.ok(files.length > 0, "the parallel run has files");
+  assert.ok(!files.includes(LOADED), `the parallel run holds ${LOADED}`);
   const busy = files
     .filter((f) => f !== "tests/suite-isolation.test.mts")
     .filter((f) => BUSY.some((re) => re.test(fs.readFileSync(path.join(ROOT, f), "utf8"))));
@@ -50,10 +47,9 @@ test("C2: the parallel glob does not match the loaded test, and no file it match
 const RENDERS = ["tests/music-render-cost.test.cjs", LOADED];
 const rendersEveryPreset = (source: string) => /\bof PRESETS\b/.test(source) && /renderCost\.measure|helpers\/render-load/.test(source);
 
-test("C4: the files that render every preset run after the parallel run, one at a time", () => {
-  const [, alone] = runs();
-  assert.equal(alone, `node --test --test-concurrency=1 ${RENDERS.join(" ")}`, "the second run is the render files, one at a time");
-  const files = parallelFiles(parallelGlob(runs()[0]));
+test("C4: the files that render every preset run after the parallel run, one at a time", async () => {
+  const [{ files }, alone] = await runs();
+  assert.deepEqual(alone, { concurrency: 1, files: RENDERS }, "the second run is the render files, one at a time");
   const rendering = files.filter((f) => rendersEveryPreset(fs.readFileSync(path.join(ROOT, f), "utf8")));
   assert.deepEqual(rendering, [], "parallel test files that render every preset");
   for (const f of RENDERS) assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
