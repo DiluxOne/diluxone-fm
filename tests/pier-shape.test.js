@@ -1,7 +1,7 @@
 // The piles of the real pier (#674, P1 of #663): round, leaning outward like an A, one frozen geometry in meters behind
 // the drawing, near() and FM.pier.shape(), and the fixed parts kept in canvases made once. And the bottom beam that joins
-// the two piles of each row (#675, P2), the railing (#676, P3). And the clean concrete of the piles and the bottom beams (#705, P1 of #704): no mark on
-// them but the water's band.
+// the two piles of each row (#675, P2), the railing (#676, P3). And its clean concrete, the piles and the bottom beams
+// (#705, P1 of #704), the blocks and the girder (#706, P2): no mark on any of it but the water's band.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load } = require("./helpers/scene-sandbox.js");
@@ -376,15 +376,6 @@ function marksIn(calls) {
   }
   return out;
 }
-// The fronts of the blocks, where the marks on the blocks lie, as [x0, x1, y0, y1] on the screen.
-function blockFronts(FM) {
-  return FM.pier.shape().rows.flatMap(({ Z, piles }) => piles.map(({ side, top }) => {
-    const { X } = meters(FM, top, Z);
-    const [x0, y1] = FM.pier.project(X - 0.5, TOP_H, Z - 0.5);
-    const [x1, y0] = FM.pier.project(X + 0.5, 4.6, Z - 0.5);
-    return { Z, side, holds: (points) => points.every(([x, y]) => x >= x0 - 1e-6 && x <= x1 + 1e-6 && y >= y0 - 1e-6 && y <= y1 + 1e-6) };
-  }));
-}
 
 test("C2 (#705): what is kept of the piles and the bottom beams is clean concrete, with no mark on it", () => {
   const document = fakeDocument();
@@ -400,12 +391,32 @@ test("C2 (#705): what is kept of the piles and the bottom beams is clean concret
     assert.equal(calls.filter(([key]) => key === "ellipse").length, 2, "a strip with its two piles");
     assert.equal(marksIn(calls).length, 0, `the foot of the row at ${sea[i].Z} m has no mark`);
   });
-  // The other parts hold the blocks too: whatever is marked there is on the front of a block, never on a pile.
-  const fronts = blockFronts(FM);
-  const parts = [["behind the people fishing", canvases[0], fronts], ...near.map((p, i) => [p.id, canvases[canvases.length - near.length + i], fronts.filter((f) => f.Z === p.Z && f.side === "inner")])];
-  for (const [name, { calls }, blocks] of parts) {
-    const stray = marksIn(calls).filter(({ points }) => !blocks.some((f) => f.holds(points)));
-    assert.equal(stray.length, 0, `${name}: ${stray.length} marks out of the blocks`);
+  // The other parts hold the rest of the piles, and the blocks and the girder, which have none either (#706).
+  for (const [name, { calls }] of [["behind the people fishing", canvases[0]], ...near.map((p, i) => [p.id, canvases[canvases.length - near.length + i]])]) {
+    assert.equal(marksIn(calls).length, 0, `${name}: no mark`);
+  }
+});
+
+test("C1 (#706): no fixed part of the pier has a stain, a rust streak, a drip or moss, by day, at sunset, at night or wet", () => {
+  const MOMENTS = [["by day", "day", 0], ["at sunset", "dusk", 0], ["at night", "night", 0], ["wet", "day", 1]];
+  for (const [when, palette, wetness] of MOMENTS) {
+    const document = fakeDocument();
+    const FM = world({ document });
+    FM.weather = { current: () => ({ fog: 0, wetness }) };
+    const near = FM.pier.near();
+    FM.pier.draw(recorder().ctx, FM.beach.PALETTES[palette], 1000, 0.5);
+    const names = [
+      "the far piles, the blocks and the beams",
+      "the girder and the railing",
+      ...FM.pier.shape().rows.filter((row) => row.inSea).map(({ Z }) => `the foot of the row at ${Z} m`),
+      ...near.map((p) => p.id),
+    ];
+    assert.equal(document.canvases.length, names.length);
+    const marks = document.canvases.flatMap(({ calls }, i) => {
+      assert.ok(calls.some(([key]) => key === "fill"), `${names[i]}, ${when}: its concrete is painted`);
+      return marksIn(calls).map(({ color: { r, g, b, a } }) => `${names[i]}: rgba(${r},${g},${b},${a})`);
+    });
+    assert.deepEqual(marks, [], `${when}, every polygon that lets the concrete show through`);
   }
 });
 
