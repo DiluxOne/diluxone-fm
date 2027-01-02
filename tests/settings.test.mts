@@ -355,7 +355,8 @@ test("C3 (#486): the how-to default says to write 1, 2 or 3; a file holding the 
     return new SettingsStore({ file }).get();
   };
   const old = ["Escribí un género: cumbia, jazz, lofi…", "Pedí una onda: tranqui, arriba, de noche", 'Escribí "más rápido" o "más lento"', "Saludá a Estelita y salís en pantalla"];
-  assert.deepEqual(howto(save(old)), howto(DEFAULTS));
+  // Only the first line is replaced; the rest stays as it was saved, the speed's line included (#697).
+  assert.deepEqual(howto(save(old)), [howto(DEFAULTS)[0], ...old.slice(1)]);
   assert.deepEqual(howto(save(["Pedí lo que quieras, che"])), ["Pedí lo que quieras, che"]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -387,9 +388,32 @@ test("C5 (#486): with vote.mode open the next vote that opens is today's open vo
   assert.equal(lastVote().options.length, 3);
 });
 
+test("#531 C3: youtube.silentWarnHours is 2 by default, from 0.5 to 24, saved and kept, and a file without it takes the default", () => {
+  assert.equal(DEFAULTS.youtube.silentWarnHours, 2);
+  for (const hours of [0.5, 1.5, 24]) assert.equal(validateSettings(mergeSettings(DEFAULTS, { youtube: { silentWarnHours: hours } })).ok, true, String(hours));
+  for (const hours of [0, 0.25, 25, -1, "2", null, Number.NaN]) {
+    const check = validateSettings(mergeSettings(DEFAULTS, { youtube: { silentWarnHours: hours } } as any));
+    assert.equal(check.ok, false, String(hours));
+    assert.ok(check.errors.some((e: string) => e.startsWith("youtube.silentWarnHours")));
+  }
+  assert.deepEqual(mergeSettings(DEFAULTS, { youtube: { silentWarnHours: 3, extra: 1 } } as any).youtube, { ...DEFAULTS.youtube, silentWarnHours: 3 });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-"));
+  const file = path.join(dir, "settings.json");
+  const old = JSON.parse(JSON.stringify(DEFAULTS));
+  delete old.youtube;
+  fs.writeFileSync(file, JSON.stringify(old));
+  assert.deepEqual(new SettingsStore({ file }).get().youtube, DEFAULTS.youtube);
+  const store = new SettingsStore({ file });
+  store.update({ youtube: { silentWarnHours: 4 } });
+  assert.equal(store.get().youtube.silentWarnHours, 4, "applies live");
+  assert.equal(new SettingsStore({ file }).get().youtube.silentWarnHours, 4, "kept");
+  assert.throws(() => store.update({ youtube: { silentWarnHours: 48 } }));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // #530 C4: "Estelita y la playa" — defaults are today's beach, and each out-of-range value is refused with its reason.
 test("C4 (#530): the beach settings default to today's beach and refuse out-of-range values with a reason", async () => {
-  assert.deepEqual(DEFAULTS.beach, { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 });
+  assert.deepEqual(DEFAULTS.beach, { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 3, friends: true, friendPauseMin: 6 });
   const reasons = (beach: unknown) => {
     const r = validateSettings(mergeSettings(DEFAULTS, { beach } as any));
     assert.equal(r.ok, false, JSON.stringify(beach));
@@ -413,14 +437,14 @@ test("C4 (#530): the beach settings default to today's beach and refuse out-of-r
   const old = JSON.parse(JSON.stringify(DEFAULTS));
   delete old.beach;
   assert.deepEqual(mergeSettings(DEFAULTS, old).beach, DEFAULTS.beach);
-  assert.deepEqual(mergeSettings(DEFAULTS, { beach: { peopleMax: 3, extra: 1 } } as any).beach, { ...DEFAULTS.beach, peopleMax: 3 });
+  assert.deepEqual(mergeSettings(DEFAULTS, { beach: { peopleMax: 4, extra: 1 } } as any).beach, { ...DEFAULTS.beach, peopleMax: 4 });
 
   // The store refuses the whole patch with the reason and keeps what it had.
   const store = new SettingsStore({});
   assert.throws(() => store.update({ beach: { peopleMax: 9 } }), /beach\.peopleMax/);
   assert.deepEqual(store.get().beach, DEFAULTS.beach);
-  store.update({ beach: { peopleMax: 3, lifeDensity: 0.5 } });
-  assert.deepEqual(store.get().beach, { ...DEFAULTS.beach, peopleMax: 3, lifeDensity: 0.5 });
+  store.update({ beach: { peopleMax: 2, lifeDensity: 0.5 } });
+  assert.deepEqual(store.get().beach, { ...DEFAULTS.beach, peopleMax: 2, lifeDensity: 0.5 });
 
   // The scene re-checks what reaches it: the same ranges, a bad message dropped whole.
   const { default: messages } = await import("../scene/messages.js");
@@ -456,6 +480,7 @@ test("C3 (#527): factoryDefaults are DEFAULTS an admin can restore, with the hom
 // The YouTube quota's split and reading's paces (#513), in Administración > Chat.
 test("C5 (#513): the quota split is validated: over 10,000 or a negative share is refused, a valid one applies live", () => {
   assert.deepEqual(DEFAULTS.youtube, {
+    silentWarnHours: 2,
     marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300,
     // #597: Al aire > YouTube, today's behaviour by default.
     channelId: "", privacy: "copy", quotaPerDay: null, recoverAfterMin: 6, recoverCheckMin: 2, recoverIdleMaxMin: 30, recreateMinIntervalMin: 60,

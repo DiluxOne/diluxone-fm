@@ -311,7 +311,7 @@ function reach(seed, style, side) {
   return { placed, longest, nearest, after };
 }
 
-for (const [style, who] of [["person", "a walker"], ["leash", "a person walking a dog on the leash"]]) {
+for (const [style, who] of [["person", "a walker"], ["jogger", "a jogger"], ["person_toward", "a walker sent straight at her (#554)"], ["leash", "a person walking a dog on the leash"]]) {
   test(`C3: ${who} reaching a crouching person from either side goes round or stops outside their space`, () => {
     for (const seed of [3, 5, 9]) {
       for (const side of [-1, 1]) {

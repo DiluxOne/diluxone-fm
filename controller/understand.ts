@@ -81,15 +81,21 @@ function distance(a: string, b: string): number {
   return dp[a.length][b.length];
 }
 
+// Everyday words one edit away from a music word ("perro" from "perreo", "tengo" from "tango"): they are themselves,
+// never a typo of it, or talking about a dog would vote for reggaetón (#689). Real typos ("pereo") still count.
+const NEVER_A_TYPO = new Set(["perro", "perra", "perros", "perras", "perrito", "perrita", "perritos", "perritas", "tengo"]);
+
 // One word against a lexicon word: exact, a stem ("duerm*"), or a typo (one edit from 5 letters, two from 9).
 function wordMatch(word: string, entry: string): number {
   if (word[0] !== entry[0]) return 0; // a typo keeps the first letter
   if (entry.endsWith("*")) {
     const stem = entry.slice(0, -1);
     if (word.startsWith(stem)) return 1;
+    if (NEVER_A_TYPO.has(word)) return 0;
     return stem.length >= 5 && word.length >= stem.length && distance(word.slice(0, stem.length), stem) <= 1 ? 0.8 : 0;
   }
   if (word === entry) return 1;
+  if (NEVER_A_TYPO.has(word)) return 0;
   if (entry.length >= 6 && Math.abs(word.length - entry.length) <= 1 && distance(word, entry) <= 1) return 0.85;
   if (entry.length >= 9 && Math.abs(word.length - entry.length) <= 2 && distance(word, entry) <= 2) return 0.75;
   return 0;
@@ -258,7 +264,8 @@ const PLAY_NAMED = /\b(juga|jugas)\b/;
 const PLAY_BALL = /\b(te (la )?tiro|tirale|tirasela|tiraselo|busca|buscala|traela|trae)\b/;
 const BALL = /\b(pelota|pelotita|bola|bolita|palito)\b/;
 const HER_NAME = /\b(estelita|estela|estelia)\b/;
-function asksToPlay(t: string): boolean {
+// Takes the text as prep() leaves it.
+export function asksToPlay(t: string): boolean {
   if (/\bespuma\b/.test(t)) return false; // "que juegue con la espuma" is chasing the foam
   return PLAY_SPOKEN.test(t) || (PLAY_ORDER.test(t) && !NOT_AN_ORDER.test(t)) || (PLAY_NAMED.test(t) && HER_NAME.test(t)) || (PLAY_BALL.test(t) && BALL.test(t));
 }

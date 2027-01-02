@@ -39,6 +39,22 @@ test("a throw starts exactly on the hand, rises, lands on the sand and throws a 
   assert.equal(B.step(ball, ball.dur).state, "ground");
 });
 
+test("a throw with the hand's movement rises as steeply as the hand, within bounds; without it, the fixed arc", () => {
+  const target = space.toGround(800, 540);
+  const plain = B.release(person, target, 0, "p1");
+  assert.equal(plain.apex, undefined, "no launch: the arc as before");
+  for (const launch of [{ x: 6, y: -6 }, { x: 8, y: -2 }, { x: 6, y: -9 }]) {
+    const ball = B.release(person, target, 0, "p1", launch);
+    assert.ok(ball.apex >= B.APEX_RANGE_M[0] && ball.apex <= B.APEX_RANGE_M[1], `apex ${ball.apex}`);
+    const first = B.pose(ball, { dog, person, t: 0 });
+    assert.ok(Math.hypot(first.x - 520, first.y - 470) < 0.5, "still leaves the hand");
+    const next = B.pose(ball, { dog, person, t: 5 });
+    const off = Math.abs(Math.atan2(next.y - first.y, next.x - first.x) - Math.atan2(launch.y, launch.x));
+    assert.ok(off < 0.05, `its first movement follows the hand: ${off.toFixed(3)} rad`);
+    assert.equal(B.pose(ball, { dog, person, t: ball.dur }).x, B.pose(plain, { dog, person, t: plain.dur }).x, "and it lands on the same spot");
+  }
+});
+
 test("carried: taken only with the mouth on it, exactly on the mouth; lifted only with the hand on it", () => {
   // The touch rule is FM.ball.take (sand → mouth) and FM.ball.lift (sand → hand), both on TOUCH_PX: their absence
   // fails here on an assertion, not on calling something that is not there.
@@ -298,4 +314,64 @@ test("C3: in the games, every throw lands inside the scene on dry sand, within M
     }
   }
   assert.ok(throws >= 8, `throws: ${throws}`);
+});
+
+// ---- #553: a ball on the dune is brought back too --------------------------------------------------------
+
+// She alone on the real beach (the dune included) with a ball resting on the sand at ground point (x, row), asked for
+// it as the beach does in a fetch: ms from the start until her mouth is on it (null: never in `seconds`), and the most
+// her mouth moved on screen in one frame once she stood over it.
+function reachBall({ x, row, from, seconds, fps }) {
+  const F = load(["estelita.js", "human.js", "life.js"], { beach: true });
+  const g = F.space.toGround(x, row);
+  const ball = { state: "ground", since: 0, X: g.X, Z: g.Z };
+  const at = F.ball.pose(ball, { t: 0 });
+  let asked = false;
+  const life = {
+    obstacles: () => [],
+    interest(dx, dy) {
+      const base = { kind: "visit", id: "ball", person: "p1", wake: true, x: at.x, y: at.sy, gait: "run", still: "stand", face: null };
+      if (!asked) return { ...base, spot: [from, 560], gait: "trot" };
+      return { ...base, spot: F.estelita.pickupSpot(dx, dy, [x, row], F.estelita.scaleAt(row)), pickup: [at.x, at.y] };
+    },
+  };
+  const d = F.estelita.create({ random: seeded(5) });
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  const ctx = fakeContext({});
+  let start = 0;
+  let last = null;
+  let jump = 0;
+  for (let i = 0; i < fps * (12 + seconds); i++) {
+    const t = (i * 1000) / fps;
+    d.update(1 / fps, t, env);
+    d.draw(ctx, t, env);
+    const info = d.info();
+    if (!asked && Math.abs(info.x - from) < 8 && info.speed < 5) {
+      asked = true;
+      start = t;
+    } else if (asked) {
+      const m = F.ball.mouthAnchor(info);
+      if (last && info.speed === 0) jump = Math.max(jump, Math.hypot(m.x - last.x, m.y - last.y));
+      last = m;
+      if (F.ball.take(ball, info, at, t).state === "carried") return { ms: t - start, jump };
+    }
+  }
+  assert.ok(asked, "she got to where she starts from");
+  return { ms: null, jump };
+}
+
+test("#553: she takes the ball wherever a throw may leave it, on the dune too, from both sides", () => {
+  const missed = [];
+  for (const fps of [30, 12]) {
+    for (const x of [110, 150, 177, 200, 230, 260, 320, 500, 900]) {
+      for (const row of [536, 560, 600]) {
+        for (const from of x < 300 ? [480, 620] : [x - 200, x + 200]) {
+          const got = reachBall({ x, row, from, seconds: 12, fps });
+          if (got.ms === null || got.ms > 8000) missed.push(`(${x}, ${row}) from x ${from} at ${fps} fps: ${got.ms === null ? "never" : `${Math.round(got.ms)} ms`}`);
+          if (fps === 30) assert.ok(got.jump <= 12, `(${x}, ${row}) from x ${from}: her mouth jumps ${got.jump.toFixed(1)} px in a frame`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(missed, []);
 });

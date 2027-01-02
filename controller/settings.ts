@@ -11,12 +11,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withPanel, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
+import { holidayBannerDefaults, holidayBannerErrors, type HolidayBanner } from "./holiday-banner.ts";
 import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
 import sceneAutopilot from "../scene/autopilot.js";
 import sceneGenres from "../scene/genres.js";
 import { REPLY_DEFAULTS, REPLY_KEYS, replyTextErrors, retiredReplies, withCurrentReplies, type ReplyTexts } from "./reply-texts.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
 
+export const LIVELINESS = ["calm", "normal", "lively"] as const;
+export type Liveliness = (typeof LIVELINESS)[number];
 // The autopilot's table (#529, scene/autopilot.js): music slots by Argentina time and the waves per time of day.
 export type AutopilotSlot = { from: string; to: string; genres: string[]; vibe: "chill" | "upbeat" | "night" };
 export type AutopilotTable = { slots: AutopilotSlot[]; waves: { dawn: number; day: number; dusk: number; night: number } };
@@ -76,6 +79,8 @@ export type Settings = {
   // The block's music vote (#486): "closed" offers three numbered options among the genres the library plays (open
   // with fewer than 3), "open" takes any genre of the catalog; applied from the next vote that opens.
   vote: { mode: VoteMode };
+  // How lively Estelita is on her own (#556, scene/whims.js): about 3, 6 or 10 moments of her own an hour; applied live.
+  estelita: { liveliness: Liveliness };
   // The bot's vote announcements in the chat (#518, controller/announcements.ts): each kind on or off and its template,
   // and how often the reminder goes; read at each announcement, so a change applies to the next one.
   announcements: AnnouncementSettings;
@@ -90,13 +95,19 @@ export type Settings = {
   // "Estelita y la playa" (#530): how often Estelita changes activity, the beach's life density, the most people at
   // once, and whether friends come on their own with the least minutes between them; sent live to the scene.
   beach: BeachSettings;
+  // The holiday banner at the top right (#691, controller/holiday-banner.ts): on or off, its texts, its color and its
+  // first and last day (YYYY-MM-DD, Argentina); off until an admin turns it on.
+  holidayBanner: HolidayBanner;
   // YouTube's daily quota (controller/youtube.ts, #513): a margin nobody spends and the replies' share, in units of the
   // 10,000 a day (reading gets the rest), and how often reading looks at the chat by how it is: an open vote with recent
   // messages, a quiet chat, nobody watching (never faster than YouTube asks). Applied live.
   // Since #597 also the channel a broadcast must belong to ("" for any), the privacy of a recreated broadcast ("copy"
   // keeps the previous one's), the quota per day (null until an admin saves one: YT_QUOTA_PER_DAY, else 10,000) and the
   // broadcast recovery's times in minutes, read at every check (controller/youtube.ts).
+  // Since #531 also silentWarnHours: live with viewers and no message for that long, the chat id is re-resolved once
+  // and Inicio warns; read on every check, so a saved value applies live.
   youtube: {
+    silentWarnHours: number;
     marginUnits: number; messagesUnits: number; activeSeconds: number; quietSeconds: number; emptySeconds: number;
     channelId: string; privacy: BroadcastPrivacy; quotaPerDay: number | null;
     recoverAfterMin: number; recoverCheckMin: number; recoverIdleMaxMin: number; recreateMinIntervalMin: number;
@@ -137,11 +148,13 @@ export type SettingsPatch = {
   audio?: Partial<AudioQuality>;
   library?: Partial<Settings["library"]>;
   vote?: Partial<Settings["vote"]>;
+  estelita?: Partial<Settings["estelita"]>;
   announcements?: { [K in keyof AnnouncementSettings]?: Partial<AnnouncementSettings[K]> };
   autopilot?: AutopilotTable;
   tuning?: Partial<Settings["tuning"]>;
   mix?: Partial<Settings["mix"]>;
   beach?: Partial<BeachSettings>;
+  holidayBanner?: Partial<HolidayBanner>;
   youtube?: Partial<Settings["youtube"]>;
   transmission?: Partial<Transmission>;
   watchdog?: Partial<Settings["watchdog"]>;
@@ -156,13 +169,15 @@ export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], 
 export const REVIEW_DAYS = [1, 30] as const;
 // A backup keeps the last 30 − backupsKept days of security events (controller/storage.ts), so at most 29 copies.
 export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], crossfadeSeconds: [0, 15] } as const;
+export const SILENT_WARN_HOURS = [0.5, 24] as const;
 // Ajustes finos (#529): [min, max, whole]; their defaults are the constants they replace (decide.ts CLEAR_CONFIDENCE and
 // HOLD_MINUTES, round.ts BRAIN_TIMEOUT_MS, autopilot.ts FAILURES_TO_AUTOPILOT).
 export const TUNING_RANGES = { clearConfidence: [0.5, 0.95, false], brainTimeoutSeconds: [5, 60, true], failuresToAutopilot: [1, 10, true], holdMinutes: [0, 30, true] } as const;
 // The volumes (#529): at most +6 dB, so the limiter and the soft clipper keep the peaks under −1 dBFS.
 export const MIX_RANGES = { musicDb: [-24, 6], effectsDb: [-24, 6] } as const;
-// "Estelita y la playa" (#530): seconds between Estelita's activities, the life density (0 nobody, 1 normal, 2 busy),
-// people at once, and minutes between friends' visits. scene/messages.js and scene/life.js keep the same ranges.
+// "Estelita y la playa" (#530): seconds between Estelita's activities, the life density (0 nobody, 1 normal, 2 half the
+// calm between two happenings), people at once (walkers and beach groups), and minutes between friends' visits.
+// scene/messages.js and scene/life.js keep the same ranges.
 export const BEACH_RANGES = { estelitaEverySec: [60, 900], lifeDensity: [0, 2], peopleMax: [1, 4], friendPauseMin: [3, 60] } as const;
 export const BEACH_KEYS = ["estelitaEverySec", "lifeDensity", "peopleMax", "friends", "friendPauseMin"] as const;
 // Where the music comes from (#569): the library's approved tracks, or composed in real time.
@@ -185,7 +200,7 @@ export const AUDIO_KBPS = [96, 128, 160, 192] as const;
 const TRANSMISSION_KEYS = ["resolution", "confirm1080", "videoKbps", "audioKbps", "keyframeSeconds", "streamKey"];
 // The watchdogs' timings (#597): REBUILD_GRACE_MS in seconds, the ladder's interval and its reset in minutes.
 export const WATCHDOG_RANGES = { rebuildGraceSec: [15, 180], ladderEveryMin: [5, 60], recoveredMin: [5, 60] } as const;
-const YOUTUBE_KEYS = [...Object.keys(YOUTUBE_RANGES), ...Object.keys(YOUTUBE_RECOVERY_RANGES), "channelId", "privacy", "quotaPerDay"];
+const YOUTUBE_KEYS = [...Object.keys(YOUTUBE_RANGES), ...Object.keys(YOUTUBE_RECOVERY_RANGES), "channelId", "privacy", "quotaPerDay", "silentWarnHours"];
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
@@ -216,13 +231,16 @@ export const DEFAULTS: Settings = Object.freeze({
   audio: { ...AUDIO_DEFAULTS },
   library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4, source: "library" },
   vote: { mode: "closed" },
+  estelita: { liveliness: "normal" },
   announcements: JSON.parse(JSON.stringify(ANNOUNCEMENT_DEFAULTS)),
   autopilot: AUTOPILOT_DEFAULTS,
   tuning: { clearConfidence: 0.8, brainTimeoutSeconds: 20, failuresToAutopilot: 3, holdMinutes: 3 },
   mix: { musicDb: 0, effectsDb: 0 },
   // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
-  beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 2, friends: true, friendPauseMin: 6 },
+  beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 3, friends: true, friendPauseMin: 6 },
+  holidayBanner: holidayBannerDefaults(),
   youtube: {
+    silentWarnHours: 2,
     marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300,
     channelId: "", privacy: "copy", quotaPerDay: null,
     recoverAfterMin: 6, recoverCheckMin: 2, recoverIdleMaxMin: 30, recreateMinIntervalMin: 60,
@@ -274,6 +292,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
   if (p.library) Object.assign(out.library, pick(p.library, [...Object.keys(LIBRARY_RANGES), "source"]));
   if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
+  if (p.estelita) Object.assign(out.estelita, pick(p.estelita, ["liveliness"]));
   // Each kind merges key by key (a change sends only what it changes); unknown keys are left behind.
   if (p.announcements) {
     for (const kind of ANNOUNCEMENT_KINDS) {
@@ -285,6 +304,12 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.tuning) Object.assign(out.tuning, p.tuning); // an unknown key stays, for validateSettings to refuse
   if (p.mix) Object.assign(out.mix, p.mix);
   if (p.beach) Object.assign(out.beach, pick(p.beach, [...BEACH_KEYS]));
+  // Key by key, the texts replaced whole. An unknown key stays and anything that is no object replaces the section, for
+  // validateSettings to refuse: a bad value is never a save that changed nothing (#691).
+  if (p.holidayBanner !== undefined) {
+    const banner = p.holidayBanner;
+    out.holidayBanner = banner && typeof banner === "object" && !Array.isArray(banner) ? { ...out.holidayBanner, ...banner } : banner;
+  }
   if (p.youtube) Object.assign(out.youtube, pick(p.youtube, YOUTUBE_KEYS));
   if (p.transmission) Object.assign(out.transmission, pick(p.transmission, TRANSMISSION_KEYS));
   if (p.watchdog) Object.assign(out.watchdog, pick(p.watchdog, Object.keys(WATCHDOG_RANGES)));
@@ -459,14 +484,20 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   for (const key of Object.keys(LIBRARY_RANGES) as (keyof typeof LIBRARY_RANGES)[]) {
     if (!isInt(library[key], LIBRARY_RANGES[key])) errors.push(`library.${key}: an integer from ${LIBRARY_RANGES[key][0]} to ${LIBRARY_RANGES[key][1]}`);
   }
+  const hours = s.youtube?.silentWarnHours;
+  if (typeof hours !== "number" || !Number.isFinite(hours) || hours < SILENT_WARN_HOURS[0] || hours > SILENT_WARN_HOURS[1]) {
+    errors.push(`youtube.silentWarnHours: hours from ${SILENT_WARN_HOURS[0]} to ${SILENT_WARN_HOURS[1]}`);
+  }
   if (!LIBRARY_SOURCES.includes(library.source)) errors.push(`library.source: ${LIBRARY_SOURCES.join(" or ")}`);
   if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
+  if (!(LIVELINESS as readonly string[]).includes(s.estelita?.liveliness)) errors.push(`estelita.liveliness: ${LIVELINESS.join(", ")}`);
   errors.push(...validateAnnouncements(s.announcements));
   // The autopilot plays a genre's own preset: only the enabled genres, never a style.
   errors.push(...sceneAutopilot.tableErrors(s.autopilot, sceneGenres.ORDER));
   errors.push(...rangeErrors("tuning", s.tuning, TUNING_RANGES));
   errors.push(...rangeErrors("mix", s.mix, MIX_RANGES));
   errors.push(...beachErrors(s.beach));
+  errors.push(...holidayBannerErrors(s.holidayBanner));
   const yt = s.youtube || {};
   for (const key of Object.keys(YOUTUBE_RANGES) as (keyof typeof YOUTUBE_RANGES)[]) {
     const [min, max] = YOUTUBE_RANGES[key];
@@ -622,6 +653,11 @@ export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; ta
 // The records' database (#597): the station's row of station_settings, and the old settings.json imported once.
 export type SettingsOpenOptions = Omit<SettingsStoreOptions, "file"> & { db: Db; station: string; legacyFile?: string };
 export type WriteOptions = { rev?: number; by?: string };
+// A change to the settings, or one worked out from the document it is applied over.
+export type PatchOf = SettingsPatch | ((current: Settings) => SettingsPatch);
+
+// What a stale or missing settings revision answers (#597), in the admin's words.
+export const STALE_SETTINGS = "Otro administrador guardó cambios. Recargá la página.";
 
 // A save that carries a revision the row has moved past: refused, nothing changed (#597, the API's 409).
 export class StaleRevision extends Error {
@@ -667,6 +703,9 @@ function loadSaved(raw: unknown, defaults: Settings, options: { target?: Target;
   // default rather than losing the whole file (#529).
   const pilotReset = sceneAutopilot.tableErrors(merged.autopilot, sceneGenres.ORDER).length > 0;
   if (pilotReset) merged.autopilot = clone(AUTOPILOT_DEFAULTS);
+  // A holiday banner that no longer passes (an artist added to the catalog since) goes back to off the same way (#691).
+  const bannerReset = holidayBannerErrors(merged.holidayBanner).length > 0;
+  if (bannerReset) merged.holidayBanner = holidayBannerDefaults();
   // A reply still holding its default from before #562 (an order: "Para la próxima: escribí …") gets today's.
   const replies = withCurrentReplies(merged.replies);
   merged.replies = replies.value;
@@ -689,7 +728,8 @@ function loadSaved(raw: unknown, defaults: Settings, options: { target?: Target;
   if (replies.replaced.length) log?.(`settings: reply text(s) moved to the new default: ${replies.replaced.join(", ")}`);
   if (retiredKeys.length) log?.(`settings: retired reply text dropped: ${retiredKeys.join(", ")}`);
   if (pilotReset) log?.("settings: the autopilot table no longer fit the catalog, back to its default");
-  const changed = Boolean(pilotReset || replies.replaced.length || retiredKeys.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged));
+  if (bannerReset) log?.("settings: the saved holiday banner is no longer valid, back to off");
+  const changed = Boolean(pilotReset || bannerReset || replies.replaced.length || retiredKeys.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged));
   return { settings: check.settings, shortened: short.shortened, changed };
 }
 
@@ -716,6 +756,10 @@ export class SettingsStore extends EventEmitter {
   #repo: SettingsRepo | null = null;
   // The database writes, one after another in the order the changes were made.
   #queue: Promise<unknown> = Promise.resolve();
+  // Writes queued and not finished yet, and how many times the document was read again from the row (#598): a write
+  // made over an older document than the one in memory never goes out.
+  #pending = 0;
+  #epoch = 0;
   // Where it runs: its factory defaults are the target's (factoryDefaults).
   readonly target: Target;
 
@@ -787,14 +831,24 @@ export class SettingsStore extends EventEmitter {
   // Throws with every reason when the result would be invalid, and StaleRevision when `rev` is given and is not the
   // current one; nothing changes then. Applies in memory at once (the radio reads it synchronously) and queues the
   // database write; `save` waits for it.
-  update(patch: SettingsPatch, options: WriteOptions = {}): Settings {
+  //
+  // `patch` may be a function of the current document: the radio's own changes to a list (an automatic block) are
+  // worked out again when they are applied over a document another process saved meanwhile.
+  update(patch: PatchOf, options: WriteOptions = {}): Settings {
+    return this.#change(patch, options, true);
+  }
+
+  #change(patch: PatchOf, options: WriteOptions, again: boolean): Settings {
     if (options.rev !== undefined && options.rev !== this.#rev) throw new StaleRevision(this.#rev);
-    const check = validateSettings(stampBlocked(mergeSettings(this.#current, patch), this.#now()));
+    const merged = mergeSettings(this.#current, typeof patch === "function" ? patch(this.get()) : patch);
+    const check = validateSettings(stampBlocked(merged, this.#now()));
     if (!check.ok) throw new RangeError(check.errors.join("; "));
     const problem = this.#check?.(check.settings, this.#current);
     if (problem) throw new RangeError(problem);
     this.#current = check.settings;
-    this.#last = this.#persist(options.by || "system");
+    const by = options.by || "system";
+    // Only the radio's own changes get a second try over what another process saved (#598): an admin's is refused.
+    this.#last = this.#persist(by, by === "system" && again ? patch : undefined);
     this.emit("change", this.get());
     return this.get();
   }
@@ -803,18 +857,40 @@ export class SettingsStore extends EventEmitter {
 
   // An admin's save: update, then wait until the database holds it. When the database refuses it, memory goes back to
   // what the database holds and the error is thrown.
-  async save(patch: SettingsPatch, options: WriteOptions = {}): Promise<Settings> {
+  async save(patch: PatchOf, options: WriteOptions = {}): Promise<Settings> {
     const out = this.update(patch, options);
     await this.#last;
     return out;
   }
 
-  // Waits for every queued database write (the tests, and a clean stop).
+  // Waits for every queued database write (the tests, and a clean stop), a second try included.
   async flush(): Promise<void> {
-    await this.#queue.catch(() => {});
+    let seen: Promise<unknown> | null = null;
+    while (seen !== this.#queue) {
+      seen = this.#queue;
+      await seen.catch(() => {});
+    }
   }
 
-  #persist(by: string): Promise<void> {
+  // The row read again, after the writes already queued (#598: the admin and the station both write it). A newer
+  // revision replaces what is in memory and is announced like any change; true when it did. With a write queued
+  // meanwhile it leaves the row to that write, which finds out by itself. Rejects when the database cannot be read.
+  refresh(): Promise<boolean> {
+    if (!this.#repo) return Promise.resolve(false);
+    const repo = this.#repo;
+    const read = this.#queue.catch(() => {}).then(async () => {
+      const row = await repo.read();
+      if (!row || this.#pending > 0 || row.version === this.#rev) return false;
+      this.#epoch++;
+      this.#apply(row.data, row.version, true);
+      return true;
+    });
+    this.#queue = read;
+    read.catch(() => {});
+    return read;
+  }
+
+  #persist(by: string, again?: PatchOf): Promise<void> {
     if (!this.#repo) {
       this.#save();
       this.#rev++;
@@ -823,21 +899,30 @@ export class SettingsStore extends EventEmitter {
     const repo = this.#repo;
     const data = clone(this.#current);
     const expected = this.#rev;
+    const epoch = this.#epoch;
     this.#rev++;
+    this.#pending++;
     const write = this.#queue.catch(() => {}).then(async () => {
       try {
-        const version = await repo.write(data, expected, by, this.#now());
-        if (version !== null) return;
-        // Another process saved this station's settings: what the database holds wins, and this change is lost.
-        this.#log?.("settings: the database moved on; reloaded");
-        await this.#reload();
-        throw new StaleRevision(this.#rev);
+        // Once the document was read again, a write made over the older one would put the old values back.
+        if (epoch === this.#epoch) {
+          const version = await repo.write(data, expected, by, this.#now());
+          if (version !== null) return;
+          // Another process saved this station's settings: what the database holds wins.
+          this.#log?.("settings: the database moved on; reloaded");
+          await this.#reload();
+        }
+        if (again === undefined) throw new StaleRevision(this.#rev);
+        // The radio's own change is applied once more, over what the database holds; its write is queued after this one.
+        this.#change(again, { by }, false);
       } catch (err) {
         if (!(err instanceof StaleRevision)) {
           this.#log?.(`settings: database write failed (${(err as Error)?.name || "Error"})`);
           await this.#reload().catch(() => {});
         }
         throw err;
+      } finally {
+        this.#pending--;
       }
     });
     this.#queue = write;
@@ -847,7 +932,9 @@ export class SettingsStore extends EventEmitter {
 
   async #reload(): Promise<void> {
     const row = await this.#repo!.read();
-    if (row) this.#apply(row.data, row.version, true);
+    if (!row) return;
+    this.#epoch++;
+    this.#apply(row.data, row.version, true);
   }
 
   #save(): void {

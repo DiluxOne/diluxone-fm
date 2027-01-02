@@ -3,9 +3,12 @@
 //   its schedule, round settings, what goes on screen, moderation and the daily usage summary.
 // - "development" (npm run dev): the same, plus the routes the dev center adds (emulated chat and audience,
 //   scene controls, a fresh stream).
-// It listens on 127.0.0.1 only. Every request goes through the admin guard first (controller/admin-guard.ts):
+// - the admin on its own (#598, controller/admin-app.ts): production's page and routes over a stand-in for the radio
+//   (controller/remote-radio.ts), fed by the station's outbound link.
+// On the radio's machine it listens on 127.0.0.1 only. Every request goes through the admin guard first (controller/admin-guard.ts):
 // in production the Cloudflare Access JWT, and in both modes security headers, size and rate limits, CSRF
 // protection, and the audit of every change with who made it.
+import { settingsChanges } from "./settings-change.ts";
 import type { EventEmitter } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
@@ -13,21 +16,21 @@ import path from "node:path";
 import catalog from "../scene/catalog.js";
 import grouping from "../scene/group-log.js";
 import genres from "../scene/genres.js";
-import type { Controller } from "./controller.ts";
-import { type ChatMessage, hasBotPrefix } from "./chat.ts";
+import type { BlockInfo, MusicSource } from "./controller.ts";
+import { RESTART_STEPS, type MusicHealthStatus, type RestartStep } from "./music-health.ts";
+import { BOT_PREFIX, type ChatMessage, hasBotPrefix, LEGACY_BOT_PREFIXES } from "./chat.ts";
 import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
 import { COSTS_ROUTES, handleCosts, type EngineAccess } from "./costs-api.ts";
 import { ENGINE_DEFAULTS } from "./engine-settings.ts";
-import { frameStatus, readFrame } from "./onair-frame.ts";
+import { frameStatus, readFrame, type FrameSource } from "./onair-frame.ts";
 import { handleRecords } from "./records-api.ts";
 import { LIBRARY_ACTIONS, LIBRARY_BATCH, handleLibrary } from "./library-api.ts";
 import type { Library } from "./library.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
-import { RANGES, StaleRevision, factoryDefaults, type Settings, type SettingsPatch } from "./settings.ts";
-
-// What a stale or missing settings revision answers (#597), in the admin's words.
-export const STALE_SETTINGS = "Otro administrador guardó cambios. Recargá la página.";
+import { RANGES, STALE_SETTINGS, StaleRevision, factoryDefaults, type BrainStatus, type Settings, type SettingsPatch, type SettingsStore } from "./settings.ts";
+import type { SyncStatus } from "./library-sync.ts";
+import type { Billing } from "./engine-settings.ts";
 import { screenMessageDefaults } from "./screen-messages.ts";
 import type { Storage } from "./storage.ts";
 import type { UsageLog } from "./usage.ts";
@@ -39,17 +42,39 @@ export type Helpers = {
   readBody: () => Promise<Record<string, any>>;
   push: (event: string, data: unknown) => void;
 };
+// What this server asks of the radio: the controller in this process, or the admin's stand-in for a station that is
+// somewhere else (#598), which answers null for what nobody knows while the station is not connected.
+export type RadioView = {
+  on(event: string, fn: (...args: any[]) => void): unknown;
+  store: SettingsStore;
+  nextAt(): number;
+  block(): BlockInfo | null;
+  runNow(): void | Promise<boolean>; // false: the station could not be asked
+  brainStatus(): BrainStatus;
+  sceneClients(): number;
+  musicHealth(): MusicHealthStatus | null;
+  musicSource?(): MusicSource | null;
+  publicFeed?(): unknown;
+  visits(): unknown;
+  refresh?(): Promise<void>; // the settings read again before they are answered or saved (two writers); never rejects
+};
+// What an admin may ask of a station that is somewhere else (#598): false when it is not connected or refused.
+export type StationCommands = { musicRebuild(): Promise<boolean>; restart(step: RestartStep): Promise<boolean> };
+export const STATION_AWAY = "La radio no está conectada. Probá cuando vuelva.";
+// Chat history, passes and beach lines, as the page keeps them (a station's snapshot fills them, #598).
+export type LiveHistory = { chat: ChatMessage[]; reports: RoundReport[]; activity: SceneActivity[]; sceneState: SceneState | null };
 export type ControlServerOptions = {
   mode: Mode;
   host?: string;
   port: number;
-  scenePort: number;
-  wsPort: number;
-  controller: Controller;
+  scenePort: number | null; // null where no scene runs (the admin's process)
+  wsPort: number | null;
+  controller: RadioView;
   usage: UsageLog;
+  usageFromRecords?: boolean; // the daily summary read again from the records (#598): another process counts it
   storage?: Storage; // the records API: security events, rounds, stats and the audit log
   chat?: EventEmitter & { botChannel?: string }; // "message" and "reply" events, for the chat column
-  chatInfo?: { source: "simulated" | "youtube"; connected: boolean };
+  chatInfo?: { source: "simulated" | "youtube" | "unknown"; connected: boolean }; // unknown: the station is not connected (#598)
   extraConfig?: () => Record<string, unknown>;
   extraState?: () => Record<string, unknown>;
   routes?: (route: string, req: http.IncomingMessage, helpers: Helpers) => Promise<boolean>;
@@ -57,7 +82,12 @@ export type ControlServerOptions = {
   engine?: EngineAccess; // how Claude is reached and paid (controller/engine-settings.ts)
   env?: Record<string, string | undefined>; // where the Claude credentials are looked up (process.env)
   library?: Library; // the recorded tracks (controller/library.ts, #485): Sala de escucha's "Temas nuevos"
-  onAirFrame?: string; // FM_ONAIR_FRAME: the JPEG fm-stream writes of what goes on air, for Monitor (#392)
+  onAirFrame?: FrameSource; // FM_ONAIR_FRAME: the JPEG fm-stream writes of what goes on air, for Monitor (#392), or the station's last one (#598)
+  // The admin's process (#598): what the station said instead of what this process would see of itself.
+  station?: StationCommands;
+  librarySync?: () => SyncStatus | null;
+  lastBackup?: () => { at: number; bytes: number } | null | undefined; // undefined: nobody knows
+  credentials?: () => Record<Billing, boolean> | null;
 };
 
 const ROOT = path.join(import.meta.dirname, "..");
@@ -67,6 +97,7 @@ const ACTIVITY = grouping.MAX_LINES; // the Actividad feed's last lines, grouped
 const USAGE_DAYS = 7;
 const TOP_REQUESTS = 10;
 const USAGE_PUSH_MS = 60_000;
+const SSE_KEEPALIVE_MS = 25_000; // a comment on every event stream: App Service cuts a connection idle for minutes (#598)
 // The page: admin/index.html at "/", and its scripts and styles by plain file name (no folders, no dots
 // beyond the extension), so nothing else in the repo can be reached.
 const PAGE_DIR = "admin";
@@ -155,6 +186,8 @@ function auditedPatch(patch: SettingsPatch, before: Settings, after: Settings): 
 const ACTIONS: Record<string, string> = {
   "POST /api/settings": "settings.update",
   "POST /api/round-now": "round.now",
+  "POST /api/station/music-rebuild": "station.music_rebuild",
+  "POST /api/station/restart": "station.restart",
   "POST /api/uncovered/promote": "backlog.promote",
   "POST /api/backlog/status": "backlog.status",
   "POST /api/review": "review.add",
@@ -164,7 +197,7 @@ const ACTIONS: Record<string, string> = {
   ...LIBRARY_ACTIONS,
 };
 // Audited by their own handler, with what changed.
-const AUDITED_WITH_DETAILS = new Set(["POST /api/settings", "POST /api/tracks/rate", "POST /api/demos/rate", ...Object.keys(LIBRARY_ACTIONS), LIBRARY_BATCH]);
+const AUDITED_WITH_DETAILS = new Set(["POST /api/settings", "POST /api/station/restart", "POST /api/tracks/rate", "POST /api/demos/rate", ...Object.keys(LIBRARY_ACTIONS), LIBRARY_BATCH]);
 
 export function startControlServer(o: ControlServerOptions) {
   if (o.mode === "production" && !o.guard) throw new Error("the production control server needs its admin guard");
@@ -196,6 +229,7 @@ export function startControlServer(o: ControlServerOptions) {
   const refreshRecords = async () => {
     if (!o.storage) return;
     try {
+      if (o.usageFromRecords) await usage.refresh(USAGE_DAYS);
       records.composerToday = await o.storage.composerToday();
       records.bytes = await o.storage.size();
     } catch (err) {
@@ -208,7 +242,7 @@ export function startControlServer(o: ControlServerOptions) {
     if (!o.storage) return null;
     const warnMb = controller.store.get().storage.warnMb;
     const bytes = records.bytes;
-    return { bytes, warnMb, over: bytes > warnMb * 1024 * 1024, lastBackup: o.storage.lastBackup() };
+    return { bytes, warnMb, over: bytes > warnMb * 1024 * 1024, lastBackup: o.lastBackup ? o.lastBackup() : o.storage.lastBackup() };
   };
   const state = () => ({
     settings: controller.store.get(),
@@ -223,7 +257,7 @@ export function startControlServer(o: ControlServerOptions) {
     visits: controller.visits(),
     // For the Inicio page: is a scene (the stream's browser) connected, and where the chat comes from.
     // The public site's feed (#331): its counters only, or null when it is off.
-    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false }, music: controller.musicHealth(), musicSource: controller.musicSource?.() ?? null, publicFeed: controller.publicFeed?.() ?? null, librarySync: o.library?.sync.status() ?? null },
+    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false }, music: controller.musicHealth(), musicSource: controller.musicSource?.() ?? null, publicFeed: controller.publicFeed?.() ?? null, librarySync: o.librarySync ? o.librarySync() : (o.library?.sync.status() ?? null) },
     sceneState,
     ...(o.extraState?.() || {}),
   });
@@ -269,6 +303,22 @@ export function startControlServer(o: ControlServerOptions) {
     push("scene", s);
   });
 
+  // Everything a page shows at once: the event stream's first event.
+  const hello = () => ({ history, reports, activity, activityGroups: activityGroups().reverse(), next: controller.nextAt(), usage: usageNow(), ...state() });
+  // A station's session starts (#598): what the page keeps is that session's, and the pages open get it at once.
+  function restore(h: LiveHistory) {
+    clearHistory();
+    for (const m of h.chat.slice(-HISTORY)) history.push(markBot(m, o.chat?.botChannel));
+    reports.push(...h.reports.slice(-REPORTS));
+    activity.push(...h.activity.slice(-ACTIVITY));
+    sceneState = h.sceneState;
+    push("hello", hello());
+  }
+  // The station went away (#598): nobody knows what the scene does now.
+  function forgetScene() {
+    sceneState = null;
+  }
+
   // For a fresh stream: what the page keeps is cleared too.
   function clearHistory() {
     history.length = 0;
@@ -311,10 +361,13 @@ export function startControlServer(o: ControlServerOptions) {
 
     switch (route) {
       case "GET /api/config":
+        await controller.refresh?.();
         return json(200, {
           mode: o.mode,
           scenePort: o.scenePort,
           wsPort: o.wsPort,
+          // Monitor drops them from the bot's lines, whose badge already says who wrote them (#531).
+          botPrefixes: [BOT_PREFIX, ...LEGACY_BOT_PREFIXES],
           ranges: { ...RANGES, bpm: [catalog.BPM_MIN, catalog.BPM_MAX] },
           catalog: {
             estelita: catalog.ESTELITA,
@@ -336,10 +389,12 @@ export function startControlServer(o: ControlServerOptions) {
         });
 
       case "GET /api/events":
+        await controller.refresh?.();
+        if (res.destroyed) return; // the page left while the settings were read
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
         clients.add(res);
-        req.on("close", () => clients.delete(res));
-        res.write(`event: hello\ndata: ${JSON.stringify({ history, reports, activity, activityGroups: activityGroups().reverse(), next: controller.nextAt(), usage: usageNow(), ...state() })}\n\n`);
+        res.on("close", () => clients.delete(res));
+        res.write(`event: hello\ndata: ${JSON.stringify(hello())}\n\n`);
         return;
 
       // Monitor (#392): the on-air frame's state, and the frame itself while it is live or stale. Only the one
@@ -365,6 +420,7 @@ export function startControlServer(o: ControlServerOptions) {
         // Every save carries the revision it read (#597): a missing or stale one changes nothing and answers 409, so two
         // admins never overwrite each other.
         const { rev, ...patch } = ((await body()) || {}) as SettingsPatch & { rev?: unknown };
+        await controller.refresh?.();
         if (typeof rev !== "number" || rev !== controller.store.rev()) return json(409, { error: STALE_SETTINGS, rev: controller.store.rev() });
         const before = controller.store.get();
         let after;
@@ -376,7 +432,7 @@ export function startControlServer(o: ControlServerOptions) {
           return json(503, { error: "No se pudieron guardar los ajustes. Probá de nuevo en un rato.", rev: controller.store.rev() });
         }
         await o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: auditedPatch(patch, before, after) } });
-        await o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
+        await o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch), changes: settingsChanges(patch, before, after) } });
         for (const list of ["blockedAuthors", "blockedChannels", "blockedWords"] as const) {
           const { added, removed } = listChanges(before.moderation[list], after.moderation[list], listKey(list));
           // Handles and channels only as a count; words as they are.
@@ -388,8 +444,22 @@ export function startControlServer(o: ControlServerOptions) {
       }
 
       case "POST /api/round-now":
-        controller.runNow();
+        if ((await controller.runNow()) === false) return json(503, { error: STATION_AWAY });
         return json(200, { ok: true });
+
+      // The admin on its own (#598): the two steps an admin may ask a station for, run there through the music
+      // watchdog's own paths. Development and the radio's own control server have none.
+      case "POST /api/station/music-rebuild":
+        if (!o.station) break;
+        return (await o.station.musicRebuild()) ? json(200, { ok: true }) : json(503, { error: STATION_AWAY });
+      case "POST /api/station/restart": {
+        if (!o.station) break;
+        const { step } = await body();
+        if (!(RESTART_STEPS as readonly unknown[]).includes(step)) return json(400, { error: `step: ${RESTART_STEPS.join(", ")}` });
+        if (!(await o.station.restart(step))) return json(503, { error: STATION_AWAY });
+        await o.guard?.audit(who, ACTIONS[route], { target: step, details: { step } });
+        return json(200, { ok: true });
+      }
 
       // "Pasar al backlog": the name, its kind and its total go to the catalog backlog; then its status.
       case "POST /api/uncovered/promote": {
@@ -471,21 +541,30 @@ export function startControlServer(o: ControlServerOptions) {
     if (await handleLibrary(route, url, req, res, { library: o.library, settings: () => controller.store.get(), guard: o.guard, who, readBody: body })) return;
     if (o.storage && (await handleRecords(route, url, res, o.storage, Date.now, o.library))) return;
     if (o.storage) {
+      if (route === "POST /api/costs/budgets") await controller.refresh?.();
       const engine = o.engine || { get: () => ENGINE_DEFAULTS };
-      if (await handleCosts(route, url, res, { mode: o.mode, store: controller.store, storage: o.storage, engine, env: o.env ?? process.env, guard: o.guard, who, readBody: body })) return;
+      if (await handleCosts(route, url, res, { mode: o.mode, store: controller.store, storage: o.storage, engine, env: o.env ?? process.env, credentials: o.credentials, guard: o.guard, who, readBody: body })) return;
     }
     if (o.routes && (await o.routes(route, req, { json, readBody: body, push }))) return;
     res.writeHead(404).end();
   }
+
+  const keepAlive = setInterval(() => {
+    for (const res of clients) res.write(": sigue\n\n");
+  }, SSE_KEEPALIVE_MS);
+  keepAlive.unref();
 
   server.listen(o.port, host);
   return {
     server,
     push,
     clearHistory,
+    restore,
+    forgetScene,
     state,
     close() {
       clearInterval(usageTimer);
+      clearInterval(keepAlive);
       server.close();
     },
   };

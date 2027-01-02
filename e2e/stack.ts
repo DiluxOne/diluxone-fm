@@ -45,6 +45,42 @@ async function freePorts(count: number): Promise<number[]> {
   return ports;
 }
 
+// The admin on its own (#598, e2e/helpers/admin-app.mts) in a child process: its page's address, the tokens of a
+// signed-in user and of a station, and its database's URL.
+export type AdminProcess = { url: string; linkUrl: string; databaseUrl: string; station: string; userToken: string; stationToken: string; logs: string[]; stop(): Promise<void> };
+export async function startAdminProcess(): Promise<AdminProcess> {
+  try {
+    return await bootAdmin();
+  } catch (err) {
+    if (!(err instanceof StartError) || !retryOnPortClash(err.logs)) throw err;
+    return bootAdmin();
+  }
+}
+
+async function bootAdmin(): Promise<AdminProcess> {
+  const [port] = await freePorts(1);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "diluxone-e2e-admin-"));
+  const infoFile = path.join(dir, "info.json");
+  const env: Record<string, string | undefined> = { ...process.env, FM_E2E_ADMIN_PORT: String(port) };
+  delete env.FM_MODE;
+  const logs: string[] = [];
+  const child = spawn(process.execPath, ["e2e/helpers/admin-app.mts", infoFile], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  const keep = (d: Buffer) => logs.push(...d.toString().split("\n").filter(Boolean));
+  child.stdout!.on("data", keep);
+  child.stderr!.on("data", keep);
+  const stop = async () => {
+    await stopChildren([child]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  };
+  try {
+    await until(() => fs.existsSync(infoFile), 30_000);
+  } catch (err) {
+    await stop();
+    throw new StartError(`${(err as Error).message} waiting for the admin\n${logs.slice(-40).join("\n")}`, logs);
+  }
+  return { ...JSON.parse(fs.readFileSync(infoFile, "utf8")), logs, stop };
+}
+
 export type Stack = Awaited<ReturnType<typeof bootStack>>;
 
 // `seed` writes into the data directory before anything starts (what a radio that ran before left behind); `extraEnv`
@@ -138,6 +174,9 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     FM_WEATHER_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/forecast`,
     // NOAA's lightning mapper, asked only in a storm (#634): the fake's, never the real bucket.
     FM_GLM_BASE: `http://127.0.0.1:${ports.youtube}/glm`,
+    // The measured sun (#659), asked with each reading: the fake's, an empty series unless the scenario has a
+    // radiation of its own (#660), never the real satellite.
+    FM_SATELLITE_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/archive`,
     ...brainEnv,
   };
 
@@ -249,7 +288,7 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     youtube: {
       posts: async () => (await api("GET", `${youtube}/posts`)).data as { text: string; author: string }[],
       stats: async () => (await api("GET", `${youtube}/stats`)).data,
-      // The fake's weather (#634): "default", "2026-12-25-storm" or "2026-12-25-showers".
+      // The fake's weather (#634, #660): "default", "2026-12-25-storm", "2026-12-25-showers" or "2026-12-29-storm".
       weather: (scenario: string) => api("POST", `${youtube}/weather`, { scenario }),
       fail: (mode: string, times = 1, on?: string) => api("POST", `${youtube}/fail`, { mode, times, on }),
       dropStreams: () => api("POST", `${youtube}/drop-streams`),
@@ -271,18 +310,22 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     },
 
     async stop() {
-      for (const child of [...children].reverse()) killGroup(child, "SIGTERM");
-      // Each process exits on SIGTERM; with NODE_V8_COVERAGE set it writes its coverage on the way out, so wait for
-      // it (up to a few seconds) before forcing it.
-      const exited = (c: ChildProcess) => (c.exitCode !== null || c.signalCode !== null ? Promise.resolve() : new Promise((r) => c.once("exit", r)));
-      await Promise.race([Promise.all(children.map(exited)), new Promise((r) => setTimeout(r, process.env.NODE_V8_COVERAGE ? 5000 : 300))]);
-      for (const child of children) killGroup(child, "SIGKILL");
+      await stopChildren(children);
       fs.rmSync(dataDir, { recursive: true, force: true });
       fs.rmSync(databaseUrlFile(dataDir), { force: true });
       fs.rmSync(runDir, { recursive: true, force: true });
     },
   };
   return stack;
+}
+
+async function stopChildren(children: ChildProcess[]) {
+  for (const child of [...children].reverse()) killGroup(child, "SIGTERM");
+  // Each process exits on SIGTERM; with NODE_V8_COVERAGE set it writes its coverage on the way out, so wait for
+  // it (up to a few seconds) before forcing it.
+  const exited = (c: ChildProcess) => (c.exitCode !== null || c.signalCode !== null ? Promise.resolve() : new Promise((r) => c.once("exit", r)));
+  await Promise.race([Promise.all(children.map(exited)), new Promise((r) => setTimeout(r, process.env.NODE_V8_COVERAGE ? 5000 : 300))]);
+  for (const child of children) killGroup(child, "SIGKILL");
 }
 
 function killGroup(child: ChildProcess, signal: NodeJS.Signals) {

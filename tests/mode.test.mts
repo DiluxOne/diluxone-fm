@@ -41,6 +41,10 @@ test("npm run dev refuses to start when the environment says production, and con
   const control = spawnSync(process.execPath, [path.join(ROOT, "controller/control.ts")], { env: { ...process.env, FM_MODE: "development" }, encoding: "utf8", timeout: 15000 });
   assert.notEqual(control.status, 0);
   assert.match(control.stderr, /FM_MODE=development/);
+  // The admin on its own (#598) is production's too.
+  const admin = spawnSync(process.execPath, [path.join(ROOT, "controller/admin-server.ts")], { env: { ...process.env, FM_MODE: "development" }, encoding: "utf8", timeout: 15000 });
+  assert.notEqual(admin.status, 0);
+  assert.match(admin.stderr, /FM_MODE=development/);
 });
 
 test("the scene server is spawned with PATH and its port only, never a secret", () => {
@@ -213,6 +217,8 @@ test("the control server serves only the page's own files, and reports health fo
     // Each genre with its Argentine name and its mood, for the music panel.
     assert.equal(config.catalog.genreLabels.rock, "rock");
     assert.match(config.catalog.genreMoods.cuarteto, /tunga/);
+    // Monitor drops the bot's every prefix, today's and the old ones (#531, LEGACY_BOT_PREFIXES).
+    assert.deepEqual(config.botPrefixes, ["🤖 Dilo Radio (IA): ", "🤖 DiloFM (IA): ", "🤖 DiluxOne FM (IA): "]);
   } finally {
     server.close();
     controller.close();

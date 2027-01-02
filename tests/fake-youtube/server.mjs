@@ -20,13 +20,35 @@ const BOT_CHANNEL = "UC-diluxone-fm";
 const BOT_NAME = "Dilo Radio (IA)";
 const RECENT = 20; // what a stream opened without a pageToken sends first: the most recent messages
 const PROTO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "controller", "stream_list.proto");
-// The recorded readings of 2026-12-25 and a GLM file with no flash near the beach (#634).
+// The readings of 2026-12-25 and 2026-12-29, and a GLM file with no flash near the beach (#634, #659).
 const WEATHER_FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "weather");
 const weatherFixture = (name) => JSON.parse(fs.readFileSync(path.join(WEATHER_FIXTURES, name), "utf8"));
-// The weather scenarios POST /__fake/weather selects: the default breezy afternoon, or the recorded evening of
-// 2026-12-25 at 20:15 with Open-Meteo's default reading saying storm (code 95) or showers (code 80).
-const WEATHER_SCENARIOS = { default: null, "2026-12-25-storm": 95, "2026-12-25-showers": 80 };
+// The weather scenarios POST /__fake/weather selects: the default breezy afternoon (null), the recorded evening of
+// 2026-12-25 at 20:15 with Open-Meteo's default reading saying storm (code 95) or showers (code 80), or the storm of
+// 2026-12-29 at 17:40 under a full sun (#660), with its measured radiation and the lightning satellite down.
+// `reading` and `models` are Open-Meteo's answers, `code` replaces the reading's own, `radiation` is the measured sun
+// (none: an empty series) and `lightningDown` makes the satellite's bucket answer 503.
+const evening = (code) => ({ reading: "open-meteo-2026-12-25-default.json", code, models: "open-meteo-2026-12-25-models.json" });
+const WEATHER_SCENARIOS = {
+  default: null,
+  "2026-12-25-storm": evening(95),
+  "2026-12-25-showers": evening(80),
+  "2026-12-29-storm": {
+    reading: "open-meteo-2026-12-29-default-by-hand.json",
+    models: "open-meteo-2026-12-29-models-by-hand.json",
+    radiation: "radiation-2026-12-29.json",
+    lightningDown: true,
+  },
+};
 const pad = (n, w = 2) => String(n).padStart(w, "0");
+// A recorded radiation as if measured now: its times moved together, so the newest is 20 minutes old to the minute
+// (Argentina's local time, UTC-3, as the answer carries it) and the spacing between them stays.
+function radiationNow(name) {
+  const { hourly } = weatherFixture(name);
+  const ms = hourly.time.map((t) => Date.parse(`${t}:00-03:00`));
+  const shift = Math.floor(Date.now() / 60_000) * 60_000 - 20 * 60_000 - Math.max(...ms);
+  return { hourly: { ...hourly, time: ms.map((t) => new Date(t + shift - 3 * 3_600_000).toISOString().slice(0, 16)) } };
+}
 // A GLM file key ending at `end` (ms), as NOAA's bucket names them.
 function glmKey(end) {
   const stamp = (t) => {
@@ -116,7 +138,8 @@ export function startFakeYouTube(options = {}) {
       viewers: 1, // the video's concurrentViewers; null leaves the figure out, as YouTube sometimes does
       hideActive: false, // the video answers without activeLiveChatId while live
       failures: [], // queued failures: { mode, times, on }
-      weather: { scenario: "default", forecast: 0, models: 0, glmListings: 0, glmFiles: 0 }, // #634
+      delays: {}, // how long the answers of an endpoint wait, in ms: { list, broadcasts, videos } (#566)
+      weather: { scenario: "default", forecast: 0, models: 0, glmListings: 0, glmFiles: 0, radiation: 0 }, // #634, #659
     };
     newBroadcast();
   }
@@ -311,18 +334,18 @@ export function startFakeYouTube(options = {}) {
     // A fixed breezy afternoon, so the waves a test asks for fit within what the weather allows. At 17 °C, under the
     // beach groups' 18 °C (scene/families.js, #577): no E2E scene gets groups by the season, only when a test asks.
     if (route === "GET /v1/forecast") {
-      const code = WEATHER_SCENARIOS[state.weather.scenario];
-      // The 6 forecast models' current 15 minutes (#634): all dry on the default afternoon, as recorded on 2026-12-25.
+      const scenario = WEATHER_SCENARIOS[state.weather.scenario];
+      // The 6 forecast models' current 15 minutes (#634): all dry on the default afternoon, else the scenario's.
       if (url.searchParams.has("models")) {
         state.weather.models++;
-        if (code) return json(res, 200, weatherFixture("open-meteo-2026-12-25-models.json"));
+        if (scenario) return json(res, 200, weatherFixture(scenario.models));
         const models = url.searchParams.get("models").split(",");
         return json(res, 200, { minutely_15: Object.fromEntries(models.map((m) => [`precipitation_${m}`, [0]])) });
       }
       state.weather.forecast++;
-      if (code) {
-        const body = weatherFixture("open-meteo-2026-12-25-default.json");
-        body.current.weather_code = code;
+      if (scenario) {
+        const body = weatherFixture(scenario.reading);
+        if (scenario.code) body.current.weather_code = scenario.code;
         return json(res, 200, body);
       }
       return json(res, 200, {
@@ -331,12 +354,23 @@ export function startFakeYouTube(options = {}) {
       });
     }
 
+    // The satellite radiation (#659): the scenario's own, else an empty series, so no measurement, and the sky is the
+    // forecast's.
+    if (route === "GET /v1/archive") {
+      state.weather.radiation++;
+      const radiation = WEATHER_SCENARIOS[state.weather.scenario]?.radiation;
+      if (radiation) return json(res, 200, radiationNow(radiation));
+      return json(res, 200, { hourly: { time: [], shortwave_radiation: [], terrestrial_radiation: [] } });
+    }
+
     // ---- NOAA's GOES-19 lightning mapper (#634) ------------------------------------------------------
     // The bucket's listing names a file ending 20 s and 40 s ago (in the hour asked), and every file is the recorded
     // one with no flash near the beach: a recent, valid answer with no lightning. Nothing the request sent is echoed
-    // back (only keys the fake builds from the clock), so the listing carries no reflected markup.
+    // back (only keys the fake builds from the clock), so the listing carries no reflected markup. A scenario with the
+    // satellite down answers 503 to both, counted all the same.
     if (route === "GET /glm/" && url.searchParams.get("list-type") === "2") {
       state.weather.glmListings++;
+      if (WEATHER_SCENARIOS[state.weather.scenario]?.lightningDown) return apiError(res, 503, "backendError", "the satellite is down");
       const prefix = url.searchParams.get("prefix") || "";
       const now = Date.now();
       const keys = [now - 40_000, now - 20_000].map(glmKey).filter((k) => k.startsWith(prefix));
@@ -345,6 +379,7 @@ export function startFakeYouTube(options = {}) {
     }
     if (req.method === "GET" && /^\/glm\/GLM-L2-LCFA\/[\w/.-]+\.nc$/.test(url.pathname)) {
       state.weather.glmFiles++;
+      if (WEATHER_SCENARIOS[state.weather.scenario]?.lightningDown) return apiError(res, 503, "backendError", "the satellite is down");
       res.writeHead(200, { "content-type": "application/octet-stream" });
       return res.end(fs.readFileSync(path.join(WEATHER_FIXTURES, "glm-no-flash.nc")));
     }
@@ -353,6 +388,7 @@ export function startFakeYouTube(options = {}) {
     if (route === "GET /youtube/v3/liveBroadcasts") {
       if (!authorized(req, res, COSTS.broadcasts)) return;
       state.calls.broadcasts++;
+      await held("broadcasts");
       const failure = takeFailure("broadcasts");
       if (failure === "server-error") return apiError(res, 503, "backendError");
       if (!charge(res, COSTS.broadcasts)) return;
@@ -369,6 +405,7 @@ export function startFakeYouTube(options = {}) {
     if (route === "GET /youtube/v3/videos") {
       if (!authorized(req, res, COSTS.videos)) return;
       state.calls.videos++;
+      await held("videos");
       const failure = takeFailure("videos");
       if (failure === "server-error") return apiError(res, 503, "backendError");
       if (!charge(res, COSTS.videos)) return;
@@ -450,6 +487,7 @@ export function startFakeYouTube(options = {}) {
     if (route === "GET /youtube/v3/liveChat/messages") {
       if (!authorized(req, res, COSTS.list)) return;
       state.calls.list++;
+      await held("list");
       const failure = takeFailure("list");
       if (failure === "unauthorized") {
         state.tokens.clear();
@@ -636,6 +674,14 @@ export function startFakeYouTube(options = {}) {
     state.tokens.clear();
   }
 
+  // Every later answer of one endpoint ("list", "broadcasts" or "videos") waits ms first, as on a loaded machine
+  // (#566); 0 answers at once again. The call is counted when it arrives.
+  function delay(ms, on) {
+    if (!["list", "broadcasts", "videos"].includes(on)) throw new Error(`no delay for ${on}`);
+    state.delays[on] = ms;
+  }
+  const held = (on) => (state.delays[on] ? new Promise((r) => setTimeout(r, state.delays[on])) : null);
+
   function fail(mode, times = 1, on) {
     const defaults = { quota: "list", unauthorized: "list", "server-error": "list", "no-answer": "list", "invalid-grant": "token", "stream-unavailable": "stream-open", "stream-drop": "stream-open" };
     state.failures.push({ mode, times, on: on || defaults[mode] });
@@ -672,6 +718,7 @@ export function startFakeYouTube(options = {}) {
           posts: () => state.posts.slice(),
           stats,
           fail,
+          delay,
           endBroadcast,
           startBroadcast: () => newBroadcast(),
           clearBroadcasts,

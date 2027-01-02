@@ -3,6 +3,7 @@
 import type { Browser, Frame, Page } from "@playwright/test";
 import { expect } from "../fixtures";
 import type { Stack } from "../stack";
+import { findActivity, type Folded } from "./activity-lines.mts";
 import { SceneTracker } from "./scene-ready.mts";
 
 // Tall enough that the scene stays on screen while a tool below it is used: Chromium stops painting an unseen frame.
@@ -97,9 +98,17 @@ export async function activityLines(page: Page): Promise<string[]> {
   return page.locator("#lab-activity li").evaluateAll((lis) => lis.map((li) => `${li.textContent}\n${(li as HTMLElement).title}`));
 }
 
-// An Actividad line matching `re` shows within `timeout` (5 s: the criterion's limit for an effect).
-export async function expectActivity(page: Page, re: RegExp, timeout = 5_000) {
-  await expect.poll(async () => (await activityLines(page)).find((l) => re.test(l)) ?? (await activityLines(page)).join(" | "), { timeout }).toMatch(re);
+// An Actividad line matching `re` shows within `timeout` (5 s: the criterion's limit for an effect). With its `kind`
+// and the rows from `before` the click, its kind's new summary counts too (helpers/activity-lines.mts, #646).
+export async function expectActivity(page: Page, re: RegExp, timeout = 5_000, folded: Folded = {}) {
+  let found: string | undefined;
+  await expect
+    .poll(async () => {
+      const lines = await activityLines(page);
+      found = findActivity(lines, re, folded);
+      return found === undefined ? lines.join(" | ") : "found";
+    }, { timeout, message: `Actividad says ${re}${folded.kind ? ` or its ${folded.kind} summary` : ""}` })
+    .toBe("found");
 }
 
 // The scene's music_state reports (every 5 s), as the lab page's WebSocket sends them.

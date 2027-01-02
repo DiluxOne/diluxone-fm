@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { RoundRunner, type RoundPolicy } from "../controller/round.ts";
 import type { BrainResult } from "../controller/brain.ts";
 import type { ChatMessage } from "../controller/chat.ts";
+import { filterMessages } from "../controller/filter.ts";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -98,6 +99,32 @@ test(`C4 (#630): "juga con la pelotita" starts a play visit within 5 s, with no 
 });
 
 // C2: one at a time, in order of arrival; the same request is one place; a viewer has one place.
+// #689: an order to play with another dog was read as a vote for reggaetón; it is a friend's visit, at once.
+for (const text of ["Estelita, jugá con otro perro", "que juegue con otros perros"]) {
+  test(`C1 (#689): "${text}" starts a play_friend visit within 5 s, with no call to Claude and no vote`, () => {
+    const { runner, inputs, advance, visits } = setup();
+    runner.receive(msg("@ana", text));
+    advance(4_000);
+    assert.deepEqual(visits(), ["play_friend"]);
+    assert.equal(inputs.length, 0);
+    assert.deepEqual(runner.tally.counts("music"), {});
+  });
+}
+
+// #697: "perritos" is on the filter's list about breeding dogs; asking her to play with "otros perritos" is not that.
+test('C4 (#697): asking her to play with "otros perritos" passes the filter and starts a play_friend visit within 5 s, with no call to Claude and no vote', () => {
+  for (const text of ["Estelita, jugá con otros perritos", "que juegue con otros perritos", "que juegue un rato con los otros perritos"]) {
+    const { accepted, dropped } = filterMessages([msg("@ana", text)]);
+    assert.deepEqual([accepted.length, dropped.map((d) => d.reason)], [1, []], text);
+    const { runner, inputs, advance, visits } = setup({ policy: { brainOn: true } });
+    runner.receive(msg("@ana", text));
+    advance(4_000);
+    assert.deepEqual(visits(), ["play_friend"], text);
+    assert.equal(inputs.length, 0, text);
+    assert.deepEqual(runner.tally.counts("music"), {}, text);
+  }
+});
+
 test("C2: correr, sentate and correr from 3 viewers: she runs, holds it at least 45 s, then sits; the second correr adds no place", () => {
   const { runner, advance, states } = setup();
   runner.receive(msg("@ana", "correr"));

@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
+import { bandTurnMs } from "./helpers/band-turn.mts";
 
 const stripMessages = require("../scene/strip-messages.js");
 
@@ -47,6 +48,10 @@ function seedLibrary(dataDir: string) {
 // The band with only "Suena:" on, every 10 s, so the test reads it without waiting for the whole rotation.
 const PLAYING_ONLY = { items: stripMessages.defaults().map((m: any) => (m.id === "playing" ? { ...m, everySec: 10, showSec: 60 } : { ...m, enabled: false })) };
 
+// A new block shows its moments first ("Arranca un bloque de…", "♪ …"), so its line gets as long as they can take (#646),
+// plus what an expect waits on a loaded machine (playwright.config.ts).
+const SUENA_MS = bandTurnMs(["round", "track"]) + 20_000;
+
 // The options as the panel paints them: "3 Salsa 0 votos".
 const optionTexts = (page: Page) => page.evaluate(() => [...document.querySelectorAll("#vote .vote-option")].map((o) => [...o.children].map((c) => c.textContent).join(" ")));
 
@@ -83,6 +88,7 @@ test.describe("the library-only genres on air", () => {
   });
 
   test("#575 C6: the vote panel offers Salsa as a numbered option, and a vote for it puts a salsa track on air with its title", async () => {
+    test.setTimeout(90_000 + SUENA_MS); // the suite's own limit, and the wait for the band's line
     // The vote panel: salsa is one of the three playable genres, numbered in catalog order after rock and pop.
     await expect.poll(() => optionTexts(scene), { timeout: 30_000 }).toEqual(["1 Rock 0 votos", "2 Pop 0 votos", "3 Salsa 0 votos"]);
     await stack.chat([
@@ -105,7 +111,7 @@ test.describe("the library-only genres on air", () => {
     expect(label).toMatch(/^salsa (tranqui|arriba|de noche)$/);
     expect(now.title.toLowerCase()).toBe(label);
     // The band's "Suena:" and the panel's "ahora" name the salsa on air.
-    await expect(scene.locator("#strip-text")).toHaveText(new RegExp(`^Suena: ${escape(label)}`, "i"), { timeout: 30_000 });
+    await expect(scene.locator("#strip-text")).toHaveText(new RegExp(`^Suena: ${escape(label)}`, "i"), { timeout: SUENA_MS });
     await expect(scene.locator("#vote .vote-now")).toHaveText(`ahora: ${label}`, { timeout: 30_000 });
   });
 });

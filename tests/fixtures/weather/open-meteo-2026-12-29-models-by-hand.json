@@ -1,0 +1,21 @@
+{
+  "about": "The 6 forecast models' 15 minutes of 17:45 (Argentina time) for Mar de Ajó on 2026-12-29, written by hand for #659: the cloud covers are the ones noted that day (97, 71, 100, 73, 0 and 0 %), and the precipitation is what the API gives afterwards for that time (3 of 6 say rain, so dry by the count, as the radio decided).",
+  "latitude": -36.75,
+  "longitude": -56.75,
+  "timezone": "America/Argentina/Buenos_Aires",
+  "minutely_15": {
+    "time": ["2026-12-29T17:45"],
+    "precipitation_ecmwf_ifs025": [0.48],
+    "precipitation_gfs_seamless": [0.0],
+    "precipitation_icon_seamless": [1.08],
+    "precipitation_gem_seamless": [0.78],
+    "precipitation_meteofrance_seamless": [0.0],
+    "precipitation_ukmo_seamless": [0.0],
+    "cloud_cover_ecmwf_ifs025": [97],
+    "cloud_cover_gfs_seamless": [71],
+    "cloud_cover_icon_seamless": [100],
+    "cloud_cover_gem_seamless": [73],
+    "cloud_cover_meteofrance_seamless": [0],
+    "cloud_cover_ukmo_seamless": [0]
+  }
+}

@@ -14,7 +14,6 @@
   // The scene's music engine, in load order (controller/control-server.ts SCENE_FILES).
   const ENGINE = ["vendor/Tone.js", "genre-data.js", "genres.js", "catalog.js", "sheet.js", "samples/samples.js", "instruments.js", "multisample.js", "music.js"];
   const SAMPLES = "/scene/samples/";
-  const STARS = [1, 2, 3, 4, 5];
   const SOURCES = { claude: "Claude", procedural: "Generador (sin Claude)", repertoire: "Repertorio" };
   const CONTROLS = { creativity: "creatividad", repetition: "repetición", complexity: "complejidad", surprises: "sorpresas" };
   const VOTE_FIELDS = { genre: "Género", vibe: "Onda", bpm: "Velocidad" };
@@ -281,17 +280,8 @@
       b.dataset.demo = demoKey(demo);
       b.setAttribute("aria-label", `Escuchar la demo de ${demo[2]}`);
       b.setAttribute("aria-pressed", "false");
-      const group = el("div", "rating");
-      group.setAttribute("role", "group");
-      group.setAttribute("aria-label", `Puntaje de la demo de ${demo[2]}`);
       const current = demoRatings[demoKey(demo)] || null;
-      for (const value of STARS) {
-        const star = ui.button(String(value), () => rateDemo(demo, current === value ? null : value), { className: "btn sm" });
-        star.dataset.rating = String(value);
-        star.setAttribute("aria-pressed", String(current === value));
-        star.title = current === value ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${value} de 5`;
-        group.append(star);
-      }
+      const group = ui.stars(current, (rating) => rateDemo(demo, rating), `Puntaje de la demo de ${demo[2]}`);
       item.append(el("strong", "", demo[2]), b, group);
       list.append(item);
     }
@@ -386,16 +376,7 @@
     back.dataset.libraryAction = "pending";
     back.setAttribute("aria-label", `Volver a pendiente ${t.id}`);
     back.hidden = t.status === "pending";
-    const group = el("div", "rating");
-    group.setAttribute("role", "group");
-    group.setAttribute("aria-label", `Puntaje de ${t.id}`);
-    for (const value of STARS) {
-      const star = ui.button(String(value), () => rateLibrary(t, t.rating === value ? null : value), { className: "btn sm" });
-      star.dataset.libraryRating = String(value);
-      star.setAttribute("aria-pressed", String(t.rating === value));
-      star.title = t.rating === value ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${value} de 5`;
-      group.append(star);
-    }
+    const group = ui.stars(t.rating, (rating) => rateLibrary(t, rating), `Puntaje de ${t.id}`, { data: "libraryRating" });
     const facts = [t.id, minutesText(t.durationSeconds), t.bpm ? `${t.bpm} bpm` : null, t.key].filter(Boolean).join(" · ");
     const head = el("div", "library-track-head");
     // On air it reads "<template> · <name>" (#501); a track with no name yet reads as its template.
@@ -621,21 +602,10 @@
     return box;
   }
   function rateGroup(t) {
-    const group = el("div", "rating");
-    group.setAttribute("role", "group");
-    group.setAttribute("aria-label", `Puntaje de "${t.title}"`);
-    for (const value of STARS) {
-      const b = ui.button(String(value), () => rate(t, value), { className: "btn sm" });
-      b.dataset.rating = String(value);
-      b.setAttribute("aria-pressed", String(t.rating === value));
-      b.title = t.rating === value ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${value} de 5`;
-      group.append(b);
-    }
-    return group;
+    return ui.stars(t.rating, (rating) => rate(t, rating), `Puntaje de "${t.title}"`);
   }
 
-  async function rate(t, value) {
-    const rating = t.rating === value ? null : value;
+  async function rate(t, rating) {
     const r = await api.rateTrack(t.id, rating);
     if (r.error) return;
     t.rating = r.rating;

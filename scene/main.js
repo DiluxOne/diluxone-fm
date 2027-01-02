@@ -101,14 +101,18 @@
   let lastPeriod = null; // the period of the day as of the last frame
   function debugState() {
     const e = estelita.info();
+    const ground = (x, y) => (FM.space && FM.space.toGround ? FM.space.toGround(x, y) : {});
     return {
       target: { ...state.target },
       mode: state.mode,
-      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y },
+      estelita: { asleep: e.asleep, greeted: e.greeted, still: e.still, speed: e.speed, x: e.x, y: e.y, ...ground(e.x, e.y), focus: e.focus, ...(e.whim && { whim: e.whim }) },
+      // Who walks past (#554): where they are on screen and on the ground (m), and where their body faces.
+      walkers: (life.entities || []).filter((w) => w.kind === "person" && !w.visit && !w.friendSession).map((w) => ({ id: w.id, style: w.style, dir: w.dir, heading: w.heading, x: w.x, y: w.y, ...ground(w.x, w.y) })),
       friend: FM.life.friend,
       families: FM.life.families,
       visiting: FM.life.visiting,
       density: FM.life.density,
+      turn: FM.life.turn, // whose turn it is on the beach, and whether a visit pauses it (#656): a kind, no names
       sheltering: life.sheltering, // under the umbrella from the rain (#634's E2E)
       clock: { ...state.clock },
       // The people fishing on the pier (#576): how many, and what each is doing (no look, no position).
@@ -118,8 +122,21 @@
     };
   }
   function exposeDebug() {
-    if (devMode) FM.debug = { state: debugState };
-    else delete FM.debug;
+    if (devMode) {
+      FM.debug = { state: debugState };
+      // The music E2E's probe (#462, e2e/music.spec.ts): the music bus's level from the meter it already feeds (the
+      // one music_state and the watchdogs read, no new node on the graph), silence's threshold, the instruments the
+      // report carries and the genre that should be playing. Read-only; production never defines it.
+      FM.devProbe = {
+        level: () => music.level(),
+        silentDb: FM.director.SILENT_DB,
+        instruments: () => instrumentsNow(),
+        genre: () => ({ genre: state.target.genre, style: state.target.style || null, vibe: state.target.vibe }),
+      };
+    } else {
+      delete FM.debug;
+      delete FM.devProbe;
+    }
   }
 
   function apply(change) {
@@ -165,7 +182,12 @@
   function playSheet(sheet, number, bridge) {
     state.library = null;
     const started = startLine(sheet, number, bridge);
-    music.playSheet(sheet, started);
+    // A new track reports its instruments as it starts and once its first bars have played (#462), not only on the
+    // 5 s timer.
+    music.playSheet(sheet, () => {
+      if (started) started();
+      reportTrackStart();
+    });
     overlay.playing(sheet); // the strip's "Suena: …" line (#443) names what plays, never what is only planned
     // A new track comes in from silence over the next bar and two more: the watchdog waits for it.
     holdForFadeIn();
@@ -312,12 +334,16 @@
     } else if (m.type === "estelita_outing") {
       // The chat took her out in the rain (#618): a state of the catalog only, anything else is ignored.
       if (FM.life.outing) FM.life.outing(m.state);
+    } else if (m.type === "banner") {
+      overlay.banner(m); // the holiday banner (#690): its days come and go by the clock, with no other message
     } else if (m.type === "chat_replied") {
       overlay.reply();
     } else if (m.type === "music_rebuild") {
       onRebuildRequest();
     } else if (m.type === "audio") {
       onAudioQuality(m.quality);
+    } else if (m.type === "liveliness") {
+      estelita.setLiveliness(m.level); // her next whim comes at the new pace (#556)
     } else if (m.type === "mix") {
       // The volumes an admin set (#529): each ramps over a second, never a jump.
       if (typeof music.setVolume === "function") music.setVolume(m.musicDb);
@@ -365,6 +391,11 @@
     const scene = (s) => ({ waves: t.waves, estelita: t.estelita, time_of_day: t.time_of_day, ...s });
     const tune = (s) => ({ genre: t.genre, ...(t.style && (!s.genre || s.genre === t.genre) && { style: t.style }), vibe: t.vibe, bpm: t.bpm, ...s });
     if (m.command === "estelita_act") FM.estelita.act(m.action);
+    else if (m.command === "estelita_whim") {
+      // A moment of her own, now (#556); in the rain she stays under the umbrella, and the feed says why.
+      const done = FM.estelita.whim(m.whim);
+      if (!done || !done.ok) FM.activity.emit({ kind: "estelita_whim_skipped", whim: m.whim, reason: done && done.reason });
+    }
     else if (m.command === "estelita_state") pinState(m.state);
     else if (m.command === "life") FM.life.trigger(m.kind);
     else if (m.command === "friend_routine") {
@@ -381,17 +412,21 @@
       if (m.time_of_day !== undefined) s.time_of_day = m.time_of_day;
       apply({ scene: scene(s) });
       if (m.time_of_day !== undefined) {
-        palette(periodNow(), Date.now());
+        paletteNow(Date.now());
         mirrorSettled(Date.now());
       }
     } else if (m.command === "clock") {
+      const before = JSON.stringify(daylightNow());
       clock.setFake(m.hour === null && m.speed === 1 ? null : { hour: m.hour, speed: m.speed });
       state.clock = { hour: m.hour, speed: m.speed };
       state.lastAutopilot = "";
       overlay.tick(Date.now());
       runAutopilot();
-      // The fade starts now, not at the next frame painted: an offscreen page may paint none for a while.
-      palette(periodNow(), Date.now());
+      // The fade starts now, not at the next frame painted: an offscreen page may paint none for a while; when the
+      // clock's jump moves "auto"'s light, it fades from what was drawn to the new hour's. A speed-only change, or a
+      // clock under a fixed time of day, leaves the light (and the settled fade) as it was.
+      if (JSON.stringify(daylightNow()) !== before) palette.restart(Date.now());
+      paletteNow(Date.now());
       mirrorSettled(Date.now());
       FM.activity.emit({ kind: "clock", hour: m.hour, speed: m.speed });
     } else if (m.command === "music") {
@@ -423,7 +458,7 @@
     sendToController({
       type: "scene_state",
       // Her pose right now, so the dev center can say "está durmiendo: la despierto y …" before you click.
-      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still },
+      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still, ...(FM.life && FM.life.sheltering && { sheltering: true }) },
       music: { manual: Boolean(state.manual.music), genre: t.genre, ...playingStyle(), vibe: t.vibe, bpm: t.bpm },
       clock: { forced: state.clock.hour !== null || state.clock.speed !== 1, hour: state.clock.hour, speed: state.clock.speed },
       mode: state.mode,
@@ -588,7 +623,7 @@
   }
 
   // Every 5 s, in every mode: the music's state for the controller's watchdog (controller/music-health.ts). Only
-  // levels, states, times, the late-note count, the beach watchdog's count and resets (kind and band), and the music that
+  // levels, states, times, the late-note count, the instruments that played lately (catalog ids, #462), the beach watchdog's count and resets (kind and band), and the music that
   // plays by its catalog values (genre, style, vibe, bpm; #461). `playing`: the meter alone, above
   // silence. The fade-in hold is only for the page's own watchdog: every rescue re-arms it, so reporting it would
   // hide a ladder that keeps failing from the controller.
@@ -604,6 +639,33 @@
     if (!c.GENRES.includes(t.genre) || !c.VIBES.includes(t.vibe)) return {};
     const bpm = Number.isFinite(t.bpm) && t.bpm >= c.BPM_MIN && t.bpm <= c.BPM_MAX ? { bpm: t.bpm } : {};
     return { genre: t.genre, ...playingStyle(), vibe: t.vibe, ...bpm };
+  }
+  // What the current sheet played lately, as catalog ids (scene/music-report.js, #462): none for a library track.
+  function instrumentsNow() {
+    const current = typeof music.current === "function" ? music.current() : null;
+    if (!FM.musicReport || typeof music.activeVoices !== "function" || (current && current.kind === "library")) return [];
+    return FM.musicReport.instrumentsReport(music.activeVoices());
+  }
+  let reportReady = false; // the socket's link exists (a track may start before it)
+  // A new track reports at once, then every START_CHECK_MS for its first START_WATCH_MS whenever what it played changed,
+  // so its instruments are named as soon as they sound (a slow genre's first notes can come a bar after it starts).
+  const START_CHECK_MS = 750;
+  const START_WATCH_MS = 6000;
+  let startWatch = null;
+  function reportTrackStart() {
+    if (!reportReady) return;
+    clearInterval(startWatch);
+    reportMusic();
+    let sent = JSON.stringify(instrumentsNow());
+    let left = Math.floor(START_WATCH_MS / START_CHECK_MS);
+    startWatch = setInterval(() => {
+      const now = JSON.stringify(instrumentsNow());
+      if (now !== sent) {
+        sent = now;
+        reportMusic();
+      }
+      if (--left <= 0) clearInterval(startWatch);
+    }, START_CHECK_MS);
   }
   function reportMusic() {
     const db = music.level();
@@ -624,6 +686,7 @@
       // How many the beach's watchdog freed since the page loaded (scene/life.js, #368): a count, for the logs.
       ...(life.stuck > 0 && { stuck: life.stuck }),
       ...(freed.length > 0 && { freed }),
+      instruments: instrumentsNow(), // catalog ids only (#462)
       // The music that plays, catalog values only (#461): what the dev center chose by hand, or the rounds'.
       ...namedMusic(),
     });
@@ -702,6 +765,18 @@
   }
 
   const palette = FM.frameMath.paletteFader({ PALETTES: beach.PALETTES, mixPalette: beach.mixPalette, fadeMs: PALETTE_FADE_MS });
+  // "auto" draws the light of the real sun every frame (#558, FM.weatherModel.daylightAt): it moves minute by minute
+  // from the hour and today's sunrise and sunset. With no daylight (a fixed time of day from the dev center, or a
+  // weather model without daylightAt, as in tests/helpers/main-sandbox.js) the period draws its own palette.
+  function daylightNow() {
+    return state.target.time_of_day === "auto" ? FM.weatherModel.daylightAt?.(clock.argentinaHour(), FM.skyWeather.sun()) : undefined;
+  }
+  function paletteNow(now, period = periodNow()) {
+    const daylight = daylightNow();
+    return palette(daylight ? "auto" : period, now, daylight);
+  }
+  // Development only (#558): whether the sun drawn last is up (over 0.01 and its top above the horizon), for the E2E.
+  let sunShown = false;
 
   // Development only (#454): whether the hour's palette fade and the weather's easing are done, on #stage, so the E2E
   // suite waits on the scene instead of a fixed time. Written only when a value changes; production carries neither.
@@ -710,10 +785,12 @@
     if (!devMode) {
       delete d.paletteSettled;
       delete d.weatherSettled;
+      delete d.sunShown;
       return;
     }
     const paletteSettled = String(palette.settled(now));
     const weatherSettled = String(FM.skyWeather.settled());
+    if (d.sunShown !== String(sunShown)) d.sunShown = String(sunShown);
     if (d.paletteSettled !== paletteSettled) d.paletteSettled = paletteSettled;
     if (d.weatherSettled !== weatherSettled) d.weatherSettled = weatherSettled;
   }
@@ -746,8 +823,9 @@
     FM.skyWeather.update(dt, t);
     const period = periodNow();
     lastPeriod = period;
-    const P = FM.skyWeather.adjust(palette(period, now));
-    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
+    const P = FM.skyWeather.adjust(paletteNow(now, period));
+    sunShown = Array.isArray(P.sun) && P.sun[2] > 0.01 && P.sun[1] - FM.frameMath.SUN_R < beach.HORIZON;
+    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, hour: clock.argentinaHour(), life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());
     beach.draw(ctx, P, t, state.waves, { umbrella: false });
@@ -764,6 +842,7 @@
       overlay.update(now, guards(), FM.frameMath.skyDiscs(P));
       mirrorSettled(now);
     }
+    overlay.moveBanner(dt); // the holiday banner's text (#690), every frame so it moves evenly
 
     if (t - lastSea > 100) {
       lastSea = t;
@@ -785,6 +864,7 @@
   const link = FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, onConnection, { dev: () => devMode });
   sendToController = (message) => devMode && link.send(message);
   reportBeach = (message) => link.report(message);
+  reportReady = true;
   setInterval(reportControl, 2000); // rounds, the autopilot and her own pose change things meanwhile (dev only)
   requestAnimationFrame(frame);
 })(typeof self !== "undefined" ? self : this);

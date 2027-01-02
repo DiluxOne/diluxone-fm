@@ -3,6 +3,7 @@
 import type { AudioQuality } from "./audio-quality.ts";
 import type { BandKind, BandSize, PanelMoments, ScreenMessage } from "./screen-messages.ts";
 import type { AutopilotTable, BeachSettings } from "./settings.ts";
+import type { HolidayBanner } from "./holiday-banner.ts";
 import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
 import genres from "../scene/genres.js";
@@ -123,7 +124,9 @@ export type SceneMessage =
   | { type: "autopilot"; table: AutopilotTable } // the Piloto automático table, to every scene (#529)
   | { type: "mix"; musicDb: number; effectsDb: number } // the music and effects volumes, to every scene (#529)
   | { type: "schedule"; music: Music } // the autopilot's music for the hour as the controller decided it (#561)
-  | ({ type: "beach" } & BeachSettings); // "Estelita y la playa" (#530), to every scene
+  | { type: "liveliness"; level: "calm" | "normal" | "lively" } // how lively Estelita is on her own, to every scene (#556)
+  | ({ type: "beach" } & BeachSettings) // "Estelita y la playa" (#530), to every scene
+  | ({ type: "banner" } & HolidayBanner); // the holiday banner (#691), whole, to every scene
 
 // The round's asks with the brain's resolutions read into the messages they resolve, every message of the
 // resolved item's group taking them (as `#addResolved` does in a pass); the brain's reading of a field wins

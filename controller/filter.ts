@@ -132,6 +132,9 @@ const DOG_SEXUAL = [
   /\b(hump\w*|in heat|mating|acasal\w*|cruzamento|transa(r|ndo))\b/,
 ];
 const DOG_SEXUAL_IF_DOGS = /\b(cruz(ar|arla|arlos|arlas|en|ala|alos)|cruc(e|en)|coj(an|a|e)|mont(ar|arla|arle|e|en|a)|mate|mates|breed(ing)?|cubrir|cobrir|pren(ada|adas|ado|ar|arla|en)|embaraz\w*|prenhe|crias?|cachorritos|perritos)\b/;
+// #697: asking her to play "con otros perritos" is a visit with a dog, like "con otros perros". Only that phrase, after
+// an order to play (3 words between at most), is read so; any other "perritos" in the message still counts.
+const PLAY_WITH_DOGS = /\b((?:juga|jugas|jugar|juegue)(?:[^\p{L}\p{N}]+[\p{L}\p{N}]+){0,3}[^\p{L}\p{N}]+con (?:los )?otros )perritos\b/gu;
 const DOGS = /\b(estelita|perr\w*|cachorr\w*|cadela|dog\w*|pupp\w*|amig[oa]s?|friend|los dos|las dos|ellos|ambos|both|them)\b/;
 
 // Both the unmasked text and the plain one: unmasking collapses repeated letters, which "xxx" needs.
@@ -145,7 +148,9 @@ export function isAbuse(text: string): boolean {
 }
 
 export function isSexual(text: string): boolean {
-  return matches(SEXUAL, text) || matches(DOG_SEXUAL, text) || (matches([DOG_SEXUAL_IF_DOGS], text) && matches([DOGS], text));
+  if (matches(SEXUAL, text) || matches(DOG_SEXUAL, text)) return true;
+  const ifDogs = [unmask(text), normalize(text)].some((t) => DOG_SEXUAL_IF_DOGS.test(t.replace(PLAY_WITH_DOGS, "$1perros")));
+  return ifDogs && matches([DOGS], text);
 }
 
 const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|hi|hey|ola|oi|abraco)\b.*\b(desde|from|de)\s+\p{L}/iu;

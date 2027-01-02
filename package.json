@@ -23,6 +23,7 @@
     "dev": "node controller/simulate.ts",
     "dev:site": "node scripts/dev-site.mjs",
     "control": "node controller/control.ts",
+    "admin": "node controller/admin-server.ts",
     "bench:brain": "node controller/bench.ts",
     "eval:understanding": "node controller/eval-understanding.ts",
     "coverage": "rm -rf coverage && NODE_V8_COVERAGE=coverage/raw/node npm test && COVERAGE=1 NODE_V8_COVERAGE=coverage/raw/node npm run e2e && npm run coverage:report",
@@ -34,7 +35,7 @@
     "@azure/storage-blob": "^12.34.0",
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
-    "ajv": "^8.20.0",
+    "ajv": "^8.21.0",
     "jsfive": "^0.4.2",
     "pg": "^8.23.1",
     "ws": "^8.23.4"

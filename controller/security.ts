@@ -2,6 +2,7 @@
 // Each event has a time, a type, a severity, the author's handle when there is one, an excerpt of the offending
 // text (200 characters at most; only here, never in rounds) and details. The control center's backoffice
 // filters them by day, month, type, severity and text, and exports them as CSV.
+import { settingsChangeText, type SettingsChange } from "./settings-change.ts";
 import { voterKey } from "./chat.ts";
 import { argentinaTime, paging, parseRange, type Page, type PageQuery, type Range } from "./dates.ts";
 import type { SecurityFilter, SecurityRepo } from "./store/repos.ts";
@@ -43,6 +44,10 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   auth_failure: { severity: "high", label: "Acceso rechazado al panel" },
   csrf_blocked: { severity: "high", label: "Cambio rechazado: no vino del panel (CSRF)" },
   host_blocked: { severity: "warn", label: "Pedido rechazado: no vino de una dirección propia (Host)" },
+  // from the link between the station and the admin (#598, controller/station-hub.ts and controller/station-link.ts):
+  // the reason, or the refused command's type, and nothing else of what came
+  station_command_refused: { severity: "high", label: "Pedido del panel rechazado: no está en la lista" },
+  station_link_refused: { severity: "high", label: "Conexión rechazada: no es una radio permitida" },
   // from the costs (controller/costs.ts)
   budget_daily_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del día" },
   budget_daily_100: { severity: "high", label: "Claude llegó al presupuesto del día" },
@@ -212,7 +217,11 @@ export class SecurityLog {
   }
 
   #row(r: any): SecurityEvent {
-    return this.#event({ ...r, details: typeof r.details === "string" ? JSON.parse(r.details) : r.details });
+    const event = this.#event({ ...r, details: typeof r.details === "string" ? JSON.parse(r.details) : r.details });
+    // A settings change names each setting with its old and new value (#531); an older event without them keeps its label.
+    const changes = event.type === "admin_settings" ? event.details?.changes : undefined;
+    if (Array.isArray(changes) && changes.length) event.message = settingsChangeText(changes as SettingsChange[]);
+    return event;
   }
 
   // Newest first.

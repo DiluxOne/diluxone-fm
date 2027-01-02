@@ -1,12 +1,13 @@
 // Validates the messages that arrive through the WebSocket. Anything invalid is dropped whole: validate() returns null.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
-  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel, isNode ? require("./strip-messages.js") : root.FM.stripMessages, isNode ? () => require("./music-timing.js") : () => root.FM.musicTiming, isNode ? () => require("./vote-panel.js") : () => root.FM.votePanel, isNode ? () => require("./autopilot.js") : () => root.FM.autopilot);
+  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel, isNode ? require("./strip-messages.js") : root.FM.stripMessages, isNode ? () => require("./music-timing.js") : () => root.FM.musicTiming, isNode ? () => require("./vote-panel.js") : () => root.FM.votePanel, isNode ? () => require("./autopilot.js") : () => root.FM.autopilot, isNode ? () => require("./holiday-banner.js") : () => root.FM.holidayBanner);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).messages = mod;
-})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel, stripMessages, musicTiming, votePanel, autopilot) {
+})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel, stripMessages, musicTiming, votePanel, autopilot, holidayBanner) {
   // musicTiming(), votePanel(), autopilot(): scene/music-timing.js, scene/vote-panel.js and scene/autopilot.js, which load after this file in the page,
-  // looked up when a message comes.
+  // looked up when a message comes. holidayBanner(): scene/holiday-banner.js, looked up too, as not every page that
+  // loads this file has it.
   const GREETINGS_MAX = 20;
   const AUTHOR_MAX = 60;
   const TEXT_MAX = 200;
@@ -285,6 +286,10 @@
       if (!timing || timing.qualityErrors(m.quality).length) return null;
       return { type: "audio", quality: timing.quality(m.quality) };
     },
+    // How lively Estelita is on her own (#556, scene/whims.js): one of the three levels, or nothing.
+    liveliness(m) {
+      return LIVELINESS.includes(m.level) ? { type: "liveliness", level: m.level } : null;
+    },
     // The volumes (#529, settings.json's `mix`): two dB numbers from −24 to +6, or nothing.
     mix(m) {
       const ok = (v) => typeof v === "number" && Number.isFinite(v) && v >= -24 && v <= 6;
@@ -297,7 +302,16 @@
       if (!pilot || !pilot.validTable(m.table)) return null;
       return { type: "autopilot", table: JSON.parse(JSON.stringify(m.table)) };
     },
+    // The holiday banner (#690, scene/holiday-banner.js): the whole config, its exact keys and valid, or nothing.
+    banner(m) {
+      const rules = holidayBanner();
+      const { type, ...config } = m;
+      if (!rules || !rules.check(config)) return null;
+      return { type, ...config, texts: [...config.texts] };
+    },
   };
+
+  const LIVELINESS = ["calm", "normal", "lively"];
 
   function validate(m) {
     if (!isObject(m) || !Object.hasOwn(validators, m.type)) return null;

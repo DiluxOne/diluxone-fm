@@ -17,6 +17,8 @@
         <a href="#/inicio" data-view="admin"><span class="long">Administración</span><span class="short">Admin</span></a>
         <a href="#/laboratorio" data-view="lab"><span class="long">Laboratorio</span><span class="short">Lab</span></a>
       </nav>
+      <!-- The admin on its own (#598): the station this page looks at and whether it is connected -->
+      <span id="station-tag" class="badge station-tag" hidden><span class="dot"></span><span id="station-name" class="station-name"></span><span id="station-link" class="station-link"></span></span>
       <span id="env-tag" class="env-tag" title="Entorno de este proceso">…</span>
     </div>
   </header>
@@ -47,6 +49,7 @@
     </nav>
 
     <main id="content" class="content" tabindex="-1">
+      <p id="station-note" class="station-note" role="status" hidden></p>
       <!-- Inicio -->
       <section class="page" data-page="inicio" hidden>
         <div class="page-head">
@@ -65,7 +68,7 @@
         <div class="page-head">
           <div>
             <h1>Monitor</h1>
-            <p class="lead">Lo que sale al aire, una imagen cada 2 segundos tomada de la transmisión misma, y el chat de YouTube tal como llega. Arrastrá la línea del medio para cambiar el tamaño.</p>
+            <p class="lead">Lo que sale al aire, una imagen cada 2 segundos tomada de la transmisión misma, y el chat de YouTube tal como llega. <span class="gutter-hint">Arrastrá la línea del medio para cambiar el tamaño.</span></p>
           </div>
         </div>
         <div id="monitor-split" class="split">
@@ -560,6 +563,38 @@
           <div class="btn-row"><button id="beach-save" class="btn primary" type="button" disabled>Guardar</button> <button id="beach-defaults" class="btn" type="button">Valores de fábrica</button></div>
           <p id="beach-saved" class="muted" aria-live="polite"></p>
         </div>
+        <div class="card" id="holiday-settings">
+          <h2>Cartel de fiesta</h2>
+          <p class="muted">Un texto chico arriba a la derecha, debajo del clima, que pasa de derecha a izquierda. Sale solo en los días elegidos y después se va solo. Los cambios llegan al aire al guardar.</p>
+          <label class="check"><input id="holiday-enabled" type="checkbox"> <span><b>Mostrar el cartel</b><br><span class="muted">Para prenderlo hacen falta al menos un texto y los dos días.</span></span></label>
+          <div class="field">
+            <label for="holiday-texts">Textos, uno por línea</label>
+            <textarea id="holiday-texts" class="input" rows="5" aria-describedby="holiday-texts-note"></textarea>
+            <p id="holiday-texts-note" class="muted">Hasta 5 textos de 40 caracteres cada uno, sin enlaces, artistas ni promociones. Salen uno detrás del otro.</p>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="holiday-color">Color</label>
+              <select id="holiday-color">
+                <option value="dorado">Dorado</option>
+                <option value="celeste">Celeste</option>
+                <option value="rosa">Rosa</option>
+                <option value="verde">Verde</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="holiday-from">Primer día</label>
+              <input id="holiday-from" type="date">
+            </div>
+            <div class="field">
+              <label for="holiday-to">Último día (inclusive)</label>
+              <input id="holiday-to" type="date">
+            </div>
+          </div>
+          <div class="btn-row"><button id="holiday-save" class="btn primary" type="button" disabled>Guardar</button> <button id="holiday-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="holiday-saved" class="muted" aria-live="polite"></p>
+          <p id="holiday-now"></p>
+        </div>
         <div class="card" id="yt-live-settings">
           <h2>YouTube</h2>
           <p class="muted">El canal de la radio, la privacidad de una transmisión que la radio vuelve a crear cuando YouTube la termina, la cuota diaria y cuánto espera antes de crearla. Los cambios valen desde la próxima revisión, también si ya está esperando.</p>
@@ -638,6 +673,21 @@
           <details class="tech"><summary>Detalles técnicos</summary><p>Se guarda en <code>FM_RUN_DIR/stream.json</code> y lo lee <code>infra/stream.sh</code> al arrancar. Clave real: <code>YT_STREAM_KEY</code>; de prueba: <code>YT_TEST_STREAM_KEY</code>. El cambio reinicia por el disparador del navegador, o el de toda la pantalla si cambia la resolución.</p></details>
           <div class="btn-row"><button id="tx-save" class="btn primary" type="button" disabled>Guardar</button> <button id="tx-defaults" class="btn" type="button">Valores de fábrica</button></div>
           <p id="tx-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <!-- Estelita alone (#556): settings.json estelita.liveliness, applied live -->
+        <div class="card" id="estelita-liveliness-card">
+          <h2>Estelita sola</h2>
+          <p class="muted">Cuando nadie la visita, Estelita hace cosas por su cuenta: cava, se revuelca, se estira, corre a las gaviotas. Mirar el mar sigue siendo lo que más hace. Se aplica al guardar.</p>
+          <div class="field">
+            <label for="estelita-liveliness">Estelita sola</label>
+            <select id="estelita-liveliness" class="select">
+              <option value="calm">Tranquila: unas 3 cosas por hora</option>
+              <option value="normal">Normal: unas 6 cosas por hora</option>
+              <option value="lively">Animada: unas 10 cosas por hora</option>
+            </select>
+          </div>
+          <div class="btn-row"><button id="estelita-liveliness-save" class="btn primary" type="button" disabled>Guardar</button> <button id="estelita-liveliness-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="estelita-liveliness-saved" class="muted" aria-live="polite"></p>
         </div>
         <div class="card">
           <h2>Consejos</h2>
@@ -1028,7 +1078,11 @@
         </div>
         <div id="costs-note" class="muted"></div>
         <div id="costs-cards" class="cards"></div>
-        <p class="muted">El presupuesto de Claude, por día y por mes, se pone en <a href="#/claude">Claude</a>.</p>
+        <div class="card" id="costs-budget-card">
+          <h2>Presupuesto</h2>
+          <div id="costs-budget-view" class="section"></div>
+          <p class="muted">El presupuesto de Claude, por día y por mes, se edita junto a su prendido y apagado. <a id="costs-budget-link" href="#/claude">Cambiar el presupuesto en Claude</a></p>
+        </div>
         <div class="card"><h2>Costo por día (US$)</h2><div id="costs-chart" class="columns stacked"></div><div class="legend"><span><i class="k-rounds"></i>Pasadas</span><span><i class="k-composer"></i>Música</span><span><i class="k-infra"></i>Infraestructura</span></div></div>
         <div class="section">
           <h2 id="costs-table-title">Día por día</h2>
@@ -1072,6 +1126,24 @@
             <button id="review-export" class="btn" type="button">Exportar para las pruebas</button>
           </div>
           <div id="review-table"></div>
+        </div>
+        <div class="card" id="prefs-card">
+          <h2>En este navegador</h2>
+          <p class="muted">Solo para este navegador: se guardan acá y no cambian nada de la radio ni de otros navegadores.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="pref-rows">Filas por página</label>
+              <select id="pref-rows" class="select"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select>
+            </div>
+            <div class="field">
+              <label for="pref-toast">Avisos en pantalla</label>
+              <select id="pref-toast" class="select"><option value="3.5">3,5 segundos</option><option value="6">6 segundos</option><option value="10">10 segundos</option></select>
+            </div>
+            <div class="field">
+              <label for="pref-home-refresh">Actualizar Inicio cada</label>
+              <select id="pref-home-refresh" class="select"><option value="30">30 segundos</option><option value="60">1 minuto</option><option value="120">2 minutos</option><option value="300">5 minutos</option></select>
+            </div>
+          </div>
         </div>
       </section>
     </main>
@@ -1186,6 +1258,8 @@
         <div id="states" class="chips"></div>
         <h2 class="eyebrow">Acciones <span class="muted heading-note">pasan una vez y ella vuelve a su estado</span></h2>
         <div id="actions" class="actions"></div>
+        <h2 class="eyebrow">Por su cuenta <span class="muted heading-note">lo que hace sola, al azar, cuando nadie la visita; acá, ya</span></h2>
+        <div id="whims" class="actions"></div>
         <h2 class="eyebrow">Visitas <span class="muted heading-note">alguien del público entra con su nombre; de a una, en fila</span></h2>
         <div class="form-row">
           <div class="field name-field"><label for="visit-name">Nombre</label><input id="visit-name" class="input" maxlength="20" placeholder="Rogelio" autocomplete="off"></div>
@@ -1327,12 +1401,14 @@
   <script src="traffic.js"></script>
   <script src="ui.js"></script>
   <script src="api.js"></script>
+  <script src="home-cards.js"></script>
   <script src="settings-form.js"></script>
   <script src="admin.js"></script>
   <script src="strip-preview.js"></script>
   <script src="screen-messages.js"></script>
   <script src="beach-settings.js"></script>
   <script src="onair-settings.js"></script>
+  <script src="holiday-settings.js"></script>
   <script src="listening.js"></script>
   <script src="lab.js"></script>
   <script src="live-events.js"></script>

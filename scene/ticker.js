@@ -14,7 +14,10 @@
   const greetingsSummary = (n) => (n === 1 ? "1 persona saludó a Estelita" : `${n} personas saludaron a Estelita`);
   // The reply line (#443) waits for a pass's result and its new track, which come first; it only cuts a rotating line.
   const PRIORITY = { tip: 1, reply: 1.5, track: 2, nap: 2, round: 3, visit: 4 };
+  // How long each moment stays, how long it may wait for its turn, and the pause between two lines.
+  const MOMENT_MS = { round: 10_000, visit: 8000, reply: 8000, track: 10_000, nap: 10_000 };
   const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000, reply: 30_000 };
+  const GAP_MS = 1500;
   // The activity items that fill the strip when nothing else is due, in this order by default (#443); the control
   // center may reorder them (#515, setOrder), which is also the order the due ones go first.
   const IDLE = ["playing", "vote", "howto"];
@@ -24,13 +27,13 @@
       firstTipMs: 45_000,
       tipEveryMs: 200_000,
       tipMs: 8000,
-      roundMs: 10_000,
-      visitMs: 8000,
-      replyMs: 8000,
-      trackMs: 10_000,
-      napMs: 10_000,
+      roundMs: MOMENT_MS.round,
+      visitMs: MOMENT_MS.visit,
+      replyMs: MOMENT_MS.reply,
+      trackMs: MOMENT_MS.track,
+      napMs: MOMENT_MS.nap,
       napEveryMs: 240_000,
-      gapMs: 1500,
+      gapMs: GAP_MS,
       blockedGapMs: 700, // after a line hidden halfway (#636): the next one that fits comes sooner
       ...options,
     };
@@ -411,5 +414,5 @@
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   }
 
-  return { createStrip, createGreetings, overlaps, greetingsSummary, CTA, REPLY_TEXT };
+  return { createStrip, createGreetings, overlaps, greetingsSummary, CTA, REPLY_TEXT, MOMENT_MS, STALE_MS, GAP_MS };
 });
