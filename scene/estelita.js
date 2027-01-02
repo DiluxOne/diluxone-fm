@@ -98,6 +98,7 @@
   const START_TURN = 0.61;
   const TURN_KEEP = 0.35;
   const TURN_DONE = 0.03;
+  const FACED = 0.12; // and for her: this close, she faces it
   const TOE_AHEAD = 3; // the white toes, ahead of the end of the leg
   const PAW_UP = 0.3; // units over the sand (2 mm) from which a paw is in the air
 
@@ -1396,6 +1397,7 @@
       play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null, playMouth: { x: 0, v: 0 }, petted: { x: 0, v: 0 }, sheltered: { x: 0, v: 0 }, touchSide: 1, breathing: { phase: 0, rate: 0.3 },
       whim: null, whimAmt: { x: 0, v: 0 }, whimTilt: { x: 0, v: 0 }, prop: null,
       moment: null, lastMoment: null, moments: 0, nextMoment: 0, shelterFlip: false,
+      facing: { faced: false }, turnsToLook: false, // her turns on the spot (#703)
       rainShake: null, rainShook: false, shakes: 0, dropsEmitted: 0, shakeHead: 0, rainBurst: false,
     };
     const stepper = createStepper();
@@ -2069,7 +2071,7 @@
         // The beach says where to be, how to get there and how to wait: sit for a treat, lie down for a belly
         // rub, run after the ball. She faces the visitor unless she is chasing (or the beach gives a facing).
         const face = interest.face === null ? null : typeof interest.face === "number" ? interest.face : Math.atan2((interest.y - interest.spot[1]) / K, interest.x - interest.spot[0]);
-        goal = { at: [interest.spot[0], interest.spot[1]], face, gait: interest.gait || "trot", still: interest.still || "sit", visit: true };
+        goal = { at: [interest.spot[0], interest.spot[1]], face, gait: interest.gait || "trot", still: interest.still || "sit", visit: true, exact: typeof interest.face === "number" };
         // Back wet under the umbrella she stays on her feet until she has shaken it off (#618).
         // Standing she is too big for her spot by the pole: she shakes where she stopped, already under the canopy.
         if (interest.shelter && dog.rainShake) goal = { ...goal, at: dog.rainShake.at || (dog.rainShake.at = [dog.x, dog.y]), still: "stand" };
@@ -2183,6 +2185,7 @@
       }
       if (t < (dog.yieldUntil || 0)) room = 0;
       let omega = 0;
+      let looks = false; // turning to what she looks at
       let desiredSpeed = 0;
       if (wantsToMove && ready) {
         const err = angleTo(dog.heading, desiredHeading);
@@ -2193,18 +2196,21 @@
         // Standing, and her way well off where she faces: she turns to it first, stepping on the spot (#703).
         if (dog.speed < PIVOT_SPEED && Math.abs(err) > START_TURN) desiredSpeed = 0;
       } else if (!wantsToMove && goal.face !== null && goal.face !== undefined && dog.speed < 4) {
-        // Settle into the final facing by pivoting on the spot.
-        const err = angleTo(dog.heading, goal.face);
-        if (Math.abs(err) > 0.12 && upright()) {
-          omega = clamp(err * 2.5, -PIVOT_RATE, PIVOT_RATE);
+        // Settle into the final facing by pivoting on the spot, once: then she stays while it is within a look (#703).
+        const left = turnOnce(dog.facing, angleTo(dog.heading, goal.face), goal.exact, FACED);
+        if (left && upright()) {
+          omega = clamp(left * 2.5, -PIVOT_RATE, PIVOT_RATE);
           setStill("stand");
         }
       } else if (!wantsToMove && interest && dog.speed < 4 && upright()) {
-        // Turn toward what she is looking at, if it stays there.
+        // Turn toward what she is looking at, if it stays there: past what her neck reaches, and then all the way (#703).
         const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
         const err = angleTo(dog.heading, toIt);
-        if (Math.abs(err) > 1.3) omega = clamp(err * 1.5, -PIVOT_RATE * 0.8, PIVOT_RATE * 0.8);
+        looks = Math.abs(err) > (dog.turnsToLook ? FACED : 1.3);
+        if (looks) omega = clamp(err * 1.5, -PIVOT_RATE * 0.8, PIVOT_RATE * 0.8);
       }
+      dog.turnsToLook = looks;
+      if (wantsToMove || goal.face === null || goal.face === undefined) dog.facing.faced = false;
       dog.omega = lerp(dog.omega, omega, 1 - Math.exp(-dt * 10));
       dog.heading += dog.omega * dt;
 
@@ -2227,7 +2233,7 @@
       const moving = clamp01(Math.max(dog.speed / 22, Math.abs(dog.omega) / 1.2));
 
       // ---- final still pose ---------------------------------------------------------------------------
-      const faced = goal.face === null || goal.face === undefined || Math.abs(angleTo(dog.heading, goal.face)) <= 0.12;
+      const faced = goal.face === null || goal.face === undefined || dog.facing.faced || Math.abs(angleTo(dog.heading, goal.face)) <= FACED;
       // Asleep, the bed sequence sets her pose; a visit or an action's own goal (sit, lie down, a walk) sets it while it lasts.
       if (arrived && faced && dog.speed < 3 && Math.abs(dog.omega) < 0.15 && (state !== "sleeping" || goal.visit || goal !== dog.goal)) {
         setStill(t < dog.standUntil ? "stand" : goal.still);
