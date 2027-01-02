@@ -96,6 +96,10 @@ export type Controller = EventEmitter & {
   nextAt(): number; // the next pass
   block(): BlockInfo;
   runNow(): void; // a pass now
+  // What an admin on its own may ask for over the link (#598), through the music watchdog's own paths: the kiosk's
+  // music rebuilt, and one restart step's trigger file (false where that step has none here).
+  rebuildMusic(): void;
+  requestRestart(step: RestartStep): boolean;
   brainStatus(): BrainStatus;
   sceneClients(): number;
   // The port the scene's socket listens on: FM_WS_PORT, or the one the system gave when asked for 0 (tests).
@@ -317,16 +321,19 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     feed?.vote(vote);
   });
 
+  function requestRestart(step: RestartStep): boolean {
+    log(JSON.stringify({ music: "restart_requested", step }));
+    const file = options.restartFiles?.[step];
+    if (file) writeRestartTrigger(file, clock.now(), log);
+    return Boolean(file);
+  }
+  const rebuildMusic = () => socket.sendToKiosk({ type: "music_rebuild" });
   const musicHealth = createMusicHealth({
     now: () => clock.now(),
     record: (event) => recordSecurityEvent(event),
-    requestRestart: (step) => {
-      log(JSON.stringify({ music: "restart_requested", step }));
-      const file = options.restartFiles?.[step];
-      if (file) writeRestartTrigger(file, clock.now(), log);
-    },
+    requestRestart,
     // The first step (#428): the kiosk alone rebuilds its music on a new audio context; no trigger file.
-    requestRebuild: () => socket.sendToKiosk({ type: "music_rebuild" }),
+    requestRebuild: rebuildMusic,
     connected: () => socket.clients() > 0,
     log,
     // Monitor > Reconexión y vigilancia (#597): read on every check.
@@ -379,6 +386,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       send({ type: "schedule", music: scheduleMusic() });
       send({ type: "messages", items: current.screenMessages.items, panel: current.screenMessages.panel, order: current.screenMessages.order, size: current.screenMessages.size });
       send({ type: "beach", ...current.beach });
+      send({ type: "banner", ...current.holidayBanner });
       send({ type: "audio", quality: current.audio });
       send({ type: "autopilot", table: current.autopilot });
       send({ type: "mix", ...current.mix });
@@ -398,6 +406,7 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     (report) => {
       if (report.type === "beach_log") {
         feed?.beach(report);
+        events.emit("beach_log", { kind: report.kind, text: report.text }); // the admin's link tells it (#598)
         return;
       }
       // The scene's library track ended (or could not play): the next one at once (#485). A report for a track no
@@ -469,11 +478,11 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       block: (author, channel) => {
         if (channel) {
           const list = current.moderation.blockedChannels;
-          if (!list.includes(channel)) store.update({ moderation: { blockedChannels: [...list, channel] } });
+          if (!list.includes(channel)) store.update((s) => ({ moderation: { blockedChannels: [...s.moderation.blockedChannels.filter((c) => c !== channel), channel] } }));
           return;
         }
         const list = current.moderation.blockedAuthors;
-        if (!list.some((a) => a.toLowerCase() === author.toLowerCase())) store.update({ moderation: { blockedAuthors: [...list, author] } });
+        if (!list.some((a) => a.toLowerCase() === author.toLowerCase())) store.update((s) => ({ moderation: { blockedAuthors: [...s.moderation.blockedAuthors.filter((a) => a.toLowerCase() !== author.toLowerCase()), author] } }));
       },
       policy: () => ({
         brainOn: brain.on,
@@ -998,7 +1007,10 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
       current.moderation.blockedAuthors.length - expired.moderation.blockedAuthors.length +
       current.moderation.blockedChannels.length - expired.moderation.blockedChannels.length;
     if (gone) {
-      store.update({ moderation: { blockedAuthors: expired.moderation.blockedAuthors, blockedChannels: expired.moderation.blockedChannels } });
+      store.update((s) => {
+        const kept = expireBlocked(s, Date.now()).moderation;
+        return { moderation: { blockedAuthors: kept.blockedAuthors, blockedChannels: kept.blockedChannels } };
+      });
       log(JSON.stringify({ blockedExpired: gone }));
     }
     if (!storage) return;
@@ -1059,6 +1071,8 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     if (JSON.stringify(next.mix) !== JSON.stringify(before.mix)) socket.broadcast({ type: "mix", ...next.mix });
     // "Estelita y la playa" (#530) applies live too.
     if (JSON.stringify(next.beach) !== JSON.stringify(before.beach)) socket.broadcast({ type: "beach", ...next.beach });
+    // The holiday banner too (#691), whole, on or off: the scene decides by its own clock which days it shows.
+    if (JSON.stringify(next.holidayBanner) !== JSON.stringify(before.holidayBanner)) socket.broadcast({ type: "banner", ...next.holidayBanner });
     if (next.library.source !== before.library.source) switchSource();
     // How lively Estelita is on her own applies live too (#556): her next whim comes at the new pace.
     if (next.estelita.liveliness !== before.estelita.liveliness) socket.broadcast({ type: "liveliness", level: next.estelita.liveliness });
@@ -1156,6 +1170,8 @@ async function start(options: ControllerOptions, listening: (socket: SceneSocket
     nextAt: () => nextAt,
     block: blockInfo,
     runNow: () => void tick(),
+    rebuildMusic,
+    requestRestart,
     brainStatus: () => ({ ...brain }),
     sceneClients: () => socket.clients(),
     wsPort: () => socket.port(),

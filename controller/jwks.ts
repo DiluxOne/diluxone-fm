@@ -18,9 +18,12 @@ const TIMEOUT_MS = 10_000;
 
 const fail = (reason: string): JwtResult => ({ ok: false, reason });
 
-export function createJwtVerifier(o: { keysUrl: string; issuer: string; aud: string; reasons: JwtReasons; fetch?: Fetch; now?: () => number }): JwtVerifier {
+export function createJwtVerifier(o: { keysUrl: string; issuer: string | string[]; aud: string | string[]; reasons: JwtReasons; fetch?: Fetch; now?: () => number }): JwtVerifier {
   const fetcher = o.fetch || fetch;
   const now = o.now || Date.now;
+  // One value, or the few forms of the same one (a tenant's v1 and v2 issuers, #598).
+  const issuers = [o.issuer].flat();
+  const audiences = [o.aud].flat();
   let keys = new Map<string, crypto.KeyObject>();
   let fetchedAt = -Infinity;
   let unknownRefreshAt = -Infinity;
@@ -75,8 +78,8 @@ export function createJwtVerifier(o: { keysUrl: string; issuer: string; aud: str
 
       const t = now() / 1000;
       const auds = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-      if (!auds.includes(o.aud)) return fail(o.reasons.aud);
-      if (claims.iss !== o.issuer) return fail(o.reasons.iss);
+      if (!auds.some((a) => audiences.includes(a))) return fail(o.reasons.aud);
+      if (!issuers.includes(claims.iss)) return fail(o.reasons.iss);
       if (typeof claims.exp !== "number" || claims.exp + LEEWAY_S < t) return fail("exp: expired");
       if (typeof claims.nbf === "number" && claims.nbf - LEEWAY_S > t) return fail("nbf: not valid yet");
       return { ok: true, claims };

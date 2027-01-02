@@ -67,8 +67,9 @@
   };
 
   function applyState(s) {
-    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults", "settingsDefaults", "youtube", "streamKeys", "localDoor", "deploy"]) if (s[key] !== undefined) state[key] = s[key];
-    if (s.sceneState) state.sceneState = s.sceneState;
+    for (const key of ["station", "settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults", "settingsDefaults", "youtube", "streamKeys", "localDoor", "deploy"]) if (s[key] !== undefined) state[key] = s[key];
+    // With a station that may go away (#598), no scene state means nobody knows it any more.
+    if (s.sceneState || s.station) state.sceneState = s.sceneState || null;
     if (s.brainDown !== undefined) state.brainDown = s.brainDown;
     if (s.weatherOverride !== undefined) state.weather = s.weatherOverride; // the simulated weather, or null (real)
   }
@@ -158,12 +159,29 @@
     }
   }
 
+  // The admin on its own (#598): the station this page looks at and whether it is connected. On the radio's own control
+  // center there is no `station`, and nothing of this shows.
+  function showStation() {
+    const s = state.station;
+    if (!s) return;
+    $("station-tag").hidden = false;
+    $("station-tag").className = `badge station-tag ${s.connected ? "ok" : "warn"}`;
+    $("station-tag").title = s.connected ? `Radio ${s.id}: conectada` : `Radio ${s.id}: sin conexión`;
+    $("station-name").textContent = s.id;
+    $("station-link").textContent = s.connected ? "· conectada" : "· sin conexión";
+    const note = s.connected ? "" : "La radio no está conectada al panel: lo que guardes queda guardado y se aplica cuando vuelva.";
+    // The same text is not written again: a screen reader would read it at every push.
+    if ($("station-note").textContent !== note) $("station-note").textContent = note;
+    $("station-note").hidden = !note;
+  }
+
   // ---- startup and live events -----------------------------------------------------------------------------
   function listen() {
     const events = window.FMLiveEvents.source();
     const on = (name, fn) => events.addEventListener(name, (e) => fn(e.data ? JSON.parse(e.data) : {}));
     on("hello", (data) => {
       applyState(data);
+      showStation();
       state.nextAt = data.next;
       state.usage = data.usage;
       state.lastReport = data.reports.at(-1) || null;
@@ -206,6 +224,7 @@
     });
     on("state", (s) => {
       applyState(s);
+      showStation();
       app.emit("state");
     });
     on("visits", (v) => {
@@ -239,6 +258,7 @@
     state.usage = c.usage;
     applyState(c);
     setupEnvironment();
+    showStation();
     window.FMAdmin.init(app);
     if (state.dev) window.FMLab.init(app);
     window.addEventListener("hashchange", go);

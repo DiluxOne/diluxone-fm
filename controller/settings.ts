@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withPanel, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
+import { holidayBannerDefaults, holidayBannerErrors, type HolidayBanner } from "./holiday-banner.ts";
 import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
 import sceneAutopilot from "../scene/autopilot.js";
 import sceneGenres from "../scene/genres.js";
@@ -94,6 +95,9 @@ export type Settings = {
   // "Estelita y la playa" (#530): how often Estelita changes activity, the beach's life density, the most people at
   // once, and whether friends come on their own with the least minutes between them; sent live to the scene.
   beach: BeachSettings;
+  // The holiday banner at the top right (#691, controller/holiday-banner.ts): on or off, its texts, its color and its
+  // first and last day (YYYY-MM-DD, Argentina); off until an admin turns it on.
+  holidayBanner: HolidayBanner;
   // YouTube's daily quota (controller/youtube.ts, #513): a margin nobody spends and the replies' share, in units of the
   // 10,000 a day (reading gets the rest), and how often reading looks at the chat by how it is: an open vote with recent
   // messages, a quiet chat, nobody watching (never faster than YouTube asks). Applied live.
@@ -150,6 +154,7 @@ export type SettingsPatch = {
   tuning?: Partial<Settings["tuning"]>;
   mix?: Partial<Settings["mix"]>;
   beach?: Partial<BeachSettings>;
+  holidayBanner?: Partial<HolidayBanner>;
   youtube?: Partial<Settings["youtube"]>;
   transmission?: Partial<Transmission>;
   watchdog?: Partial<Settings["watchdog"]>;
@@ -233,6 +238,7 @@ export const DEFAULTS: Settings = Object.freeze({
   mix: { musicDb: 0, effectsDb: 0 },
   // Today's beach: Estelita's routine step of scene/autopilot.js, scene/life.js's density, people and friends.
   beach: { estelitaEverySec: 150, lifeDensity: 1, peopleMax: 3, friends: true, friendPauseMin: 6 },
+  holidayBanner: holidayBannerDefaults(),
   youtube: {
     silentWarnHours: 2,
     marginUnits: 1_000, messagesUnits: 3_000, activeSeconds: 20, quietSeconds: 90, emptySeconds: 300,
@@ -298,6 +304,12 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.tuning) Object.assign(out.tuning, p.tuning); // an unknown key stays, for validateSettings to refuse
   if (p.mix) Object.assign(out.mix, p.mix);
   if (p.beach) Object.assign(out.beach, pick(p.beach, [...BEACH_KEYS]));
+  // Key by key, the texts replaced whole. An unknown key stays and anything that is no object replaces the section, for
+  // validateSettings to refuse: a bad value is never a save that changed nothing (#691).
+  if (p.holidayBanner !== undefined) {
+    const banner = p.holidayBanner;
+    out.holidayBanner = banner && typeof banner === "object" && !Array.isArray(banner) ? { ...out.holidayBanner, ...banner } : banner;
+  }
   if (p.youtube) Object.assign(out.youtube, pick(p.youtube, YOUTUBE_KEYS));
   if (p.transmission) Object.assign(out.transmission, pick(p.transmission, TRANSMISSION_KEYS));
   if (p.watchdog) Object.assign(out.watchdog, pick(p.watchdog, Object.keys(WATCHDOG_RANGES)));
@@ -485,6 +497,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   errors.push(...rangeErrors("tuning", s.tuning, TUNING_RANGES));
   errors.push(...rangeErrors("mix", s.mix, MIX_RANGES));
   errors.push(...beachErrors(s.beach));
+  errors.push(...holidayBannerErrors(s.holidayBanner));
   const yt = s.youtube || {};
   for (const key of Object.keys(YOUTUBE_RANGES) as (keyof typeof YOUTUBE_RANGES)[]) {
     const [min, max] = YOUTUBE_RANGES[key];
@@ -640,6 +653,11 @@ export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; ta
 // The records' database (#597): the station's row of station_settings, and the old settings.json imported once.
 export type SettingsOpenOptions = Omit<SettingsStoreOptions, "file"> & { db: Db; station: string; legacyFile?: string };
 export type WriteOptions = { rev?: number; by?: string };
+// A change to the settings, or one worked out from the document it is applied over.
+export type PatchOf = SettingsPatch | ((current: Settings) => SettingsPatch);
+
+// What a stale or missing settings revision answers (#597), in the admin's words.
+export const STALE_SETTINGS = "Otro administrador guardó cambios. Recargá la página.";
 
 // A save that carries a revision the row has moved past: refused, nothing changed (#597, the API's 409).
 export class StaleRevision extends Error {
@@ -685,6 +703,9 @@ function loadSaved(raw: unknown, defaults: Settings, options: { target?: Target;
   // default rather than losing the whole file (#529).
   const pilotReset = sceneAutopilot.tableErrors(merged.autopilot, sceneGenres.ORDER).length > 0;
   if (pilotReset) merged.autopilot = clone(AUTOPILOT_DEFAULTS);
+  // A holiday banner that no longer passes (an artist added to the catalog since) goes back to off the same way (#691).
+  const bannerReset = holidayBannerErrors(merged.holidayBanner).length > 0;
+  if (bannerReset) merged.holidayBanner = holidayBannerDefaults();
   // A reply still holding its default from before #562 (an order: "Para la próxima: escribí …") gets today's.
   const replies = withCurrentReplies(merged.replies);
   merged.replies = replies.value;
@@ -707,7 +728,8 @@ function loadSaved(raw: unknown, defaults: Settings, options: { target?: Target;
   if (replies.replaced.length) log?.(`settings: reply text(s) moved to the new default: ${replies.replaced.join(", ")}`);
   if (retiredKeys.length) log?.(`settings: retired reply text dropped: ${retiredKeys.join(", ")}`);
   if (pilotReset) log?.("settings: the autopilot table no longer fit the catalog, back to its default");
-  const changed = Boolean(pilotReset || replies.replaced.length || retiredKeys.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged));
+  if (bannerReset) log?.("settings: the saved holiday banner is no longer valid, back to off");
+  const changed = Boolean(pilotReset || bannerReset || replies.replaced.length || retiredKeys.length || reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || panel.added.length || dated(check.settings) !== dated(merged));
   return { settings: check.settings, shortened: short.shortened, changed };
 }
 
@@ -734,6 +756,10 @@ export class SettingsStore extends EventEmitter {
   #repo: SettingsRepo | null = null;
   // The database writes, one after another in the order the changes were made.
   #queue: Promise<unknown> = Promise.resolve();
+  // Writes queued and not finished yet, and how many times the document was read again from the row (#598): a write
+  // made over an older document than the one in memory never goes out.
+  #pending = 0;
+  #epoch = 0;
   // Where it runs: its factory defaults are the target's (factoryDefaults).
   readonly target: Target;
 
@@ -805,14 +831,24 @@ export class SettingsStore extends EventEmitter {
   // Throws with every reason when the result would be invalid, and StaleRevision when `rev` is given and is not the
   // current one; nothing changes then. Applies in memory at once (the radio reads it synchronously) and queues the
   // database write; `save` waits for it.
-  update(patch: SettingsPatch, options: WriteOptions = {}): Settings {
+  //
+  // `patch` may be a function of the current document: the radio's own changes to a list (an automatic block) are
+  // worked out again when they are applied over a document another process saved meanwhile.
+  update(patch: PatchOf, options: WriteOptions = {}): Settings {
+    return this.#change(patch, options, true);
+  }
+
+  #change(patch: PatchOf, options: WriteOptions, again: boolean): Settings {
     if (options.rev !== undefined && options.rev !== this.#rev) throw new StaleRevision(this.#rev);
-    const check = validateSettings(stampBlocked(mergeSettings(this.#current, patch), this.#now()));
+    const merged = mergeSettings(this.#current, typeof patch === "function" ? patch(this.get()) : patch);
+    const check = validateSettings(stampBlocked(merged, this.#now()));
     if (!check.ok) throw new RangeError(check.errors.join("; "));
     const problem = this.#check?.(check.settings, this.#current);
     if (problem) throw new RangeError(problem);
     this.#current = check.settings;
-    this.#last = this.#persist(options.by || "system");
+    const by = options.by || "system";
+    // Only the radio's own changes get a second try over what another process saved (#598): an admin's is refused.
+    this.#last = this.#persist(by, by === "system" && again ? patch : undefined);
     this.emit("change", this.get());
     return this.get();
   }
@@ -821,18 +857,40 @@ export class SettingsStore extends EventEmitter {
 
   // An admin's save: update, then wait until the database holds it. When the database refuses it, memory goes back to
   // what the database holds and the error is thrown.
-  async save(patch: SettingsPatch, options: WriteOptions = {}): Promise<Settings> {
+  async save(patch: PatchOf, options: WriteOptions = {}): Promise<Settings> {
     const out = this.update(patch, options);
     await this.#last;
     return out;
   }
 
-  // Waits for every queued database write (the tests, and a clean stop).
+  // Waits for every queued database write (the tests, and a clean stop), a second try included.
   async flush(): Promise<void> {
-    await this.#queue.catch(() => {});
+    let seen: Promise<unknown> | null = null;
+    while (seen !== this.#queue) {
+      seen = this.#queue;
+      await seen.catch(() => {});
+    }
   }
 
-  #persist(by: string): Promise<void> {
+  // The row read again, after the writes already queued (#598: the admin and the station both write it). A newer
+  // revision replaces what is in memory and is announced like any change; true when it did. With a write queued
+  // meanwhile it leaves the row to that write, which finds out by itself. Rejects when the database cannot be read.
+  refresh(): Promise<boolean> {
+    if (!this.#repo) return Promise.resolve(false);
+    const repo = this.#repo;
+    const read = this.#queue.catch(() => {}).then(async () => {
+      const row = await repo.read();
+      if (!row || this.#pending > 0 || row.version === this.#rev) return false;
+      this.#epoch++;
+      this.#apply(row.data, row.version, true);
+      return true;
+    });
+    this.#queue = read;
+    read.catch(() => {});
+    return read;
+  }
+
+  #persist(by: string, again?: PatchOf): Promise<void> {
     if (!this.#repo) {
       this.#save();
       this.#rev++;
@@ -841,21 +899,30 @@ export class SettingsStore extends EventEmitter {
     const repo = this.#repo;
     const data = clone(this.#current);
     const expected = this.#rev;
+    const epoch = this.#epoch;
     this.#rev++;
+    this.#pending++;
     const write = this.#queue.catch(() => {}).then(async () => {
       try {
-        const version = await repo.write(data, expected, by, this.#now());
-        if (version !== null) return;
-        // Another process saved this station's settings: what the database holds wins, and this change is lost.
-        this.#log?.("settings: the database moved on; reloaded");
-        await this.#reload();
-        throw new StaleRevision(this.#rev);
+        // Once the document was read again, a write made over the older one would put the old values back.
+        if (epoch === this.#epoch) {
+          const version = await repo.write(data, expected, by, this.#now());
+          if (version !== null) return;
+          // Another process saved this station's settings: what the database holds wins.
+          this.#log?.("settings: the database moved on; reloaded");
+          await this.#reload();
+        }
+        if (again === undefined) throw new StaleRevision(this.#rev);
+        // The radio's own change is applied once more, over what the database holds; its write is queued after this one.
+        this.#change(again, { by }, false);
       } catch (err) {
         if (!(err instanceof StaleRevision)) {
           this.#log?.(`settings: database write failed (${(err as Error)?.name || "Error"})`);
           await this.#reload().catch(() => {});
         }
         throw err;
+      } finally {
+        this.#pending--;
       }
     });
     this.#queue = write;
@@ -865,7 +932,9 @@ export class SettingsStore extends EventEmitter {
 
   async #reload(): Promise<void> {
     const row = await this.#repo!.read();
-    if (row) this.#apply(row.data, row.version, true);
+    if (!row) return;
+    this.#epoch++;
+    this.#apply(row.data, row.version, true);
   }
 
   #save(): void {

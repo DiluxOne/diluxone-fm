@@ -227,8 +227,9 @@ test("no person stops under the umbrella, and nobody walks through its pole", ()
 // at most (turning on the spot is not standing still).
 // The seeds moved with #656 (nobody new comes during a visit, so each seed is another day); the limits did not. About one
 // day in ten of this crowd (six more every 30 s, several leashes by the umbrella) still jams, before it and after.
+// Seed 24 (#554): a walker with a dog, held by the people round Estelita while the dog stood beside her, waited 18 s.
 test("a full beach never jams: no walker stays still for more than 10 s", () => {
-  for (const seed of [1, 2, 4, 5, 7]) {
+  for (const seed of [1, 2, 4, 5, 7, 24]) {
     const FM = load(["estelita.js", "human.js", "life.js"]);
     FM.beach.UMBRELLA = [1080, 548];
     const life = FM.life.create({ random: seeded(seed) });
@@ -413,6 +414,36 @@ test("a walker boxed in under the umbrella squeezes past whoever holds it, never
   }
 });
 
+// #554: boxed in out of the shade (a friend's owner on one side, their dog at play on the other), a walker that just
+// turned back and is held again does not turn back once more: after a moment it squeezes past, the others stepping
+// aside, and walks on its way.
+test("a walker held again right after turning back squeezes past, never turns back and forth", () => {
+  for (const seed of [71, 72, 73]) {
+    const { FM, life, dog, env, place } = emptyBeach(seed);
+    const Z0 = 9.4; // the middle of the lane band, far from the umbrella
+    const lane = FM.space.FOOTPRINT.person * 2 + 0.2 + 0.05;
+    // A friend's owner standing right ahead (they never turn back), people standing on both lanes beside them.
+    for (const Z of [Z0, Z0 - lane, Z0 + lane]) Object.assign(place(1, Z, -1), { speed: 1e-6, vx: 0 }, Z === Z0 && { friendSession: { updateOwner: () => 0 }, friendState: "standing", free: false });
+    const p = place(0.1, Z0, 1);
+    Object.assign(p, { turnedAt: -3000, turnedBack: 1 }); // it turned back 3 s ago, held the other way
+    let past = false;
+    for (let t = 0; t < 10000 && !past && p.dir === 1; t += FRAME) {
+      life.update(1 / 30, t, env, dog);
+      past = FM.space.toGround(p.x, p.y).X > 2;
+    }
+    assert.equal(p.dir, 1, `seed ${seed}: it turned back again`);
+    assert.equal(p.turnedBack, 1, `seed ${seed}: turned back ${p.turnedBack} times`);
+    assert.ok(past, `seed ${seed}: never got past them`);
+  }
+  // Boxed in by passers-by alone, it still turns back: they may walk on, and squeezing through a crowd overlaps.
+  const { FM, life, dog, env, place } = emptyBeach(74);
+  for (const Z of [8.3, 9.1, 9.9, 10.7]) Object.assign(place(1, Z, -1), { speed: 1e-6, vx: 0 }); // the whole lane band
+  const p = place(0.1, 9.4, 1);
+  Object.assign(p, { turnedAt: -3000, turnedBack: 1 });
+  for (let t = 0; t < 10000 && p.dir === 1; t += FRAME) life.update(1 / 30, t, env, dog);
+  assert.equal(p.dir, -1, "boxed in by walkers it turns back");
+});
+
 // #312 with #315: two bodies pressed together at the swash were pushed apart in depth, the seaward one further
 // into it every frame (with leashes taut, a whole cluster drifted to the sea and the ropes stretched). Stepping
 // apart never takes a person more than STEP_UP_M (0.25 m) seaward of the row they keep: the other one steps aside.
@@ -463,6 +494,27 @@ test("two walkers head-on keep to their own side and get past each other", () =>
     }
   }
   assert.equal(passings, 3, "on an open lane they all get past each other");
+});
+
+// #554: two walkers head-on, each on a lane taken when the other was on another row, a hand too near it now: both
+// lanes are taken afresh, on the same side, and they pass each other instead of standing there until one turns back.
+test("two walkers head-on whose lanes no longer clear each other take new ones and pass", () => {
+  for (const seed of [55, 56, 57]) {
+    const { FM, life, dog, env, place } = emptyBeach(seed);
+    FM.beach.UMBRELLA = null; // nothing else on the sand, as below
+    dog.x = -3000;
+    const a = place(-0.15, 9.1, 1);
+    const b = place(0.15, 9.75, -1); // 0.65 m apart in depth, under the 0.76 m they need
+    Object.assign(a, { vx: 0, swerve: { id: b.id, Z: 9.1, side: -1 } });
+    Object.assign(b, { vx: 0, swerve: { id: a.id, Z: 9.75, side: 1 } });
+    let crossed = null;
+    for (let t = 0; t < 8000 && crossed === null; t += FRAME) {
+      life.update(1 / 30, t, env, dog);
+      if (FM.space.toGround(a.x, a.y).X - FM.space.toGround(b.x, b.y).X > 1) crossed = t / 1000;
+    }
+    assert.ok(a.dir === 1 && b.dir === -1, `seed ${seed}: one turned back`);
+    assert.ok(crossed !== null && crossed < 5, `seed ${seed}: they stood in front of each other (passed after ${crossed} s)`);
+  }
 });
 
 // #313: two walkers head-on on an empty beach, placed in the middle of the lane band and left to walk; every

@@ -1,7 +1,8 @@
 // The pier's leaning piles (#674) in a real browser: the scene serves the 17 rows drawn one by one, both piles of each
 // leaning outward, and paints the near piles from their kept canvases along that lean, with no error on the page. And
-// the bottom beam (#675) of a row in the sea, from one pile to the other and down to the water that covers it. And the
-// whole pier (#676) at midday, at sunset, at night and in the rain, with a screenshot of each for the review.
+// the bottom beam (#675) of a row in the sea, from one pile to the other and down to the water that covers it. And its
+// clean concrete (#705), with the water's band as the only mark on it. And the whole pier (#676) at midday, at sunset, at
+// night and in the rain, with a screenshot of each for the review.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 import { openLab, openTool, sceneEval, sceneReading, sceneState, sceneStep, stage } from "./helpers/lab";
@@ -98,6 +99,48 @@ test("C2, C3: the bottom beam of the first row in the sea is painted between its
   expect(calm).toMatchObject({ out: 48, covered: 0 });
   expect(rough.out).toBeGreaterThan(0);
   expect(rough.covered).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+test("C2 (#705): the piles of the first row in the sea are one color over the water's band, and darker inside it", async () => {
+  // The pier alone on a canvas of its own, by day: how bright both piles are along their axis, at many heights.
+  const seen = await sceneEval(page, () => {
+    const FM = (window as any).FM;
+    const row = FM.pier.shape().rows.find((r: any) => r.inSea);
+    const canvas = document.createElement("canvas");
+    canvas.width = 1280;
+    canvas.height = 720;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const BAND = 0.18; // m
+    let t = performance.now();
+    const out: any[] = [];
+    for (const waves of [0.2, 0.8, 1]) {
+      for (let i = 0; i < 24; i++) {
+        t += 600; // past the half second between two redraws of what is kept, so it is the day's from the first frame
+        FM.beach.shoreline(t, waves); // the sea moves on first, as in every frame
+        ctx.clearRect(0, 0, 1280, 720);
+        FM.pier.draw(ctx, FM.beach.PALETTES.day, t, waves);
+        const { h } = FM.pier.water()[0];
+        for (const { side, top, foot } of row.piles) {
+          const at = (height: number) => {
+            const k = height / 3.75; // from the foot, at the mean water, to the top
+            const [r, g, b, a] = ctx.getImageData(Math.round(foot[0] + (top[0] - foot[0]) * k), Math.round(foot[1] + (top[1] - foot[1]) * k), 1, 1).data;
+            return a === 255 ? (r + g + b) / 3 : -1;
+          };
+          const dry: number[] = [];
+          for (let height = h + BAND + 0.06; height < 3.6; height += 0.04) dry.push(at(height));
+          out.push({ where: `the ${side} pile at waves ${waves}, the water at ${h.toFixed(2)} m`, low: Math.min(...dry), high: Math.max(...dry), wet: [0.11, 0.14].map((over) => at(h + over)) }); // over the ring of foam
+        }
+      }
+    }
+    return out;
+  });
+  expect(seen).toHaveLength(3 * 24 * 2);
+  for (const { where, low, high, wet } of seen) {
+    expect(low, `${where}: concrete all the way up`).toBeGreaterThan(0);
+    expect(high - low, `${where}: from ${low} to ${high}`).toBeLessThan(10); // a pixel off the axis of a round pile
+    for (const inside of wet) expect(inside, `${where}: the band`).toBeLessThan(low - 8);
+  }
   expect(errors).toEqual([]);
 });
 

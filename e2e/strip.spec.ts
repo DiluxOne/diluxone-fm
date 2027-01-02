@@ -75,7 +75,7 @@ const KIND_LINES: [string, string][] = [
   ["reply", stripMessages.REPLY_TEXT],
   ["playing", "Suena: reggae arriba"],
   ["vote-line", "Votación: [1] Cumbia 4 votos · [2] Rock 2 votos · [3] Pop 0 votos · cierra en 3:12"],
-  ["howto", stripMessages.HOWTO[0]],
+  ...stripMessages.HOWTO.map((text: string): [string, string] => ["howto", text]),
 ];
 
 test("C1: every kind of line is 28 px with the default settings", async ({ page }) => {

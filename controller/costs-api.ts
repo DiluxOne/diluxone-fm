@@ -6,7 +6,7 @@ import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
 import { validateEngineSettings, type Billing, type EngineSettings } from "./engine-settings.ts";
 import type { Mode } from "./mode.ts";
 import { toCsv } from "./security.ts";
-import type { SettingsStore } from "./settings.ts";
+import { STALE_SETTINGS, StaleRevision, type SettingsStore } from "./settings.ts";
 import type { Storage } from "./storage.ts";
 
 // The engine settings: read everywhere; changed live only where they can be (development).
@@ -18,6 +18,9 @@ export type CostsContext = {
   storage: Storage;
   engine: EngineAccess;
   env: Record<string, string | undefined>;
+  // The admin's process (#598) holds no Claude credential: what the station said of its own, or null while it is not
+  // connected (then nobody knows). Without it, `env` is looked at.
+  credentials?: () => Record<Billing, boolean> | null;
   guard?: AdminGuard;
   who: AdminIdentity;
   readBody: () => Promise<Record<string, any>>;
@@ -29,7 +32,8 @@ export const COSTS_ROUTES = new Set(["POST /api/costs/budgets", "POST /api/accou
 const CREDENTIAL: Record<Billing, string> = { subscription: "CLAUDE_CODE_OAUTH_TOKEN", api: "ANTHROPIC_API_KEY" };
 
 function account(ctx: CostsContext) {
-  const present = (billing: Billing) => ({ present: Boolean(ctx.env[CREDENTIAL[billing]]), name: CREDENTIAL[billing] });
+  const said = ctx.credentials ? ctx.credentials() : undefined;
+  const present = (billing: Billing) => ({ present: said === undefined ? Boolean(ctx.env[CREDENTIAL[billing]]) : (said?.[billing] ?? null), name: CREDENTIAL[billing] });
   const e = ctx.engine.get();
   return {
     billing: e.billing,
@@ -74,8 +78,11 @@ export async function handleCosts(route: string, url: URL, res: http.ServerRespo
         if (body.monthly_usd !== undefined) patch.monthlyUsd = body.monthly_usd;
         if (body.stop_brain_at_budget !== undefined) patch.stopAtMonthly = body.stop_brain_at_budget;
         try {
-          ctx.store.update({ budget: patch });
+          await ctx.store.save({ budget: patch }, { by: ctx.who.actor });
         } catch (err) {
+          // Another save got there first (#598: the admin and the station both write the settings), or the database is down.
+          if (err instanceof StaleRevision) return json(409, { error: STALE_SETTINGS, rev: ctx.store.rev() }), true;
+          if (!(err instanceof RangeError)) return json(503, { error: "No se pudieron guardar los ajustes. Probá de nuevo en un rato." }), true;
           json(400, { error: (err as Error).message });
           return true;
         }

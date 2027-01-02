@@ -1,7 +1,8 @@
 // What a settings change changed, in the admin's words, for Seguridad's "Qué pasó" (#531). The control server keeps
 // the structured changes in the `admin_settings` event's details; the sentence is built when Seguridad reads it, so the
 // labels can improve without touching stored data. Lists and maps (blocked names, channels and words, their dates,
-// the schedule's windows, the screen messages) give counts only: never a handle, a channel id or a text.
+// the schedule's windows, the screen messages, the holiday banner's texts) give counts only: never a handle, a channel
+// id or a text.
 import { argentinaTime } from "./dates.ts";
 import type { Settings, SettingsPatch } from "./settings.ts";
 
@@ -12,6 +13,7 @@ const TEXT_MAX = 200;
 const yesNo = (v: Value) => (v === true ? "sí" : v === false ? "no" : plain(v));
 const onOff = (v: Value) => (v === true ? "prendido" : v === false ? "apagado" : plain(v));
 const money = (v: Value) => (v === 0 ? "sin presupuesto" : typeof v === "number" ? `US$ ${String(v).replace(".", ",")}` : plain(v));
+const day = (v: Value) => (v === "" ? "sin fecha" : plain(v));
 const words = (map: Record<string, string>) => (v: Value) => (typeof v === "string" && map[v]) || plain(v);
 function plain(v: Value): string {
   if (v === null || v === undefined) return "—";
@@ -35,6 +37,11 @@ const LABELS: Record<string, Entry> = {
   "onScreen.kind": { label: "En pantalla: mensajes amables", format: yesNo },
   "onScreen.dedications": { label: "En pantalla: dedicatorias", format: yesNo },
   "screenMessages.items": { label: "Mensajes en pantalla", count: true },
+  "holidayBanner.enabled": { label: "Cartel de fiesta", format: onOff },
+  "holidayBanner.texts": { label: "Textos del cartel", count: true },
+  "holidayBanner.color": { label: "Color del cartel" },
+  "holidayBanner.from": { label: "Primer día del cartel", format: day },
+  "holidayBanner.to": { label: "Último día del cartel", format: day },
   "moderation.blockedAuthors": { label: "Nombres bloqueados", count: true },
   "moderation.blockedSince": { label: "Fechas de los nombres bloqueados", count: true },
   "moderation.blockedChannels": { label: "Canales bloqueados", count: true },

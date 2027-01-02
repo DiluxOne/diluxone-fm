@@ -289,6 +289,16 @@ export class UsageLog {
     }
   }
 
+  // The last `days` days read again from the store (#598): the admin's process keeps no counts of its own, it shows
+  // what the station wrote. Never on the station, whose live counts these would replace.
+  async refresh(days = PRELOAD_DAYS): Promise<void> {
+    if (!this.#store) return;
+    for (let i = 0; i < days; i++) {
+      const date = argentinaDate(this.#now() - i * 86_400_000);
+      this.#days.set(date, this.#merge(date, await this.#store.load(date)));
+    }
+  }
+
   // What the store's saves have left to do (the tests wait on it).
   flush(): Promise<void> {
     return this.#writes;

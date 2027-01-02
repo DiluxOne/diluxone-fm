@@ -474,7 +474,7 @@ Any process on the same machine (Windows host or WSL) can reach loopback and set
 
 ## The control center behind Entra ID (Azure App Service)
 
-When the admin runs as an Azure App Service, it can sign in with a Microsoft account instead of Cloudflare Access or Tailscale: App Service Authentication (Easy Auth) signs the admin in and forwards each request with the user's ID token, and the guard verifies that token on every request (`controller/entra.ts`, `docs/SPEC.md` 4.7). Creating the Entra app registration and turning Easy Auth on are outside this repository; Easy Auth must keep its token store on, so the `X-MS-TOKEN-AAD-ID-TOKEN` header reaches the app. Its Microsoft provider must issue v2 ID tokens: set its Issuer URL to `https://login.microsoftonline.com/<tenant id>/v2.0` (with `/v2.0`, which the Azure portal's "Add identity provider" uses by default), since the guard accepts only that issuer; a token from the v1 issuer (`https://sts.windows.net/<tenant id>/`) gets 401 with `iss: not this tenant`. The control center still listens on `127.0.0.1` only, so running it inside App Service needs its own change.
+When the admin runs as an Azure App Service, it can sign in with a Microsoft account instead of Cloudflare Access or Tailscale: App Service Authentication (Easy Auth) signs the admin in and forwards each request with the user's ID token, and the guard verifies that token on every request (`controller/entra.ts`, `docs/SPEC.md` 4.7). Creating the Entra app registration and turning Easy Auth on are outside this repository; Easy Auth must keep its token store on, so the `X-MS-TOKEN-AAD-ID-TOKEN` header reaches the app. Its Microsoft provider must issue v2 ID tokens: set its Issuer URL to `https://login.microsoftonline.com/<tenant id>/v2.0` (with `/v2.0`, which the Azure portal's "Add identity provider" uses by default), since the guard accepts only that issuer; a token from the v1 issuer (`https://sts.windows.net/<tenant id>/`) gets 401 with `iss: not this tenant`. In App Service it runs as a process of its own ("The admin on its own", below).
 
 The variables, in place of the Cloudflare and Tailscale ones (with any of `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD` or `FM_TS_ALLOWED_LOGINS` set it refuses to start):
 
@@ -488,6 +488,48 @@ FM_PUBLIC_ORIGIN=https://<the app's host>
 
 `FM_ENTRA_ALLOWED` takes each person's object id (Entra admin center > Users > the user > Object ID) or email, compared without case; it never trusts `preferred_username`. Prefer the object id: it never changes, while Microsoft does not guarantee the `email` claim is verified or stable (a guest account, or a user whose mail an admin of the tenant changes, can carry another person's address), so list an email only for a member of your own tenant whose mail your admins control. To add or remove a person, edit the whole list and restart the control center. At start it logs only how many users are allowed, never which. A request without a valid token gets 401, a valid token of someone not in the list 403, each an `auth_failure` security event in Administración. Switching back is changing `FM_ADMIN_IDENTITY` and its variables.
 
+## The admin on its own (Azure App Service)
+
+The admin can run away from the machine that streams (#598, `docs/SPEC.md` 4.5): `npm run admin` serves the same page over the records' database, and the station connects out to it, so the admin answers with the radio down and the streaming machine serves no control center. Creating the App Service, its VNet integration and the Entra app is outside this repository. What it needs:
+
+- **The app**: Linux, Node 26.13.1 or newer, the repository's files with `npm ci --omit=dev`, start command `npm run admin`. It listens on the platform's `PORT`. Deploy it from the same commit as the station: whichever starts first applies the database's migrations.
+- **Web sockets on**, **Always On**, and **one instance**: the station's link and the page's events meet in the process's memory.
+- **App Service Authentication** as in the section above, with `/api/station/link` as an excluded path (`globalValidation.excludedPaths`): the station has no browser to sign in with, and the admin checks its token itself.
+- **A managed identity** that reads and writes the same PostgreSQL (`FM_DATABASE_AUTH=entra` and its variables, as on the VM) and reads the storage account's `library` container.
+
+The admin's variables, besides the Entra ones above and the database's:
+
+```
+FM_STATION_ID=mar-de-ajo
+FM_STATION_IDENTITIES=<object id of the station's managed identity>=mar-de-ajo
+FM_ADMIN_AUDIENCE=api://<the admin's client id>
+FM_STORAGE_ACCOUNT=<the library's storage account>
+```
+
+`FM_STATION_IDENTITIES` takes several pairs separated by commas; two stations of one machine repeat its object id. Empty, no station may connect. The process holds no Anthropic, YouTube or stream credential, ignores `FM_ALLOW_LOCAL_UNTIL`, and refuses to start, saying why, without a complete `entra` identity, a readable `FM_STATION_IDENTITIES` or its database.
+
+The station's variables, in `/etc/diluxone/secrets.env` or the container's environment:
+
+```
+FM_ADMIN_URL=wss://<the admin's host>
+FM_ADMIN_AUDIENCE=api://<the admin's client id>
+```
+
+Each station is in one of two cases, and its log says which at start:
+
+- **With `FM_ADMIN_URL`**: no control page, no route and no emergency door on the station, only the scene's two ports on `127.0.0.1` and the link out.
+- **Without it** (the VM, the home target and the container as they are today): the station serves its own control center on `127.0.0.1` behind its identity source, and the log says "the admin is still local". Nothing changes until you set the variable.
+
+Half a configuration is refused: `FM_ADMIN_URL` without `FM_ADMIN_AUDIENCE`, or with an address that is not a bare `wss://` origin (no path, no user, no slash at the end), stops the start naming what is missing. The station never serves the page instead.
+
+**Moving a station**, once its settings are in the database (it started at least once since #597: an admin that starts first on an empty database writes the defaults, and the old `settings.json` would no longer be imported):
+
+1. Start the admin and sign in: every page loads, and the top bar says the station is not connected.
+2. Set the two variables on the station and restart `fm-round@<station>`. Its log says `"admin_link":{"state":"connected"}` and the top bar changes within seconds. From then on the station listens only on the scene's two ports on `127.0.0.1`, so the Cloudflare tunnel or `tailscale serve` to 8083 answers nothing and can be removed.
+3. If the link is refused, Seguridad shows why ("Conexión rechazada: no es una radio permitida"): the audience, the tenant, or the object id missing from the list.
+
+Going back is removing the two variables and restarting `fm-round@<station>`: the station serves its own control center again. The link's traffic is mostly the on-air picture, a small JPEG every 2 s: of the order of 1 to 2 GB a day out of the station, an estimate from its size, not a measure.
+
 ## Container: any machine with Docker
 
 The same radio in one image (#505), for a host that runs containers (an App Service for containers, a container platform, any machine with Docker), next to the VM and home targets, which stay as they are. The `Dockerfile` builds Node 26, Xvfb, PulseAudio, ffmpeg, Playwright's Chromium (at the `@playwright/test` version of `package.json`) and the radio's code, copied through an allow-list `.dockerignore`: no `data/`, `.env*`, `secrets.env`, key or token is in the image (`tests/container-image.test.mts`). Everything runs as `diluxone` (uid 10001, no sudo).
@@ -496,7 +538,7 @@ Inside it, `tini` is PID 1 (it forwards the stop signal and reaps what an exited
 
 - **Data**: the radio's files persist on the volume at `/data` (`FM_DATA_DIR`): the library's files, the backups and the YouTube cache (a `settings.json` there is imported once into the database). The records and the settings live in PostgreSQL (#594), the database `FM_DATABASE_URL` names (or `FM_DATABASE_AUTH=entra` with its variables, as on the VM); compose runs one beside the radio, on its own volume `fm-db`. Nothing else in the container needs to survive a restart. In production the container refuses to start with no database configured, with the reason in its log. A bind mount must be writable by uid 10001 (`chown -R 10001:10001 <dir>`); a named volume already is.
 - **Secrets**: only from the environment the host sets (`FM_DATABASE_URL`, `ANTHROPIC_API_KEY`, the YouTube credentials, `YT_STREAM_KEY`, the admin identity's variables). With no `YT_STREAM_KEY` the stream encodes to a null sink; with no API key the autopilot plays. The supervisor never prints the environment. The controller gets the host's whole environment, since it uses the stream keys too (a recreated broadcast is bound to `YT_STREAM_KEY`'s stream, and Transmisión refuses a key that is not loaded); the stream gets only the two stream keys besides its own slots; the display, PulseAudio, the scene and the kiosk get no secret.
-- **The admin identity**: the control center and the scene listen on `127.0.0.1` inside the container, behind the admin guard, with its one identity source (`FM_ADMIN_IDENTITY`). In production the container refuses to start without a complete one, with the reason in its log: Cloudflare needs both `FM_CF_ACCESS_TEAM_DOMAIN` and `FM_CF_ACCESS_AUD`, Tailscale at least one login in `FM_TS_ALLOWED_LOGINS`, and never both. No port is published: an admin comes in through a tunnel that shares the container's network namespace (compose's `tunnel` profile with `cloudflared`; an App Service sidecar or a Kubernetes pod shares localhost the same way), so the guard still sees loopback and no tunnel token is in the radio's image.
+- **The admin identity**: the control center and the scene listen on `127.0.0.1` inside the container, behind the admin guard, with its one identity source (`FM_ADMIN_IDENTITY`). In production the container refuses to start without a complete one, with the reason in its log: Cloudflare needs both `FM_CF_ACCESS_TEAM_DOMAIN` and `FM_CF_ACCESS_AUD`, Tailscale at least one login in `FM_TS_ALLOWED_LOGINS`, and never both. A station whose admin runs on its own (`FM_ADMIN_URL` and `FM_ADMIN_AUDIENCE`, the section above) serves no control center and needs no identity source. No port is published: an admin comes in through a tunnel that shares the container's network namespace (compose's `tunnel` profile with `cloudflared`; an App Service sidecar or a Kubernetes pod shares localhost the same way), so the guard still sees loopback and no tunnel token is in the radio's image.
 - **Health**: the controller writes `FM_RUN_DIR/<station>/health.json` every 10 s (`/run/diluxone/mar-de-ajo/health.json` in the image; on a host each station writes its own, where its env file sets `FM_RUN_DIR`) (when, whether a scene is connected and the music's state, nothing else); the image's `HEALTHCHECK` (`infra/container/healthcheck.ts`) passes while it and the on-air frame are younger than 30 s.
 - **Chromium's sandbox**: Docker's default seccomp profile refuses the user namespaces Chromium's sandbox needs, so the kiosk would abort. Run the image with `--security-opt seccomp=infra/container/seccomp-chromium.json` (compose does), which allows them and still refuses what the radio never needs (kernel modules, mounts, ptrace, the keyring, bpf, reboot), never with `--no-sandbox`. Chromium also needs a larger `/dev/shm` (`--shm-size 1g`).
 

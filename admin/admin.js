@@ -126,8 +126,10 @@
     const door = s.localDoor;
     if (door && door.until > Date.now()) cards.push(homeCard("door", door));
     const h = s.health || { sceneConnected: false, chat: { source: "none", connected: false } };
-    cards.push(homeCard("stream", { connected: h.sceneConnected }));
-    cards.push(homeCard("music", h.music));
+    // The admin on its own (#598): with its station away, the cards only the radio can fill are left out.
+    if (s.station) cards.push(homeCard("station", s.station));
+    const radioHere = !s.station || s.station.connected;
+    if (radioHere) cards.push(homeCard("stream", { connected: h.sceneConnected }), homeCard("music", h.music));
     // Composing against "Temas ya creados" (#569): the reason, as a line of its own.
     if (h.musicSource && h.musicSource.reason) cards.push(homeCard("musicSource", h.musicSource));
     // The library's sync (#596): storage the radio cannot reach; it keeps playing what is on its disk. Counts only.
@@ -143,7 +145,7 @@
     const b = s.brain;
     cards.push(homeCard("claude", { on: Boolean(b && b.on), line: app.brainLine(b), scheduled: s.settings.brain.schedule.enabled }));
     const mode = (s.sceneState && s.sceneState.mode) || (s.lastReport && s.lastReport.mode) || "normal";
-    cards.push(homeCard("autopilot", { active: mode === "autopilot" }));
+    if (radioHere) cards.push(homeCard("autopilot", { active: mode === "autopilot" }));
     cards.push(homeCard("security", securityToday));
     const t = s.usage && s.usage.today;
     if (t) cards.push(homeCard("usage", t));
@@ -151,8 +153,8 @@
     const music = s.settings.music;
     if (music) cards.push(homeCard("musicToday", { model: music.model, composer: s.usage && s.usage.composerToday }));
     if (s.visits) cards.push(homeCard("visits", s.visits));
-    cards.push(homeCard("nextPass", { running: s.running, nextAt: s.nextAt, blockLine: app.blockLine(s.block), round: s.lastReport && s.lastReport.round }));
-    if ("publicFeed" in h) cards.push(homeCard("feed", h.publicFeed));
+    if (radioHere) cards.push(homeCard("nextPass", { running: s.running, nextAt: s.nextAt, blockLine: app.blockLine(s.block), round: s.lastReport && s.lastReport.round }));
+    if ("publicFeed" in h && radioHere) cards.push(homeCard("feed", h.publicFeed));
     if (s.deploy) cards.push(homeCard("deploy", s.deploy));
     if (s.storage) cards.push(homeCard("storage", s.storage));
 
@@ -328,7 +330,7 @@
   }
   function renderMonitorInfo() {
     const s = app.state;
-    $("monitor-status").textContent = s.running ? "· Claude está decidiendo…" : `· próxima pasada en ${ui.countdown(s.nextAt - Date.now())}`;
+    $("monitor-status").textContent = s.station && !s.station.connected ? "· la radio no está conectada" : s.running ? "· Claude está decidiendo…" : `· próxima pasada en ${ui.countdown(s.nextAt - Date.now())}`;
     const r = s.lastReport;
     const box = $("monitor-round");
     if (!r) {
@@ -1024,11 +1026,12 @@
     for (const b of document.querySelectorAll("[data-billing]")) b.setAttribute("aria-checked", String(b.dataset.billing === a.billing));
     for (const span of document.querySelectorAll("[data-cred]")) {
       const c = a.credentials[span.dataset.cred];
-      span.className = `cred ${c.present ? "ok" : "missing"}`;
-      span.textContent = c.present ? "✔ Clave cargada" : "✖ Falta la clave";
+      // null: only the radio knows its keys, and it is not connected (#598).
+      span.className = `cred ${c.present ? "ok" : c.present === null ? "" : "missing"}`;
+      span.textContent = c.present ? "✔ Clave cargada" : c.present === null ? "Sin datos: la radio no está conectada" : "✖ Falta la clave";
     }
     // The variables' names only under "Detalles técnicos", never their values.
-    $("account-tech-list").replaceChildren(...Object.entries(a.credentials).map(([k, c]) => el("li", "", `${BILLING[k] || k}: ${c.name} (${c.present ? "cargada" : "falta"})`)));
+    $("account-tech-list").replaceChildren(...Object.entries(a.credentials).map(([k, c]) => el("li", "", `${BILLING[k] || k}: ${c.name} (${c.present ? "cargada" : c.present === null ? "sin datos" : "falta"})`)));
   }
   function setupAccount() {
     for (const b of document.querySelectorAll("[data-billing]")) {
@@ -1675,7 +1678,7 @@
     const tech = $("config-tech");
     tech.replaceChildren();
     for (const [k, v] of [
-      ["Comando", c.mode === "development" ? "npm run dev" : "npm run control"],
+      ["Comando", c.command || (c.mode === "development" ? "npm run dev" : "npm run control")],
       ["Puerto de la escena", c.scenePort],
       ["Puerto del WebSocket", c.wsPort],
     ]) tech.append(el("dt", "", k), el("dd", "", String(v ?? "—")));
@@ -1688,7 +1691,7 @@
       ? [
           ["Tamaño", `${ui.megabytes(db.bytes)}${db.over ? " (pasó el aviso)" : ""}`],
           ["Aviso al pasar", `${n(db.warnMb)} MB`],
-          ["Última copia", db.lastBackup ? `${ui.dateTime(db.lastBackup.at)} · ${ui.megabytes(db.lastBackup.bytes)}` : "todavía ninguna"],
+          ["Última copia", db.lastBackup ? `${ui.dateTime(db.lastBackup.at)} · ${ui.megabytes(db.lastBackup.bytes)}` : db.lastBackup === undefined ? "la hace la radio, que no está conectada" : "todavía ninguna"],
         ]
       : [["Estado", "—"]];
     for (const [k, v] of rows) dl.append(el("dt", "", k), el("dd", "", v));
@@ -1868,6 +1871,7 @@
     window.FMScreenMessages.init(app);
     if (window.FMBeachSettings) window.FMBeachSettings.init(app);
     if (window.FMOnAirSettings) window.FMOnAirSettings.init(app);
+    if (window.FMHolidaySettings) window.FMHolidaySettings.init(app);
     if (window.FMListening) window.FMListening.init(app);
     setupPedidos();
     setupSecurity();

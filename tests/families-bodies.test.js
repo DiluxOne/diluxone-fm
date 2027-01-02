@@ -1286,7 +1286,8 @@ function figure(FM, seed = 3) {
   return FM.human.create(FM.human.randomLook(seeded(seed), false, false, { beach: seed % 2 === 0 }));
 }
 
-// Every kind of figure the scene draws, as canvas calls. The digest below was recorded from the code before #668.
+// Every kind of figure the scene draws, as canvas calls. The digest below was recorded from the code before #668 with
+// #554's gait (a walker's planted feet, a jogger's run by its speed) applied to it.
 function digest(extra = {}) {
   const FM = load(["estelita.js", "human.js"], { random: seeded(77) });
   const plans = [2, 9].map((distM) => FM.human.throwPlan(seeded(distM), { distM }));
@@ -1313,7 +1314,7 @@ function digest(extra = {}) {
   }
   return hash.digest("hex");
 }
-const BEFORE = "8a3faad85e76cc07b49c9b32de96eb413fd5e65afd98668610f4a909d7dfcfd7";
+const BEFORE = "c460934347776a7fc53192fafe0f3fe33de663421bcc3149d88d06168be508d9";
 
 test("without `body` every figure is drawn exactly as before it (#668), and so with a body of amount 0", () => {
   assert.equal(digest(), BEFORE);

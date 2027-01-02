@@ -332,6 +332,31 @@
     "control:estelita-liveliness-save": [
       "C4 (#556): Al aire sets how lively Estelita is on her own, live on the scene, kept after a reload and audited"
     ],
+    "control:holiday-color": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
+    ],
+    "control:holiday-defaults": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
+    ],
+    "control:holiday-enabled": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was"
+    ],
+    "control:holiday-from": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was",
+      "#699 C6, C7, C8: older settings start with no banner, a bad banner is refused and changes nothing, and a scene that connects again shows it the same"
+    ],
+    "control:holiday-save": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was",
+      "#699 C6, C7, C8: older settings start with no banner, a bad banner is refused and changes nothing, and a scene that connects again shows it the same"
+    ],
+    "control:holiday-texts": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was",
+      "#699 C6, C7, C8: older settings start with no banner, a bad banner is refused and changes nothing, and a scene that connects again shows it the same"
+    ],
+    "control:holiday-to": [
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was",
+      "#699 C6, C7, C8: older settings start with no banner, a bad banner is refused and changes nothing, and a scene that connects again shows it the same"
+    ],
     "control:home-silent-defaults": [
       "#531 C3: Inicio's cards link to their page and the chat card saves the silence warning"
     ],
@@ -844,7 +869,8 @@
       "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn",
       "C8: a person sent from the Laboratorio crosses to the other side past a family making a castle, with a screenshot before, beside and past them",
       "C6: with the family there a visit sent from the Laboratorio starts and pauses the beach's turn, nobody else comes, and it resumes once the visit is over",
-      "C5: a play visit throws with the whole body; Estelita looks at the ball before it leaves and brings it back"
+      "C5: a play visit throws with the whole body; Estelita looks at the ball before it leaves and brings it back",
+      "C6: Alguien hacia Estelita walks at her on her row, curves round her asleep and goes on, with screenshots before, beside and after her"
     ],
     "control:ui.js:drawer:\"Cerrar\"": [
       "C6: Registros filters by date, text and outcome, pages with Siguiente and Anterior, and opens a round in its drawer",
@@ -994,6 +1020,12 @@
       "a greeting to Estelita through the fake YouTube shows as a bubble at the bottom right (#514 C4)",
       "a greeting to Estelita has her react in the scene: FM.debug reports it while she is awake (#514 C4)"
     ],
+    "overlay:#holiday-banner": [
+      "#690 C2: the holiday banner sits under the weather line, as wide as the pill, and its text moves left",
+      "#690 C3: with no weather reading the holiday banner sits right under the pill, where the weather line would",
+      "#692 C5: Cartel de fiesta puts two texts on the scene in their color with no reload, and Deshacer takes it back to what it was",
+      "#699 C6, C7, C8: older settings start with no banner, a bad banner is refused and changes nothing, and a scene that connects again shows it the same"
+    ],
     "overlay:#live": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
       "no persistent overlay element covers the sun or the moon without fading out (C2)"
@@ -1006,7 +1038,8 @@
     ],
     "overlay:#stage": [
       "viewers post on YouTube → a round runs → the scene changes → the bot answers once on YouTube (C3)",
-      "a viewer asks Estelita to sleep on YouTube and the scene does it at once, with no pass; the vote shows no count of hers (#619)"
+      "a viewer asks Estelita to sleep on YouTube and the scene does it at once, with no pass; the vote shows no count of hers (#619)",
+      "C6 (#697): \"Estelita, jugá con otro perro\" in the chat starts a visit with a dog on the beach, and the vote's count does not change"
     ],
     "overlay:#strip": [
       "with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)",

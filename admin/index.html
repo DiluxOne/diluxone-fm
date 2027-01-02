@@ -17,6 +17,8 @@
         <a href="#/inicio" data-view="admin"><span class="long">Administración</span><span class="short">Admin</span></a>
         <a href="#/laboratorio" data-view="lab"><span class="long">Laboratorio</span><span class="short">Lab</span></a>
       </nav>
+      <!-- The admin on its own (#598): the station this page looks at and whether it is connected -->
+      <span id="station-tag" class="badge station-tag" hidden><span class="dot"></span><span id="station-name" class="station-name"></span><span id="station-link" class="station-link"></span></span>
       <span id="env-tag" class="env-tag" title="Entorno de este proceso">…</span>
     </div>
   </header>
@@ -47,6 +49,7 @@
     </nav>
 
     <main id="content" class="content" tabindex="-1">
+      <p id="station-note" class="station-note" role="status" hidden></p>
       <!-- Inicio -->
       <section class="page" data-page="inicio" hidden>
         <div class="page-head">
@@ -559,6 +562,38 @@
           </div>
           <div class="btn-row"><button id="beach-save" class="btn primary" type="button" disabled>Guardar</button> <button id="beach-defaults" class="btn" type="button">Valores de fábrica</button></div>
           <p id="beach-saved" class="muted" aria-live="polite"></p>
+        </div>
+        <div class="card" id="holiday-settings">
+          <h2>Cartel de fiesta</h2>
+          <p class="muted">Un texto chico arriba a la derecha, debajo del clima, que pasa de derecha a izquierda. Sale solo en los días elegidos y después se va solo. Los cambios llegan al aire al guardar.</p>
+          <label class="check"><input id="holiday-enabled" type="checkbox"> <span><b>Mostrar el cartel</b><br><span class="muted">Para prenderlo hacen falta al menos un texto y los dos días.</span></span></label>
+          <div class="field">
+            <label for="holiday-texts">Textos, uno por línea</label>
+            <textarea id="holiday-texts" class="input" rows="5" aria-describedby="holiday-texts-note"></textarea>
+            <p id="holiday-texts-note" class="muted">Hasta 5 textos de 40 caracteres cada uno, sin enlaces, artistas ni promociones. Salen uno detrás del otro.</p>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="holiday-color">Color</label>
+              <select id="holiday-color">
+                <option value="dorado">Dorado</option>
+                <option value="celeste">Celeste</option>
+                <option value="rosa">Rosa</option>
+                <option value="verde">Verde</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="holiday-from">Primer día</label>
+              <input id="holiday-from" type="date">
+            </div>
+            <div class="field">
+              <label for="holiday-to">Último día (inclusive)</label>
+              <input id="holiday-to" type="date">
+            </div>
+          </div>
+          <div class="btn-row"><button id="holiday-save" class="btn primary" type="button" disabled>Guardar</button> <button id="holiday-defaults" class="btn" type="button">Valores de fábrica</button></div>
+          <p id="holiday-saved" class="muted" aria-live="polite"></p>
+          <p id="holiday-now"></p>
         </div>
         <div class="card" id="yt-live-settings">
           <h2>YouTube</h2>
@@ -1373,6 +1408,7 @@
   <script src="screen-messages.js"></script>
   <script src="beach-settings.js"></script>
   <script src="onair-settings.js"></script>
+  <script src="holiday-settings.js"></script>
   <script src="listening.js"></script>
   <script src="lab.js"></script>
   <script src="live-events.js"></script>
