@@ -836,6 +836,15 @@ test("C1 (#462): a track that starts reports at once, and again as soon as its f
   assert.equal(states().at(-1).instruments.length, 3);
 });
 
+test("the feet on the sand can be read only after a development hello (#703)", () => {
+  const dev = connected("development", { Tone: fakeTone().Tone });
+  dev.estelita.feet = [{ id: "estelita:fl", X: 1, Z: 9, down: true }];
+  dev.life.feet = [{ id: "person:4:left", X: 2, Z: 9, down: false }];
+  assert.deepEqual(plain(dev.FM.devProbe.feet()), [{ id: "estelita:fl", X: 1, Z: 9, down: true }, { id: "person:4:left", X: 2, Z: 9, down: false }], "Estelita's and everyone's");
+  const prod = connected("production", { Tone: fakeTone().Tone });
+  assert.equal(prod.FM.devProbe, undefined);
+});
+
 test("C1 (#462): the music probe exists only after a development hello", () => {
   const { Tone } = fakeTone();
   const dev = connected("development", { Tone });

@@ -146,6 +146,58 @@ test("a small turn is a look: a visitor's feet stay and the head follows her", (
   assert.ok(Math.abs(wrap(e.heading - from) - rad(30)) < 0.05, "then the whole of them");
 });
 
+// Whole visits, from the visitor coming in to them gone: whenever Estelita or the visitor is on the spot, turning or
+// not, nothing of theirs on the ground slides. Frames of 33 ms and of 83 ms, as a busy machine has them.
+for (const kind of ["greet", "treat", "pet", "play"]) {
+  test(`a whole visit (${kind}): neither her paws nor the visitor's feet slide while they stand`, () => {
+    for (const [seed, fps] of [[1, 30], [4, 30], [7, 12]]) {
+      const FM = load(["estelita.js", "human.js", "life.js"], { random: seeded(seed), beach: true });
+      const life = FM.life.create({ random: seeded(seed + 50) });
+      FM.life.setDensity(0);
+      const dog = FM.estelita.create({ random: seeded(seed + 90) });
+      const env = { ...ENV, life };
+      const ctx = fakeContext();
+      const last = {};
+      const turned = {};
+      let held = {}; // who is on the spot: the frames of their feet since they came to it
+      let low = -Infinity; // when she was last sitting or lying: getting up has a move of its own
+      let came = false;
+      const check = (who) => {
+        for (const [id, { worst }] of Object.entries(slides(held[who] || []))) assert.ok(worst <= 0.02, `${kind}, seed ${seed}, ${fps} fps: ${id} slid ${(worst * 100).toFixed(1)} cm`);
+        delete held[who];
+      };
+      for (let i = 0; i < 120 * fps; i++) {
+        const t = ((i + 1) * 1000) / fps;
+        if (i === 0) FM.life.interaction({ kind, name: "Ana" });
+        dog.update(1 / fps, t, env);
+        life.update(1 / fps, t, env, dog.info());
+        dog.draw(ctx, t, env);
+        for (const layer of ["back", "front"]) life.draw(ctx, t, env, layer, dog.position[1]);
+        came = came || life.entities.some((e) => e.visit);
+        if (came && !life.entities.some((e) => e.visit)) break;
+        const her = dog.sample();
+        if (!["stand", "alert"].includes(her.still)) low = t;
+        const feet = [...dog.feet(), ...life.feet()];
+        for (const b of life.bodies()) {
+          const who = b.kind === "estelita" ? "estelita" : `person:${b.id}`;
+          const e = b.kind === "estelita" ? her : b;
+          const was = last[who];
+          last[who] = { x: e.x, y: e.y, heading: e.heading };
+          if (!was || (who === "estelita" && t - low < 1300) || Math.hypot(e.x - was.x, e.y - was.y) > 0.1) {
+            check(who);
+            continue;
+          }
+          turned[who] = (turned[who] || 0) + Math.abs(wrap(e.heading - was.heading));
+          (held[who] = held[who] || []).push(feet.filter((f) => f.id.startsWith(`${who}:`)));
+        }
+      }
+      for (const who of Object.keys(held)) check(who);
+      assert.equal(Object.keys(turned).length, 2, `${kind}, seed ${seed}: she and the visitor`);
+      assert.ok(Object.values(turned).every((a) => a > 0.5), `${kind}, seed ${seed}: both turned on the spot, ${Object.values(turned).map((a) => a.toFixed(1))} rad`);
+    }
+  });
+}
+
 test("coming to a stop and walking off, no foot jumps and the feet end side by side", () => {
   const FM = load(["estelita.js", "human.js"], { random: seeded(4) });
   const H = 1.7 / FM.estelita.UNIT_M;

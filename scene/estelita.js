@@ -82,7 +82,7 @@
   // Her steps while she turns on the spot (#707): each paw stays where it stands on the sand, and one diagonal pair
   // at a time lifts and swings to where it will stand for the way she faces as it lands, a little ahead of the turn.
   const PIVOT_SPEED = 4; // units/s: slower than this she turns on the spot, with no walk to carry her paws
-  const PIVOT_ON = 0.05; // rad/s from which a turn takes steps
+  const PLANT_SPEED = 16; // units/s: and up to this, creeping or coming to a stop, her paws go step by step too (#703)
   const PIVOT_SWING_S = 0.16; // seconds a pair is in the air
   const PIVOT_DOWN_S = 0.11; // seconds with her four paws on the sand before the other pair goes: steps, not a shuffle
   const PIVOT_LEAD_S = 0.16; // how far ahead of the turn a pair lands, so it stands about as long ahead as behind
@@ -91,7 +91,6 @@
   const PIVOT_FADE_S = 0.25; // from the planted paws into a walk or another pose
   const PIVOT_REACH = 45; // units: a paw further than this from its place (she was pushed away) is let go
   const PIVOT_TWIST = 0.62; // radians a body may turn over a paw on the sand: then it waits for it to step (#703)
-  const DOG_PIVOT_SPEED = 16; // units/s: the other dogs come to a stop more slowly, turning as they do
   const DOG_PACE = 0.75; // the other dogs are quicker on their feet: their steps take this much of her time
   // Turning on the spot, for her, the other dogs and the people (#703): from START_TURN (35°) off their way they turn
   // to it before they walk; once facing someone, or something, they stay until it is over TURN_KEEP (20°) off.
@@ -438,11 +437,12 @@
   ];
 
   // Keeps a dog's paws planted while it turns on the spot (#707). step(dt, pose, still, o) is called every frame with
-  // the pose to draw, the still pose it stands in and o: { free (on its feet, all but stopped), heading, omega, bend,
-  // shoulder, hip (the headings), dx, dz (how far it moved since the last frame, units on the ground) }. It gives the pose back with the paws where they are; a paw is then [f, h, l], l sideways from its leg's plane.
+  // the pose to draw, the still pose it stands in and o: { free (on its feet, all but stopped), heading, omega, shoulder,
+  // hip (the headings), dx, dz (how far it moved since the last frame, units on the ground) }. It gives the pose
+  // back with the paws where they are; a paw is then [f, h, l], l sideways from its leg's plane.
   // feet() tells where each paw of that pose is (#703): { paw, at: [x, z] of its toes, units on the ground from the point
   // under the dog, down: on the sand, from the step or the gait that has it, never from how fast it moves }.
-  // room(side) is how much further the body may turn now toward `side` (+1 or -1) over the paws on the sand (radians).
+  // room(err) is how much further the body may turn now over the paws on the sand (radians), toward the sign of `err`.
   // pace: how long its steps take, as a share of hers.
   function createStepper(pace = 1) {
     const SWING_S = PIVOT_SWING_S * pace;
@@ -463,7 +463,10 @@
     function step(dt, pose, still, o) {
       const facing = (p) => (p.end > 0 ? o.shoulder : o.hip);
       // Where a paw stands for the way the dog will face in `ahead` seconds, and how far it is from there.
-      const home = (p, ahead) => place(p, still[p.key][0], p.plane, o.heading + o.omega * ahead + p.end * 0.5 * turnBend(o.omega));
+      const pace = dt > 0 ? Math.hypot(o.dx, o.dz) / dt : 0;
+      const slow = pace > 0 ? Math.min(1, PLANT_SPEED / pace) / dt : 0; // pushed aside in one frame, they step there, no further
+      const v = [o.dx * slow, o.dz * slow];
+      const home = (p, ahead) => place(p, still[p.key][0], p.plane, o.heading + o.omega * ahead + p.end * 0.5 * turnBend(o.omega)).map((x, i) => x + v[i] * ahead);
       const away = (p, ahead) => {
         const to = home(p, ahead);
         return Math.hypot(p.at[0] - to[0], p.at[1] - to[1]);
@@ -484,15 +487,14 @@
         for (const p of paws) p.at = [p.at[0] - o.dx, p.at[1] - o.dz];
       }
       const was = on;
-      on = known && o.free && paws.every((p) => away(p, 0) < PIVOT_REACH)
-        && (Math.abs(o.omega) > PIVOT_ON || paws.some((p) => away(p, 0) > PIVOT_OFF[0]) || (was && (swing !== null || Math.abs(o.bend) > 0.02)));
+      on = known && o.free && paws.every((p) => away(p, 0) < PIVOT_REACH);
 
       if (on) {
         down += dt;
         if (!swing && down > DOWN_S) {
           const far = [pairAway(0), pairAway(1)];
           const pair = far[1] > far[0] ? 1 : 0;
-          if (far[pair] > lerp(PIVOT_OFF[0], PIVOT_OFF[1], clamp01(Math.abs(o.omega) / 0.5))) {
+          if (far[pair] > lerp(PIVOT_OFF[0], PIVOT_OFF[1], clamp01(Math.max(Math.abs(o.omega) / 0.5, Math.hypot(v[0], v[1]) / 8)))) {
             swing = { pair, k: 0, lift: clamp(far[pair] * 0.5, PIVOT_LIFT[0], PIVOT_LIFT[1]) };
             for (const p of paws) p.from = [p.at[0], p.at[1], p.h];
           }
@@ -546,7 +548,8 @@
 
     const feet = () => paws.filter((p) => p.at).map((p) => ({ paw: p.key, at: [p.at[0], p.at[1]], down: p.h < PAW_UP && !(swing && swing.pair === p.pair) }));
 
-    function room(side) {
+    function room(err) {
+      const side = Math.sign(err);
       if (!free) return Infinity;
       return Math.min(...paws.filter((p) => !(swing && swing.pair === p.pair)).map((p) => {
         const own = Math.atan2(p.plane, STAND[p.key][0] + TOE_AHEAD); // where it stands on the body
@@ -2448,7 +2451,7 @@
       const hopping = hopK >= 0 && hopK < 1;
       const standing = upright() && dog.still.name !== "bow" && !hopping && !dog.picking && stoop <= 0.001 && (!fx || fx === "look_far.look");
       dog.pose = pose = stepper.step(dt, pose, dog.stillPose, {
-        free: standing && dog.speed < PIVOT_SPEED, heading: dog.heading, omega: dog.omega, bend: dog.bend.x, shoulder: v.shoulderHeading, hip: v.hipHeading,
+        free: standing && dog.speed < PLANT_SPEED, heading: dog.heading, omega: dog.omega, shoulder: v.shoulderHeading, hip: v.hipHeading,
         dx: (dog.x - plantedAt[0]) / s, dz: (dog.y - plantedAt[1]) / (K * s),
       });
       plantedAt = [dog.x, dog.y];
@@ -2838,7 +2841,7 @@
       const s = scaleAt(at[1]) * scale;
       const onFeet = !LOW[want] && want !== "bow" && st.still.k >= (LOW[st.still.was] || st.still.was === "bow" ? 1 : 0);
       pose = st.pose = stepper.step(dt, st.pose, st.stillPose, {
-        free: onFeet && !o.pickup && speed < DOG_PIVOT_SPEED, heading: o.heading, omega: o.omega || 0, bend: st.bend.x, shoulder: v.shoulderHeading, hip: v.hipHeading,
+        free: onFeet && !o.pickup && speed < PLANT_SPEED, heading: o.heading, omega: o.omega || 0, shoulder: v.shoulderHeading, hip: v.hipHeading,
         dx: (at[0] - from[0]) / s, dz: (at[1] - from[1]) / (K * s),
       });
       plantedAt = at;
@@ -2917,7 +2920,7 @@
 
     return {
       update, draw, drawShadow, scale, mouthAt,
-      // How much further it may turn on the spot now toward a side (radians), and where its paws are on the sand, drawn
+      // How much further it may turn on the spot now (radians), toward the sign of what it is given, and where its paws are on the sand, drawn
       // at (x, y) with s pixels per shared unit: [{ id, X, Z, down }] (#703).
       room: stepper.room,
       feet: (id, x, y, s) => pawsOnSand(stepper, id, x, y, s * scale),

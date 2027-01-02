@@ -1375,7 +1375,7 @@
         }
       }
       // On the spot, no further than its paws on the sand allow before they step.
-      const most = d.rig.room(Math.sign(omega)) / Math.max(dt, 1e-6);
+      const most = d.rig.room(omega) / Math.max(dt, 1e-6);
       omega = clamp(omega, -most, most);
       d.heading += omega * dt;
       d.vx = lerp(d.vx || 0, speed, 1 - Math.exp(-dt * 5));

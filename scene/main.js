@@ -132,6 +132,9 @@
         silentDb: FM.director.SILENT_DB,
         instruments: () => instrumentsNow(),
         genre: () => ({ genre: state.target.genre, style: state.target.style || null, vibe: state.target.vibe }),
+        // Every paw and foot on the sand as the last frame has them (#703, e2e/standing-turns.spec.ts): [{ id, X, Z,
+        // down }], in meters on the ground. Ids, no names.
+        feet: () => [...estelita.feet(), ...life.feet()],
       };
     } else {
       delete FM.debug;

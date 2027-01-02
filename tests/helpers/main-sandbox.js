@@ -163,6 +163,7 @@ function mainSandbox(options = {}) {
     create: record("life.create", () => ({
       update: record("life.update"),
       draw: record("life.draw"),
+      feet: () => life.feet || [],
       obstacles: () => life.obstacles,
       get stuck() {
         return life.stuck;
@@ -181,6 +182,7 @@ function mainSandbox(options = {}) {
   FM.estelita = {
     create: () => ({
       info: () => estelita.info,
+      feet: () => estelita.feet || [],
       get position() {
         return estelita.position;
       },

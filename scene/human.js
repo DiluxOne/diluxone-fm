@@ -463,7 +463,8 @@
       crouched = o.crouch > CROUCHED;
       if (dt > 0) {
         const k = 1 - Math.exp(-dt * 10);
-        v = [lerp(v[0], o.dx / dt, k), lerp(v[1], o.dz / dt, k)];
+        const slow = Math.min(1, PLANT_OUT / Math.max(Math.hypot(o.dx, o.dz) / dt, 1e-9)) / dt; // put aside in one frame: no pace
+        v = [lerp(v[0], o.dx * slow, k), lerp(v[1], o.dz * slow, k)];
       }
       if (o.air) {
         const k = 1 - Math.exp(-dt * 10);
