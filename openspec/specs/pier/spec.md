@@ -10,7 +10,7 @@ The scene SHALL draw every pile and every bottom beam with no stain, rust, damp 
 
 #### Scenario: What is kept of the piles and the beams
 - **WHEN** the fixed parts of the pier are drawn
-- **THEN** the foot of each row in the sea has no mark, and in the other parts every mark is on the front of a block
+- **THEN** the foot of each row in the sea has no mark, and neither do the other parts, where the rest of the piles and the beams on the sand are
 - **TEST** tests/pier-shape.test.js::C2 (#705): what is kept of the piles and the bottom beams is clean concrete, with no mark on it
 
 #### Scenario: A minute of calm, rough and the roughest sea
@@ -18,6 +18,19 @@ The scene SHALL draw every pile and every bottom beam with no stain, rust, damp 
 - **THEN** each pile has one band from the water up to 0.18 m over it, level and as high on both piles, the beam has its own while it is out of the water, and no crest's band is cut
 - **TEST** tests/pier-shape.test.js::C2 (#705): the only mark on a row in the sea is the water's band, even, as high on both piles, and no crest cuts it
 - **TEST** e2e/pier-shape.spec.ts::C2 (#705): the piles of the first row in the sea are one color over the water's band, and darker inside it
+
+### Requirement: The blocks and the girder are clean concrete
+The scene SHALL draw the blocks on the piles and the girder along the deck with no stain, rust streak, drip or moss, in any light and wet or dry: the pier has the real one's shape, and its wear is not copied.
+
+#### Scenario: Every fixed part by day, at sunset, at night and wet
+- **WHEN** the fixed parts of the pier are drawn in each of those moments
+- **THEN** none of them has a mark that lets the concrete show through
+- **TEST** tests/pier-shape.test.js::C1 (#706): no fixed part of the pier has a stain, a rust streak, a drip or moss, by day, at sunset, at night or wet
+
+#### Scenario: The nearest block and the near girder in the browser
+- **WHEN** the scene draws the pier by day
+- **THEN** the front of the nearest whole block is one flat color, and the face of the near girder keeps its color from top to bottom
+- **TEST** e2e/pier-shape.spec.ts::C1 (#706): the front of the nearest whole block is one flat color, and the near girder one from top to bottom
 
 ### Requirement: The pier keeps its place and its size
 The scene SHALL draw the piles, the blocks, the bottom beams, the railing's posts and the lamps at one fixed geometry in meters, the one the walkers and the dogs steer around.

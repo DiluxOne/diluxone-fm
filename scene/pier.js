@@ -1,9 +1,9 @@
 // The Mar de Ajó fishing pier (opened in 1936, 270 m of reinforced concrete, the longest in La Costa) and the
 // people fishing on it. Everything is built in meters and projected with the shared camera (scene/space.js): a tall
 // deck on round piles that lean outward like an A, a big square block on top of each and a thick beam joining the two
-// of each row at the bottom, running straight out to sea along the left edge of the frame. The piles and the bottom
-// beams are clean concrete, with only the dark band the water leaves on them; the blocks and the girder have stains and
-// drips. On the deck's edge, a railing of whitewashed posts with a pipe, and the lamp posts. Its landward start is out of
+// of each row at the bottom, running straight out to sea along the left edge of the frame. Its shape is the real one's;
+// its wear is not copied: the concrete is clean, with only the dark band the water leaves on the piles and the bottom
+// beams. On the deck's edge, a railing of whitewashed posts with a pipe, and the lamp posts. Its landward start is out of
 // the frame, so the beach (and whoever walks on it) passes under the deck, between the piles: the piles standing on the
 // sand are sorted by depth with the figures (FM.pier.near), and are footprints the walkers and the dogs steer around.
 //
@@ -150,72 +150,6 @@
   const WET_BAND = { color: "#14202a", alpha: 0.18 }; // what that band is painted with, the same on the piles and the beam
   const UNDERLAP = 0.05; // m: how far a strip goes up under the back part, so no seam shows
 
-  // ---- the marks of its age -------------------------------------------------------------------------------
-
-  // The same number, 0..1, for the same row, side and mark, always: where each stain is never changes.
-  function hash(row, side, n) {
-    let h = Math.imul(row + 1, 374761393) ^ Math.imul(side + 1, 668265263) ^ Math.imul(n + 1, 1274126177);
-    h = Math.imul(h ^ (h >>> 13), 1103515245);
-    h = Math.imul(h ^ (h >>> 15), 668265263);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  }
-
-  const MARK = {
-    brown: { color: "#8d7350", alpha: 0.26 },
-    gray: { color: "#73706a", alpha: 0.26 },
-    rust: { color: "#8c4a22", alpha: 0.5 },
-  };
-  const across = (u) => Math.max(-1, Math.min(1, u)); // on a block, u goes from -1 to 1 over its width
-
-  // The marks, as polygons of [u, h]: h in meters, u across what they are on. r gives the numbers of the hash in order.
-  const stainAt = (r, kind, u, h, ru, rh) => ({
-    ...MARK[kind],
-    points: Array.from({ length: 14 }, (_, i) => {
-      const a = (i / 14) * Math.PI * 2;
-      const k = 0.75 + 0.25 * r();
-      return [across(u + Math.cos(a) * ru * k), h + Math.sin(a) * rh * k];
-    }),
-  });
-  // A streak that runs down from h, thinner and thinner.
-  const streakAt = (r, kind, u, h, length, w) => {
-    const bend = (r() - 0.5) * w;
-    return { ...MARK[kind], points: [[u - w, h], [u + w, h], [u + w * 0.5 + bend, h - length * 0.4], [u + w * 0.3 + bend, h - length * 0.75], [u + bend, h - length], [u - w * 0.3 + bend, h - length * 0.6], [u - w * 0.6 + bend, h - length * 0.3]] };
-  };
-
-  // What the years left on the blocks and the girder at each drawn row, beside ROWS: made once, at load. The piles and the
-  // bottom beams have none. [{ blocks: [marks of the outer block, of the inner one], drips: marks }], a mark being
-  // { color, alpha, points }; on the girder u is meters along the pier.
-  const MARKS = deepFreeze(ROWS.map((_, row) => {
-    const numbers = (side) => {
-      let n = 0;
-      return () => hash(row, side, n++);
-    };
-    // On the front of a block, clear of the part that shows past the deck's edge (drawFront paints it again, plain).
-    const onBlock = (side) => {
-      const r = numbers(2 + side);
-      return [
-        stainAt(r, r() < 0.5 ? "brown" : "gray", -0.4 + 0.4 * r(), CAP_BOTTOM + 0.3 + 0.15 * r(), 0.3 + 0.2 * r(), 0.14 + 0.1 * r()),
-        streakAt(r, "rust", -0.6 + 0.9 * r(), GIRDER_BOTTOM, 0.35 + 0.4 * r(), 0.04 + 0.05 * r()),
-      ];
-    };
-    const onGirder = () => {
-      const r = numbers(5);
-      return [-1.4, 0, 1.4].map((at, i) => {
-        const mark = streakAt(r, i === 1 ? "rust" : "gray", at + r() - 0.5, UNDER, 0.2 + 0.24 * r(), 0.05 + 0.06 * r());
-        return { ...mark, alpha: mark.alpha * 0.6 };
-      });
-    };
-    return { blocks: [onBlock(0), onBlock(1)], drips: onGirder() };
-  }));
-
-  // Paints marks in the light of the moment. at(u, h): that point of what they are on, on the screen; light: how lit it is.
-  function drawMarks(ctx, C, marks, Z, light, at) {
-    for (const { color, alpha, points } of marks) {
-      ctx.fillStyle = FM.beach.rgba(C.hazed(C.tone(light, C.cast(color)), Z), alpha);
-      quad(ctx, points.map(([u, h]) => at(u, h)));
-    }
-  }
-
   function makeCanvas(w, h) {
     if (typeof document !== "undefined" && document.createElement) {
       const c = document.createElement("canvas");
@@ -244,7 +178,7 @@
     const visibility = 45 + 900 * (1 - wx.fog) ** 2;
     const sun = Array.isArray(P.sun) ? P.sun[2] : 0;
     const cast = (c) => mix(mix(c, "#6b665e", 0.45 * wx.wetness), P.glow, 0.18 * sun * (1 - Math.min(1, Math.abs(light - 0.85) * 4)));
-    const concrete = cast("#d4cdbf");
+    const concrete = cast("#dfd6c4");
     const night = (c) => mix(c, "#1a2238", (1 - light) * 0.95);
     const tone = (k, c) => night(mix(c || concrete, "#000000", 1 - k));
     const hazed = (c, Z) => mix(c, haze, Math.min(0.97, 1 - Math.exp(-Z / visibility)));
@@ -332,7 +266,6 @@
     const k = pile.side === "inner" ? 1 : 0.8;
     const color = (light) => C.hazed(C.tone(light * k), row.Z);
     box(ctx, pile.top.X, row.Z, BLOCK, BLOCK, CAP_BOTTOM, GIRDER_BOTTOM, color(0.72), color(0.9), color(0.42));
-    drawMarks(ctx, C, MARKS[ROWS.indexOf(row)].blocks[row.piles.indexOf(pile)], row.Z, 0.9 * k, (u, h) => project(pile.top.X + (u * BLOCK) / 2, h, row.Z - BLOCK / 2));
   }
 
   // The beam under the deck that joins the two blocks of a row.
@@ -434,7 +367,6 @@
 
     ctx.fillStyle = along(ctx, M.inner, M.deck, C.tone(0.84), C);
     quad(ctx, [project(M.inner, M.deck, M.start), project(M.inner, M.deck, END), project(M.inner, GIRDER_BOTTOM, END), project(M.inner, GIRDER_BOTTOM, M.start)]);
-    ROWS.forEach(({ Z }, i) => drawMarks(ctx, C, MARKS[i].drips, Z, 0.9, (u, h) => project(M.inner, h, Z + u)));
     // A lit drip edge along the top of the slab.
     ctx.fillStyle = along(ctx, M.inner, M.deck, C.tone(0.96), C);
     quad(ctx, [project(M.inner, M.deck, M.start), project(M.inner, M.deck, END), project(M.inner, M.deck - 0.08, END), project(M.inner, M.deck - 0.08, M.start)]);
