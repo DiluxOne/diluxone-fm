@@ -468,6 +468,111 @@ test("C2 (#705): the only mark on a row in the sea is the water's band, even, as
   assert.ok(r + g + b < 150 && a > 0 && a < 1, "darker than the concrete, which shows through");
 });
 
+// The pier in meters as it was before its concrete was cleaned (#705), written by hand and never read from the scene: what
+// makes it prettier moves and resizes nothing. Points are [X, h]; a beam's are on its top edge, a post's is the middle of
+// its foot; lamps are the globes' centers and radii (0.16 m, and 0.7 px at least on the screen: the two farthest).
+const IN_SEA = {
+  piles: [{ side: "outer", top: [-8.05, 3.75], foot: [-8.510442, 0], width: 0.5 }, { side: "inner", top: [-4.55, 3.75], foot: [-4.089558, 0], width: 0.5 }],
+  beam: { from: [-8.510442, 0.15], to: [-4.089558, 0.15], thickness: 0.5 },
+};
+const SHAPE_BEFORE = {
+  rows: [
+    {
+      Z: 2.5,
+      piles: [{ side: "outer", top: [-8.05, 3.75], foot: [-8.482958, 0.223843], width: 0.5 }, { side: "inner", top: [-4.55, 3.75], foot: [-4.179028, 0.728672], width: 0.5 }],
+      beam: { from: [-8.482958, 0.303843], to: [-4.179028, 0.808672], thickness: 0.5 },
+    },
+    {
+      Z: 7,
+      piles: [{ side: "outer", top: [-8.05, 3.75], foot: [-8.488895, 0.175485], width: 0.5 }, { side: "inner", top: [-4.55, 3.75], foot: [-4.170165, 0.656494], width: 0.5 }],
+      beam: { from: [-8.488895, 0.255485], to: [-4.170165, 0.736494], thickness: 0.5 },
+    },
+    { Z: 11.5, piles: IN_SEA.piles, beam: { from: [-8.510442, 0.08], to: [-4.089558, 0.08], thickness: 0.5 } },
+    ...[16, 20.5, 25, 29.5, 34, 38.5, 43, 47.5, 52, 56.5, 61, 65.5, 70, 74.5].map((Z) => ({ Z, ...IN_SEA })),
+  ],
+  posts: [
+    ...[10, 13, 16, 19, 22, 25, 28].map((Z) => ({ Z, foot: [-4.4, 5.4], width: 0.2, height: 1, lamp: false })),
+    { Z: 31, foot: [-4.525, 5.4], width: 0.45, height: 1, lamp: true },
+    ...[34, 37, 40, 43, 46, 49, 52, 55, 58].map((Z) => ({ Z, foot: [-4.4, 5.4], width: 0.2, height: 1, lamp: false })),
+    ...[61, 91, 121, 151, 181, 211, 241, 271.5].map((Z) => ({ Z, foot: [-4.525, 5.4], width: 0.45, height: 1, lamp: true })),
+  ],
+  // On every row: the corners of the front face, half a meter before the row, and of the side toward the beach.
+  blocks: [
+    { side: "outer", front: [[-8.55, 4.6], [-7.55, 4.6], [-7.55, 3.75], [-8.55, 3.75]], back: [[-7.55, 4.6], [-7.55, 3.75]], deep: 0.5 },
+    { side: "inner", front: [[-5.05, 4.6], [-4.05, 4.6], [-4.05, 3.75], [-5.05, 3.75]], back: [[-4.05, 4.6], [-4.05, 3.75]], deep: 0.5 },
+  ],
+  lamps: [
+    ...[31, 61, 91, 121, 151, 181, 211].map((Z) => ({ Z, globe: [-4.9, 9.158], r: 0.16 })),
+    { Z: 241, globe: [-4.9, 9.139125], r: 0.175729 },
+    { Z: 271.5, globe: [-4.9, 9.112437], r: 0.197969 },
+  ],
+};
+
+test("C3 (#705): the piles, the blocks, the beams, the posts and the lamps are where they were, of the same size", () => {
+  const document = fakeDocument();
+  const FM = world({ document });
+  const { FOCAL } = FM.space;
+  const shape = FM.pier.shape();
+  const close = (a, b, what) => assert.ok(Math.abs(a - b) < 2e-6, `${what}: ${a} m, and it was ${b}`);
+  const at = (point, [X, h], Z, what) => {
+    const now = meters(FM, point, Z);
+    close(now.X, X, `${what}, across`);
+    close(now.h, h, `${what}, its height`);
+  };
+  assert.deepEqual([...shape.rows].map((row) => row.Z), SHAPE_BEFORE.rows.map((row) => row.Z));
+  SHAPE_BEFORE.rows.forEach(({ Z, piles, beam }, i) => {
+    const now = shape.rows[i];
+    assert.deepEqual([...now.piles].map((p) => p.side), piles.map((p) => p.side));
+    piles.forEach((pile, j) => {
+      at(now.piles[j].top, pile.top, Z, `the top of the ${pile.side} pile at ${Z} m`);
+      at(now.piles[j].foot, pile.foot, Z, `the foot of the ${pile.side} pile at ${Z} m`);
+      close((now.piles[j].width * Z) / FOCAL, pile.width, `the ${pile.side} pile at ${Z} m is as thick`);
+    });
+    at(now.beam.from, beam.from, Z, `the beam at ${Z} m, at the outer foot`);
+    at(now.beam.to, beam.to, Z, `the beam at ${Z} m, at the inner foot`);
+    close((now.beam.thickness * Z) / FOCAL, beam.thickness, `the beam at ${Z} m is as thick`);
+  });
+  assert.deepEqual([...shape.posts].map(({ Z, lamp }) => [Z, lamp]), SHAPE_BEFORE.posts.map(({ Z, lamp }) => [Z, lamp]));
+  SHAPE_BEFORE.posts.forEach(({ Z, foot, width, height }, i) => {
+    const now = shape.posts[i];
+    at([now.x, now.y], foot, Z, `the post at ${Z} m`);
+    close((now.width * Z) / FOCAL, width, `the post at ${Z} m is as wide`);
+    close((now.height * Z) / FOCAL, height, `the post at ${Z} m is as tall`);
+  });
+
+  // And what is painted is there too: the piles and their beam, the blocks, and the lamps' globes.
+  const near = FM.pier.near();
+  FM.pier.draw(recorder().ctx, FM.beach.PALETTES.day, 1000, 0.5);
+  const kept = document.canvases.map(({ calls }) => ({ calls, points: points(calls) }));
+  const [back, front] = kept;
+  const strips = kept.slice(2, kept.length - near.length);
+  const project = ([X, h], Z) => FM.pier.project(X, h, Z);
+  // Corners written to the sixth decimal of a meter: at 2.5 m from the camera that is far less than hasPoint's hundredth of a pixel.
+  const painted = (part, corners, Z, what) => corners.forEach((corner) => assert.ok(hasPoint(part.points, project(corner, Z)), `${what}: its corner at ${corner}`));
+  SHAPE_BEFORE.rows.forEach(({ Z, piles, beam }, i) => {
+    const { inSea } = shape.rows[i];
+    for (const { side, top: [X, h], width } of piles) {
+      const sprite = near.findIndex((p) => p.Z === Z);
+      const part = side === "outer" || inSea ? back : kept[kept.length - near.length + sprite];
+      if (part !== back && sprite < 0) continue; // out of the frame: not drawn
+      painted(part, [[X - width / 2, h], [X + width / 2, h]], Z, `the top of the ${side} pile at ${Z} m`);
+      const block = SHAPE_BEFORE.blocks.find((b) => b.side === side);
+      painted(part, block.front, Z - block.deep, `the front of the ${side} block at ${Z} m`);
+      painted(part, block.back, Z + block.deep, `the side of the ${side} block at ${Z} m`);
+    }
+    if (!inSea) return;
+    const { from, to, thickness } = beam;
+    painted(strips[i - 3], [from, to, [to[0], to[1] - thickness], [from[0], from[1] - thickness]], Z, `the beam at ${Z} m`);
+  });
+  const globes = front.calls.filter(([key]) => key === "arc").reverse(); // painted far to near
+  assert.equal(globes.length, SHAPE_BEFORE.lamps.length);
+  SHAPE_BEFORE.lamps.forEach(({ Z, globe, r }, i) => {
+    const [, x, y, radius] = globes[i];
+    at([x, y], globe, Z, `the lamp at ${Z} m`);
+    close((radius * Z) / FOCAL, r, `the lamp at ${Z} m is as big`);
+  });
+});
+
 test("the railing: whitewashed posts 0.2 m thick every 3 m, a wider block at every lamp, one frozen list", () => {
   const FM = world();
   const posts = railPosts(FM);
