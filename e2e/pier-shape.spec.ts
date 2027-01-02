@@ -1,8 +1,8 @@
 // The pier's leaning piles (#674) in a real browser: the scene serves the 17 rows drawn one by one, both piles of each
 // leaning outward, and paints the near piles from their kept canvases along that lean, with no error on the page. And
 // the bottom beam (#675) of a row in the sea, from one pile to the other and down to the water that covers it. And its
-// clean concrete (#705), with the water's band as the only mark on it. And the whole pier (#676) at midday, at sunset, at
-// night and in the rain, with a screenshot of each for the review.
+// clean concrete (#705), with the water's band as the only mark on it, and the blocks' and the girder's (#706). And the
+// whole pier (#676) at midday, at sunset, at night and in the rain, with a screenshot of each for the review.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 import { openLab, openTool, sceneEval, sceneReading, sceneState, sceneStep, stage } from "./helpers/lab";
@@ -141,6 +141,62 @@ test("C2 (#705): the piles of the first row in the sea are one color over the wa
     expect(high - low, `${where}: from ${low} to ${high}`).toBeLessThan(10); // a pixel off the axis of a round pile
     for (const inside of wet) expect(inside, `${where}: the band`).toBeLessThan(low - 8);
   }
+  expect(errors).toEqual([]);
+});
+
+test("C1 (#706): the front of the nearest whole block is one flat color, and the near girder one from top to bottom", async () => {
+  // The pier alone on a canvas of its own, by day. What is read is in meters: the front of a block goes from 3.75 to 4.6 m
+  // up, 1 m across and half a meter before its row; the girder's face is at X -4.3, from 4.6 to 5.05 m up.
+  const seen = await sceneEval(page, () => {
+    const FM = (window as any).FM;
+    const { project } = FM.pier;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1280;
+    canvas.height = 720;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const pixel = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data];
+    const t = performance.now() + 60_000; // far past the half second between two redraws of what is kept, so it is the day's
+    FM.beach.shoreline(t, 0.5); // the sea moves on first, as in every frame
+    FM.pier.draw(ctx, FM.beach.PALETTES.day, t, 0.5);
+
+    // The girder from 9 to 15 m, before the first block in the sea that stands in front of it: each column of the screen,
+    // how much its brightness changes from under the slab to the girder's bottom edge.
+    const X = FM.pier.METERS.inner;
+    const girder: any[] = [];
+    for (let x = Math.ceil(project(X, 5, 9)[0]); x <= Math.floor(project(X, 5, 15)[0]); x++) {
+      const Z = (X * FM.space.FOCAL) / (x - FM.space.CENTER_X);
+      const column: number[] = [];
+      let opaque = true;
+      for (let y = Math.ceil(project(X, 4.98, Z)[1]); y <= Math.floor(project(X, 4.66, Z)[1]); y++) {
+        const [r, g, b, a] = pixel(x, y);
+        column.push((r + g + b) / 3);
+        opaque = opaque && a === 255;
+      }
+      girder.push({ where: `the girder at ${Z.toFixed(2)} m`, opaque, rows: column.length, change: Math.max(...column) - Math.min(...column) });
+    }
+
+    // The nearest block with its whole front in the frame stands on one of the piles among the figures.
+    for (const p of FM.pier.near()) p.draw(ctx);
+    const whole = FM.pier.shape().rows
+      .flatMap(({ Z, piles }: any) => piles.map(({ side, top }: any) => ({ Z, side, middle: ((top[0] - FM.space.CENTER_X) * Z) / FM.space.FOCAL })))
+      .map(({ Z, side, middle }: any) => ({ Z, side, from: project(middle - 0.5, 4.6, Z - 0.5), to: project(middle + 0.5, 3.75, Z - 0.5) }))
+      .find(({ from, to }: any) => from[0] >= 0 && from[1] >= 0 && to[0] <= 1280 && to[1] <= 720);
+    const colors = new Set<string>();
+    for (let y = Math.ceil(whole.from[1]) + 1; y < Math.floor(whole.to[1]) - 1; y++) {
+      for (let x = Math.ceil(whole.from[0]) + 1; x < Math.floor(whole.to[0]) - 1; x++) colors.add(pixel(x, y).join());
+    }
+    return { girder, block: { Z: whole.Z, side: whole.side, height: whole.to[1] - whole.from[1], colors: [...colors] } };
+  });
+  expect(seen.girder.length, "columns of the girder").toBeGreaterThan(100);
+  for (const { where, opaque, rows, change } of seen.girder) {
+    expect(opaque, `${where} is concrete`).toBe(true);
+    expect(rows, `${where}: rows read`).toBeGreaterThan(15);
+    expect(change, where).toBeLessThan(6); // the faintest drip changed it by more than 10
+  }
+  expect(seen.block).toMatchObject({ Z: 11.5, side: "inner" });
+  expect(seen.block.height).toBeGreaterThan(50);
+  expect(seen.block.colors, "the front of the block").toHaveLength(1);
+  expect(seen.block.colors[0]).toMatch(/,255$/);
   expect(errors).toEqual([]);
 });
 
