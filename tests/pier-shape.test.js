@@ -593,7 +593,7 @@ test("the railing: whitewashed posts 0.2 m thick every 3 m, a wider block at eve
   }
 });
 
-test("C5: with the same light, fog and wetness, 100 frames draw the fixed concrete and its posts once, and drawing it twice gives the same", () => {
+test("C4 (#705): with the same light, fog and wetness, 100 frames draw the fixed concrete and its posts once, and drawing it twice gives the same", () => {
   const run = (options) => {
     const FM = world(options);
     railPosts(FM);
@@ -610,8 +610,17 @@ test("C5: with the same light, fog and wetness, 100 frames draw the fixed concre
   const first = fakeDocument();
   const FM = run({ document: first });
   const { canvases } = first;
-  for (let i = 0; i < 100; i++) frame(FM, 1000 + i * 100);
+  frame(FM, 1000);
+  const made = canvases.map(({ calls }) => calls.length);
+  const levels = new Set();
+  for (let i = 1; i < 100; i++) {
+    const calls = frame(FM, 1000 + i * 100);
+    levels.add(FM.pier.water()[0].h);
+    assert.ok(marksIn(calls).length > 0, "the water's band is painted in each frame, on the scene");
+  }
+  assert.ok(levels.size > 50, "while the water moves");
   assert.deepEqual(redrawn(canvases), canvases.map(() => 1), "ten seconds of the same light: every part drawn once");
+  assert.deepEqual(canvases.map(({ calls }) => calls.length), made, "and nothing is added to what is kept: the water's band is not in it");
 
   // What is kept has the posts, in front of the people fishing: the face toward the camera and the one toward the beach.
   const { project, METERS: M } = FM.pier;
