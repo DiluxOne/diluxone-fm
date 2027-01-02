@@ -90,7 +90,9 @@
   const PIVOT_LIFT = [3, 10]; // how high a step goes: the shortest one and the highest
   const PIVOT_FADE_S = 0.25; // from the planted paws into a walk or another pose
   const PIVOT_REACH = 45; // units: a paw further than this from its place (she was pushed away) is let go
+  const START_TURN = 0.61; // radians (35°) off her way from which, standing, she turns to it before she walks (#703)
   const TOE_AHEAD = 3; // the white toes, ahead of the end of the leg
+  const PAW_UP = 0.3; // units over the sand (2 mm) from which a paw is in the air
 
   const ACTIONS = ["bark", "look_at_camera", "head_tilt", "shake", "sniff", "sit", "lie_down", "zoomies", "wander"];
   let live = null; // the Estelita on screen, for FM.estelita.act()
@@ -159,6 +161,7 @@
   const SNIFF_STEP_MS = 11000; // and how long those steps may take at most
   const SNIFF_CLEAR_M = 0.6; // past NO_SNIFF_M by this much she is clear enough of the swash to stop and sniff
   const SNIFF_ROW = 640; // a sniff asked at the water is done on the sand at least this far down the screen
+  const SNIFF_OFF_PX = 16; // and never less than this many rows down the screen from where she was
   const SNIFF_MS = 3200; // how long a sniff asked by the chat lasts
   const BACK_OFF_M = 0.03; // the incoming water at her paws: she hops back up the beach
 
@@ -418,10 +421,11 @@
     { key: "hl", joint: "hockL", end: -1, plane: HIND_PLANE, pair: 1, fold: [-9, -3] },
   ];
 
-  // Keeps a dog's paws planted while it turns on the spot (#707). Returns step(dt, pose, still, o), called every frame
-  // with the pose to draw, the still pose it stands in and o: { free (on its feet, all but stopped), heading, omega,
+  // Keeps a dog's paws planted while it turns on the spot (#707). step(dt, pose, still, o) is called every frame with the pose to draw, the still pose it stands in and o: { free (on its feet, all but stopped), heading, omega,
   // bend, shoulder, hip (the headings), dx, dz (how far it moved since the last frame, units on the ground) }. It
   // gives the pose back with the paws where they are; a paw is then [f, h, l], l sideways from its leg's plane.
+  // feet() tells where each paw of that pose is (#703): { paw, at: [x, z] of its toes, units on the ground from the point
+  // under the dog, down: on the sand, from the step or the gait that has it, never from how fast it moves }.
   function createStepper() {
     // at: [x, z] of the toes on the ground from the point under the dog, h above it; off: the joint's offset from the
     // still pose; rest: what is left between the paw and the pose when a turn ends, fading.
@@ -433,7 +437,7 @@
 
     const place = (p, f, l, a) => [(f + TOE_AHEAD) * Math.cos(a) - l * Math.sin(a), (f + TOE_AHEAD) * Math.sin(a) + l * Math.cos(a)];
 
-    return function step(dt, pose, still, o) {
+    function step(dt, pose, still, o) {
       const facing = (p) => (p.end > 0 ? o.shoulder : o.hip);
       // Where a paw stands for the way the dog will face in `ahead` seconds, and how far it is from there.
       const home = (p, ahead) => place(p, still[p.key][0], p.plane, o.heading + o.omega * ahead + p.end * 0.5 * turnBend(o.omega));
@@ -513,7 +517,17 @@
         out[p.joint] = [now[3], now[4]];
       }
       return out;
-    };
+    }
+
+    const feet = () => paws.filter((p) => p.at).map((p) => ({ paw: p.key, at: [p.at[0], p.at[1]], down: p.h < PAW_UP && !(swing && swing.pair === p.pair) }));
+
+    return { step, feet };
+  }
+
+  // A stepper's paws as the beach reads them (#703): { id, X, Z, down }, in meters on the ground, for a dog at (x, y) on
+  // screen with s pixels per unit of the stepper's.
+  function pawsOnSand(stepper, id, x, y, s) {
+    return stepper.feet().map(({ paw, at, down }) => ({ id: `${id}:${paw}`, ...FM.space.toGround(x + at[0] * s, y + at[1] * K * s), down }));
   }
 
   // ---- projection --------------------------------------------------------------------------------------
@@ -669,6 +683,8 @@
     return [dx, dy];
   }
   const PICKUP_REACH = 1.5;
+  const FETCH_LATE_MS = 2500; // the most a whim's fetch runs over to get her mouth to the stick
+  const FETCH_NEAR_PX = 8; // and how close it is then
   const PICKUP_NEAR_M = 0.35; // this close to where she stops for it, she stops walking and reaches down
   const PICKUP_STEP_MS = 0.6; // how fast the final steps move her (m/s)
 
@@ -1350,7 +1366,7 @@
       moment: null, lastMoment: null, moments: 0, nextMoment: 0, shelterFlip: false,
       rainShake: null, rainShook: false, shakes: 0, dropsEmitted: 0, shakeHead: 0, rainBurst: false,
     };
-    const plantPaws = createStepper();
+    const stepper = createStepper();
     let plantedAt = [dog.x, dog.y]; // where she was when her paws were last placed
     // Her moments on her own (#556, scene/whims.js decides, this file plays them). Without the module, none.
     const whims = FM.whims || null;
@@ -1613,10 +1629,10 @@
         if (nearSea(t, env)) {
           // Never at the water line (it would look like drinking the sea, #398): a few steps up the beach first,
           // toward the middle and the camera, where the overlay cards leave the sand free and the swash never
-          // reaches, and the sniff there.
+          // reaches, and the sniff there. Already there, a step further, and her back to the sea.
           const x = clamp(dog.x, 500, 880);
           const foam = foamAt(x, t, env);
-          dog.stroll = { at: validSpot(x, Math.max(foam + SNIFF_BACK_M * FM.space.ppm(foam), SNIFF_ROW), t, env), face: null, gait: "trot", still: "stand" };
+          dog.stroll = { at: validSpot(x, Math.max(foam + SNIFF_BACK_M * FM.space.ppm(foam), SNIFF_ROW, dog.y + SNIFF_OFF_PX), t, env), face: Math.PI / 2, gait: "trot", still: "stand" };
           dog.strollUntil = t + SNIFF_STEP_MS + SNIFF_MS;
           dog.sniffAsked = t + SNIFF_STEP_MS;
           dog.forced = null;
@@ -1789,6 +1805,10 @@
       const walks = W.id === "gulls" ? ph.id !== "watch" : W.id === "look_far" ? ph.id === "walk" : W.id === "stick" ? ph.id === "find" || ph.id === "carry" : false;
       const fetched = W.id === "stick" && ph.id === "fetch" && W.arrivedAt && t - W.arrivedAt > 900;
       if (elapsed < ph.ms && !(walks && there) && !fetched) return;
+      // Her time for it is up and her mouth still on its way down to it: she finishes, so it never jumps to her mouth.
+      const prop = dog.prop;
+      if (W.id === "stick" && ph.id === "fetch" && prop && dog.picking && dog.body && elapsed < ph.ms + FETCH_LATE_MS
+        && Math.hypot(prop.x - dog.body.mouth.x, prop.y - dog.body.mouth.y) > FETCH_NEAR_PX) return;
       if (W.id === "stick" && (ph.id === "pick" || ph.id === "fetch") && dog.prop) {
         dog.prop.held = true;
         dog.prop.flying = false;
@@ -2138,6 +2158,8 @@
         omega = clamp(err * 3, -rate, rate);
         // Slow down in tight turns, so she arcs instead of skidding.
         desiredSpeed = Math.min(SPEED[gait], Math.sqrt(2 * DECEL[gait] * Math.max(0, dist - 3))) * clamp(Math.cos(err), 0.18, 1) * room;
+        // Standing, and her way well off where she faces: she turns to it first, stepping on the spot (#703).
+        if (dog.speed < PIVOT_SPEED && Math.abs(err) > START_TURN) desiredSpeed = 0;
       } else if (!wantsToMove && goal.face !== null && goal.face !== undefined && dog.speed < 4) {
         // Settle into the final facing by pivoting on the spot.
         const err = angleTo(dog.heading, goal.face);
@@ -2387,7 +2409,7 @@
       // bow, a hop, a pickup, a whim's own pose; looking far she only stands, so she steps to turn to it).
       const hopping = hopK >= 0 && hopK < 1;
       const standing = upright() && dog.still.name !== "bow" && !hopping && !dog.picking && stoop <= 0.001 && (!fx || fx === "look_far.look");
-      dog.pose = pose = plantPaws(dt, pose, dog.stillPose, {
+      dog.pose = pose = stepper.step(dt, pose, dog.stillPose, {
         free: standing && dog.speed < PIVOT_SPEED, heading: dog.heading, omega: dog.omega, bend: dog.bend.x, shoulder: v.shoulderHeading, hip: v.hipHeading,
         dx: (dog.x - plantedAt[0]) / s, dz: (dog.y - plantedAt[1]) / (K * s),
       });
@@ -2660,6 +2682,8 @@
           },
         };
       },
+      // Where each of her paws is on the sand and whether it is on it (#703): [{ id, X, Z, down }].
+      feet: () => pawsOnSand(stepper, "estelita", dog.x, dog.y, scaleAt(dog.y)),
       // For tests: the numbers that must change smoothly from frame to frame.
       sample() {
         return {
