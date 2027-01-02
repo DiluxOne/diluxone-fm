@@ -118,6 +118,8 @@ test("a change to what the scene draws runs the specs that watch it draw", () =>
     ["scene/music.js", "e2e/listening.spec.ts"],
     ["controller/weather-check.ts", "e2e/weather-check.spec.ts"],
     ["site/live.mjs", "e2e/site-live.spec.ts"],
+    ["scene/holiday-banner.js", "e2e/holiday-banner.spec.ts"],
+    ["controller/holiday-banner.ts", "e2e/holiday-banner.spec.ts"],
   ]) {
     const sel = selectTests([file], map);
     assert.ok(sel.e2e.includes(spec), `${file} runs ${spec}`);
@@ -127,4 +129,19 @@ test("a change to what the scene draws runs the specs that watch it draw", () =>
     assert.ok(files.includes(file), `${file} exists`);
     assert.ok(selectTests([file], map).e2e.includes("e2e/music.spec.ts"), `${file} runs the music engine's spec`);
   }
+});
+
+test("a change to the admin on its own or to the station's link runs the specs that start that process", () => {
+  for (const file of ["admin-app", "admin-server", "link-protocol", "remote-radio", "station-auth", "station-hub", "station-link"]) {
+    const sel = selectTests([`controller/${file}.ts`], map);
+    for (const spec of ["e2e/admin-app.spec.ts", "e2e/station-link.spec.ts"]) assert.ok(sel.e2e.includes(spec), `controller/${file}.ts runs ${spec}`);
+  }
+});
+
+test("the look and the fonts of the scene run the holiday banner's spec, and a preset the tests that came with it", () => {
+  for (const file of ["scene/styles.css", files.find((f) => /^scene\/fonts\/.+\.woff2$/.test(f))!]) {
+    assert.ok(selectTests([file], map).e2e.includes("e2e/holiday-banner.spec.ts"), `${file} runs the banner's spec`);
+  }
+  const { unit } = selectTests(["presets/genres/jazz.json"], map);
+  for (const t of ["tests/suggestions.test.mts", "tests/remote-radio.test.mts", "tests/station-listening.test.mts"]) assert.ok(unit.includes(t), `a preset runs ${t}`);
 });

@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { testVerdict, coverageVerdict } from "../scripts/ci-verdict.mjs";
-import { selectTests, outputs } from "../scripts/test-select.mjs";
+import { changedCoverage } from "../scripts/changed-coverage.mjs";
+import { isDoc, outputs, selectTests, UNIT_TEST } from "../scripts/test-select.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const map = JSON.parse(fs.readFileSync(path.join(ROOT, "test-map.json"), "utf8"));
@@ -26,16 +27,36 @@ function cli(kind: string, env: Record<string, string>) {
 // The selection's outputs, as select writes them to $GITHUB_OUTPUT.
 const wantedOf = (text: string) => Object.fromEntries(text.trim().split("\n").map((l) => l.split("="))) as Record<string, string>;
 
-test("C5: documentation the tests read runs only the unit tests that read it, never the smoke set nor an E2E spec", () => {
-  const docs = ["AGENTS.md", "README.md", "docs/SPEC.md", "docs/music/research/genres.md", "e2e/README.md", "infra/README.md"];
-  const sel = selectTests(docs, map);
-  assert.deepEqual([sel.all, sel.e2e], [false, []], "no E2E spec is chosen");
-  assert.ok(sel.unit.length > 0 && sel.unit.length < 30, `a few files of the unit suite, not ${sel.unit.length}`);
-  for (const by of Object.values(sel.why) as string[][]) assert.ok(by.every((p) => docs.includes(p)), "each is there for a document, not for the smoke set");
+// C5's "no suite runs", as the maintainer read it (2027-01-02, on #570): a change only to documentation starts neither
+// the whole unit suite, nor the smoke set, nor any E2E spec. The few unit tests that read the changed document do run,
+// so a document cannot break one of them unseen; with none that reads it, nothing runs (the next test). `test` and
+// `coverage` pass in both.
+test("C5: a change only to documentation runs no suite: not the whole unit suite, not the smoke set, no E2E spec, only the tests that read the document; test and coverage pass", () => {
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+  const every = files.filter((f) => UNIT_TEST.test(f)).length;
+  // Every document of the repository, but the ones shipped inside the fonts, samples and vendor folders (assets).
+  const docs = files.filter((f) => isDoc(f) && !/^(scene\/(samples|vendor|fonts)|site\/public\/fonts)\//.test(f));
+  assert.ok(docs.length > 10 && ["AGENTS.md", "README.md", "docs/SPEC.md", "e2e/README.md", "infra/README.md"].every((d) => docs.includes(d)), "the documents are read");
+  for (const change of [...docs.map((d) => [d]), docs]) {
+    const name = change.length > 1 ? "every document at once" : change[0];
+    const sel = selectTests(change, map);
+    assert.equal(sel.all, false, `${name}: not every suite`);
+    assert.deepEqual(sel.e2e, [], `${name}: no E2E spec`);
+    assert.ok(sel.unit.length < every / 4, `${name}: ${sel.unit.length} of the ${every} files of the unit suite`);
+    for (const [t, by] of Object.entries(sel.why) as [string, string[]][]) assert.ok(by.every((p) => change.includes(p)), `${name}: ${t} is there for a document, not for the smoke set`);
+  }
+  const sel = selectTests(["AGENTS.md", "docs/SPEC.md"], map);
   const out = wantedOf(outputs(sel));
-  assert.deepEqual(out, { unit: "true", e2e: "false", all: "false" });
+  assert.deepEqual(out, { unit: "true", e2e: "false", all: "false" }, "the E2E job does not start, and the unit job runs the readers alone");
   const env = { SELECT: "success", E2E: "skipped", WANT_UNIT: out.unit, WANT_E2E: out.e2e };
-  assert.equal(cli("test", { ...env, UNIT: "success" }).status, 0, "test passes with the E2E suite skipped");
+  const passed = cli("test", { ...env, UNIT: "success" });
+  assert.equal(passed.status, 0, passed.log);
+  const coverage = cli("coverage", { ...env, UNIT: "success" });
+  assert.deepEqual([coverage.status, coverage.output], [0, "measure=true\n"], coverage.log);
+  // What the coverage check then gates: a document has no executable line, so the gate passes saying so.
+  const gate = changedCoverage("TN:\nSF:controller/a.ts\nDA:1,0\nend_of_record\n", { "AGENTS.md": [1, 2], "docs/SPEC.md": [7] }, { lines: 90, branches: 87 }, ROOT);
+  assert.equal(gate.ok, true);
+  assert.match(gate.report.join("\n"), /no executable changed line/);
   assert.equal(cli("test", { ...env, UNIT: "failure" }).status, 1, "a document that breaks a test that reads it fails test");
 });
 
