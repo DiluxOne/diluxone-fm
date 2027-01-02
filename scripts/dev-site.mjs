@@ -47,8 +47,9 @@ export async function startDevSite({ dir = DEFAULT_DIR, host = DEFAULT_HOST, por
   const shown = path.relative(ROOT, dir) || dir;
   log(`site (development) on http://${host}:${server.address().port} · data ${shown.startsWith("..") ? dir : shown}`);
   let closed = null;
-  // server.close() alone waits for every connection a browser left open (a request half sent, a socket opened
-  // ahead and never used), so a page still loaded kept it from ending (#557): the dev site cuts them all.
+  // The dev site cuts every connection a browser left open (a request half sent, a socket opened ahead and never
+  // used): node's own close waits for them, so a page still loaded kept it from ending (#557). site/server.mjs's
+  // close cuts them too since #683; this holds here whatever the server it starts does.
   const close = () =>
     (closed ??= new Promise((resolve) => {
       server.close(() => resolve());

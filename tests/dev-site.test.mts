@@ -192,8 +192,9 @@ test("the control center pushing to the dev site: its log carries counts and rea
   assert.equal(siteLog.filter((l) => l.startsWith("site (development)")).length, 1, "one start line");
 });
 
-// #557: site-landing's C4 hung in its `finally` on a loaded runner, because close() waited on server.close(), which
-// waits for every connection a browser left open (a request half sent, a socket opened ahead and never used).
+// #557: site-landing's C4 hung in its `finally` on a loaded runner, because close() waited on node's server.close(),
+// which waits for every connection a browser left open (a request half sent, a socket opened ahead and never used).
+// The site's own server cuts them too since #683, so this guards the dev site's close() and passes without its call.
 test("the dev site's close() ends at once while a browser still holds connections open", async (t) => {
   const { startDevSite } = await load("scripts/dev-site.mjs");
   const site = await startDevSite({ dir: tempDir(t), port: 0, log: () => {} });
