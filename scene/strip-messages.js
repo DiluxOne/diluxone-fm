@@ -39,7 +39,15 @@
   const REPLY_TEXT = "La radio le respondió al chat";
   // The closed vote (#486): the music is chosen by number. LEGACY_HOWTO: the first line before it, which a saved list
   // still holding it gets replaced (controller/screen-messages.ts withHowto).
-  const HOWTO = ["Escribí 1, 2 o 3 para elegir la música que sigue", "Pedí una onda: tranqui, arriba, de noche", 'Escribí "más rápido" o "más lento"', "Saludá a Estelita y salís en pantalla"];
+  // What they offer is what the radio grants, in words it reads (#697, tests/suggestions.test.mts): never the speed,
+  // the hour or the sky.
+  const HOWTO = [
+    "Escribí 1, 2 o 3 para elegir la música que sigue",
+    "Pedí una onda: tranqui, arriba, de noche",
+    'Pedile a Estelita "que juegue con la pelota" o "que corra"',
+    'Pedile a Estelita "que juegue con otro perro"',
+    "Saludá a Estelita y salís en pantalla",
+  ];
   const LEGACY_HOWTO = { "Escribí un género: cumbia, jazz, lofi…": HOWTO[0] };
   const showRange = (kind) => LIMITS.showSecOf[kind] || LIMITS.showSec;
   // The activity kinds that fill the band when nothing else is due, in this order by default (#443), and the order the

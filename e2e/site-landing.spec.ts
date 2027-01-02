@@ -39,6 +39,15 @@ test("C1: at 1366×768 in light mode the sentence, the video, the live state and
   await expect(page.locator(".cta-chat")).toHaveAttribute("href", /^https:\/\/www\.youtube\.com\//);
 });
 
+test("#697: Cómo pedir música shows the genres and the vibes, and offers no change of speed", async ({ page }) => {
+  await load(page, site.base, 1366, true, 768);
+  const ask = page.locator("#ask");
+  await expect(ask).toBeVisible();
+  await expect(ask.locator(".ask-key")).toHaveText(["Género:", "Onda:"]);
+  await expect(ask).toContainText("tranqui, arriba, de noche");
+  await expect(ask).not.toContainText(/velocidad|rápido|lento/i);
+});
+
 const DARK_BG = "rgb(11, 11, 18)";
 const bg = (page: import("./fixtures").Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 

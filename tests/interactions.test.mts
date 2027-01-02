@@ -251,6 +251,16 @@ test("sexual requests about the dogs are dropped before the brain, masked or not
   assert.equal(dropped[0].reason, "sexual");
 });
 
+test('C5 (#697): messages about breeding with "perritos" are still dropped, next to the phrase that asks to play too', () => {
+  for (const text of [
+    "que tenga perritos", "que la crucen para tener perritos", "que juegue con otros perritos y tenga perritos", "que juegue a tener perritos",
+    "que tenga otros perritos", "que la crucen y que juegue con otros perritos", "jugá con otros perritos, que la monten", "que juegue un rato largo ahora mismo con otros perritos",
+  ]) {
+    const { accepted, dropped } = filterMessages([{ id: "1", author: "@x", text, at: 0 }]);
+    assert.deepEqual([accepted.length, dropped.map((d) => d.reason)], [0, ["sexual"]], text);
+  }
+});
+
 test("three sexual messages in a day block the author, like harm", async () => {
   const { r, blocked, inputs } = runner();
   for (let i = 0; i < 3; i++) {

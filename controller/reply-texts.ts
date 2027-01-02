@@ -57,8 +57,10 @@ export const OPTIONS_VARIANTS: readonly string[] = Object.freeze([
 export const OPEN_OPTIONS_LINE = "¿Qué ponemos después? Puede ser {opciones}: pedilo con el nombre 🎶";
 
 export const REPLY_DEFAULTS: Readonly<ReplyTexts> = Object.freeze({
-  whatToAsk: "Podés pedir música (rock, cumbia, reggae, jazz, lofi…) o que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!",
-  whatElse: "También podés pedir que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!",
+  // #697: what she is offered to do is said in the order the radio reads ("que corra Estelita", "que juegue con la
+  // pelota"); whatElse follows the options' line within the chat's 200 characters, so it stays short.
+  whatToAsk: "Podés pedir música (rock, cumbia, reggae, jazz, lofi…) o que corra Estelita, que juegue con la pelota o con otro perro. ¡Y más o menos olas!",
+  whatElse: "Y que corra Estelita, juegue con la pelota o con otro perro. ¡Y más o menos olas!",
   optionsLine: OPTIONS_VARIANTS[0],
   // #562: a viewer who voted for an option on offer is told it counts, without the list.
   votedFor: "¡Anotado! El voto por {genero} ya cuenta 🎶",
